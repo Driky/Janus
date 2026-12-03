@@ -1,0 +1,404 @@
+# Event planner: Discord bot and web app design
+
+Dec 3, 2026 · @Driky
+
+## Overview
+
+A Discord bot and a web app let a group of friends plan an event together: find a date, see who is coming, split the preparation, and settle who owes whom. Each event is a post in a dedicated forum channel, and almost everything is done with buttons and private replies.
+
+| Area | Decision |
+| --- | --- |
+| Layout | One forum channel per server. Each event is a post; its first message is a live status card. Tags show status. A pinned "Start here" post from the bot holds the New event and My to-do list buttons. |
+| Control | Buttons, dropdowns and pop-up forms first. Commands only open things: `/event new`, `/event view`, `/events`, `/me`. |
+| Privacy | Every personal reply is visible only to the person who clicked. Money never appears in the post. |
+| Notifications | Mentions in the event post first, direct messages as opt-in, email for web-only users. At most one digest a day per event, and only when something changed. |
+| Web app | Always linked, with a line saying it offers more control: full availability grid, uneven splits, long lists. |
+| Roster | Starts when someone clicks Interested. There is no "invited" list. |
+| Participants | Discord members, web-only users who joined by invite link, and plus-ones attached to a participant. |
+| Commitment | Interested and Going are separate steps, with a commitment deadline. An event can start as a call for interest before anything is organised. |
+| Date choice | The organizer picks by default. Auto-accepting the leading option is a per-poll setting; a tie falls back to the organizer. |
+| Money | One ledger per event. Dropouts owe their share by default; the organizer can remove people and reassign shares. Every expense change is audited. |
+| Payment confirmation | Marking a transfer as sent is enough by default. An event can require the creditor to confirm. |
+| Roles | Organizer plus named co-organizers, server admins, and the bot admin as last resort. |
+| Discord permission | The bot requests the Server Members permission so it can notice when someone leaves an event post. The feature can be switched off. |
+
+## Event timeline
+
+An event moves through six phases, from a call for interest to an archived post. Each row reads: who acts, how, the domain event recorded, and the automatic reaction.
+
+| Phase | Actor | Action | Domain event | Policy |
+| --- | --- | --- | --- | --- |
+| Kick-off | Organizer | New event button or `/event new`, then a form: title, description, mode (call for interest, fixed date, or poll) | `EventDrafted` | Show a private setup card |
+| Kick-off | Organizer | Publish | `EventPublished` | Create the forum post with the status card and a tag; optional one-line notice in the chat channel the admin configured |
+| Kick-off | Organizer | Name co-organizers | `CoOrganizerNamed` | Grant organizer rights |
+| Kick-off | Organizer | Create an invite link for web-only guests | `InviteLinkCreated` | Link can be revoked |
+| Date | Organizer | Add date options, deadline, auto-accept on or off | `DatePollOpened` | Schedule the deadline job |
+| Date | Participant | Pick dates in a dropdown (yes or no), or use the web grid (yes, if needed, no) | `AvailabilitySubmitted`, `AvailabilityChanged` | Update the tally on the status card |
+| Date | Organizer or system | Pick date, or deadline reached with auto-accept and a clear leader | `DatePollClosed`, `DateChosen`, `EventScheduled` | Ask everyone interested to confirm; a tie goes to the organizer |
+| Date | Organizer | Set a fixed date directly | `EventScheduled` | Same confirmation request |
+| Attendance | Anyone | Interested button | `InterestDeclared` | Add to the roster; make them follow the post |
+| Attendance | Web-only guest | Open invite link, sign in by email | `GuestJoined`, `InterestDeclared` | Create a person with a web identity |
+| Attendance | Participant | Going | `AttendanceConfirmed` | Count in headcount; eligible for cost splits |
+| Attendance | Participant | Add or remove plus-ones | `PlusOnesChanged` | Adjust headcount; shares fall on the host participant |
+| Attendance | Organizer | Set commitment deadline | `CommitmentDeadlineSet` | Remind people who are only interested before it passes |
+| Attendance | System | Deadline passes | `CommitmentDeadlinePassed` | People still only interested stay listed but are excluded from headcount and splits; flag them to the organizer |
+| Attendance | Participant | Can't make it, or Withdraw | `ParticipationDeclined`, `ParticipantWithdrew` | Release their tasks; keep their expense shares; notify the organizer |
+| Attendance | Organizer | Remove one person, or everyone not going | `ParticipantRemoved` | Offer to reassign their expense shares |
+| Attendance | System | Someone leaves the event post | `PostLeft` | Message them: withdraw or stay in; no answer means they stay a participant |
+| Preparation | Organizer or participant | Add task (item, booking, chore) | `TaskAdded` | Show in open tasks |
+| Preparation | Participant | Claim from a dropdown | `TaskClaimed` | Add to their action list |
+| Preparation | Organizer | Assign | `TaskAssigned` | Notify the assignee |
+| Preparation | Participant | Mark done, with optional cost | `TaskCompleted` | If a cost is given, prompt to record an expense |
+| Preparation | Organizer | Ask a question (diet, car seats, arrival time) | `InfoRequested` | Add to every participant's action list |
+| Preparation | Participant | Answer | `InfoProvided` | Clear from their list |
+| Preparation | System | Task unclaimed near its due date | `UnclaimedTaskFlagged` | Include in the digest; flag to the organizer |
+| Money | Participant | Add expense: amount, what for, shared by | `ExpenseRecorded` | Recompute balances |
+| Money | Payer, organizer or admin | Edit or void | `ExpenseAmended`, `ExpenseVoided` | Keep before and after in the audit log; recompute |
+| Money | Organizer | Reassign a removed person's share | `ExpenseSharesReassigned` | Audit; recompute |
+| Money | Organizer | Settle up | `SettlementProposed` | Tell each debtor privately what they owe and to whom |
+| Money | Debtor | I've paid | `TransferMarkedSent` | Notify the creditor; done unless the event requires confirmation |
+| Money | Creditor | Confirm or dispute | `TransferConfirmed`, `TransferDisputed` | When every transfer is closed: `EventSettled` |
+| Closure | System | Event date passes | `EventTookPlace` | Prompt for remaining expenses; suggest settling |
+| Closure | Organizer | Reschedule or cancel | `EventRescheduled`, `EventCancelled` | Ask for confirmations again; on cancel keep the ledger open if expenses exist |
+| Closure | System | Settled, or no money involved | `EventArchived` | Set the Done tag; close and lock the post |
+| Any time | Anyone | `/me` or My to-do list | none (read only) | Private list of pending votes, answers, tasks and transfers, each with its button |
+| Any time | Web-only user | Connect Discord in the web app | `IdentityLinked`, `PersonsMerged` | History carries over to the Discord identity |
+
+## Domain model
+
+The model rests on a person who is independent of Discord, an event with its roster, and one ledger per event. The shared kernel is three value types: `PersonId` (internal, never a Discord ID), `EventId`, and `Money` (amount and currency).
+
+### Aggregates
+
+| Aggregate | Holds | Main rules |
+| --- | --- | --- |
+| Person | Internal ID, display name, linked identities (Discord account, email with sign-in link, passkeys), notification preferences | At least one identity. Linking a second identity merges two persons into one and keeps both histories. |
+| Server settings | Forum channel, optional notice channel, defaults for new events, server admins | One per Discord server. |
+| Event | Organizers, title, description, schedule, place, status, commitment deadline, settings (auto-accept, require payment confirmation), invite links, forum post reference | At least one organizer. Status follows the lifecycle in the design model. |
+| Date poll | Options, deadline, auto-accept flag, one ballot per person | Votes only while open. The chosen date is one of the options. A tie is never auto-accepted. |
+| Participation | Person, event, status (Interested, Going, Declined, Withdrawn, Removed), number of plus-ones with optional names | Going is possible only once the event is scheduled. Plus-ones count in headcount and their shares belong to the host participant. |
+| Task | Kind (item, booking, chore), quantity, assignee, due date, status, optional linked expense | Only people who are Interested or Going can claim. |
+| Info request | Question, answer type, one answer per person | Answers stay editable until the event takes place. |
+| Ledger | Expenses, transfers, audit log, for one event | Balances are derived, never stored, and always sum to zero. |
+| Expense (in ledger) | Payer, amount, split method (equal, by shares, exact), beneficiaries and their head counts | Shares sum to the amount. Never edited in place: each change is an amendment recording who, when, before and after. |
+| Transfer (in ledger) | From, to, amount, status (Proposed, Sent, Confirmed, Disputed) | Only the debtor marks it sent. Only the creditor confirms or disputes. Confirmation is required only if the event says so. |
+
+### Roles
+
+| Role | Scope | Can do |
+| --- | --- | --- |
+| Participant | One event | RSVP, vote, claim tasks, answer questions, add expenses, edit their own expenses, mark and confirm their transfers |
+| Organizer or co-organizer | One event | Everything a participant can, plus: pick the date, set deadlines and settings, assign tasks, remove participants, edit any expense, reassign shares, settle up, cancel |
+| Server admin | One Discord server | Configure server settings; act as organizer on any event in the server |
+| Bot admin | Everything | Last line of moderation; not involved in normal operation. Every action is audited like any other. |
+
+### Read models
+
+- **Status card:** the first message of the forum post. Counts, date or poll state, open tasks. No money.
+- **Personal event view:** the private card one person sees for one event, with the tabs their role allows.
+- **Event list:** events in the server with the viewer's status in each.
+- **Action list:** per person, everything waiting on them. Feeds `/me`, digests, direct messages and emails.
+- **Balance sheet:** per event, who is up or down and by how much.
+- **Audit view:** per event, the ordered list of expense and roster changes, visible to participants.
+
+## Bounded contexts
+
+Six contexts: three core ones that hold the rules, and three around them that translate, identify and notify.
+
+```mermaid
+flowchart LR
+  subgraph Core
+    EP["Event Planning<br/>event, date poll, participation,<br/>plus-ones, invite links"]
+    PR["Preparation<br/>tasks, info requests"]
+    EX["Expenses and Settlement<br/>ledger, expenses, transfers, audit log"]
+  end
+  IN["Action Inbox and Notifications<br/>(supporting)"]
+  DI["Discord Integration<br/>(supporting, anti-corruption layer)"]
+  ID["Identity and Access<br/>(supporting)"]
+  EP -- roster --> PR
+  EP -- roster and headcounts --> EX
+  PR -- completed task with a cost --> EX
+  EP -- domain events --> IN
+  PR -- domain events --> IN
+  EX -- domain events --> IN
+  IN -- mentions, DMs --> DI
+  IN -- email --> MAIL[(Mail provider)]
+  DI -- domain commands --> EP
+  DI -- domain commands --> PR
+  DI -- domain commands --> EX
+  ID -. resolves who is acting .- EP
+  ID -. resolves who is acting .- PR
+  ID -. resolves who is acting .- EX
+```
+
+Event Planning publishes the roster that the other two core contexts depend on. Every core context emits domain events that the inbox turns into to-do items and notifications, which go out through Discord or email.
+
+| Context | Type | Owns | Relationships |
+| --- | --- | --- | --- |
+| Event Planning | Core | Event, date poll, participation, plus-ones, invite links | Upstream of the other core contexts |
+| Preparation | Core | Tasks, info requests | Needs the roster; tells Expenses when a completed task has a cost |
+| Expenses and Settlement | Core | Ledger, expenses, transfers, audit log | Needs the roster and headcounts; otherwise independent |
+| Action Inbox and Notifications | Supporting | Action list, digest schedule, notification preferences, delivery by mention, direct message or email | Consumes events from all core contexts; decides nothing |
+| Discord Integration | Supporting, anti-corruption layer | Forum posts, tags, status card rendering, buttons and forms, button-ID routing, server settings, post-membership sync | Turns Discord interactions into domain commands and domain events into messages. No Discord type crosses inward. |
+| Identity and Access | Supporting | Persons, Discord sign-in, email sign-in links, passkeys, identity linking and merging, role checks | Used by every other context to resolve who is acting |
+
+The web app is a second client of the same application layer as the bot, not a context of its own.
+
+## Design model
+
+One backend holds all the rules; the bot and the web app are thin clients of it, and the forum channel is a projection of its state.
+
+### Forum layout
+
+| Element | Content |
+| --- | --- |
+| Forum channel | One per server, locked so only the bot creates posts and sets tags; members can reply |
+| Pinned post | "Start here", with New event and My to-do list buttons |
+| Event post | Title = event name. First message = status card, edited in place. Replies = milestones, digests, mentions and normal chat. |
+| Tags | Gauging interest, Picking a date, Scheduled, Settling up, Done, Cancelled |
+| Following | Clicking Interested or Going makes the person follow the post, so mentions reach them |
+| Chat-channel notice | Optional one-line "new event" message with a link, in a channel the admin chooses |
+
+### Commands
+
+| Command | Private reply |
+| --- | --- |
+| `/event new` | Creation form, then the setup card (same as the New event button) |
+| `/event view <name>` | Personal event view; the name autocompletes |
+| `/events` | Event list with a dropdown to open one; optional, since the forum already lists events |
+| `/me` | Action list across all events in the server |
+
+### Cards and controls
+
+| Card | Visibility | Shows | Controls |
+| --- | --- | --- | --- |
+| Status card | Public, in the post | Date or poll state, counts (going, interested, declined), open tasks, organizers | Interested, Can't make it, Details, Open web app |
+| Overview tab | Private | Date, place, who is going, your status, your pending actions | Change RSVP, plus-ones, Refresh |
+| Dates tab | Private | Options with tallies and your votes | Multi-select dropdown; link to the web grid for "if needed" answers |
+| Tasks tab | Private | Open tasks, who has what | Claim dropdown, Add task form, Mark done form with optional cost |
+| Money tab | Private | Your balance, who you owe, who owes you | Add expense form, I've paid, Confirm received, Dispute; link to the web app for uneven splits |
+| Organizer tab | Private, organizers only | People interested but not confirmed, unclaimed tasks, unanswered questions, people who left the post | Pick date, Set deadlines, Ask a question, Co-organizers, Invite link, Remove participants, Settle up, Reschedule, Cancel |
+| Action list | Private | One line per pending action | The matching button on each line |
+
+Private cards are snapshots: they can vanish and the bot can edit them only for about 15 minutes. Each has a Refresh button, and every click is checked against current state. Lists longer than a dropdown's 25 options are paged, and always carry a link to the same view in the web app.
+
+### Notifications
+
+| Situation | Channel |
+| --- | --- |
+| Pending actions for Discord participants | Mention in the event post that names people but not the action, with a button opening their private list |
+| Money hand-offs ("Alex says they paid you") | Same mention; direct message as well if the person opted in |
+| Daily digest | In the event post, at most once a day, only if something changed or a deadline is near |
+| Poll about to close | One bump per event, in the post |
+| Someone left the post | Direct message: withdraw or stay in. If blocked, shown on `/me` and flagged to the organizer |
+| Web-only participants | Email for everything above |
+
+### Web app
+
+- Sign-in: Discord login, or an emailed sign-in link with the option to register a passkey.
+- Web-only guests arrive through an invite link created by an organizer.
+- A web-only user can connect a Discord account later; the two identities merge into one person.
+- Holds the views that do not fit Discord: availability grid, task board, expense breakdown with uneven splits, settlement overview, audit log, event and server settings.
+
+### Event lifecycle
+
+1. **Draft:** private to the organizer until published.
+2. **Gauging interest** (optional): a call for interest with no date yet.
+3. **Picking a date** (optional): poll open.
+4. **Scheduled:** date fixed; confirmations, commitment deadline, preparation and expenses.
+5. **Took place:** remaining expenses are recorded.
+6. **Settling up** (only if expenses exist): transfers proposed, sent and confirmed.
+7. **Done:** post closed and locked.
+
+Cancelled is reachable from any state before Took place. Other state sets: participation is Interested, Going, Declined, Withdrawn or Removed, with re-entry allowed; a task is Open, Claimed or Done; a transfer is Proposed, Sent, then Confirmed or Disputed.
+
+### Architecture
+
+- **Modular monolith:** one module per bounded context, talking through in-process domain events backed by an outbox table.
+- **Bot process:** keeps a permanent connection to Discord, needed to see people leaving posts, and holds no state of its own.
+- **Scheduler:** poll and commitment deadlines, digests, "event took place".
+- **Storage:** one relational database, one schema per module. Ledger and roster changes are append-only for the audit trail.
+- **Email:** a transactional mail provider for sign-in links and web-only notifications.
+- **Button IDs:** each carries the action and the event ID, so buttons on old messages keep working after a restart.
+- **Status card edits:** batched over a few seconds to stay inside Discord's rate limits.
+
+## Tech stack and quality
+
+Elixir runs the server and the bot, SvelteKit with TypeScript runs the web app, and Postgres stores everything. The server's OpenAPI spec is the single contract: both clients are generated from it, and nothing merges if the spec and the clients disagree.
+
+### Stack
+
+| Layer | Choice | Notes |
+| --- | --- | --- |
+| Server | Elixir, Phoenix | Hosts the modular monolith, the scheduler and the HTTP API |
+| Bot | Elixir, Nostrum | Independent release, deployable on its own server; talks to the server only through the generated Elixir client |
+| Web app | SvelteKit, TypeScript, Vite+ | Talks to the server only through the generated TypeScript client |
+| Database | Postgres 19 | One schema per module, as in Architecture |
+| IDs | UUIDv7 | Time-ordered, so B-tree indexes stay compact; generated by Postgres `uuidv7()` or the Elixir `uniq` library |
+| API contract | OpenAPI 3.1 via `open_api_spex` | Every request, response and error schema typed; spec written to `api/openapi.json` |
+| Elixir client | `oapi_generator` | Generated package used by the bot |
+| TypeScript client | `openapi-typescript` + `openapi-fetch` | Generated types used by the web app |
+
+### Versions
+
+Latest stable releases as of Dec 3, 2026; pin these when scaffolding, then let Renovate or Dependabot move them.
+
+| Tool | Version | Note |
+| --- | --- | --- |
+| Erlang/OTP | 29 (29.0.6 patch) | [erlang.org](https://www.erlang.org/patches/OTP-29.0.6) |
+| Elixir | 1.20.3 | Supports OTP 27–29 ([docs](https://elixir-lang.org/docs/)) |
+| Phoenix | 1.8.17 | [hex.pm](https://hex.pm/packages/phoenix) |
+| Nostrum | 0.10.4 | Last release March 2025; watch maintenance ([hex.pm](https://hex.pm/packages/nostrum)) |
+| open\_api\_spex | 3.22.4 | Confirm which OpenAPI version (3.0 or 3.1) it emits before relying on 3.1 features ([hex.pm](https://hex.pm/packages/open_api_spex)) |
+| oapi\_generator | 0.4.0 | [hex.pm](https://hex.pm/packages/oapi_generator) |
+| uniq | 0.6.3 | [hex.pm](https://hex.pm/packages/uniq) |
+| boundary | 0.12.0 | [hex.pm](https://hex.pm/packages/boundary) |
+| Credo | 1.7.19 | [hex.pm](https://hex.pm/packages/credo) |
+| Dialyxir | 1.4.9 | [hex.pm](https://hex.pm/packages/dialyxir) |
+| StreamData | 1.4.0 | [hex.pm](https://hex.pm/packages/stream_data) |
+| PostgreSQL | 19 | Released 2026-11-19; 18.7 is the latest 18.x ([postgresql.org](https://www.postgresql.org/docs/release/18.7.0/)) |
+| Node.js | 26 LTS | Pinned by `vp env` ([nodejs.org](https://nodejs.org/en/about/previous-releases)) |
+| pnpm | 12.26.0 | npm registry |
+| Vite+ | 1.9.0 | Bundles Vitest, Oxlint, Oxfmt, Rolldown |
+| Vitest | 5.1.2 | Used through `vp test` |
+| TypeScript | 7.0.2 | npm registry |
+| Svelte | 5.60.0 | npm registry |
+| SvelteKit | 3.4.1 | npm registry |
+| svelte-check | 4.7.9 | Needs its `--tsgo` flag for TypeScript 7 ([README](https://app.unpkg.com/svelte-check@4.7.8/files/README.md)) |
+| openapi-typescript | 7.13.0 | npm registry |
+| openapi-fetch | 0.17.0 | npm registry |
+| fast-check | 4.11.0 | npm registry |
+| Playwright | 1.65.2 | npm registry |
+| fallow | 3.53.0 | npm registry |
+| dependency-cruiser | 18.9.0 | npm registry |
+| lefthook | 2.2.4 | npm registry |
+| Coolify | 4.7.6 | [changelog](https://coolify.io/changelog) |
+
+### Monorepo layout
+
+```
+apps/
+  server/        Phoenix app, one context per bounded context
+  bot/           Discord bot release
+  web/           SvelteKit app
+api/
+  openapi.json   generated, committed
+packages/
+  client_ex/     generated Elixir client
+  client_ts/     generated TypeScript client
+lefthook.yml
+mise.toml        pinned Erlang and Elixir
+```
+
+Elixir apps are separate Mix projects linked by path dependencies; TypeScript uses pnpm workspaces driven by Vite+: vp install for dependencies, vp run for cached, dependency-aware tasks, vp env to pin Node. `mix api.gen` regenerates the spec and both clients in one step.
+
+### Testing
+
+| Level | Elixir | TypeScript | Used for |
+| --- | --- | --- | --- |
+| Unit (TDD) | ExUnit | Vitest | Every domain rule, written test-first |
+| Property-based | StreamData | fast-check | Invariants: ledger always balances, roster never exceeds capacity, deadlines ordered |
+| Integration | ExUnit + Ecto SQL sandbox against real Postgres | Vitest against a running server | API endpoints, outbox delivery, bot command handling with Discord mocked at the Nostrum boundary |
+| Contract | Spec validation of responses in controller tests | Type check against the generated client | Server never returns what the spec does not describe |
+| End-to-end | None | Playwright | Main web flows: sign-in link, event page, commitment, ledger view |
+
+### Code quality
+
+- **Elixir:** `mix format --check-formatted`, Credo in strict mode, Dialyxir with PLTs cached, `mix compile --warnings-as-errors`.
+- **TypeScript:** Vite+ is the toolchain. `vp check` runs Oxfmt, Oxlint and the type check in one pass; `vp test` runs Vitest; `vp build` builds with Rolldown. Settings for all of them live in each package's `vite.config.ts`. fallow adds dead-code and duplication checks, and `svelte-check` (run with --tsgo for TypeScript 7) covers types inside `.svelte` files.
+- **Contract drift:** regenerate the spec and clients, fail if `git diff` shows any change.
+- **Dependency direction (Elixir):** the `boundary` library, checked at compile time. Each bounded context declares `Domain`, `Application` and `Infrastructure` boundaries; `Domain` lists no dependencies, `Application` may use `Domain` only, `Infrastructure` and the Phoenix web layer may use both. A call across contexts must go through the target context's public API, and a wrong-way call fails compilation.
+- **Dependency direction (TypeScript):** `dependency-cruiser` rules in `apps/web`: `src/lib/domain` imports nothing outside itself, only `src/lib/api` imports the generated client, routes never import infrastructure directly.
+- **Hooks:** lefthook stays the only hook manager; Vite+'s own staged-file hooks (`vp config`, `vp staged`) are not installed, so the two never run twice.
+
+### Git hooks (lefthook)
+
+- **pre-commit:** formatters on staged files only, so commits stay fast.
+- **pre-push:** the full gate, run in parallel per app: format checks, Credo, Dialyxir, boundary, fallow, dependency-cruiser, `svelte-check`, all unit, property and integration tests, contract drift. Playwright runs on pre-push only when `apps/web` changed.
+- CI runs the same lefthook commands, since local hooks can be skipped with `--no-verify`.
+
+### Decisions
+
+- **Bot is an independent process.** It shares no code with the server except the generated Elixir client, and reaches the server only over HTTP. Moving it to its own server is a config change: the server's base URL and an API token.
+- **Postgres in tests runs in Docker: Docker Compose locally, a service container in CI.** Both use the same pinned `postgres:19` image, so tests hit the same version as production. Testcontainers was set aside: the Ecto SQL sandbox already isolates each test in a rolled-back transaction, so a container per run adds 3–5 s of startup to every pre-push without adding isolation. `docker compose up -d db` starts it once and it stays up.
+
+#### Bot and server communication
+
+Only the bot talks to Discord; the server publishes domain events and never knows Discord exists. This keeps Discord an adapter at the edge, gives one process ownership of the bot token's rate limits, and lets another chat platform subscribe later without server changes.
+
+| Link | Transport | Contract |
+| --- | --- | --- |
+| Discord → bot | Gateway WebSocket, via Nostrum | Discord's |
+| Bot → server | HTTP commands | Generated Elixir client from OpenAPI |
+| Server → bot | Server-sent events, fed by the outbox | Event payloads in the OpenAPI spec |
+| Bot → Discord | Discord REST, via Nostrum | Discord's |
+
+- **Event contract:** each event (`RosterChanged`, `EventCancelled`, …) is a schema in the OpenAPI spec, inside a `oneOf` envelope keyed by `type`, so both generators emit typed structs and the drift check covers them. The SSE transport is a thin hand-written layer that decodes into those types.
+- **Delivery:** every outbox row carries a sequence number used as the SSE event ID. The bot reconnects with `Last-Event-ID` and resumes after the last event it handled.
+- **At-least-once:** the bot may see an event twice, so every handler is idempotent; status-card edits already are.
+- **Later:** if AsyncAPI or OpenAPI 3.2 streaming gains Elixir generator support, the description can move there without changing payloads.
+
+### Deployment
+
+Coolify, self-hosted on our server, deploys every service from the monorepo as its own Docker image. Each service gets its own Coolify resource, so the bot can later move to a second server that Coolify manages over SSH, with no change to the code.
+
+| Service | Image | Exposed | Notes |
+| --- | --- | --- | --- |
+| Server | Multi-stage Dockerfile building a `mix release` | HTTPS via Coolify's proxy | Migrations run as Coolify's pre-deploy command (`bin/server eval "Server.Release.migrate()"`); health check on `/health` |
+| Bot | Multi-stage Dockerfile building a `mix release` | Nothing public | Config: server base URL, API token, Discord token |
+| Web app | Dockerfile with SvelteKit `adapter-node` | HTTPS via Coolify's proxy | Server base URL as an env var |
+| Postgres | Coolify database resource, `postgres:19` | Internal network only | Scheduled dumps kept on the server, copied off-site (see Backups) |
+
+- **Releases:** a push to `main` that passes CI triggers Coolify's deploy webhook for the services whose paths changed; each Dockerfile builds only its own app and the generated client it uses.
+- **Secrets:** Discord token, API token, database URL and mail-provider key live in Coolify's environment variables, never in the repo.
+- **Order:** server first, then bot and web app, so a new API is live before any client uses it.
+
+#### Backups
+
+Coolify can only push backups to S3-compatible, SFTP, FTPS or WebDAV storage ([docs](https://coolify.io/docs/databases/backups)), so neither drive is a native target.
+
+- **Google Drive (chosen):** Coolify writes scheduled dumps to `/data/coolify/backups/`; a host cron job runs `rclone sync` from there to a Google Drive folder. rclone's Google Drive backend is stable.
+- **Proton Drive (not chosen for now):** rclone's Proton Drive backend has no active maintainer and failing integration tests ([forum](https://forum.rclone.org/t/proton-drive-uploads-failing-with-code-200501-2501-loop-after-re-auth-v1-71-1/53373/2.md)). Proton now ships an official Drive CLI and SDK; revisit once it can run headless on a server.
+- **Restore test:** an agent runs weekly. It downloads the newest dump from Google Drive, restores it into a throwaway `postgres:19` container, runs migrations and a smoke query per module schema, and reports pass or fail. A failure, or a dump older than 26 hours, alerts us.
+
+#### Preview deployments
+
+Previews deploy only for pull requests labelled `preview`. Coolify's automatic PR previews stay off; a GitHub Action on the `labeled` event calls Coolify's deploy API with the pull request number (`POST /deploy?uuid=<web app>&pr=<number>`), and later pushes redeploy only while the label is on. Coolify removes the preview when the PR is merged or closed ([docs](https://coolify.io/docs/applications/ci-cd/github/preview-deploy)). A label is used over a title tag because adding or removing it fires a clean event and leaves the title alone.
+
+## Hotspots and open questions
+
+The decisions taken so far are in the Overview table; these are the questions still open, most important first.
+
+| # | Question | Suggested default |
+| --- | --- | --- |
+| 1 | Merging two persons who are both in the same event: whose vote, RSVP and shares win? | Keep the Discord identity's RSVP and votes, sum the expense shares, record the merge in the audit log |
+| 2 | Plus-ones in cost splits: does a participant with two plus-ones pay three shares by default? | Yes, split by head, adjustable per expense |
+| 3 | Reassigning a removed person's share: to whom? | Spread evenly over the remaining beneficiaries of that expense |
+| 4 | Disputed transfer: who resolves it? | The organizer, with the decision audited |
+| 5 | Currency: one per event, or mixed? | One currency per event in v1 |
+| 6 | Invite links: expiry, maximum uses, and what a web-only guest can see of other participants | Expire at the event date; guests see display names only |
+| 7 | Private events: every forum post is visible to everyone with access to the channel | Not supported in v1 |
+| 8 | Time zones in the web app and in emails | Viewer's browser zone on the web; the event's zone, stated, in emails |
+| 9 | Personal data: email addresses of web-only users, retention after an event, account deletion | Needs a short policy before launch |
+
+### To verify in a prototype
+
+- [ ] Whether Discord posts a visible system line each time the bot makes someone follow a post.
+- [ ] The exact server count at which Discord reviews the Server Members permission.
+- [ ] That the forum can be locked so only the bot creates posts and sets tags while members still reply.
+- [ ] Dropdowns and user pickers inside pop-up forms, for the expense form's "shared by" field.
+- [ ] Rate limits when the status card is edited often during a busy poll.
+
+## Suggested build order
+
+Each step is usable on its own, and identity comes first because every later step depends on a person not being a Discord ID.
+
+1. **Foundation:** person and identity model, Discord sign-in, server settings, forum setup with the pinned post.
+2. **Events and attendance:** create with a fixed date, publish as a post, status card, Interested, Going, Decline, tags.
+3. **Date poll:** dropdown voting in Discord, grid in the web app, organizer pick, auto-accept.
+4. **Action list:** `/me`, mentions in the post, daily digest, commitment deadline.
+5. **Preparation:** tasks, claiming, info requests.
+6. **Expenses:** equal split, balance sheet, audit log.
+7. **Settlement:** transfers, mark as sent, optional confirmation, disputes.
+8. **Web-only guests:** invite links, email sign-in, passkeys, email notifications, identity linking and merging.
+9. **Refinements:** plus-ones, co-organizers, participant removal and share reassignment, uneven splits, leave-the-post detection, chat-channel notice.

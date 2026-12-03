@@ -1,0 +1,2341 @@
+[
+ {
+  "id": "S-001",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Create the monorepo skeleton",
+  "acceptance": "Repo has apps/server, apps/bot, apps/web, api/ and a README with setup steps",
+  "blocked_by": [],
+  "wave": 1,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:chore",
+   "wave:1"
+  ]
+ },
+ {
+  "id": "S-002",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Install Coolify on our server",
+  "acceptance": "Coolify dashboard reachable over HTTPS; admin login works",
+  "blocked_by": [],
+  "wave": 1,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:1"
+  ]
+ },
+ {
+  "id": "S-003",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Provision Postgres 19 in Coolify",
+  "acceptance": "postgres:19 resource on the internal network only; connection URL stored as a secret",
+  "blocked_by": [
+   "S-002"
+  ],
+  "wave": 2,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:2"
+  ]
+ },
+ {
+  "id": "S-004",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Run Postgres 19 locally with Docker Compose",
+  "acceptance": "docker compose up -d db starts postgres:19 matching production",
+  "blocked_by": [
+   "S-001"
+  ],
+  "wave": 2,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:2"
+  ]
+ },
+ {
+  "id": "S-005",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Scaffold the Phoenix server with /health",
+  "acceptance": "GET /health returns 200; one ExUnit test against local Postgres passes",
+  "blocked_by": [
+   "S-001",
+   "S-004"
+  ],
+  "wave": 3,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:chore",
+   "wave:3"
+  ]
+ },
+ {
+  "id": "S-006",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Scaffold the bot with Nostrum",
+  "acceptance": "Bot connects to a test guild and logs ready",
+  "blocked_by": [
+   "S-001"
+  ],
+  "wave": 2,
+  "labels": [
+   "epic:E0",
+   "ctx:discord",
+   "type:chore",
+   "wave:2"
+  ]
+ },
+ {
+  "id": "S-007",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Scaffold the SvelteKit web app with Vite+",
+  "acceptance": "vp dev serves a home page; vp test runs one Vitest test",
+  "blocked_by": [
+   "S-001"
+  ],
+  "wave": 2,
+  "labels": [
+   "epic:E0",
+   "ctx:web",
+   "type:chore",
+   "wave:2"
+  ]
+ },
+ {
+  "id": "S-008",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Add a CI workflow that builds and tests each app",
+  "acceptance": "On PR, each app builds and runs its unit tests; Postgres runs as a service container",
+  "blocked_by": [
+   "S-005",
+   "S-006",
+   "S-007"
+  ],
+  "wave": 4,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:4"
+  ]
+ },
+ {
+  "id": "S-009",
+  "epic": "E1",
+  "epic_title": "Walking skeleton",
+  "title": "Define /ping in the OpenAPI spec",
+  "acceptance": "open_api_spex writes api/openapi.json with a typed /ping response",
+  "blocked_by": [
+   "S-005"
+  ],
+  "wave": 4,
+  "labels": [
+   "epic:E1",
+   "ctx:platform",
+   "type:contract",
+   "wave:4"
+  ]
+ },
+ {
+  "id": "S-010",
+  "epic": "E1",
+  "epic_title": "Walking skeleton",
+  "title": "Generate both clients with mix api.gen",
+  "acceptance": "One command regenerates the spec, the Elixir client and the TypeScript types",
+  "blocked_by": [
+   "S-009"
+  ],
+  "wave": 5,
+  "labels": [
+   "epic:E1",
+   "ctx:platform",
+   "type:chore",
+   "wave:5"
+  ]
+ },
+ {
+  "id": "S-011",
+  "epic": "E1",
+  "epic_title": "Walking skeleton",
+  "title": "Answer /ping in Discord through the server",
+  "acceptance": "/ping in Discord replies privately with the server's response via the generated client",
+  "blocked_by": [
+   "S-006",
+   "S-010"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E1",
+   "ctx:discord",
+   "type:feature",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-012",
+  "epic": "E1",
+  "epic_title": "Walking skeleton",
+  "title": "Show server status on the web home page",
+  "acceptance": "Home page shows the /ping result via openapi-fetch",
+  "blocked_by": [
+   "S-007",
+   "S-010"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E1",
+   "ctx:web",
+   "type:feature",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-013",
+  "epic": "E1",
+  "epic_title": "Walking skeleton",
+  "title": "Deploy the server to Coolify",
+  "acceptance": "Server image builds from a multi-stage Dockerfile; migrations run pre-deploy; /health is the health check",
+  "blocked_by": [
+   "S-003",
+   "S-005"
+  ],
+  "wave": 4,
+  "labels": [
+   "epic:E1",
+   "ctx:platform",
+   "type:infra",
+   "wave:4"
+  ]
+ },
+ {
+  "id": "S-014",
+  "epic": "E1",
+  "epic_title": "Walking skeleton",
+  "title": "Deploy the bot to Coolify",
+  "acceptance": "Bot image runs with server URL, API token and Discord token from Coolify env; /ping works in prod",
+  "blocked_by": [
+   "S-002",
+   "S-011"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E1",
+   "ctx:platform",
+   "type:infra",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-015",
+  "epic": "E1",
+  "epic_title": "Walking skeleton",
+  "title": "Deploy the web app to Coolify",
+  "acceptance": "adapter-node image served over HTTPS; home page shows prod ping",
+  "blocked_by": [
+   "S-002",
+   "S-012"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E1",
+   "ctx:platform",
+   "type:infra",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-016",
+  "epic": "E1",
+  "epic_title": "Walking skeleton",
+  "title": "Deploy on merge to main",
+  "acceptance": "A green push to main deploys only changed services, server before clients",
+  "blocked_by": [
+   "S-008",
+   "S-013",
+   "S-014",
+   "S-015"
+  ],
+  "wave": 8,
+  "labels": [
+   "epic:E1",
+   "ctx:platform",
+   "type:infra",
+   "wave:8"
+  ]
+ },
+ {
+  "id": "S-017",
+  "epic": "E1",
+  "epic_title": "Walking skeleton",
+  "title": "Authenticate the bot to the server with an API token",
+  "acceptance": "Requests without a valid token get 401; bot sends its token",
+  "blocked_by": [
+   "S-011"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E1",
+   "ctx:identity",
+   "type:feature",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-018",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Enforce Elixir format, Credo strict and warnings-as-errors",
+  "acceptance": "CI fails on unformatted code, Credo issues or compile warnings",
+  "blocked_by": [
+   "S-008"
+  ],
+  "wave": 5,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:5"
+  ]
+ },
+ {
+  "id": "S-019",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Run Dialyxir with cached PLTs",
+  "acceptance": "CI runs Dialyzer on server and bot; PLTs cached between runs",
+  "blocked_by": [
+   "S-008"
+  ],
+  "wave": 5,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:5"
+  ]
+ },
+ {
+  "id": "S-020",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Enforce dependency direction with boundary",
+  "acceptance": "A wrong-way call between Domain/Application/Infrastructure fails compilation",
+  "blocked_by": [
+   "S-005"
+  ],
+  "wave": 4,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:4"
+  ]
+ },
+ {
+  "id": "S-021",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Run vp check and svelte-check --tsgo in CI",
+  "acceptance": "Format, lint and type errors in apps/web fail CI",
+  "blocked_by": [
+   "S-008"
+  ],
+  "wave": 5,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:5"
+  ]
+ },
+ {
+  "id": "S-022",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Add fallow and dependency-cruiser to the web app",
+  "acceptance": "Dead code and forbidden imports (domain, api, routes rules) fail CI",
+  "blocked_by": [
+   "S-007"
+  ],
+  "wave": 3,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:3"
+  ]
+ },
+ {
+  "id": "S-023",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Fail CI on contract drift",
+  "acceptance": "CI regenerates spec and clients and fails if git diff is not empty",
+  "blocked_by": [
+   "S-008",
+   "S-010"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-024",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Set up lefthook pre-commit and pre-push",
+  "acceptance": "pre-commit formats staged files; pre-push runs the full gate; CI calls the same commands",
+  "blocked_by": [
+   "S-018",
+   "S-021"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-025",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Wire property-based testing",
+  "acceptance": "StreamData and fast-check each run one sample property in CI",
+  "blocked_by": [
+   "S-008"
+  ],
+  "wave": 5,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:5"
+  ]
+ },
+ {
+  "id": "S-026",
+  "epic": "E0",
+  "epic_title": "Platform setup and quality gates",
+  "title": "Add a Playwright smoke test",
+  "acceptance": "Playwright loads the home page; runs on pre-push only when apps/web changed",
+  "blocked_by": [
+   "S-012"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E0",
+   "ctx:platform",
+   "type:infra",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-027",
+  "epic": "E2",
+  "epic_title": "Spikes",
+  "title": "Spike: system line when the bot makes someone follow a post",
+  "acceptance": "Written finding: is a visible line posted, and how to avoid it",
+  "blocked_by": [
+   "S-011"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E2",
+   "ctx:discord",
+   "type:spike",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-028",
+  "epic": "E2",
+  "epic_title": "Spikes",
+  "title": "Spike: Server Members permission review threshold",
+  "acceptance": "Written finding: server count that triggers Discord review",
+  "blocked_by": [
+   "S-011"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E2",
+   "ctx:discord",
+   "type:spike",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-029",
+  "epic": "E2",
+  "epic_title": "Spikes",
+  "title": "Spike: lock the forum to bot-created posts",
+  "acceptance": "Written finding: permissions that let only the bot post and tag while members reply",
+  "blocked_by": [
+   "S-011"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E2",
+   "ctx:discord",
+   "type:spike",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-030",
+  "epic": "E2",
+  "epic_title": "Spikes",
+  "title": "Spike: dropdowns and user pickers in pop-up forms",
+  "acceptance": "Written finding: can the expense form's 'shared by' be a user picker",
+  "blocked_by": [
+   "S-011"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E2",
+   "ctx:discord",
+   "type:spike",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-031",
+  "epic": "E2",
+  "epic_title": "Spikes",
+  "title": "Spike: rate limits on frequent status-card edits",
+  "acceptance": "Written finding: safe edit rate and batching window",
+  "blocked_by": [
+   "S-011"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E2",
+   "ctx:discord",
+   "type:spike",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-032",
+  "epic": "E3",
+  "epic_title": "Foundation: events pipe, identity, server setup",
+  "title": "Publish domain events through an outbox table",
+  "acceptance": "A domain event and its outbox row commit in one transaction",
+  "blocked_by": [
+   "S-005"
+  ],
+  "wave": 4,
+  "labels": [
+   "epic:E3",
+   "ctx:platform",
+   "type:feature",
+   "wave:4"
+  ]
+ },
+ {
+  "id": "S-033",
+  "epic": "E3",
+  "epic_title": "Foundation: events pipe, identity, server setup",
+  "title": "Define the event envelope in the OpenAPI spec",
+  "acceptance": "oneOf envelope keyed by type; both generators emit typed structs",
+  "blocked_by": [
+   "S-010"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E3",
+   "ctx:platform",
+   "type:contract",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-034",
+  "epic": "E3",
+  "epic_title": "Foundation: events pipe, identity, server setup",
+  "title": "Stream outbox events over SSE",
+  "acceptance": "SSE endpoint emits outbox rows with sequence numbers as event IDs",
+  "blocked_by": [
+   "S-032",
+   "S-033"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E3",
+   "ctx:platform",
+   "type:feature",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-035",
+  "epic": "E3",
+  "epic_title": "Foundation: events pipe, identity, server setup",
+  "title": "Consume the event stream in the bot",
+  "acceptance": "Bot reconnects with Last-Event-ID; a replayed event is handled once (idempotent)",
+  "blocked_by": [
+   "S-034",
+   "S-017"
+  ],
+  "wave": 8,
+  "labels": [
+   "epic:E3",
+   "ctx:discord",
+   "type:feature",
+   "wave:8"
+  ]
+ },
+ {
+  "id": "S-036",
+  "epic": "E3",
+  "epic_title": "Foundation: events pipe, identity, server setup",
+  "title": "Create a Person on first Discord interaction",
+  "acceptance": "First interaction creates a Person with a UUIDv7 PersonId and a linked Discord identity",
+  "blocked_by": [
+   "S-017"
+  ],
+  "wave": 8,
+  "labels": [
+   "epic:E3",
+   "ctx:identity",
+   "type:feature",
+   "wave:8"
+  ]
+ },
+ {
+  "id": "S-037",
+  "epic": "E3",
+  "epic_title": "Foundation: events pipe, identity, server setup",
+  "title": "Configure the server's forum channel",
+  "acceptance": "A server admin runs a setup command, picks the forum channel; settings saved per server",
+  "blocked_by": [
+   "S-036",
+   "S-029"
+  ],
+  "wave": 9,
+  "labels": [
+   "epic:E3",
+   "ctx:discord",
+   "type:feature",
+   "wave:9"
+  ]
+ },
+ {
+  "id": "S-038",
+  "epic": "E3",
+  "epic_title": "Foundation: events pipe, identity, server setup",
+  "title": "Post the pinned Start here post",
+  "acceptance": "After setup, the bot posts and pins Start here with New event and My to-do list buttons",
+  "blocked_by": [
+   "S-037"
+  ],
+  "wave": 10,
+  "labels": [
+   "epic:E3",
+   "ctx:discord",
+   "type:feature",
+   "wave:10"
+  ]
+ },
+ {
+  "id": "S-039",
+  "epic": "E3",
+  "epic_title": "Foundation: events pipe, identity, server setup",
+  "title": "Route buttons by action and event ID",
+  "acceptance": "Button IDs carry action and event ID; a click on an old message works after restart",
+  "blocked_by": [
+   "S-011"
+  ],
+  "wave": 7,
+  "labels": [
+   "epic:E3",
+   "ctx:discord",
+   "type:feature",
+   "wave:7"
+  ]
+ },
+ {
+  "id": "S-040",
+  "epic": "E3",
+  "epic_title": "Foundation: events pipe, identity, server setup",
+  "title": "Recognise server admins",
+  "acceptance": "A person with Discord admin rights is treated as server admin in role checks",
+  "blocked_by": [
+   "S-036"
+  ],
+  "wave": 9,
+  "labels": [
+   "epic:E3",
+   "ctx:identity",
+   "type:feature",
+   "wave:9"
+  ]
+ },
+ {
+  "id": "S-041",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Define event creation and publish endpoints",
+  "acceptance": "Spec has draft, publish and get-event endpoints; clients regenerated",
+  "blocked_by": [
+   "S-010"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:contract",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-042",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Draft an event from the New event button",
+  "acceptance": "Button opens a form (title, description, fixed date); EventDrafted; private setup card shown",
+  "blocked_by": [
+   "S-038",
+   "S-039",
+   "S-041"
+  ],
+  "wave": 11,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:feature",
+   "wave:11"
+  ]
+ },
+ {
+  "id": "S-043",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Publish an event as a forum post",
+  "acceptance": "Publish creates the post with a status card and the Scheduled tag",
+  "blocked_by": [
+   "S-042",
+   "S-035"
+  ],
+  "wave": 12,
+  "labels": [
+   "epic:E4",
+   "ctx:discord",
+   "type:feature",
+   "wave:12"
+  ]
+ },
+ {
+  "id": "S-044",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Open the creation form with /event new",
+  "acceptance": "/event new opens the same form as the button",
+  "blocked_by": [
+   "S-042"
+  ],
+  "wave": 12,
+  "labels": [
+   "epic:E4",
+   "ctx:discord",
+   "type:feature",
+   "wave:12"
+  ]
+ },
+ {
+  "id": "S-045",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Declare interest with the Interested button",
+  "acceptance": "Click adds me to the roster; status card count updates",
+  "blocked_by": [
+   "S-043"
+  ],
+  "wave": 13,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:feature",
+   "wave:13"
+  ]
+ },
+ {
+  "id": "S-046",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Follow the post when interested",
+  "acceptance": "Interested makes the person follow the post",
+  "blocked_by": [
+   "S-045",
+   "S-027"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E4",
+   "ctx:discord",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-047",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Confirm attendance with Going",
+  "acceptance": "Going is offered only when scheduled; headcount updates",
+  "blocked_by": [
+   "S-045"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-048",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Decline with Can't make it",
+  "acceptance": "Can't make it sets Declined; I can re-enter later",
+  "blocked_by": [
+   "S-045"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-049",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Batch status-card edits",
+  "acceptance": "Edits within a few seconds collapse into one Discord edit",
+  "blocked_by": [
+   "S-043",
+   "S-031"
+  ],
+  "wave": 13,
+  "labels": [
+   "epic:E4",
+   "ctx:discord",
+   "type:feature",
+   "wave:13"
+  ]
+ },
+ {
+  "id": "S-050",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Open my private event view with Details",
+  "acceptance": "Details shows the Overview tab: date, place, who is going, my status",
+  "blocked_by": [
+   "S-043"
+  ],
+  "wave": 13,
+  "labels": [
+   "epic:E4",
+   "ctx:discord",
+   "type:feature",
+   "wave:13"
+  ]
+ },
+ {
+  "id": "S-051",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Refresh private cards and validate clicks",
+  "acceptance": "Refresh redraws the card; a stale click is checked against current state",
+  "blocked_by": [
+   "S-050"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E4",
+   "ctx:discord",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-052",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Withdraw from an event",
+  "acceptance": "Withdraw from the Overview tab sets Withdrawn and notifies the organizer",
+  "blocked_by": [
+   "S-050"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-053",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Open an event with /event view",
+  "acceptance": "/event view autocompletes the name and opens my private view",
+  "blocked_by": [
+   "S-050"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E4",
+   "ctx:discord",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-054",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "List events with /events",
+  "acceptance": "/events lists server events with my status and a dropdown to open one",
+  "blocked_by": [
+   "S-050"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E4",
+   "ctx:discord",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-055",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Start an event as a call for interest",
+  "acceptance": "Mode 'call for interest' publishes without a date under Gauging interest",
+  "blocked_by": [
+   "S-043"
+  ],
+  "wave": 13,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:feature",
+   "wave:13"
+  ]
+ },
+ {
+  "id": "S-056",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Set a date on a call-for-interest event",
+  "acceptance": "Organizer sets a date; EventScheduled; interested people asked to confirm",
+  "blocked_by": [
+   "S-055",
+   "S-047"
+  ],
+  "wave": 15,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:feature",
+   "wave:15"
+  ]
+ },
+ {
+  "id": "S-057",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Reschedule an event",
+  "acceptance": "New date; confirmations requested again",
+  "blocked_by": [
+   "S-056"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-058",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Cancel an event",
+  "acceptance": "Cancelled tag; post closed and locked",
+  "blocked_by": [
+   "S-043"
+  ],
+  "wave": 13,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:feature",
+   "wave:13"
+  ]
+ },
+ {
+  "id": "S-059",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Mark events as taken place after their date",
+  "acceptance": "Scheduler emits EventTookPlace when the date passes",
+  "blocked_by": [
+   "S-043"
+  ],
+  "wave": 13,
+  "labels": [
+   "epic:E4",
+   "ctx:planning",
+   "type:feature",
+   "wave:13"
+  ]
+ },
+ {
+  "id": "S-060",
+  "epic": "E4",
+  "epic_title": "Events and attendance",
+  "title": "Archive events with no money",
+  "acceptance": "After it took place with no expenses: Done tag, post closed and locked",
+  "blocked_by": [
+   "S-059"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E4",
+   "ctx:discord",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-061",
+  "epic": "E5",
+  "epic_title": "Date poll",
+  "title": "Define date poll endpoints",
+  "acceptance": "Spec has open poll, vote, close and pick endpoints",
+  "blocked_by": [
+   "S-010"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E5",
+   "ctx:planning",
+   "type:contract",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-062",
+  "epic": "E5",
+  "epic_title": "Date poll",
+  "title": "Open a date poll",
+  "acceptance": "Organizer adds options and a deadline; Picking a date tag",
+  "blocked_by": [
+   "S-061",
+   "S-055"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E5",
+   "ctx:planning",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-063",
+  "epic": "E5",
+  "epic_title": "Date poll",
+  "title": "Vote on dates with a dropdown",
+  "acceptance": "Multi-select yes/no; tally shows on the status card",
+  "blocked_by": [
+   "S-062"
+  ],
+  "wave": 15,
+  "labels": [
+   "epic:E5",
+   "ctx:planning",
+   "type:feature",
+   "wave:15"
+  ]
+ },
+ {
+  "id": "S-064",
+  "epic": "E5",
+  "epic_title": "Date poll",
+  "title": "Change my vote",
+  "acceptance": "Re-selecting updates my ballot and the tally",
+  "blocked_by": [
+   "S-063"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E5",
+   "ctx:planning",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-065",
+  "epic": "E5",
+  "epic_title": "Date poll",
+  "title": "Pick the date as organizer",
+  "acceptance": "DatePollClosed, DateChosen, EventScheduled; confirmations requested",
+  "blocked_by": [
+   "S-063"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E5",
+   "ctx:planning",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-066",
+  "epic": "E5",
+  "epic_title": "Date poll",
+  "title": "Close the poll at its deadline",
+  "acceptance": "Scheduler closes the poll; no votes accepted after",
+  "blocked_by": [
+   "S-062"
+  ],
+  "wave": 15,
+  "labels": [
+   "epic:E5",
+   "ctx:planning",
+   "type:feature",
+   "wave:15"
+  ]
+ },
+ {
+  "id": "S-067",
+  "epic": "E5",
+  "epic_title": "Date poll",
+  "title": "Auto-accept a clear leader",
+  "acceptance": "With auto-accept on, a clear leader is chosen; a tie goes to the organizer",
+  "blocked_by": [
+   "S-066",
+   "S-065"
+  ],
+  "wave": 17,
+  "labels": [
+   "epic:E5",
+   "ctx:planning",
+   "type:feature",
+   "wave:17"
+  ]
+ },
+ {
+  "id": "S-068",
+  "epic": "E5",
+  "epic_title": "Date poll",
+  "title": "Bump a poll about to close",
+  "acceptance": "One reminder per event in the post before the deadline",
+  "blocked_by": [
+   "S-066"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E5",
+   "ctx:inbox",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-069",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "Build the action list read model",
+  "acceptance": "Domain events add and clear per-person pending actions",
+  "blocked_by": [
+   "S-035"
+  ],
+  "wave": 9,
+  "labels": [
+   "epic:E6",
+   "ctx:inbox",
+   "type:feature",
+   "wave:9"
+  ]
+ },
+ {
+  "id": "S-070",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "Show my actions with /me",
+  "acceptance": "/me lists pending actions across events, each with its button",
+  "blocked_by": [
+   "S-069"
+  ],
+  "wave": 10,
+  "labels": [
+   "epic:E6",
+   "ctx:inbox",
+   "type:feature",
+   "wave:10"
+  ]
+ },
+ {
+  "id": "S-071",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "Open my actions from the pinned post",
+  "acceptance": "My to-do list button shows the same list as /me",
+  "blocked_by": [
+   "S-070",
+   "S-038"
+  ],
+  "wave": 11,
+  "labels": [
+   "epic:E6",
+   "ctx:discord",
+   "type:feature",
+   "wave:11"
+  ]
+ },
+ {
+  "id": "S-072",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "List pending votes as actions",
+  "acceptance": "Open polls I have not voted on appear in /me",
+  "blocked_by": [
+   "S-069",
+   "S-063"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E6",
+   "ctx:inbox",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-073",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "Mention people with pending actions",
+  "acceptance": "Post mention names people, not the action, with a button to their list",
+  "blocked_by": [
+   "S-069"
+  ],
+  "wave": 10,
+  "labels": [
+   "epic:E6",
+   "ctx:inbox",
+   "type:feature",
+   "wave:10"
+  ]
+ },
+ {
+  "id": "S-074",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "Set a commitment deadline",
+  "acceptance": "Organizer sets a deadline after the date is fixed",
+  "blocked_by": [
+   "S-047"
+  ],
+  "wave": 15,
+  "labels": [
+   "epic:E6",
+   "ctx:planning",
+   "type:feature",
+   "wave:15"
+  ]
+ },
+ {
+  "id": "S-075",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "Remind interested-only people before the deadline",
+  "acceptance": "Interested-only people are mentioned before it passes",
+  "blocked_by": [
+   "S-074",
+   "S-073"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E6",
+   "ctx:inbox",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-076",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "Apply the commitment deadline",
+  "acceptance": "Interested-only people stay listed but leave headcount and splits; organizer flagged",
+  "blocked_by": [
+   "S-074"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E6",
+   "ctx:planning",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-077",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "Post a daily digest",
+  "acceptance": "At most one per day per event, only when something changed or a deadline is near",
+  "blocked_by": [
+   "S-073"
+  ],
+  "wave": 11,
+  "labels": [
+   "epic:E6",
+   "ctx:inbox",
+   "type:feature",
+   "wave:11"
+  ]
+ },
+ {
+  "id": "S-078",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "Opt in to direct messages",
+  "acceptance": "Preference toggle; money hand-offs also DM opted-in people",
+  "blocked_by": [
+   "S-073"
+  ],
+  "wave": 11,
+  "labels": [
+   "epic:E6",
+   "ctx:inbox",
+   "type:feature",
+   "wave:11"
+  ]
+ },
+ {
+  "id": "S-079",
+  "epic": "E6",
+  "epic_title": "Action list and notifications",
+  "title": "Show the Organizer tab",
+  "acceptance": "Organizers see interested-not-confirmed people and pending items",
+  "blocked_by": [
+   "S-050",
+   "S-076"
+  ],
+  "wave": 17,
+  "labels": [
+   "epic:E6",
+   "ctx:discord",
+   "type:feature",
+   "wave:17"
+  ]
+ },
+ {
+  "id": "S-080",
+  "epic": "E7",
+  "epic_title": "Preparation",
+  "title": "Define task and info-request endpoints",
+  "acceptance": "Spec has task add/claim/assign/done and question/answer endpoints",
+  "blocked_by": [
+   "S-010"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E7",
+   "ctx:prep",
+   "type:contract",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-081",
+  "epic": "E7",
+  "epic_title": "Preparation",
+  "title": "Add a task",
+  "acceptance": "Add task form (item, booking, chore); shown in Tasks tab and on the status card",
+  "blocked_by": [
+   "S-080",
+   "S-050"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E7",
+   "ctx:prep",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-082",
+  "epic": "E7",
+  "epic_title": "Preparation",
+  "title": "Claim a task",
+  "acceptance": "Claim dropdown assigns me; task appears in my actions",
+  "blocked_by": [
+   "S-081",
+   "S-069"
+  ],
+  "wave": 15,
+  "labels": [
+   "epic:E7",
+   "ctx:prep",
+   "type:feature",
+   "wave:15"
+  ]
+ },
+ {
+  "id": "S-083",
+  "epic": "E7",
+  "epic_title": "Preparation",
+  "title": "Assign a task as organizer",
+  "acceptance": "Assignee is notified",
+  "blocked_by": [
+   "S-081",
+   "S-073"
+  ],
+  "wave": 15,
+  "labels": [
+   "epic:E7",
+   "ctx:prep",
+   "type:feature",
+   "wave:15"
+  ]
+ },
+ {
+  "id": "S-084",
+  "epic": "E7",
+  "epic_title": "Preparation",
+  "title": "Mark a task done",
+  "acceptance": "Done form with optional cost; task closes",
+  "blocked_by": [
+   "S-082"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E7",
+   "ctx:prep",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-085",
+  "epic": "E7",
+  "epic_title": "Preparation",
+  "title": "Release tasks on withdrawal",
+  "acceptance": "Withdrawing or declining reopens my claimed tasks",
+  "blocked_by": [
+   "S-082",
+   "S-052"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E7",
+   "ctx:prep",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-086",
+  "epic": "E7",
+  "epic_title": "Preparation",
+  "title": "Ask participants a question",
+  "acceptance": "Organizer question lands in every participant's actions",
+  "blocked_by": [
+   "S-080",
+   "S-069"
+  ],
+  "wave": 10,
+  "labels": [
+   "epic:E7",
+   "ctx:prep",
+   "type:feature",
+   "wave:10"
+  ]
+ },
+ {
+  "id": "S-087",
+  "epic": "E7",
+  "epic_title": "Preparation",
+  "title": "Answer a question",
+  "acceptance": "Answer clears the action; editable until the event took place",
+  "blocked_by": [
+   "S-086",
+   "S-059"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E7",
+   "ctx:prep",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-088",
+  "epic": "E7",
+  "epic_title": "Preparation",
+  "title": "Flag unclaimed tasks near their due date",
+  "acceptance": "Included in the digest and the Organizer tab",
+  "blocked_by": [
+   "S-081",
+   "S-077"
+  ],
+  "wave": 15,
+  "labels": [
+   "epic:E7",
+   "ctx:prep",
+   "type:feature",
+   "wave:15"
+  ]
+ },
+ {
+  "id": "S-089",
+  "epic": "E7",
+  "epic_title": "Preparation",
+  "title": "Page long dropdowns",
+  "acceptance": "Over 25 options are paged and link to the web view",
+  "blocked_by": [
+   "S-082"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E7",
+   "ctx:discord",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-090",
+  "epic": "E8",
+  "epic_title": "Expenses",
+  "title": "Define ledger endpoints",
+  "acceptance": "Spec has expense add/amend/void and balance endpoints",
+  "blocked_by": [
+   "S-010"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E8",
+   "ctx:ledger",
+   "type:contract",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-091",
+  "epic": "E8",
+  "epic_title": "Expenses",
+  "title": "Model money and the ledger",
+  "acceptance": "Money value type; property test: balances always sum to zero",
+  "blocked_by": [
+   "S-025"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E8",
+   "ctx:ledger",
+   "type:feature",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-092",
+  "epic": "E8",
+  "epic_title": "Expenses",
+  "title": "Add an expense split equally",
+  "acceptance": "Add expense form; split equally among Going; one currency per event",
+  "blocked_by": [
+   "S-090",
+   "S-091",
+   "S-047",
+   "S-030"
+  ],
+  "wave": 15,
+  "labels": [
+   "epic:E8",
+   "ctx:ledger",
+   "type:feature",
+   "wave:15"
+  ]
+ },
+ {
+  "id": "S-093",
+  "epic": "E8",
+  "epic_title": "Expenses",
+  "title": "See my balance privately",
+  "acceptance": "Money tab shows my balance, who I owe and who owes me; nothing in the post",
+  "blocked_by": [
+   "S-092"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E8",
+   "ctx:ledger",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-094",
+  "epic": "E8",
+  "epic_title": "Expenses",
+  "title": "Edit my expense as an amendment",
+  "acceptance": "Edit records who, when, before and after; balances recomputed",
+  "blocked_by": [
+   "S-092"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E8",
+   "ctx:ledger",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-095",
+  "epic": "E8",
+  "epic_title": "Expenses",
+  "title": "Void an expense",
+  "acceptance": "Void is audited; balances recomputed",
+  "blocked_by": [
+   "S-094"
+  ],
+  "wave": 17,
+  "labels": [
+   "epic:E8",
+   "ctx:ledger",
+   "type:feature",
+   "wave:17"
+  ]
+ },
+ {
+  "id": "S-096",
+  "epic": "E8",
+  "epic_title": "Expenses",
+  "title": "Edit any expense as organizer",
+  "acceptance": "Organizer and admins can amend or void any expense, audited",
+  "blocked_by": [
+   "S-094",
+   "S-040"
+  ],
+  "wave": 17,
+  "labels": [
+   "epic:E8",
+   "ctx:ledger",
+   "type:feature",
+   "wave:17"
+  ]
+ },
+ {
+  "id": "S-097",
+  "epic": "E8",
+  "epic_title": "Expenses",
+  "title": "Record an expense from a done task",
+  "acceptance": "Done with a cost prompts a prefilled expense",
+  "blocked_by": [
+   "S-084",
+   "S-092"
+  ],
+  "wave": 17,
+  "labels": [
+   "epic:E8",
+   "ctx:ledger",
+   "type:feature",
+   "wave:17"
+  ]
+ },
+ {
+  "id": "S-098",
+  "epic": "E8",
+  "epic_title": "Expenses",
+  "title": "Keep shares of people who withdraw",
+  "acceptance": "Withdrawn people keep owing their shares",
+  "blocked_by": [
+   "S-092",
+   "S-052"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E8",
+   "ctx:ledger",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-099",
+  "epic": "E8",
+  "epic_title": "Expenses",
+  "title": "Prompt for remaining expenses after the event",
+  "acceptance": "EventTookPlace prompts expense entry and suggests settling",
+  "blocked_by": [
+   "S-059",
+   "S-092"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E8",
+   "ctx:ledger",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-100",
+  "epic": "E9",
+  "epic_title": "Settlement",
+  "title": "Define settlement endpoints",
+  "acceptance": "Spec has settle-up, mark-sent, confirm, dispute, resolve",
+  "blocked_by": [
+   "S-010"
+  ],
+  "wave": 6,
+  "labels": [
+   "epic:E9",
+   "ctx:ledger",
+   "type:contract",
+   "wave:6"
+  ]
+ },
+ {
+  "id": "S-101",
+  "epic": "E9",
+  "epic_title": "Settlement",
+  "title": "Settle up",
+  "acceptance": "Organizer proposes transfers; each debtor told privately what and to whom; Settling up tag",
+  "blocked_by": [
+   "S-100",
+   "S-093"
+  ],
+  "wave": 17,
+  "labels": [
+   "epic:E9",
+   "ctx:ledger",
+   "type:feature",
+   "wave:17"
+  ]
+ },
+ {
+  "id": "S-102",
+  "epic": "E9",
+  "epic_title": "Settlement",
+  "title": "Mark a transfer as paid",
+  "acceptance": "I've paid sets Sent and mentions the creditor",
+  "blocked_by": [
+   "S-101",
+   "S-073"
+  ],
+  "wave": 18,
+  "labels": [
+   "epic:E9",
+   "ctx:ledger",
+   "type:feature",
+   "wave:18"
+  ]
+ },
+ {
+  "id": "S-103",
+  "epic": "E9",
+  "epic_title": "Settlement",
+  "title": "Close the event when settled",
+  "acceptance": "All transfers closed: EventSettled, then archived Done",
+  "blocked_by": [
+   "S-102",
+   "S-060"
+  ],
+  "wave": 19,
+  "labels": [
+   "epic:E9",
+   "ctx:ledger",
+   "type:feature",
+   "wave:19"
+  ]
+ },
+ {
+  "id": "S-104",
+  "epic": "E9",
+  "epic_title": "Settlement",
+  "title": "Require payment confirmation",
+  "acceptance": "Event setting makes Sent wait for the creditor",
+  "blocked_by": [
+   "S-102"
+  ],
+  "wave": 19,
+  "labels": [
+   "epic:E9",
+   "ctx:ledger",
+   "type:feature",
+   "wave:19"
+  ]
+ },
+ {
+  "id": "S-105",
+  "epic": "E9",
+  "epic_title": "Settlement",
+  "title": "Confirm or dispute a transfer",
+  "acceptance": "Only the creditor confirms or disputes",
+  "blocked_by": [
+   "S-104"
+  ],
+  "wave": 20,
+  "labels": [
+   "epic:E9",
+   "ctx:ledger",
+   "type:feature",
+   "wave:20"
+  ]
+ },
+ {
+  "id": "S-106",
+  "epic": "E9",
+  "epic_title": "Settlement",
+  "title": "Resolve a dispute as organizer",
+  "acceptance": "Organizer decides; decision audited",
+  "blocked_by": [
+   "S-105"
+  ],
+  "wave": 21,
+  "labels": [
+   "epic:E9",
+   "ctx:ledger",
+   "type:feature",
+   "wave:21"
+  ]
+ },
+ {
+  "id": "S-107",
+  "epic": "E9",
+  "epic_title": "Settlement",
+  "title": "Keep the ledger open on cancel",
+  "acceptance": "Cancelling an event with expenses keeps settlement available",
+  "blocked_by": [
+   "S-058",
+   "S-092"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E9",
+   "ctx:ledger",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-108",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "Sign in to the web app with Discord",
+  "acceptance": "Discord OAuth maps to the same Person as the bot",
+  "blocked_by": [
+   "S-036",
+   "S-015"
+  ],
+  "wave": 9,
+  "labels": [
+   "epic:E10",
+   "ctx:identity",
+   "type:feature",
+   "wave:9"
+  ]
+ },
+ {
+  "id": "S-109",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "View an event on the web",
+  "acceptance": "Event page shows date, roster and my status",
+  "blocked_by": [
+   "S-108",
+   "S-043"
+  ],
+  "wave": 13,
+  "labels": [
+   "epic:E10",
+   "ctx:web",
+   "type:feature",
+   "wave:13"
+  ]
+ },
+ {
+  "id": "S-110",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "Fill the availability grid",
+  "acceptance": "Yes / if needed / no per option; tally matches Discord",
+  "blocked_by": [
+   "S-109",
+   "S-063"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E10",
+   "ctx:web",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-111",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "Create an invite link",
+  "acceptance": "Organizer creates a revocable link expiring at the event date",
+  "blocked_by": [
+   "S-043"
+  ],
+  "wave": 13,
+  "labels": [
+   "epic:E10",
+   "ctx:identity",
+   "type:feature",
+   "wave:13"
+  ]
+ },
+ {
+  "id": "S-112",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "Send transactional email",
+  "acceptance": "Mail provider wired; key in Coolify env",
+  "blocked_by": [
+   "S-013"
+  ],
+  "wave": 5,
+  "labels": [
+   "epic:E10",
+   "ctx:platform",
+   "type:infra",
+   "wave:5"
+  ]
+ },
+ {
+  "id": "S-113",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "Join as a guest by email link",
+  "acceptance": "Invite link + emailed sign-in link creates a web-only Person, Interested",
+  "blocked_by": [
+   "S-111",
+   "S-112",
+   "S-109"
+  ],
+  "wave": 14,
+  "labels": [
+   "epic:E10",
+   "ctx:identity",
+   "type:feature",
+   "wave:14"
+  ]
+ },
+ {
+  "id": "S-114",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "Register a passkey",
+  "acceptance": "Signed-in user can add a passkey and sign in with it",
+  "blocked_by": [
+   "S-113"
+  ],
+  "wave": 15,
+  "labels": [
+   "epic:E10",
+   "ctx:identity",
+   "type:feature",
+   "wave:15"
+  ]
+ },
+ {
+  "id": "S-115",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "Email web-only participants",
+  "acceptance": "Same notifications as Discord by email, event time zone stated",
+  "blocked_by": [
+   "S-112",
+   "S-069"
+  ],
+  "wave": 10,
+  "labels": [
+   "epic:E10",
+   "ctx:inbox",
+   "type:feature",
+   "wave:10"
+  ]
+ },
+ {
+  "id": "S-116",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "Link Discord to a web-only account",
+  "acceptance": "Persons merge: Discord RSVP and votes kept, shares summed, merge audited",
+  "blocked_by": [
+   "S-113",
+   "S-108"
+  ],
+  "wave": 15,
+  "labels": [
+   "epic:E10",
+   "ctx:identity",
+   "type:feature",
+   "wave:15"
+  ]
+ },
+ {
+  "id": "S-117",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "Split expenses unevenly on the web",
+  "acceptance": "By shares or exact amounts; shares sum to the amount",
+  "blocked_by": [
+   "S-109",
+   "S-092"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E10",
+   "ctx:web",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-118",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "View the audit log on the web",
+  "acceptance": "Ordered expense and roster changes, visible to participants",
+  "blocked_by": [
+   "S-109",
+   "S-094"
+  ],
+  "wave": 17,
+  "labels": [
+   "epic:E10",
+   "ctx:web",
+   "type:feature",
+   "wave:17"
+  ]
+ },
+ {
+  "id": "S-119",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "View the settlement overview on the web",
+  "acceptance": "Transfers and their status for the event",
+  "blocked_by": [
+   "S-109",
+   "S-101"
+  ],
+  "wave": 18,
+  "labels": [
+   "epic:E10",
+   "ctx:web",
+   "type:feature",
+   "wave:18"
+  ]
+ },
+ {
+  "id": "S-120",
+  "epic": "E10",
+  "epic_title": "Web app and web-only guests",
+  "title": "Use the task board on the web",
+  "acceptance": "Full task list with claim and done",
+  "blocked_by": [
+   "S-109",
+   "S-082"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E10",
+   "ctx:web",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-121",
+  "epic": "E11",
+  "epic_title": "Refinements",
+  "title": "Add plus-ones",
+  "acceptance": "Headcount includes plus-ones; shares split by head fall on the host",
+  "blocked_by": [
+   "S-047",
+   "S-092"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E11",
+   "ctx:planning",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-122",
+  "epic": "E11",
+  "epic_title": "Refinements",
+  "title": "Name co-organizers",
+  "acceptance": "Co-organizers get organizer rights",
+  "blocked_by": [
+   "S-043",
+   "S-040"
+  ],
+  "wave": 13,
+  "labels": [
+   "epic:E11",
+   "ctx:planning",
+   "type:feature",
+   "wave:13"
+  ]
+ },
+ {
+  "id": "S-123",
+  "epic": "E11",
+  "epic_title": "Refinements",
+  "title": "Remove participants",
+  "acceptance": "Organizer removes one person or everyone not going",
+  "blocked_by": [
+   "S-079"
+  ],
+  "wave": 18,
+  "labels": [
+   "epic:E11",
+   "ctx:planning",
+   "type:feature",
+   "wave:18"
+  ]
+ },
+ {
+  "id": "S-124",
+  "epic": "E11",
+  "epic_title": "Refinements",
+  "title": "Reassign a removed person's shares",
+  "acceptance": "Spread evenly over that expense's remaining beneficiaries; audited",
+  "blocked_by": [
+   "S-123",
+   "S-092"
+  ],
+  "wave": 19,
+  "labels": [
+   "epic:E11",
+   "ctx:ledger",
+   "type:feature",
+   "wave:19"
+  ]
+ },
+ {
+  "id": "S-125",
+  "epic": "E11",
+  "epic_title": "Refinements",
+  "title": "Detect people leaving the post",
+  "acceptance": "PostLeft DMs withdraw-or-stay; blocked DMs flagged on /me and to the organizer",
+  "blocked_by": [
+   "S-035",
+   "S-028",
+   "S-070"
+  ],
+  "wave": 11,
+  "labels": [
+   "epic:E11",
+   "ctx:discord",
+   "type:feature",
+   "wave:11"
+  ]
+ },
+ {
+  "id": "S-126",
+  "epic": "E11",
+  "epic_title": "Refinements",
+  "title": "Switch off member tracking per server",
+  "acceptance": "Server setting disables the Server Members feature",
+  "blocked_by": [
+   "S-125"
+  ],
+  "wave": 12,
+  "labels": [
+   "epic:E11",
+   "ctx:discord",
+   "type:feature",
+   "wave:12"
+  ]
+ },
+ {
+  "id": "S-127",
+  "epic": "E11",
+  "epic_title": "Refinements",
+  "title": "Post a chat-channel notice on publish",
+  "acceptance": "Optional one-line notice with link in the admin's chosen channel",
+  "blocked_by": [
+   "S-043",
+   "S-037"
+  ],
+  "wave": 13,
+  "labels": [
+   "epic:E11",
+   "ctx:discord",
+   "type:feature",
+   "wave:13"
+  ]
+ },
+ {
+  "id": "S-128",
+  "epic": "E11",
+  "epic_title": "Refinements",
+  "title": "Let the bot admin moderate",
+  "acceptance": "Bot admin can act on any event; every action audited",
+  "blocked_by": [
+   "S-040"
+  ],
+  "wave": 10,
+  "labels": [
+   "epic:E11",
+   "ctx:identity",
+   "type:feature",
+   "wave:10"
+  ]
+ },
+ {
+  "id": "S-129",
+  "epic": "E12",
+  "epic_title": "Ops and launch readiness",
+  "title": "Back up the database to Google Drive",
+  "acceptance": "Scheduled Coolify dumps synced by rclone to a Drive folder",
+  "blocked_by": [
+   "S-003"
+  ],
+  "wave": 3,
+  "labels": [
+   "epic:E12",
+   "ctx:platform",
+   "type:infra",
+   "wave:3"
+  ]
+ },
+ {
+  "id": "S-130",
+  "epic": "E12",
+  "epic_title": "Ops and launch readiness",
+  "title": "Test restores weekly",
+  "acceptance": "Agent restores the newest dump into postgres:19, runs migrations and smoke queries; alerts on failure or dump older than 26 h",
+  "blocked_by": [
+   "S-129"
+  ],
+  "wave": 4,
+  "labels": [
+   "epic:E12",
+   "ctx:platform",
+   "type:infra",
+   "wave:4"
+  ]
+ },
+ {
+  "id": "S-131",
+  "epic": "E12",
+  "epic_title": "Ops and launch readiness",
+  "title": "Deploy previews for labelled PRs",
+  "acceptance": "preview label triggers Coolify PR deploy; removed on merge or close",
+  "blocked_by": [
+   "S-016"
+  ],
+  "wave": 9,
+  "labels": [
+   "epic:E12",
+   "ctx:platform",
+   "type:infra",
+   "wave:9"
+  ]
+ },
+ {
+  "id": "S-132",
+  "epic": "E12",
+  "epic_title": "Ops and launch readiness",
+  "title": "Decide the personal-data policy",
+  "acceptance": "Written policy: stored emails, retention after an event, account deletion",
+  "blocked_by": [],
+  "wave": 1,
+  "labels": [
+   "epic:E12",
+   "ctx:identity",
+   "type:decision",
+   "wave:1"
+  ]
+ },
+ {
+  "id": "S-133",
+  "epic": "E12",
+  "epic_title": "Ops and launch readiness",
+  "title": "Delete my account",
+  "acceptance": "Deletion and retention follow the policy",
+  "blocked_by": [
+   "S-132",
+   "S-116"
+  ],
+  "wave": 16,
+  "labels": [
+   "epic:E12",
+   "ctx:identity",
+   "type:feature",
+   "wave:16"
+  ]
+ },
+ {
+  "id": "S-134",
+  "epic": "E12",
+  "epic_title": "Ops and launch readiness",
+  "title": "Launch to the first server",
+  "acceptance": "Prod Discord app configured, bot invited, forum set up, smoke run done",
+  "blocked_by": [
+   "S-016",
+   "S-103",
+   "S-113",
+   "S-133"
+  ],
+  "wave": 20,
+  "labels": [
+   "epic:E12",
+   "ctx:platform",
+   "type:chore",
+   "wave:20"
+  ]
+ }
+]
