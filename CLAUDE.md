@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+Before working on an issue, read `docs/design.md`, starting with the section its "Design ref" names; `docs/slicing.md` explains how the issues were cut.
+
 ## Working together
 
 - Don't flatter me. Be nice, but very honest. Tell me something I need to know even if I don't want to hear it.
