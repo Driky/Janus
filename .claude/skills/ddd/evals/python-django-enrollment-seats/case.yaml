@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: python-django-enrollment-seats
+expected_outcome: |
+  A Django 5.2, Python 3.11 compatible change where enrollment invariants (seat limit, no duplicate enrollment) live on the model or domain layer rather than in views or serializers, the course row is locked with select_for_update, side effects (welcome email, analytics) are dispatched via transaction.on_commit from recorded domain events with logged failures, and tests include a Hypothesis property test.

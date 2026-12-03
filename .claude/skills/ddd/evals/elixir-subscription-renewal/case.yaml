@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: elixir-subscription-renewal
+expected_outcome: |
+  An Elixir functional-core domain for subscriptions with Plan and Money value objects, a Subscription aggregate with renew and cancel returning ok/error tuples, a renewal application service returning a Stream of kind-tagged progress events that dispatches a SubscriptionRenewed domain event only after the transaction commits, and StreamData property tests.

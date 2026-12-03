@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: go-warehouse-bin-capacity
+expected_outcome: |
+  A Go domain model where a warehouse Bin aggregate owns its stock lines and enforces a maximum capacity, with errors returned (no panics), unexported state, a repository only for the aggregate root, and a pgregory.net/rapid property test of the capacity invariant over random command sequences.
