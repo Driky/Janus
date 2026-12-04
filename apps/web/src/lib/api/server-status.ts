@@ -14,9 +14,17 @@ export async function getServerStatus(
     const { data, response } = await client.GET("/api/ping", {
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (data === undefined) {
+    if (!response.ok) {
       console.warn(
         "The server answered /api/ping with an error status; showing it as down.",
+        response.status,
+      );
+      return { state: "down" };
+    }
+    // openapi-fetch gives no data for a 204 or a success with an empty body.
+    if (data === undefined) {
+      console.warn(
+        "The server answered /api/ping with a success status but without a PingResponse body; showing it as down.",
         response.status,
       );
       return { state: "down" };
