@@ -1,0 +1,62 @@
+defmodule Mix.Tasks.Api.DriftTest do
+  use ExUnit.Case, async: false
+
+  alias Mix.Tasks.Api.Drift
+
+  @spec_path "api/openapi.json"
+  @client_path "packages/client_ts/src/openapi.ts"
+  @server_path "apps/server"
+
+  setup do
+    Mix.shell(Mix.Shell.Process)
+    on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+  end
+
+  @tag :tmp_dir
+  test "passes when the spec and the generated clients match the last commit", %{
+    tmp_dir: tmp_dir
+  } do
+    expected_message = "The spec and the generated clients match the last commit."
+    server_directory = commit_repository(tmp_dir)
+
+    Drift.run([server_directory])
+
+    assert_received {:mix_shell, :info, [^expected_message]}
+  end
+
+  # A repository shaped like this one: the spec, a generated client and the
+  # server app, all committed. Returns the server app's folder, where the task
+  # runs.
+  defp commit_repository(root) do
+    write_file(root, @spec_path, ~s({"openapi": "3.0.0"}\n))
+    write_file(root, @client_path, "export interface paths {}\n")
+    write_file(root, Path.join(@server_path, "mix.exs"), "")
+
+    git!(root, ["init", "--quiet"])
+    git!(root, ["add", "--all"])
+    git!(root, ["commit", "--quiet", "--message", "Initial commit"])
+
+    Path.join(root, @server_path)
+  end
+
+  defp write_file(root, relative_path, content) do
+    path = Path.join(root, relative_path)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, content)
+  end
+
+  # Runs git with a fixed identity and no signing, so commits work the same on
+  # a CI runner with no git identity and on a machine that signs its commits.
+  defp git!(root, args) do
+    config = [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false"
+    ]
+
+    {_output, 0} = System.cmd("git", config ++ args, cd: root, stderr_to_stdout: true)
+  end
+end
