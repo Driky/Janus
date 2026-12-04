@@ -22,8 +22,12 @@ defmodule Bot.Discord.Consumer do
 
   def handle_event({event_name, %Guild{} = guild, _ws_state})
       when event_name in [:GUILD_AVAILABLE, :GUILD_CREATE] do
-    Logger.info("Connected to test guild #{guild.name} (#{guild.id}).")
+    guild_kind = guild_kind(guild.id, Application.get_env(:bot, :test_guild_id))
+    Logger.info("Connected to #{guild_kind} #{guild.name} (#{guild.id}).")
   end
+
+  defp guild_kind(test_guild_id, test_guild_id), do: "test guild"
+  defp guild_kind(_guild_id, _test_guild_id), do: "guild"
 
   defp guild_list([]), do: "none"
   defp guild_list(guild_ids), do: Enum.join(guild_ids, ", ")
