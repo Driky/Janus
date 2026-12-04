@@ -16,4 +16,11 @@ defmodule Mix.Tasks.Api.SpecTest do
 
     assert File.read!(output_path) == expected_json
   end
+
+  test "defaults to api/openapi.json at the repository root" do
+    # Tests run from apps/server, two levels below the repository root.
+    expected_path = Path.expand("../../api/openapi.json")
+
+    assert Spec.default_path() == expected_path
+  end
 end
