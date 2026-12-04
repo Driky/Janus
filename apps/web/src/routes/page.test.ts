@@ -26,4 +26,12 @@ describe("home page", () => {
 
     expect(body).toContain(expectedStatus);
   });
+
+  it("shows that the server is down when the ping failed", () => {
+    const expectedStatus = "Down: the ping to the server failed.";
+
+    const body = renderHomePage({ state: "down" });
+
+    expect(body).toContain(expectedStatus);
+  });
 });
