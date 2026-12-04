@@ -5,5 +5,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts", "svelte-runes.ts", "svelte-runes.test.ts"]
 }

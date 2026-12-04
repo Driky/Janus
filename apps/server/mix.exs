@@ -56,7 +56,10 @@ defmodule Server.MixProject do
       {:jason, "~> 1.2"},
       {:bandit, "~> 1.5"},
       {:open_api_spex, "3.22.4"},
-      {:boundary, "0.12.0", runtime: false}
+      {:boundary, "0.12.0", runtime: false},
+      # Property-based tests. Also in dev, so `mix format` can import its
+      # formatter rules (`check all` and `property` without parentheses).
+      {:stream_data, "1.4.0", only: [:dev, :test]}
     ]
   end
 

@@ -2,6 +2,8 @@ import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
+import { runesModeFor } from "./svelte-runes";
+
 // Import specifiers of the generated client and of openapi-fetch, its HTTP
 // transport. The workspace package in packages/client_ts is not generated
 // yet; these lines assume it is named `client_ts` after its folder, so
@@ -19,9 +21,7 @@ export default defineConfig({
   plugins: lazyPlugins(() => [
     sveltekit({
       compilerOptions: {
-        // Runes mode for our own components; libraries keep their own setting.
-        runes: ({ filename }) =>
-          filename.split(/[/\\]/).includes("node_modules") ? undefined : true,
+        runes: runesModeFor,
       },
       adapter: adapter(),
     }),
