@@ -1,0 +1,56 @@
+{
+  "components": {
+    "responses": {},
+    "schemas": {
+      "PingResponse": {
+        "additionalProperties": false,
+        "description": "The server's answer to a ping.",
+        "properties": {
+          "message": {
+            "description": "Always pong.",
+            "enum": [
+              "pong"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "PingResponse",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Janus API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.0.0",
+  "paths": {
+    "/api/ping": {
+      "get": {
+        "callbacks": {},
+        "operationId": "ping",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PingResponse"
+                }
+              }
+            },
+            "description": "The server answers"
+          }
+        },
+        "summary": "Check that the server answers",
+        "tags": []
+      }
+    }
+  },
+  "security": [],
+  "servers": [],
+  "tags": []
+}
