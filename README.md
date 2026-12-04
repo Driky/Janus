@@ -119,13 +119,19 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix test
    ```
 
-5. Regenerate the OpenAPI spec into `api/openapi.json` after changing an API route, controller operation or schema, and commit the result. Running it on an unchanged server leaves the file as it is:
+5. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
+
+   ```bash
+   mix dialyzer
+   ```
+
+6. Regenerate the OpenAPI spec into `api/openapi.json` after changing an API route, controller operation or schema, and commit the result. Running it on an unchanged server leaves the file as it is:
 
    ```bash
    mix api.spec
    ```
 
-6. Start the server on `http://localhost:4000`:
+7. Start the server on `http://localhost:4000`:
 
    ```bash
    mix phx.server
@@ -245,7 +251,13 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix test
    ```
 
-5. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
+5. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
+
+   ```bash
+   mise exec -- mix dialyzer
+   ```
+
+6. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
 
    ```bash
    export DISCORD_BOT_TOKEN=your-bot-token
@@ -255,7 +267,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    export DISCORD_TEST_GUILD_ID=your-test-guild-id
    ```
 
-6. Start the bot:
+7. Start the bot:
 
    ```bash
    mise exec -- mix run --no-halt
@@ -267,6 +279,8 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. Each job installs the toolchain pinned in `mise.toml` or the root `package.json`, then builds and tests its app:
 
-- `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
-- `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`.
+- `server`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
+- `bot`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors`.
 - `web`: `vp install --frozen-lockfile`, then `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`.
+
+The Elixir jobs cache each app's Dialyzer PLTs (`apps/<app>/_plts`) through [`.github/actions/dialyzer-plts`](.github/actions/dialyzer-plts/action.yml), keyed on `mise.toml`, the app's `mix.lock` and its `mix.exs`. With an exact hit Dialyzer starts at once. After a change to `mix.lock` or `mix.exs`, the newest PLTs built with the same toolchain are restored and only the changed dependencies are analysed again; a change to `mise.toml` builds them from scratch. The PLTs are saved before Dialyzer runs, so a run that finds a type error still keeps them.
