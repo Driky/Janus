@@ -19,7 +19,7 @@ The web app calls the server only from server-side `load` functions (`+page.serv
 
 The home page shows the server status this way: `getServerStatus` pings `GET /api/ping` and returns `up` with the server's answer, or `down` when the server answers with an error status, the request fails, or no answer comes within 3 seconds. A `down` status is logged with its cause on the web app's server, and the page says the ping failed instead of erroring.
 
-`SERVER_BASE_URL`, declared in `src/env.ts` and imported from `$app/env/private`, is the server's base URL, for example `http://server:4000`. SvelteKit reads and checks it when the app starts. In development (`vp dev`) and during `vp build` it defaults to `http://localhost:4000`; a built app started without it fails to start with an error naming the variable.
+`SERVER_BASE_URL`, declared in `src/env.ts` and imported from `$app/env/private`, is the server's base URL, for example `http://server:4000`. SvelteKit reads and checks it when the app starts. In development (`vp dev`) and during `vp build` it defaults to `http://localhost:4000`; a built app started without it fails to start with an error naming the variable. A value that is not an absolute `http` or `https` URL, such as `server:4000`, stops the app from starting the same way, in development too.
 
 ## Smoke test
 
