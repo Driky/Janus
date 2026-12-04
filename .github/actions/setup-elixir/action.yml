@@ -13,15 +13,24 @@ runs:
   using: composite
   steps:
     # Reads the tool versions from mise.toml, the same file developers use,
-    # and caches the installed tools keyed on it.
+    # and caches the installed tools keyed on it. Without `version`, the
+    # action installs the newest mise release, so mise itself is pinned too.
     - name: Install Erlang and Elixir from mise.toml
       uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      with:
+        version: 2026.12.2
 
+    # Pinned, since `mix local.hex` and `mix local.rebar` alone install the
+    # newest release. Hex takes the version as an argument. `mix local.rebar`
+    # only picks a version when given a URL, so this is the rebar3 3.28.0
+    # build for OTP 29 from Hex's CDN, checked against its SHA-512 from
+    # https://builds.hex.pm/installs/rebar.csv; move it with the OTP major
+    # version in mise.toml.
     - name: Install Hex and rebar
       shell: bash
       run: |
-        mix local.hex --force
-        mix local.rebar --force
+        mix local.hex 2.7.0 --force
+        mix local.rebar rebar3 https://builds.hex.pm/installs/1.18.4/rebar3-3.28.0-otp-29 --force --sha512 b51946058fbe4aa823185bfe27204be59be439982ac3a3e1dbd9f8260b9af046fcfdfbd9066283c3fbba5a2a45dc3570550c12a9a548daf223b80cac222a6d0f
 
     # Keyed on the toolchain and the lock file. A partial hit from an older
     # lock file is still worth restoring: deps.get and compile only redo what
