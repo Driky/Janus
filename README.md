@@ -316,7 +316,7 @@ Both clients in `packages/` are generated from `api/openapi.json` and committed:
    mix api.gen
    ```
 
-5. Before pushing, check for contract drift the way CI does, from `apps/server`. It runs `mix api.gen`, so it rewrites the spec and both clients in place, then fails if anything in `api/` or `packages/` differs from the last commit, printing the diff and any new file that is not committed (a staged change counts as a difference too). Changes elsewhere in the working tree are ignored. When it fails, commit the regenerated files:
+5. Before pushing, check for contract drift the way CI does, from `apps/server`. It runs `mix api.gen`, so it rewrites the spec and both clients in place, then fails if the spec (`api/openapi.json`) or a generated client (`packages/client_ex/lib/generated`, `packages/client_ts/src/openapi.ts`) differs from the last commit, printing the diff and any new file that is not committed (a staged change counts as a difference too). Changes elsewhere in the working tree, hand-written files in `api/` and `packages/` included, are ignored. When it fails, commit the regenerated files:
 
    ```bash
    mix api.check
