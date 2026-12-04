@@ -35,7 +35,7 @@ The dependency direction is checked at compile time by [boundary](https://hex.pm
 | `ServerWeb` | Router, controllers, JSON schemas, `ApiSpec`, and the `api.spec` Mix task | `Server` and what it exports: each context's public API |
 | `Server.Application` | The composition root that starts everything | `Server`, `ServerWeb` |
 
-`Server.Layer` declares the three layers of a context, so their rules live in one place, and `test/server/layer_test.exs` compiles a small project laid out this way to show each kind of wrong-way call failing. `Server.DataCase` and `ServerWeb.ConnCase` are test support, so their checks are off.
+`Server.Layer` declares the three layers of a context, so their rules live in one place. `test/server/layer_test.exs` and `test/server/layer_violation_test.exs` compile small projects laid out this way (built by `Server.LayerFixture`) to show the allowed calls compiling and each kind of wrong-way call failing. `Server.DataCase` and `ServerWeb.ConnCase` are test support, so their checks are off.
 
 ### Adding a context
 
