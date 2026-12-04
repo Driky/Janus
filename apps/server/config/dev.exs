@@ -5,7 +5,7 @@ config :janus_server, Server.Repo,
   username: "postgres",
   password: "postgres",
   hostname: "localhost",
-  database: "janus_server_dev",
+  database: "janus_dev",
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
   pool_size: 10
@@ -48,9 +48,6 @@ config :janus_server, ServerWeb.Endpoint,
 # If desired, both `http:` and `https:` keys can be
 # configured to run both http and https servers on
 # different ports.
-
-# Enable dev routes for dashboard and mailbox
-config :janus_server, dev_routes: true
 
 # Do not include metadata nor timestamps in development logs
 config :logger, :default_formatter, format: "[$level] $message\n"

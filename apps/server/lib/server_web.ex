@@ -1,12 +1,12 @@
 defmodule ServerWeb do
   @moduledoc """
-  The entrypoint for defining your web interface, such
-  as controllers, components, channels, and so on.
+  The entrypoint for defining the HTTP API: the router and
+  its JSON controllers. The web UI is the separate SvelteKit app,
+  so there are no HTML views here.
 
   This can be used in your application as:
 
       use ServerWeb, :controller
-      use ServerWeb, :html
 
   The definitions below will be executed for every controller,
   component, etc, so keep them short and clean, focused
@@ -16,8 +16,6 @@ defmodule ServerWeb do
   below. Instead, define additional modules and import
   those modules here.
   """
-
-  def static_paths, do: ~w(assets fonts images favicon.ico robots.txt)
 
   def router do
     quote do
@@ -29,15 +27,9 @@ defmodule ServerWeb do
     end
   end
 
-  def channel do
-    quote do
-      use Phoenix.Channel
-    end
-  end
-
   def controller do
     quote do
-      use Phoenix.Controller, formats: [:html, :json]
+      use Phoenix.Controller, formats: [:json]
 
       import Plug.Conn
 
@@ -49,13 +41,12 @@ defmodule ServerWeb do
     quote do
       use Phoenix.VerifiedRoutes,
         endpoint: ServerWeb.Endpoint,
-        router: ServerWeb.Router,
-        statics: ServerWeb.static_paths()
+        router: ServerWeb.Router
     end
   end
 
   @doc """
-  When used, dispatch to the appropriate controller/live_view/etc.
+  When used, dispatch to the appropriate router or controller definition.
   """
   defmacro __using__(which) when is_atom(which) do
     apply(__MODULE__, which, [])

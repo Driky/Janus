@@ -20,8 +20,7 @@ config :janus_server, ServerWeb.Endpoint,
     formats: [json: ServerWeb.ErrorJSON],
     layout: false
   ],
-  pubsub_server: Server.PubSub,
-  live_view: [signing_salt: "ACflGXu+"]
+  pubsub_server: Server.PubSub
 
 # Configure Elixir's Logger
 config :logger, :default_formatter,

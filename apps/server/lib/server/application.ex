@@ -10,7 +10,6 @@ defmodule Server.Application do
     children = [
       ServerWeb.Telemetry,
       Server.Repo,
-      {DNSCluster, query: Application.get_env(:janus_server, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Server.PubSub},
       # Start a worker by calling: Server.Worker.start_link(arg)
       # {Server.Worker, arg},
