@@ -24,6 +24,25 @@ defmodule Mix.Tasks.Api.DriftTest do
     assert_received {:mix_shell, :info, [^expected_message]}
   end
 
+  @tag :tmp_dir
+  test "fails and prints the diff when a committed file differs", %{tmp_dir: tmp_dir} do
+    regenerated_spec = ~s({"openapi": "3.0.0", "paths": {}}\n)
+    expected_diff_line = ~s(+{"openapi": "3.0.0", "paths": {}})
+
+    expected_message =
+      "The spec or a generated client differs from the last commit. " <>
+        "Run `mix api.gen` in apps/server and commit the result."
+
+    server_directory = commit_repository(tmp_dir)
+    write_file(tmp_dir, @spec_path, regenerated_spec)
+
+    assert_raise Mix.Error, expected_message, fn -> Drift.run([server_directory]) end
+
+    assert_received {:mix_shell, :info, [diff]}
+    assert diff =~ @spec_path
+    assert diff =~ expected_diff_line
+  end
+
   # A repository shaped like this one: the spec, a generated client and the
   # server app, all committed. Returns the server app's folder, where the task
   # runs.
