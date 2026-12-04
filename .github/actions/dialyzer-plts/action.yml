@@ -1,0 +1,49 @@
+name: Prepare the Dialyzer PLTs of an Elixir app
+description: >-
+  Restores the app's Dialyzer PLTs from the cache, builds whatever is missing
+  or out of date with `mix dialyzer --plt`, and saves them when they changed.
+  Run it after setup-elixir, from the repository root with MIX_ENV set, then
+  run `mix dialyzer` in the app.
+
+inputs:
+  app:
+    description: Folder of the Mix project under apps/, for example server.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The PLTs depend on the toolchain (mise.toml), the dependencies
+    # (mix.lock) and the Dialyzer settings (mix.exs), so the key holds all
+    # three. A change to the dependencies or settings restores the newest PLTs
+    # built with the same toolchain: the Erlang and Elixir PLTs in core/ are
+    # reused as they are, and Dialyxir only adds or removes the changed
+    # dependencies in project/. No key falls back across toolchains, since
+    # the PLT file names carry the OTP and Elixir versions and an older
+    # toolchain's files would never be read.
+    - name: Restore the Dialyzer PLTs
+      id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: apps/${{ inputs.app }}/_plts
+        key: plt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.app }}-${{ env.MIX_ENV }}-${{ hashFiles('mise.toml') }}-${{ hashFiles(format('apps/{0}/mix.lock', inputs.app), format('apps/{0}/mix.exs', inputs.app)) }}
+        restore-keys: |
+          plt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.app }}-${{ env.MIX_ENV }}-${{ hashFiles('mise.toml') }}-
+
+    # Checks the restored PLTs and builds or updates only what is missing or
+    # stale; with an exact cache hit it only checks them.
+    - name: Build the Dialyzer PLTs
+      shell: bash
+      working-directory: apps/${{ inputs.app }}
+      run: mix dialyzer --plt
+
+    # Saved here, before Dialyzer runs, rather than at the end of the job:
+    # the cache action only saves when every step succeeded, so PLTs built in
+    # a run that finds a type error would otherwise be thrown away and built
+    # again on the next push.
+    - name: Save the Dialyzer PLTs
+      if: steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: apps/${{ inputs.app }}/_plts
+        key: ${{ steps.restore.outputs.cache-primary-key }}

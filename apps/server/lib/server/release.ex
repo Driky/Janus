@@ -24,7 +24,7 @@ defmodule Server.Release do
 
   defp load_app do
     # Many platforms require SSL when connecting to the database
-    Application.ensure_all_started(:ssl)
-    Application.ensure_loaded(@app)
+    {:ok, _started} = Application.ensure_all_started(:ssl)
+    :ok = Application.ensure_loaded(@app)
   end
 end
