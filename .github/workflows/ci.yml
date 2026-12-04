@@ -72,9 +72,24 @@ jobs:
         with:
           app: server
 
+      - name: Format
+        working-directory: apps/server
+        run: mix format --check-formatted
+
+      # Strict mode and the checks are set in apps/server/.credo.exs.
+      - name: Lint (Credo)
+        working-directory: apps/server
+        run: mix credo --strict
+
       - name: Build
         working-directory: apps/server
         run: mix compile --warnings-as-errors
+
+      # The release is built in prod, where dev and test only dependencies
+      # are missing, so code that calls one only warns there.
+      - name: Build for production
+        working-directory: apps/server
+        run: MIX_ENV=prod mix compile --warnings-as-errors
 
       - name: Test
         working-directory: apps/server
@@ -93,9 +108,24 @@ jobs:
         with:
           app: bot
 
+      - name: Format
+        working-directory: apps/bot
+        run: mix format --check-formatted
+
+      # Strict mode and the checks are set in apps/bot/.credo.exs.
+      - name: Lint (Credo)
+        working-directory: apps/bot
+        run: mix credo --strict
+
       - name: Build
         working-directory: apps/bot
         run: mix compile --warnings-as-errors
+
+      # The release is built in prod, where dev and test only dependencies
+      # are missing, so code that calls one only warns there.
+      - name: Build for production
+        working-directory: apps/bot
+        run: MIX_ENV=prod mix compile --warnings-as-errors
 
       - name: Test
         working-directory: apps/bot
