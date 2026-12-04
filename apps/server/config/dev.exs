@@ -1,11 +1,10 @@
 import Config
 
-# Configure your database
+# Configure your database. Its name, one per checkout, is set in config.exs.
 config :janus_server, Server.Repo,
   username: "postgres",
   password: "postgres",
   hostname: "localhost",
-  database: "janus_dev",
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
   pool_size: 10
