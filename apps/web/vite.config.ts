@@ -94,7 +94,14 @@ export default defineConfig({
       // TypeScript 7 from the `@typescript/native` alias, since `typescript`
       // stays on 6 for SvelteKit.
       "svelte-check": "svelte-check --tsgo --fail-on-warnings",
+      // Playwright smoke tests in e2e/, against a fresh production build.
+      // Not cached: the result depends on the browser and the running app,
+      // which Vite Task cannot fingerprint.
+      e2e: { command: "playwright test", cache: false },
     },
   },
-  test: {},
+  test: {
+    // Unit tests only; Playwright runs e2e/ through `vp run e2e`.
+    include: ["src/**/*.test.ts"],
+  },
 });

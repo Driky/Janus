@@ -13,9 +13,11 @@
     "openapi-fetch": "0.17.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@sveltejs/adapter-node": "6.0.6",
     "@sveltejs/kit": "3.4.1",
     "@sveltejs/vite-plugin-svelte": "7.3.2",
+    "@types/node": "26.6.11",
     "@typescript/native": "catalog:",
     "client_ts": "workspace:*",
     "dependency-cruiser": "18.9.0",
