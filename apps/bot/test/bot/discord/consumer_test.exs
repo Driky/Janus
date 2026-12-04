@@ -50,6 +50,18 @@ defmodule Bot.Discord.ConsumerTest do
 
       assert log =~ expected_log
     end
+
+    test "logs only readiness and guilds when no test guild is configured" do
+      guild_id = 1_100_000_000_000_000_002
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+      expected_log = "[info] Discord bot ready as Janus#4821. Guilds: 1100000000000000002.\n"
+
+      ready = ready_event(bot_user, [guild_id])
+
+      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+      assert log =~ expected_log
+    end
   end
 
   # Builds the READY event the way Nostrum hands it to consumers: the bot's
