@@ -266,7 +266,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp exec playwright install chromium
     ```
 
-14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up and runs without browser errors. Both ports must be free. The pre-push hook runs the same command whenever the pushed commits change `apps/web`, and skips it otherwise:
+14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up and runs without browser errors. A `test.only` left in a spec fails it. Both ports must be free; to run it in two checkouts at once, give one of them other ports with `E2E_WEB_PORT` and `E2E_SERVER_STUB_PORT`, for example `E2E_WEB_PORT=4310 E2E_SERVER_STUB_PORT=4311 vp run e2e` (the pre-push hook passes them on too). The pre-push hook runs the same command whenever the pushed commits change `apps/web`, and skips it otherwise:
 
     ```bash
     vp run e2e
