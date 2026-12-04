@@ -136,13 +136,19 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix format --check-formatted
    ```
 
-6. Lint with Credo in strict mode. The checks are set in `apps/server/.credo.exs`, and `mix credo explain` followed by the location Credo printed for an issue (`file:line:column`) tells why it matters:
+6. Check that `mix.lock` holds no entry that no dependency uses any more, such as one left behind by removing a dependency from `mix.exs`. It counts the dependencies of every environment and reads them from `deps/`, so fetch them first (step 3). `mix deps.unlock --unused` removes such entries:
+
+   ```bash
+   mix deps.unlock --check-unused
+   ```
+
+7. Lint with Credo in strict mode. The checks are set in `apps/server/.credo.exs`, and `mix credo explain` followed by the location Credo printed for an issue (`file:line:column`) tells why it matters:
 
    ```bash
    mix credo --strict
    ```
 
-7. Check that the code compiles without warnings, in the test environment and in the production one the release is built in. Only the second fails when code calls a dependency that exists in dev and test only. `mix test --warnings-as-errors`, as CI runs it, also fails on a warning in a test file, a config file or a migration:
+8. Check that the code compiles without warnings, in the test environment and in the production one the release is built in. Only the second fails when code calls a dependency that exists in dev and test only. `mix test --warnings-as-errors`, as CI runs it, also fails on a warning in a test file, a config file or a migration:
 
    ```bash
    MIX_ENV=test mix compile --warnings-as-errors
@@ -152,19 +158,19 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    MIX_ENV=prod mix compile --warnings-as-errors
    ```
 
-8. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
+9. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
 
    ```bash
    mix dialyzer
    ```
 
-9. Regenerate the OpenAPI spec into `api/openapi.json`. Running it on an unchanged server leaves the file as it is. It does not touch the generated clients, so after changing an API route, controller operation or schema, run `mix api.gen` instead (see [API clients](#api-clients)):
+10. Regenerate the OpenAPI spec into `api/openapi.json`. Running it on an unchanged server leaves the file as it is. It does not touch the generated clients, so after changing an API route, controller operation or schema, run `mix api.gen` instead (see [API clients](#api-clients)):
 
    ```bash
    mix api.spec
    ```
 
-10. Start the server on `http://localhost:4000`:
+11. Start the server on `http://localhost:4000`:
 
    ```bash
    mix phx.server
@@ -222,7 +228,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    vp dev
    ```
 
-   The home page shows the server status: on each visit, the web app's own server pings the Phoenix server's `/api/ping` through the generated client and shows `Up` with its answer (`pong`), or `Down` when the ping fails or takes more than 3 seconds. In development it pings `http://localhost:4000`, so start the Phoenix server first ([Server](#server), step 10) to see it up. To ping a server elsewhere, set `SERVER_BASE_URL` before `vp dev`, for example:
+   The home page shows the server status: on each visit, the web app's own server pings the Phoenix server's `/api/ping` through the generated client and shows `Up` with its answer (`pong`), or `Down` when the ping fails or takes more than 3 seconds. In development it pings `http://localhost:4000`, so start the Phoenix server first ([Server](#server), step 11) to see it up. To ping a server elsewhere, set `SERVER_BASE_URL` before `vp dev`, for example:
 
    ```bash
    export SERVER_BASE_URL=http://localhost:4123
@@ -296,10 +302,14 @@ Both clients in `packages/` are generated from `api/openapi.json` and committed:
    mix deps.get
    ```
 
-2. Check that the Elixir client is formatted and compiles without warnings. Its generator formats what it writes, so only a hand edit fails the first check:
+2. Check that the Elixir client is formatted, that its `mix.lock` holds no entry that no dependency uses any more, and that it compiles without warnings. Its generator formats what it writes, so only a hand edit fails the first check. The second reads the generator from `deps/`, so it needs step 1:
 
    ```bash
    mix format --check-formatted
+   ```
+
+   ```bash
+   mix deps.unlock --check-unused
    ```
 
    ```bash
@@ -370,13 +380,19 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix format --check-formatted
    ```
 
-6. Lint with Credo in strict mode. The checks are set in `apps/bot/.credo.exs`, and `mix credo explain` followed by the location Credo printed for an issue (`file:line:column`) tells why it matters:
+6. Check that `mix.lock` holds no entry that no dependency uses any more, such as one left behind by removing a dependency from `mix.exs`. It counts the dependencies of every environment and reads them from `deps/`, so fetch them first (step 3). `mise exec -- mix deps.unlock --unused` removes such entries:
+
+   ```bash
+   mise exec -- mix deps.unlock --check-unused
+   ```
+
+7. Lint with Credo in strict mode. The checks are set in `apps/bot/.credo.exs`, and `mix credo explain` followed by the location Credo printed for an issue (`file:line:column`) tells why it matters:
 
    ```bash
    mise exec -- mix credo --strict
    ```
 
-7. Check that the code compiles without warnings, in the test environment and in the production one the release is built in. Only the second fails when code calls a dependency that exists in dev and test only. `mix test --warnings-as-errors`, as CI runs it, also fails on a warning in a test file or a config file:
+8. Check that the code compiles without warnings, in the test environment and in the production one the release is built in. Only the second fails when code calls a dependency that exists in dev and test only. `mix test --warnings-as-errors`, as CI runs it, also fails on a warning in a test file or a config file:
 
    ```bash
    MIX_ENV=test mise exec -- mix compile --warnings-as-errors
@@ -386,13 +402,13 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    MIX_ENV=prod mise exec -- mix compile --warnings-as-errors
    ```
 
-8. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
+9. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
 
    ```bash
    mise exec -- mix dialyzer
    ```
 
-9. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
+10. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
 
    ```bash
    export DISCORD_BOT_TOKEN=your-bot-token
@@ -402,7 +418,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    export DISCORD_TEST_GUILD_ID=your-test-guild-id
    ```
 
-10. Start the bot:
+11. Start the bot:
 
    ```bash
    mise exec -- mix run --no-halt
@@ -423,7 +439,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    They then run on their own:
 
    - **commit-msg** strips Claude attribution from the message.
-   - **pre-commit** blocks a commit whose added lines contain an em or en dash, or a process reference (story, ticket or acceptance-criteria ID). It also formats the staged files, and only those: `mix format` in `apps/server`, `apps/bot` and `packages/client_ex`, and Oxfmt through `vp fmt` in `apps/web` (`.svelte` files included) and `packages/client_ts`, then stages what it fixed. In a file that is only partly staged, lefthook sets the unstaged lines aside first and puts them back afterwards, still unstaged and unformatted. When the formatter changes a line that an unstaged edit also changes, it cannot put them back: it undoes the formatting, leaves both the staged and the unstaged changes as they were, and stops the commit. Stage the whole file and commit again.
+   - **pre-commit** blocks a commit whose added lines contain an em or en dash, or a process reference (story, ticket or acceptance-criteria ID). It also formats the staged files, and only those: `mix format` in `apps/server`, `apps/bot` and `packages/client_ex`, and Oxfmt through `vp fmt` in `apps/web` (`.svelte` files included) and `packages/client_ts`, then stages what it fixed. In a file that is only partly staged, lefthook sets the unstaged lines aside first and puts them back afterwards, still unstaged and unformatted. When the formatter changes a line that an unstaged edit also changes, it cannot put them back: it undoes the formatting, leaves both the staged and the unstaged changes as they were, and stops the commit. Stage the whole file and commit again. When the `mix.exs` or `mix.lock` of `apps/server`, `apps/bot` or `packages/client_ex` is staged, it also runs `mix deps.unlock --check-unused` there, which fails when `mix.lock` holds an entry that no dependency uses any more; `mix deps.unlock --unused` removes it. That check compiles nothing, so it stays fast, but it reads the dependencies from `deps/`, so fetch them first.
    - **pre-push** runs the full gate, the same commands CI runs, on the working tree, so uncommitted changes count too: the `server`, `bot` and `web` checks of the sections above in parallel, each app's checks one after the other, then contract drift (`mix api.check`). Every check runs whatever the pushed commits change, a push that only deletes files included, except the Playwright smoke test, which runs only when they change `apps/web` or the branch is pushed for the first time (`.lefthook/pre-push/web-e2e.sh`). The first run compiles each Elixir app for production and builds the Dialyzer PLTs, which takes a few minutes; later runs take under a minute. Before the server tests it makes sure Postgres is ready on `127.0.0.1:5432`: when the `db` container of `compose.yaml` runs, or nothing listens there, it runs `docker compose up -d --wait --no-recreate db`, which starts the container if needed and waits for its healthcheck; another Postgres already listening there is used as it is. The push is blocked when a check fails; the summary at the end marks it.
 
 2. Run the pre-push gate without pushing. Run by hand, it runs every check, the smoke test included:
@@ -450,8 +466,8 @@ When a property fails, the output shows the smallest input that still fails (the
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. The checks are not listed in the workflow: each job installs the toolchain pinned in `mise.toml` and the root `package.json` (lefthook included), then runs its app's part of the pre-push gate in `lefthook.yml` with `vp exec lefthook run pre-push --force --job <app>`, the same commands a push runs locally ([Git hooks](#git-hooks)). Run this way, outside a `git push`, every check of the app runs whatever the commit changed, so the Playwright smoke test runs on every change in CI. A failing check is named in the gate step's log, where its output is printed under its name, and in the summary at the end of that step.
 
-- `server`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit, property and integration tests), against a Postgres service container that uses the image pinned in `compose.yaml`. A step before the gate fails if the two image references differ, so move them in the same commit. A last step runs the `contract-drift` job, `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
-- `bot`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix format --check-formatted` and `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
+- `server`: `mix format --check-formatted`, `mix deps.unlock --check-unused`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit, property and integration tests), against a Postgres service container that uses the image pinned in `compose.yaml`. A step before the gate fails if the two image references differ, so move them in the same commit. A last step runs the `contract-drift` job, `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
+- `bot`: `mix format --check-formatted`, `mix deps.unlock --check-unused`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix format --check-formatted`, `mix deps.unlock --check-unused` and `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use. The job fetches that client's generator first, since the second check reads it from `deps/`.
 - `web`: `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use, then the smoke test with `vp run web#e2e`, after the workflow installed Playwright's headless Chromium.
 
 Besides the gate, the workflow fails when a lock file is out of date, while it installs the dependencies (`mix deps.get --check-locked`, `vp install --frozen-lockfile`), and when the Postgres images differ.

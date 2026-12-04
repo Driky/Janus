@@ -314,7 +314,7 @@ Elixir apps are separate Mix projects linked by path dependencies; TypeScript us
 
 ### Git hooks (lefthook)
 
-- **pre-commit:** formatters on staged files only, so commits stay fast.
+- **pre-commit:** formatters on staged files only, and, when a Mix project's `mix.exs` or `mix.lock` is staged, a check for unused `mix.lock` entries that compiles nothing, so commits stay fast.
 - **pre-push:** the full gate, run in parallel per app: format checks, Credo, Dialyxir, boundary, fallow, dependency-cruiser, `svelte-check`, all unit, property and integration tests, contract drift. Playwright runs on pre-push only when `apps/web` changed.
 - CI runs the same lefthook commands, since local hooks can be skipped with `--no-verify`.
 
