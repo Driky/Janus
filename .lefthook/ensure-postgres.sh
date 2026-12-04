@@ -20,7 +20,8 @@ if listening; then
   exit 0
 fi
 
-root=$(git rev-parse --show-toplevel) || exit 1
+# compose.yaml sits in the repository root, the parent of this folder.
+root="$(dirname "$0")/.."
 
 echo "Nothing listens on $host:$port; starting Postgres with: docker compose up -d --wait db"
 if (cd "$root" && docker compose up -d --wait db); then
