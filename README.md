@@ -140,3 +140,53 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    ```bash
    vp build
    ```
+
+### Bot
+
+The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to create a Discord bot and a test guild.
+
+1. Enter the bot's folder:
+
+   ```bash
+   cd apps/bot
+   ```
+
+2. Install Hex and rebar, which Mix needs to fetch and build the dependencies (once per Elixir install):
+
+   ```bash
+   mise exec -- mix local.hex --force
+   ```
+
+   ```bash
+   mise exec -- mix local.rebar --force
+   ```
+
+3. Fetch the dependencies:
+
+   ```bash
+   mise exec -- mix deps.get
+   ```
+
+4. Run the tests. They need no Discord token and no network:
+
+   ```bash
+   mise exec -- mix test
+   ```
+
+5. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
+
+   ```bash
+   export DISCORD_BOT_TOKEN=your-bot-token
+   ```
+
+   ```bash
+   export DISCORD_TEST_GUILD_ID=your-test-guild-id
+   ```
+
+6. Start the bot:
+
+   ```bash
+   mise exec -- mix run --no-halt
+   ```
+
+   It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Connected to test guild ...`.
