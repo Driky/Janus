@@ -181,7 +181,19 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    vp check
    ```
 
-8. Build the production server into `build/`:
+8. Check for dead code and duplication with fallow. It fails on any unused file, export, type or dependency, and on any block of code repeated elsewhere (50 tokens over 5 lines or more; test files are not checked for duplication):
+
+   ```bash
+   vp run fallow
+   ```
+
+9. Check the import rules with dependency-cruiser. It fails when `src/lib/domain` imports anything outside itself, when code outside `src/lib/api` imports the generated client or `openapi-fetch`, when a route imports infrastructure (the generated client, `openapi-fetch`, `src/lib/infrastructure` or a Node.js built-in), or when an import does not resolve. Type-only imports inside `.svelte` files are checked by `vp check` instead, because the Svelte compiler removes them before dependency-cruiser sees them:
+
+   ```bash
+   vp run depcruise
+   ```
+
+10. Build the production server into `build/`:
 
    ```bash
    vp build

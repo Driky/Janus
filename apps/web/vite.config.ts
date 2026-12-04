@@ -2,6 +2,19 @@ import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
+// Import specifiers of the generated client and of openapi-fetch, its HTTP
+// transport. The workspace package in packages/client_ts is not generated
+// yet; these lines assume it is named `client_ts` after its folder, so
+// update them if it gets another name.
+const generatedClientImports = [
+  "client_ts",
+  "client_ts/**",
+  "**/packages/client_ts/**",
+  "openapi-fetch",
+  "openapi-fetch/**",
+];
+const infrastructureImports = ["#lib/infrastructure/**", "**/lib/infrastructure/**", "node:*"];
+
 export default defineConfig({
   plugins: lazyPlugins(() => [
     sveltekit({
@@ -15,9 +28,59 @@ export default defineConfig({
   ]),
   fmt: {},
   lint: {
+    // dependency-cruiser (.dependency-cruiser.js) owns the import rules, but
+    // the Svelte compiler erases type-only imports before it reads a
+    // `.svelte` file. These overrides repeat its rules for `.svelte` files so
+    // a type-only import is caught too; keep both lists in step.
+    overrides: [
+      {
+        files: ["src/**/*.svelte"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: generatedClientImports,
+                  message: "Only src/lib/api imports the generated client.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["src/routes/**/*.svelte"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              patterns: [
+                {
+                  group: generatedClientImports,
+                  message: "Only src/lib/api imports the generated client.",
+                },
+                {
+                  group: infrastructureImports,
+                  message: "Routes never import infrastructure directly; go through src/lib/api.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
     options: {
       typeAware: true,
       typeCheck: true,
+    },
+  },
+  run: {
+    tasks: {
+      // Unused files, exports, types and dependencies, and duplicated code.
+      fallow: "fallow --only dead-code,dupes --fail-on-issues",
+      // Dependency direction rules from .dependency-cruiser.js.
+      depcruise: "depcruise src",
     },
   },
   test: {},
