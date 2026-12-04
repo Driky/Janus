@@ -272,7 +272,7 @@ Latest stable releases as of Dec 3, 2026; pin these when scaffolding, then let R
 | fallow | 3.53.0 | npm registry |
 | dependency-cruiser | 18.9.0 | npm registry |
 | lefthook | 2.2.4 | npm registry |
-| Coolify | 4.7.6 | [changelog](https://coolify.io/changelog) |
+| Coolify | 4.7.10 | Auto-update off, so upgrades are deliberate ([changelog](https://coolify.io/changelog)) |
 
 ### Monorepo layout
 
@@ -352,6 +352,7 @@ Coolify, self-hosted on our server, deploys every service from the monorepo as i
 - **Releases:** a push to `main` that passes CI triggers Coolify's deploy webhook for the services whose paths changed; each Dockerfile builds only its own app and the generated client it uses.
 - **Secrets:** Discord token, API token, database URL and mail-provider key live in Coolify's environment variables, never in the repo.
 - **Order:** server first, then bot and web app, so a new API is live before any client uses it.
+- **Platform:** the Coolify dashboard is at `https://coolify.driky.lol`. Coolify's Traefik owns ports 80 and 443 and gets Let's Encrypt certificates through the Cloudflare DNS challenge, which can also issue the wildcard certificate preview hostnames need. How the server itself is set up (proxy, certificates, the other services sharing it) is documented in the `Driky/homelab` repo, not here.
 
 #### Backups
 
