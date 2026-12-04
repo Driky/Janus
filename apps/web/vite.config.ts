@@ -5,9 +5,8 @@ import { defaultExclude, defineConfig, lazyPlugins } from "vite-plus";
 import { runesModeFor } from "./svelte-runes";
 
 // Import specifiers of the generated client and of openapi-fetch, its HTTP
-// transport. The workspace package in packages/client_ts is not generated
-// yet; these lines assume it is named `client_ts` after its folder, so
-// update them if it gets another name.
+// transport. The generated client is the workspace package `client_ts` in
+// packages/client_ts; update these lines if it is renamed.
 const generatedClientImports = [
   "client_ts",
   "client_ts/**",

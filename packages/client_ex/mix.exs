@@ -18,8 +18,9 @@ defmodule ClientEx.MixProject do
 
   defp deps do
     [
-      # Only the generator's own Mix task (`mix api.gen`) uses it, so the bot,
-      # which takes this package as a path dependency, never pulls it in.
+      # Only `mix generate` uses it, through oapi_generator's own Mix task
+      # (`api.gen`). Being dev-only, it will not reach the bot once the bot
+      # takes this package as a path dependency.
       {:oapi_generator, "0.4.0", only: :dev, runtime: false}
     ]
   end
