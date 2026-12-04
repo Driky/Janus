@@ -69,8 +69,16 @@ defmodule Mix.Tasks.Api.Drift do
   defp untracked_report(""), do: ""
   defp untracked_report(untracked), do: "New files that are not committed:\n" <> untracked
 
+  # git's error output goes into the message when it fails, for example in a
+  # folder outside any repository, or in one with no commit yet.
   defp git!(directory, args) do
-    {output, 0} = System.cmd("git", args, cd: directory)
-    output
+    case System.cmd("git", args, cd: directory, stderr_to_stdout: true) do
+      {output, 0} ->
+        output
+
+      {output, status} ->
+        command = Enum.join(["git" | args], " ")
+        Mix.raise("`#{command}` failed in #{directory} with exit status #{status}:\n#{output}")
+    end
   end
 end

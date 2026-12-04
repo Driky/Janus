@@ -83,7 +83,7 @@ defmodule Mix.Tasks.Api.DriftTest do
   test "fails with git's own error when git cannot compare with the last commit", %{
     tmp_dir: tmp_dir
   } do
-    git_error = "unknown revision"
+    git_error = "bad revision 'HEAD'"
     git!(tmp_dir, ["init", "--quiet"])
 
     error = assert_raise Mix.Error, fn -> Drift.run([tmp_dir]) end
