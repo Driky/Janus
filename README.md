@@ -1,0 +1,68 @@
+# Janus
+
+A Discord bot and a web app that let a group of friends plan an event together: find a date, see who is coming, split the preparation, and settle who owes whom. The full design is in [docs/design.md](docs/design.md); [docs/slicing.md](docs/slicing.md) explains how the work is cut into issues.
+
+## Repository layout
+
+```
+apps/
+  server/        Phoenix app, one context per bounded context
+  bot/           Discord bot release
+  web/           SvelteKit app
+api/
+  openapi.json   generated, committed
+packages/
+  client_ex/     generated Elixir client
+  client_ts/     generated TypeScript client
+docs/            design and story slicing
+lefthook.yml     git hooks
+mise.toml        pinned Erlang and Elixir
+```
+
+The Elixir apps are separate Mix projects linked by path dependencies. The TypeScript side uses pnpm workspaces driven by Vite+. The server's OpenAPI spec in `api/` is the only contract between the server and its two clients, and both clients in `packages/` are generated from it.
+
+Each folder has a README saying what it will hold. The apps are not scaffolded yet, so there is nothing to build or run so far; each app adds its own setup steps below when it lands.
+
+## Setup
+
+### Prerequisites
+
+- [Git](https://git-scm.com/)
+- [mise](https://mise.jdx.dev/getting-started.html), which installs the pinned Erlang and Elixir from `mise.toml`
+- [lefthook](https://lefthook.dev/installation/) 2.2.4, the git hook manager. For example: `npm install -g lefthook@2.2.4` or `brew install lefthook`
+
+### Steps
+
+1. Clone the repository and enter it:
+
+   ```bash
+   git clone https://github.com/Driky/Janus.git
+   ```
+
+   ```bash
+   cd Janus
+   ```
+
+2. Trust the repository's `mise.toml`, then install Erlang/OTP 29.0.6 and Elixir 1.20.3:
+
+   ```bash
+   mise trust
+   ```
+
+   ```bash
+   mise install
+   ```
+
+3. Activate the git hooks. They strip Claude attribution from commit messages and block commits that add em or en dashes or process references (story, ticket or acceptance-criteria IDs) to source files:
+
+   ```bash
+   lefthook install
+   ```
+
+4. Check the toolchain:
+
+   ```bash
+   mise exec -- elixir --version
+   ```
+
+   It should report Elixir 1.20.3 compiled with Erlang/OTP 29.

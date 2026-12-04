@@ -1,0 +1,28 @@
+# Elixir
+_build/
+deps/
+cover/
+doc/
+erl_crash.dump
+*.ez
+.elixir_ls/
+.fetch
+
+# Node and Vite+
+node_modules/
+.svelte-kit/
+build/
+dist/
+.vite/
+coverage/
+
+# Playwright
+test-results/
+playwright-report/
+
+# Local secrets and editor files
+.env
+.env.*
+!.env.example
+.DS_Store
+*.swp
