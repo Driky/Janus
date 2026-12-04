@@ -78,7 +78,15 @@ Each folder has a README saying what it holds. The three apps are scaffolded and
 
    It should report PostgreSQL 19.0. If the container is still starting, wait a few seconds, or start it with `docker compose up -d --wait db`, which returns once the healthcheck passes.
 
-   The database listens on `127.0.0.1:5432`, user `postgres`, password `postgres` (local only, never used outside your machine). The server's dev and test databases, `janus_dev` and `janus_test`, are created by `mix ecto.create`. If another Postgres already uses port 5432, stop it first. `docker compose down` stops the container and keeps the data; `docker compose down -v` also deletes the volume.
+   The database listens on `127.0.0.1:5432`, user `postgres`, password `postgres` (local only, never used outside your machine). If another Postgres already uses port 5432, stop it first. `docker compose down` stops the container and keeps the data; `docker compose down -v` also deletes the volume.
+
+   Every clone and git worktree of the repository uses this one Postgres, but each gets its own dev and test databases, so a migration on one branch never changes the schema another branch tests against, and two pushes at once do not race to set up one database. `apps/server/config/config.exs` names them after the checkout: `janus_dev_` or `janus_test_`, then the checkout folder's name (shortened) and a hash of its full path, for example `janus_test_janus_1a2b3c4d`. When `MIX_TEST_PARTITION` is set, for `mix test --partitions`, the test database's name ends with `_p` and the partition number. `mix ecto.create` creates them (see [Server](#server)). To list the databases:
+
+   ```bash
+   docker compose exec db psql -U postgres -l
+   ```
+
+   Before you delete a worktree, drop its databases from its `apps/server` folder with `mix ecto.drop` and `MIX_ENV=test mix ecto.drop`; otherwise they stay in the volume until you drop them by hand.
 
 ### Server
 
@@ -100,13 +108,13 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix local.rebar --force
    ```
 
-3. Fetch the dependencies and create and migrate the `janus_dev` database:
+3. Fetch the dependencies and create and migrate this checkout's dev database (see step 4 of [Steps](#steps) for its name):
 
    ```bash
    mix setup
    ```
 
-4. Run the tests, unit and property-based. This creates and migrates `janus_test` first:
+4. Run the tests, unit and property-based. This creates and migrates this checkout's test database first:
 
    ```bash
    mix test
