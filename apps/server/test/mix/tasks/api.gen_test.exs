@@ -43,4 +43,22 @@ defmodule Mix.Tasks.Api.GenTest do
 
     assert File.read!(Path.join(tmp_dir, output_file)) == expected_output
   end
+
+  @tag :tmp_dir
+  test "stops with an error naming the client when its generator fails", %{tmp_dir: tmp_dir} do
+    exit_status = 3
+    expected_message = "Test client generator failed with exit status 3"
+
+    generator = %{
+      name: "Test client",
+      command: "sh",
+      args: ["-c", "exit #{exit_status}"],
+      cd: tmp_dir,
+      env: []
+    }
+
+    capture_io(fn ->
+      assert_raise Mix.Error, expected_message, fn -> Gen.run_generator!(generator) end
+    end)
+  end
 end
