@@ -12,6 +12,6 @@ defmodule Bot.Application do
 
   # Nostrum itself is not started in tests (see mix.exs), so neither is the
   # consumer that joins its event stream.
-  defp discord_children(true = _connect_to_discord), do: [Bot.Discord.Consumer]
+  defp discord_children(true = _connect_to_discord), do: [Bot.Discord.Infrastructure.Consumer]
   defp discord_children(false = _connect_to_discord), do: []
 end
