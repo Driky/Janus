@@ -32,6 +32,24 @@ defmodule Bot.Discord.ConsumerTest do
 
       assert log =~ expected_log
     end
+
+    test "warns when the test guild is not among the bot's guilds" do
+      test_guild_id = 1_100_000_000_000_000_001
+      other_guild_id = 1_100_000_000_000_000_002
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+
+      expected_log =
+        "[warning] Discord bot ready as Janus#4821. " <>
+          "Guilds: 1100000000000000002. " <>
+          "Test guild 1100000000000000001 is not among them: invite the bot to it."
+
+      Application.put_env(:bot, :test_guild_id, test_guild_id)
+      ready = ready_event(bot_user, [other_guild_id])
+
+      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+      assert log =~ expected_log
+    end
   end
 
   # Builds the READY event the way Nostrum hands it to consumers: the bot's
