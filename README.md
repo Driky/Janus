@@ -394,7 +394,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
 ### Git hooks
 
-[lefthook](https://lefthook.dev) 2.2.4 runs the git hooks defined in `lefthook.yml`. It is pinned in the root `package.json`, so `vp install` ([Web app](#web-app-appsweb), step 3) installs it, and it is the only hook manager: Vite+'s own staged-file hooks (`vp config`, `vp staged`) are not installed. The hooks run every check of the sections above, so set those up first.
+[lefthook](https://lefthook.dev) 2.2.4 runs the git hooks defined in `lefthook.yml`. It is pinned in the root `package.json`, so `vp install` ([Web app](#web-app-appsweb), step 3) installs it, and it is the only hook manager: Vite+'s own staged-file hooks (`vp config`, `vp staged`) are not installed. The hooks run every check of the sections above, through `mise exec` and `vp`, so set those up first.
 
 1. From the repository root, activate the hooks, once per clone (worktrees of the clone share them):
 
@@ -406,7 +406,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
    - **commit-msg** strips Claude attribution from the message.
    - **pre-commit** blocks a commit whose added lines contain an em or en dash, or a process reference (story, ticket or acceptance-criteria ID). It also formats the staged files, and only those: `mix format` in `apps/server`, `apps/bot` and `packages/client_ex`, and Oxfmt through `vp fmt` in `apps/web` (`.svelte` files included) and `packages/client_ts`, then stages what it fixed. In a file that is only partly staged, lefthook sets the unstaged lines aside first and puts them back afterwards, still unstaged and unformatted. When the formatter changes a line that an unstaged edit also changes, it cannot put them back: it undoes the formatting, leaves both the staged and the unstaged changes as they were, and stops the commit. Stage the whole file and commit again.
-   - **pre-push** runs the full gate on the working tree, the same commands CI runs: the `server`, `bot` and `web` checks of the sections above in parallel, each app's checks one after the other, then contract drift (`mix api.check`). The Playwright smoke test runs only when the pushed commits change `apps/web`. The first run compiles each Elixir app for production and builds the Dialyzer PLTs, which takes a few minutes; later runs take about a minute. Before the server tests it checks that Postgres listens on `127.0.0.1:5432`, and starts it with `docker compose up -d --wait db` when nothing does. The push is blocked when a check fails; the summary at the end marks it.
+   - **pre-push** runs the full gate, the same commands CI runs, on the working tree, so uncommitted changes count too: the `server`, `bot` and `web` checks of the sections above in parallel, each app's checks one after the other, then contract drift (`mix api.check`). The Playwright smoke test runs only when the pushed commits change `apps/web`. The first run compiles each Elixir app for production and builds the Dialyzer PLTs, which takes a few minutes; later runs take under a minute. Before the server tests it checks that Postgres listens on `127.0.0.1:5432`, and starts it with `docker compose up -d --wait db` when nothing does. The push is blocked when a check fails; the summary at the end marks it.
 
 2. Run the pre-push gate without pushing. `--force` runs every check, the smoke test included, whatever changed:
 
