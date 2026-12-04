@@ -76,6 +76,17 @@ jobs:
         working-directory: apps/server
         run: mix compile --warnings-as-errors
 
+      - uses: ./.github/actions/dialyzer-plts
+        with:
+          app: server
+
+      # The default output, not --format github: Dialyxir writes file paths
+      # relative to the app folder, while GitHub reads annotation paths from the
+      # repository root, so the annotations would point at missing files.
+      - name: Types (Dialyzer)
+        working-directory: apps/server
+        run: mix dialyzer
+
       - name: Test
         working-directory: apps/server
         run: mix test --warnings-as-errors
@@ -96,6 +107,14 @@ jobs:
       - name: Build
         working-directory: apps/bot
         run: mix compile --warnings-as-errors
+
+      - uses: ./.github/actions/dialyzer-plts
+        with:
+          app: bot
+
+      - name: Types (Dialyzer)
+        working-directory: apps/bot
+        run: mix dialyzer
 
       - name: Test
         working-directory: apps/bot
