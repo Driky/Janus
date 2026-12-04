@@ -1,0 +1,43 @@
+defmodule Bot.Discord.ConsumerTest do
+  # Not async: the tests set the application environment the consumer reads.
+  use ExUnit.Case, async: false
+
+  import ExUnit.CaptureLog
+
+  alias Bot.Discord.Consumer
+  alias Nostrum.Struct.Event.Ready
+  alias Nostrum.Struct.Guild.UnavailableGuild
+  alias Nostrum.Struct.User
+  alias Nostrum.Struct.WSState
+
+  setup do
+    on_exit(fn -> Application.delete_env(:bot, :test_guild_id) end)
+  end
+
+  describe "on READY" do
+    test "logs that the bot is ready, with its guilds, and that the test guild is among them" do
+      test_guild_id = 1_100_000_000_000_000_001
+      other_guild_id = 1_100_000_000_000_000_002
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+
+      expected_log =
+        "[info] Discord bot ready as Janus#4821. " <>
+          "Guilds: 1100000000000000001, 1100000000000000002. " <>
+          "Test guild 1100000000000000001 is among them."
+
+      Application.put_env(:bot, :test_guild_id, test_guild_id)
+      ready = ready_event(bot_user, [test_guild_id, other_guild_id])
+
+      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+      assert log =~ expected_log
+    end
+  end
+
+  # Builds the READY event the way Nostrum hands it to consumers: the bot's
+  # guilds are listed as unavailable until their own guild event arrives.
+  defp ready_event(bot_user, guild_ids) do
+    guilds = Enum.map(guild_ids, &%UnavailableGuild{id: &1, unavailable: true})
+    %Ready{v: 10, user: bot_user, guilds: guilds, session_id: "session", shard: {0, 1}}
+  end
+end
