@@ -62,6 +62,21 @@ defmodule Mix.Tasks.Api.DriftTest do
     assert report =~ new_schema_path
   end
 
+  @tag :tmp_dir
+  test "fails when a regenerated file is staged but not committed", %{tmp_dir: tmp_dir} do
+    regenerated_client = "export interface paths { \"/api/ping\": {} }\n"
+
+    expected_message =
+      "The spec or a generated client differs from the last commit. " <>
+        "Run `mix api.gen` in apps/server and commit the result."
+
+    server_directory = commit_repository(tmp_dir)
+    write_file(tmp_dir, @client_path, regenerated_client)
+    git!(tmp_dir, ["add", @client_path])
+
+    assert_raise Mix.Error, expected_message, fn -> Drift.run([server_directory]) end
+  end
+
   # A repository shaped like this one: the spec, a generated client and the
   # server app, all committed. Returns the server app's folder, where the task
   # runs.
