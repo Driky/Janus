@@ -14,7 +14,7 @@ The bot is the Discord Integration bounded context, `Bot.Discord`, split like ev
 | Application | `Bot.Discord.Application` | Domain |
 | Infrastructure | `Bot.Discord.Infrastructure` | Domain, Application and libraries such as Nostrum |
 
-Put a module under the layer it belongs to (the Nostrum consumer is `Bot.Discord.Infrastructure.Consumer`). A call the table does not allow fails `mix compile`, and so `mix test`. `Bot.Application` is the composition root and may use `Bot.Discord` and what it exports. To let a layer use a library, list it in that layer's `deps` and in `Bot.Discord`'s.
+Put a module under the layer it belongs to (the Nostrum consumer is `Bot.Discord.Infrastructure.Consumer`). A call the table does not allow fails `mix compile`, and so `mix test`. `Bot.Application` is the composition root and may use `Bot.Discord` and what it exports. Domain and Application are strict, so they reach no library outside Elixir's standard library (`Logger` counts as one); to allow one, list it in that layer's `deps` and in `Bot.Discord`'s.
 
 ## Configuration
 
