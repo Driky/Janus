@@ -6,6 +6,7 @@ defmodule Bot.Discord.ConsumerTest do
 
   alias Bot.Discord.Consumer
   alias Nostrum.Struct.Event.Ready
+  alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.UnavailableGuild
   alias Nostrum.Struct.User
   alias Nostrum.Struct.WSState
@@ -73,6 +74,27 @@ defmodule Bot.Discord.ConsumerTest do
       log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
 
       assert log =~ expected_log
+    end
+  end
+
+  # Nostrum sends GUILD_AVAILABLE for the guilds READY listed and GUILD_CREATE
+  # for a guild the bot joins while running.
+  for event_name <- [:GUILD_AVAILABLE, :GUILD_CREATE] do
+    describe "on #{event_name}" do
+      @event_name event_name
+
+      test "logs that the bot is connected to the test guild" do
+        test_guild_id = 1_100_000_000_000_000_001
+        test_guild_name = "Janus test"
+        expected_log = "[info] Connected to test guild Janus test (1100000000000000001).\n"
+
+        Application.put_env(:bot, :test_guild_id, test_guild_id)
+        guild = %Guild{id: test_guild_id, name: test_guild_name}
+
+        log = capture_log(fn -> Consumer.handle_event({@event_name, guild, %WSState{}}) end)
+
+        assert log =~ expected_log
+      end
     end
   end
 
