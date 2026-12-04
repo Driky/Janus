@@ -17,6 +17,6 @@ Each operation is a function of `Janus.Client.Operations` (for example `ping/1`)
 
 ## client_ts
 
-A pnpm workspace package named `client_ts` that exports the types in `src/openapi.ts` (`paths`, `components`, `operations`). `vp run generate` writes them with openapi-typescript, then formats them with Oxfmt, so `vp check` passes on them; the task is never cached, because its input lives outside the package. The web app will pass `paths` to `openapi-fetch`'s `createClient`. Only `apps/web/src/lib/api` may import this package, which dependency-cruiser and Oxlint enforce in `apps/web`.
+A pnpm workspace package named `client_ts` that exports the types in `src/openapi.ts` (`paths`, `components`, `operations`). `vp run generate` writes them with openapi-typescript, then formats them with Oxfmt, so `vp check` passes on them; the task is never cached, because its input lives outside the package. The web app passes `paths` to `openapi-fetch`'s `createClient` in `apps/web/src/lib/api/client.ts`. Only `apps/web/src/lib/api` may import this package, which dependency-cruiser and Oxlint enforce in `apps/web`.
 
 See [Stack](../docs/design.md#stack).
