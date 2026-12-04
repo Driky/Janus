@@ -62,6 +62,18 @@ defmodule Bot.Discord.ConsumerTest do
 
       assert log =~ expected_log
     end
+
+    # A bot that has just been created is in no guild until someone invites it.
+    test "says the bot is in no guild when its guild list is empty" do
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+      expected_log = "[info] Discord bot ready as Janus#4821. Guilds: none.\n"
+
+      ready = ready_event(bot_user, [])
+
+      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+      assert log =~ expected_log
+    end
   end
 
   # Builds the READY event the way Nostrum hands it to consumers: the bot's
