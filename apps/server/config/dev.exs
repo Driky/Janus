@@ -22,6 +22,9 @@ config :janus_server, ServerWeb.Endpoint,
   http: [ip: {127, 0, 0, 1}],
   check_origin: false,
   code_reloader: true,
+  # Phoenix's default list leaves out boundary, so without it a wrong-way
+  # call added while the server runs would only show up at the next build.
+  reloadable_compilers: [:boundary, :elixir, :app],
   debug_errors: true,
   secret_key_base: "UpdUEfOlpr6eO7qYZ2DZltD7yjSyxGTkQ7DmX+zvLtDH4ZighvV3t7Y+ihPtBfZw",
   watchers: []
