@@ -10,4 +10,10 @@ defmodule ServerWeb.Router do
 
     get "/health", HealthController, :show
   end
+
+  scope "/api", ServerWeb do
+    pipe_through :api
+
+    get "/ping", PingController, :show
+  end
 end
