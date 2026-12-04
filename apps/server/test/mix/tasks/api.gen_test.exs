@@ -61,4 +61,24 @@ defmodule Mix.Tasks.Api.GenTest do
       assert_raise Mix.Error, expected_message, fn -> Gen.run_generator!(generator) end
     end)
   end
+
+  @tag :tmp_dir
+  test "stops with an error naming the missing command when it is not on the PATH", %{
+    tmp_dir: tmp_dir
+  } do
+    missing_command = "janus-command-that-does-not-exist"
+
+    expected_message =
+      "Test client generator needs janus-command-that-does-not-exist, which is not on the PATH"
+
+    generator = %{
+      name: "Test client",
+      command: missing_command,
+      args: [],
+      cd: tmp_dir,
+      env: []
+    }
+
+    assert_raise Mix.Error, expected_message, fn -> Gen.run_generator!(generator) end
+  end
 end
