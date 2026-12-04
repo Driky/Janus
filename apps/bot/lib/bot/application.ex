@@ -1,6 +1,10 @@
 defmodule Bot.Application do
   @moduledoc false
 
+  # The composition root: it starts the Discord context, so it sits beside
+  # it as a boundary of its own.
+  use Boundary, deps: [Bot.Discord]
+
   use Application
 
   @impl true
@@ -12,6 +16,6 @@ defmodule Bot.Application do
 
   # Nostrum itself is not started in tests (see mix.exs), so neither is the
   # consumer that joins its event stream.
-  defp discord_children(true = _connect_to_discord), do: [Bot.Discord.Consumer]
+  defp discord_children(true = _connect_to_discord), do: [Bot.Discord.Infrastructure.Consumer]
   defp discord_children(false = _connect_to_discord), do: []
 end

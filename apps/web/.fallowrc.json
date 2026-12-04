@@ -1,5 +1,8 @@
 {
   "$schema": "./node_modules/fallow/schema.json",
+  // svelte-check loads TypeScript 7 from this alias by package name when it
+  // runs with `--tsgo`, so no import or binary call shows the use.
+  "ignoreDependencies": ["@typescript/native"],
   // `vp run fallow` fails on every finding (`--fail-on-issues`), so any clone
   // group fails the check. A clone is at least 50 tokens over 5 lines, with
   // whitespace and semicolons normalized. Test files are left out by fallow's

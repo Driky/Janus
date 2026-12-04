@@ -1,0 +1,9 @@
+defmodule Bot.Discord.Domain do
+  @moduledoc """
+  The Discord context's domain layer: pure rules such as button IDs and
+  status card contents. It uses nothing outside itself and Elixir's
+  standard library; see `Bot.Discord`.
+  """
+
+  use Boundary, type: :strict, deps: [], exports: []
+end

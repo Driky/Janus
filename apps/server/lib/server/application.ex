@@ -3,6 +3,10 @@ defmodule Server.Application do
   # for more information on OTP Applications
   @moduledoc false
 
+  # The composition root: it starts the core and the web layer, so it sits
+  # beside them as a top-level boundary rather than inside Server.
+  use Boundary, top_level?: true, deps: [Server, ServerWeb]
+
   use Application
 
   @impl true
