@@ -7,6 +7,7 @@ defmodule Bot.Discord.Consumer do
   use Nostrum.Consumer
 
   alias Nostrum.Struct.Event.Ready
+  alias Nostrum.Struct.Guild
   alias Nostrum.Struct.User
 
   @impl Nostrum.Consumer
@@ -17,6 +18,11 @@ defmodule Bot.Discord.Consumer do
     ready_line = "Discord bot ready as #{bot_name}. Guilds: #{guild_list}."
 
     log_ready(ready_line, Application.get_env(:bot, :test_guild_id), guild_ids)
+  end
+
+  def handle_event({event_name, %Guild{} = guild, _ws_state})
+      when event_name in [:GUILD_AVAILABLE, :GUILD_CREATE] do
+    Logger.info("Connected to test guild #{guild.name} (#{guild.id}).")
   end
 
   defp guild_list([]), do: "none"
