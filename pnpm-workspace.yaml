@@ -1,0 +1,19 @@
+packages:
+  - apps/web
+  - packages/client_ts
+
+# Vite+ (`vp env`) selects Node.js and pnpm from the root package.json, so pnpm
+# must not download or switch versions on its own.
+runtimeOnFail: ignore
+pmOnFail: ignore
+
+# Toolchain versions shared by every TypeScript package in the workspace.
+catalog:
+  typescript: 7.0.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
+
+# Framework plugins such as SvelteKit peer-depend on `vite`; point them at the
+# Vite build bundled in Vite+ so only one Vite runs.
+overrides:
+  vite@*: "catalog:"
