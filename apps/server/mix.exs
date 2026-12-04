@@ -20,10 +20,11 @@ defmodule Server.MixProject do
   # Dialyzer runs in the test environment (see cli/0), the one CI and
   # `mix test` use, so it reuses their build and also checks test/support. The
   # PLTs live in _plts/ (gitignored) rather than in _build or Mix's home, so CI
-  # can cache them on their own, and not in priv/, which a release ships: core/ holds the Erlang and Elixir PLTs, which change only
-  # with the toolchain, and project/ the one with the dependencies. Their file
-  # names carry the OTP and Elixir versions, so a toolchain change builds new
-  # ones instead of reusing stale ones.
+  # can cache them on their own, and not in priv/, which a release ships:
+  # core/ holds the Erlang and Elixir PLTs, which change only with the
+  # toolchain, and project/ the one with the dependencies. Their file names
+  # carry the OTP and Elixir versions, so a toolchain change builds new ones
+  # instead of reusing stale ones.
   defp dialyzer do
     [
       plt_core_path: "_plts/core",
