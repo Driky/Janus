@@ -12,7 +12,28 @@ defmodule Server.MixProject do
       aliases: aliases(),
       deps: deps(),
       listeners: [Phoenix.CodeReloader],
-      releases: releases()
+      releases: releases(),
+      dialyzer: dialyzer()
+    ]
+  end
+
+  # Dialyzer runs in the test environment (see cli/0), the one CI and
+  # `mix test` use, so it reuses their build and also checks test/support. The
+  # PLTs live in _plts/ (gitignored) rather than in _build or Mix's home, so CI
+  # can cache them on their own, and not in priv/, which a release ships: core/ holds the Erlang and Elixir PLTs, which change only
+  # with the toolchain, and project/ the one with the dependencies. Their file
+  # names carry the OTP and Elixir versions, so a toolchain change builds new
+  # ones instead of reusing stale ones.
+  defp dialyzer do
+    [
+      plt_core_path: "_plts/core",
+      plt_local_path: "_plts/project",
+      # The api.spec Mix task calls Mix, and test/support calls ExUnit; neither
+      # is a runtime dependency of the app.
+      plt_add_apps: [:mix, :ex_unit],
+      # Beyond the default checks: ignored error returns, functions that can
+      # only raise, and specs that disagree with the code in either direction.
+      flags: [:error_handling, :extra_return, :missing_return, :underspecs, :unmatched_returns]
     ]
   end
 
@@ -34,7 +55,7 @@ defmodule Server.MixProject do
 
   def cli do
     [
-      preferred_envs: [precommit: :test]
+      preferred_envs: [precommit: :test, dialyzer: :test]
     ]
   end
 
@@ -56,7 +77,11 @@ defmodule Server.MixProject do
       {:jason, "~> 1.2"},
       {:bandit, "~> 1.5"},
       {:open_api_spex, "3.22.4"},
-      {:boundary, "0.12.0", runtime: false}
+      {:boundary, "0.12.0", runtime: false},
+      # Property-based tests. Also in dev, so `mix format` can import its
+      # formatter rules (`check all` and `property` without parentheses).
+      {:stream_data, "1.4.0", only: [:dev, :test]},
+      {:dialyxir, "1.4.9", only: [:dev, :test], runtime: false}
     ]
   end
 

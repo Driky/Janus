@@ -2,7 +2,7 @@
 
 The SvelteKit web app in TypeScript, driven by Vite+. It talks to the server only through the generated TypeScript client in `packages/client_ts`.
 
-Run `vp dev`, `vp test`, `vp check`, `vp run svelte-check`, `vp run fallow`, `vp run depcruise`, `vp build` and `vp run e2e` from this folder; the setup steps are in the root [README](../../README.md#web-app-appsweb). Formatter, linter, test and task settings live in `vite.config.ts`, and the production build uses `adapter-node`.
+Run `vp dev`, `vp test`, `vp check`, `vp run svelte-check`, `vp run fallow`, `vp run depcruise`, `vp build` and `vp run e2e` from this folder; the setup steps are in the root [README](../../README.md#web-app-appsweb). Formatter, linter, test and task settings live in `vite.config.ts`, and the production build uses `adapter-node`. `svelte-runes.ts` holds the rule that turns on Svelte's runes mode for the app's own files, with fast-check properties in `svelte-runes.test.ts`.
 
 | Folder                    | Content                                                                          |
 | ------------------------- | -------------------------------------------------------------------------------- |
@@ -25,7 +25,7 @@ The home page shows the server status this way: `getServerStatus` pings `GET /ap
 
 `vp run e2e` runs the Playwright tests in `e2e/` with the settings in `playwright.config.ts`, in Chromium only. Playwright builds the app with `vp build` and starts it with `node build` on http://127.0.0.1:4300, the way the production container runs it, so a broken build, an app that fails to start or a page that fails to render all fail the test. The app's `SERVER_BASE_URL` points at `e2e/server-stub.ts`, which Playwright starts on port 4301 as global setup and which answers `GET /api/ping` with the `PingResponse` of the generated client, so the test checks that the home page shows the server as up without Phoenix or Postgres. A second test fails on any uncaught error or console error in the browser.
 
-`vp test` only runs the unit tests in `src/` (`test.include` in `vite.config.ts`), so the Playwright specs stay out of Vitest. The lefthook `web-e2e` pre-push command and the CI `web` job both run `vp run web#e2e` from the repository root.
+`vp test` leaves `e2e/` out (`test.exclude` in `vite.config.ts`), so the Playwright specs never run in Vitest. The lefthook `web-e2e` pre-push command and the CI `web` job both run `vp run web#e2e` from the repository root.
 
 ## Code quality checks
 

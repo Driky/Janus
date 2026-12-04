@@ -57,4 +57,4 @@ If the test guild is not among the bot's guilds, the first line is a warning tha
 mix test
 ```
 
-The tests feed the consumer the event structs Nostrum would deliver, so Discord is mocked at the Nostrum boundary.
+The tests feed the consumer the event structs Nostrum would deliver, so Discord is mocked at the Nostrum boundary. Property tests written with StreamData run with them.

@@ -113,19 +113,25 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix setup
    ```
 
-4. Run the tests. This creates and migrates `janus_test` first:
+4. Run the tests, unit and property-based. This creates and migrates `janus_test` first:
 
    ```bash
    mix test
    ```
 
-5. Regenerate the OpenAPI spec into `api/openapi.json`. Running it on an unchanged server leaves the file as it is. It does not touch the generated clients, so after changing an API route, controller operation or schema, run `mix api.gen` instead (see [API clients](#api-clients)):
+5. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
+
+   ```bash
+   mix dialyzer
+   ```
+
+6. Regenerate the OpenAPI spec into `api/openapi.json`. Running it on an unchanged server leaves the file as it is. It does not touch the generated clients, so after changing an API route, controller operation or schema, run `mix api.gen` instead (see [API clients](#api-clients)):
 
    ```bash
    mix api.spec
    ```
 
-6. Start the server on `http://localhost:4000`:
+7. Start the server on `http://localhost:4000`:
 
    ```bash
    mix phx.server
@@ -189,7 +195,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    export SERVER_BASE_URL=http://localhost:4123
    ```
 
-6. Run the tests:
+6. Run the tests, unit and property-based:
 
    ```bash
    vp test
@@ -315,13 +321,19 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix deps.get
    ```
 
-4. Run the tests. They need no Discord token and no network:
+4. Run the tests, unit and property-based. They need no Discord token and no network:
 
    ```bash
    mise exec -- mix test
    ```
 
-5. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
+5. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
+
+   ```bash
+   mise exec -- mix dialyzer
+   ```
+
+6. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
 
    ```bash
    export DISCORD_BOT_TOKEN=your-bot-token
@@ -331,7 +343,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    export DISCORD_TEST_GUILD_ID=your-test-guild-id
    ```
 
-6. Start the bot:
+7. Start the bot:
 
    ```bash
    mise exec -- mix run --no-halt
@@ -339,12 +351,20 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
    It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Connected to test guild ...`.
 
+## Property-based tests
+
+Invariants are tested with generated inputs: [StreamData](https://hexdocs.pm/stream_data) in the server and the bot, [fast-check](https://fast-check.dev) in the web app. Properties sit next to the unit tests and run with them in `mix test` and `vp test`, 100 generated cases each, so they need no command of their own.
+
+When a property fails, the output shows the smallest input that still fails (the shrunk counterexample). To replay the same inputs, rerun `mix test` with the `--seed` it printed, or pass the `seed` and `path` fast-check printed to `fc.assert` as `{ seed, path }`.
+
 ## Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. Each job installs the toolchain pinned in `mise.toml` or the root `package.json`, then builds and tests its app:
 
-- `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit. It then installs Vite+ and the workspace dependencies, runs `mix deps.get --check-locked` in `packages/client_ex`, and runs `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
-- `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, then `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
-- `web`: `vp install --frozen-lockfile`, then `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`, then installs Playwright's headless Chromium and runs the smoke test with `vp run web#e2e` on every change, then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use. A format, lint or type error in `apps/web`, or a home page that fails to load, fails it.
+- `server`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit. It then installs Vite+ and the workspace dependencies, runs `mix deps.get --check-locked` in `packages/client_ex`, and runs `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
+- `bot`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
+- `web`: `vp install --frozen-lockfile`, then `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), then installs Playwright's headless Chromium and runs the smoke test with `vp run web#e2e` on every change, then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use. A format, lint or type error in `apps/web`, or a home page that fails to load, fails it.
 
 In the `server` and `bot` jobs, `mix compile` also checks the dependency direction between layers and contexts with boundary, so a wrong-way call fails the build (see [Boundaries](apps/server/README.md#boundaries)).
+
+The Elixir jobs cache each app's Dialyzer PLTs (`apps/<app>/_plts`) through [`.github/actions/dialyzer-plts`](.github/actions/dialyzer-plts/action.yml), keyed on `mise.toml`, the app's `mix.lock` and its `mix.exs`. With an exact hit Dialyzer starts at once. After a change to `mix.lock` or `mix.exs`, the newest PLTs built with the same toolchain are restored and only the changed dependencies are analysed again; a change to `mise.toml` builds them from scratch. The PLTs are saved before Dialyzer runs, so a run that finds a type error still keeps them.
