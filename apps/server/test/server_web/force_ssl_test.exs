@@ -5,6 +5,7 @@ defmodule ServerWeb.ForceSSLTest do
   # environment, where the endpoint has no `force_ssl` at all.
   use ExUnit.Case, async: true
 
+  import Plug.Conn
   import Plug.Test
 
   @prod_config "config/prod.exs"
@@ -20,7 +21,43 @@ defmodule ServerWeb.ForceSSLTest do
     refute conn.halted
   end
 
+  test "redirects a plain HTTP request that came through the proxy to HTTPS" do
+    public_url = "http://janus.example/api/ping"
+    proxy_header = {"x-forwarded-proto", "http"}
+    expected_status = 301
+    expected_location = "https://janus.example/api/ping"
+
+    conn = public_url |> request(proxy_header) |> force_ssl()
+
+    assert {conn.status, get_resp_header(conn, "location")} ==
+             {expected_status, [expected_location]}
+  end
+
+  test "sets HSTS on an HTTPS request that came through the proxy" do
+    public_url = "http://janus.example/api/ping"
+    proxy_header = {"x-forwarded-proto", "https"}
+    expected_hsts = ["max-age=31536000"]
+
+    conn = public_url |> request(proxy_header) |> force_ssl()
+
+    refute conn.halted
+    assert get_resp_header(conn, "strict-transport-security") == expected_hsts
+  end
+
+  # The container health check calls /health over plain HTTP; a redirect
+  # would mark a healthy instance as down.
+  test "never redirects the health check, even through the proxy" do
+    health_url = "http://janus.example/health"
+    proxy_header = {"x-forwarded-proto", "http"}
+
+    conn = health_url |> request(proxy_header) |> force_ssl()
+
+    refute conn.halted
+  end
+
   defp request(url), do: conn(:get, url)
+
+  defp request(url, {header, value}), do: url |> request() |> put_req_header(header, value)
 
   defp force_ssl(conn) do
     options =
