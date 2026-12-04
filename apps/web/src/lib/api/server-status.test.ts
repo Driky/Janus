@@ -20,4 +20,14 @@ describe("server status", () => {
       { method: expectedMethod, url: expectedUrl },
     ]);
   });
+
+  it("reports the server as up with the message it answered", async () => {
+    const baseUrl = "http://server.test:4000";
+    const answer = { message: "pong" } as const;
+    const fetch = async () => Response.json(answer);
+
+    const status = await getServerStatus(createServerClient(baseUrl, fetch));
+
+    expect(status).toEqual({ state: "up", message: answer.message });
+  });
 });
