@@ -15,8 +15,13 @@ defmodule Bot.Discord.Consumer do
     guild_ids = Enum.map(ready.guilds, & &1.id)
     guild_list = Enum.join(guild_ids, ", ")
     ready_line = "Discord bot ready as #{bot_name}. Guilds: #{guild_list}."
-    test_guild_id = Application.get_env(:bot, :test_guild_id)
 
+    log_ready(ready_line, Application.get_env(:bot, :test_guild_id), guild_ids)
+  end
+
+  defp log_ready(ready_line, nil = _test_guild_id, _guild_ids), do: Logger.info(ready_line)
+
+  defp log_ready(ready_line, test_guild_id, guild_ids) do
     if test_guild_id in guild_ids do
       Logger.info("#{ready_line} Test guild #{test_guild_id} is among them.")
     else
