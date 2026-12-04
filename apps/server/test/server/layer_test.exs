@@ -134,6 +134,16 @@ defmodule Server.LayerTest do
       reason: "references from Server.Alpha.Domain to Server.Repo are not allowed"
     },
     %{
+      label: "an Application module calling another context's public API",
+      source: ~S"""
+      defmodule Server.Beta.Application.PlanWithAlpha do
+        def run(name), do: Server.Alpha.plan(name)
+      end
+      """,
+      forbidden: "Server.Alpha",
+      reason: "references from Server.Beta.Application to Server.Alpha are not allowed"
+    },
+    %{
       label: "a context calling another context's layer instead of its public API",
       source: ~S"""
       defmodule Server.Beta.Infrastructure.PlanShortcut do
