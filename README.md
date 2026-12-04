@@ -183,6 +183,12 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    vp dev
    ```
 
+   The home page shows the server status: on each visit, the web app's own server pings the Phoenix server's `/api/ping` through the generated client and shows `Up` with its answer (`pong`), or `Down` when the ping fails or takes more than 3 seconds. In development it pings `http://localhost:4000`, so start the Phoenix server first ([Server](#server), step 6) to see it up. To ping a server elsewhere, set `SERVER_BASE_URL` before `vp dev`, for example:
+
+   ```bash
+   export SERVER_BASE_URL=http://localhost:4123
+   ```
+
 6. Run the tests, unit and property-based:
 
    ```bash
@@ -213,10 +219,16 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp run depcruise
     ```
 
-11. Build the production server into `build/`:
+11. Build the production server into `build/`. The build needs no `SERVER_BASE_URL`:
 
     ```bash
     vp build
+    ```
+
+12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` is required, read when the app starts, and the app refuses to start without it:
+
+    ```bash
+    SERVER_BASE_URL=http://localhost:4000 node build
     ```
 
 ### API clients
@@ -257,6 +269,12 @@ Both clients in `packages/` are generated from `api/openapi.json` and committed:
 
    ```bash
    mix api.gen
+   ```
+
+5. Before pushing, check for contract drift the way CI does, from `apps/server`. It runs `mix api.gen`, so it rewrites the spec and both clients in place, then fails if anything in `api/` or `packages/` differs from the last commit, printing the diff and any new file that is not committed (a staged change counts as a difference too). Changes elsewhere in the working tree are ignored. When it fails, commit the regenerated files:
+
+   ```bash
+   mix api.check
    ```
 
 ### Bot
@@ -319,7 +337,7 @@ When a property fails, the output shows the smallest input that still fails (the
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. Each job installs the toolchain pinned in `mise.toml` or the root `package.json`, then builds and tests its app:
 
-- `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors` (unit and property tests), against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
+- `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors` (unit and property tests), against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit. It then installs Vite+ and the workspace dependencies, runs `mix deps.get --check-locked` in `packages/client_ex`, and runs `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
 - `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors` (unit and property tests), then `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
 - `web`: `vp install --frozen-lockfile`, then `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use. A format, lint or type error in `apps/web` fails it.
 
