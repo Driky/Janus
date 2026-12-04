@@ -1,0 +1,43 @@
+name: Set up an Elixir app
+description: >-
+  Installs the Erlang and Elixir pinned in mise.toml, restores the app's Mix
+  dependencies and build from the cache, and fetches the dependencies, failing
+  if mix.lock is out of date. Run it from the repository root with MIX_ENV set.
+
+inputs:
+  app:
+    description: Folder of the Mix project under apps/, for example server.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Reads the tool versions from mise.toml, the same file developers use,
+    # and caches the installed tools keyed on it.
+    - name: Install Erlang and Elixir from mise.toml
+      uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+
+    - name: Install Hex and rebar
+      shell: bash
+      run: |
+        mix local.hex --force
+        mix local.rebar --force
+
+    # Keyed on the toolchain and the lock file. A partial hit from an older
+    # lock file is still worth restoring: deps.get and compile only redo what
+    # changed. Caching the app's own build is safe with --warnings-as-errors:
+    # Mix stores each file's warnings and reports them again on later builds.
+    - name: Restore the Mix dependencies and build
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          apps/${{ inputs.app }}/deps
+          apps/${{ inputs.app }}/_build
+        key: mix-${{ runner.os }}-${{ runner.arch }}-${{ inputs.app }}-${{ env.MIX_ENV }}-${{ hashFiles('mise.toml') }}-${{ hashFiles(format('apps/{0}/mix.lock', inputs.app)) }}
+        restore-keys: |
+          mix-${{ runner.os }}-${{ runner.arch }}-${{ inputs.app }}-${{ env.MIX_ENV }}-${{ hashFiles('mise.toml') }}-
+
+    - name: Fetch the dependencies
+      shell: bash
+      working-directory: apps/${{ inputs.app }}
+      run: mix deps.get --check-locked
