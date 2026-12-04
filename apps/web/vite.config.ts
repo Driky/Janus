@@ -89,6 +89,11 @@ export default defineConfig({
       fallow: "fallow --only dead-code,dupes --fail-on-issues",
       // Dependency direction rules from .dependency-cruiser.js.
       depcruise: "depcruise src",
+      // Types and Svelte compiler warnings in `.svelte` files, which `vp
+      // check` does not see, plus the `.ts` files they import. `--tsgo` runs
+      // TypeScript 7 from the `@typescript/native` alias, since `typescript`
+      // stays on 6 for SvelteKit.
+      "svelte-check": "svelte-check --tsgo --fail-on-warnings",
     },
   },
   test: {},
