@@ -3,6 +3,7 @@ defmodule ServerWeb.Router do
 
   pipeline :api do
     plug :accepts, ["json"]
+    plug OpenApiSpex.Plug.PutApiSpec, module: ServerWeb.ApiSpec
   end
 
   scope "/", ServerWeb do
