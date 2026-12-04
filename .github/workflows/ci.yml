@@ -72,9 +72,24 @@ jobs:
         with:
           app: server
 
+      - name: Format
+        working-directory: apps/server
+        run: mix format --check-formatted
+
+      # Strict mode and the checks are set in apps/server/.credo.exs.
+      - name: Lint (Credo)
+        working-directory: apps/server
+        run: mix credo --strict
+
       - name: Build
         working-directory: apps/server
         run: mix compile --warnings-as-errors
+
+      # The release is built in prod, where dev and test only dependencies
+      # are missing, so code that calls one only warns there.
+      - name: Build for production
+        working-directory: apps/server
+        run: MIX_ENV=prod mix compile --warnings-as-errors
 
       - uses: ./.github/actions/dialyzer-plts
         with:
@@ -133,9 +148,24 @@ jobs:
         with:
           app: bot
 
+      - name: Format
+        working-directory: apps/bot
+        run: mix format --check-formatted
+
+      # Strict mode and the checks are set in apps/bot/.credo.exs.
+      - name: Lint (Credo)
+        working-directory: apps/bot
+        run: mix credo --strict
+
       - name: Build
         working-directory: apps/bot
         run: mix compile --warnings-as-errors
+
+      # The release is built in prod, where dev and test only dependencies
+      # are missing, so code that calls one only warns there.
+      - name: Build for production
+        working-directory: apps/bot
+        run: MIX_ENV=prod mix compile --warnings-as-errors
 
       - uses: ./.github/actions/dialyzer-plts
         with:
@@ -150,7 +180,15 @@ jobs:
         run: mix test --warnings-as-errors
 
       # The generated Elixir client in packages/client_ex, which the bot will
-      # use. Outside dev, where its generator runs, it has no dependencies.
+      # use. Its generator formats what it writes, so this fails only on a
+      # hand edit, such as one to its mix.exs or config. Credo does not run on
+      # it: its issues would be in generated code, which is never edited by
+      # hand.
+      - name: Format the generated Elixir client
+        working-directory: packages/client_ex
+        run: mix format --check-formatted
+
+      # Outside dev, where its generator runs, it has no dependencies.
       - name: Build the generated Elixir client
         working-directory: packages/client_ex
         run: mix compile --warnings-as-errors

@@ -44,7 +44,7 @@ defmodule Server.Layer do
       raise ArgumentError, "unknown layer #{inspect(layer)}, expected one of #{inspect(@layers)}"
     end
 
-    context = __CALLER__.module |> Module.split() |> Enum.drop(-1) |> Module.concat()
+    context = __CALLER__.module |> Module.split() |> Enum.drop(-1) |> module_name()
     deps = layer_deps(layer, context) ++ Keyword.get(opts, :deps, [])
     exports = Keyword.get(opts, :exports, [])
 
@@ -63,8 +63,15 @@ defmodule Server.Layer do
   defp layer_type(_layer), do: :strict
 
   defp layer_deps(:domain, _context), do: []
-  defp layer_deps(:application, context), do: [Module.concat(context, Domain)]
+  defp layer_deps(:application, context), do: [module_name([context, Domain])]
 
   defp layer_deps(:infrastructure, context),
-    do: [Module.concat(context, Domain), Module.concat(context, Application)]
+    do: [module_name([context, Domain]), module_name([context, Application])]
+
+  # Runs only while a layer compiles, on module names written in the source,
+  # so the atoms it creates are bounded by the code base, not by any input.
+  # Module.safe_concat/1 would not do: a sibling layer's name may not be an
+  # atom yet when this layer compiles first.
+  # credo:disable-for-next-line Credo.Check.Warning.UnsafeToAtom
+  defp module_name(parts), do: Module.concat(parts)
 end

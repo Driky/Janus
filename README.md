@@ -119,19 +119,41 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix test
    ```
 
-5. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
+5. Check the formatting. It fails if any file differs from what `mix format` writes, and `mix format` fixes them:
+
+   ```bash
+   mix format --check-formatted
+   ```
+
+6. Lint with Credo in strict mode. The checks are set in `apps/server/.credo.exs`, and `mix credo explain` followed by the location Credo printed for an issue (`file:line:column`) tells why it matters:
+
+   ```bash
+   mix credo --strict
+   ```
+
+7. Check that the code compiles without warnings, in the test environment and in the production one the release is built in. Only the second fails when code calls a dependency that exists in dev and test only. `mix test --warnings-as-errors`, as CI runs it, also fails on a warning in a test file, a config file or a migration:
+
+   ```bash
+   MIX_ENV=test mix compile --warnings-as-errors
+   ```
+
+   ```bash
+   MIX_ENV=prod mix compile --warnings-as-errors
+   ```
+
+8. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
 
    ```bash
    mix dialyzer
    ```
 
-6. Regenerate the OpenAPI spec into `api/openapi.json`. Running it on an unchanged server leaves the file as it is. It does not touch the generated clients, so after changing an API route, controller operation or schema, run `mix api.gen` instead (see [API clients](#api-clients)):
+9. Regenerate the OpenAPI spec into `api/openapi.json`. Running it on an unchanged server leaves the file as it is. It does not touch the generated clients, so after changing an API route, controller operation or schema, run `mix api.gen` instead (see [API clients](#api-clients)):
 
    ```bash
    mix api.spec
    ```
 
-7. Start the server on `http://localhost:4000`:
+10. Start the server on `http://localhost:4000`:
 
    ```bash
    mix phx.server
@@ -263,7 +285,11 @@ Both clients in `packages/` are generated from `api/openapi.json` and committed:
    mix deps.get
    ```
 
-2. Check that the Elixir client compiles without warnings:
+2. Check that the Elixir client is formatted and compiles without warnings. Its generator formats what it writes, so only a hand edit fails the first check:
+
+   ```bash
+   mix format --check-formatted
+   ```
 
    ```bash
    mix compile --warnings-as-errors
@@ -327,13 +353,35 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix test
    ```
 
-5. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
+5. Check the formatting. It fails if any file differs from what `mix format` writes, and `mix format` fixes them:
+
+   ```bash
+   mise exec -- mix format --check-formatted
+   ```
+
+6. Lint with Credo in strict mode. The checks are set in `apps/bot/.credo.exs`, and `mix credo explain` followed by the location Credo printed for an issue (`file:line:column`) tells why it matters:
+
+   ```bash
+   mise exec -- mix credo --strict
+   ```
+
+7. Check that the code compiles without warnings, in the test environment and in the production one the release is built in. Only the second fails when code calls a dependency that exists in dev and test only. `mix test --warnings-as-errors`, as CI runs it, also fails on a warning in a test file or a config file:
+
+   ```bash
+   MIX_ENV=test mise exec -- mix compile --warnings-as-errors
+   ```
+
+   ```bash
+   MIX_ENV=prod mise exec -- mix compile --warnings-as-errors
+   ```
+
+8. Check types with Dialyzer. It runs in the test environment, like the tests. The first run builds the PLTs (the type information of Erlang, Elixir and the dependencies) into `_plts/`, which takes a few minutes; later runs reuse them and take seconds. A dependency change only updates the PLTs, and a new Erlang or Elixir version builds new ones. It fails on any warning:
 
    ```bash
    mise exec -- mix dialyzer
    ```
 
-6. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
+9. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
 
    ```bash
    export DISCORD_BOT_TOKEN=your-bot-token
@@ -343,7 +391,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    export DISCORD_TEST_GUILD_ID=your-test-guild-id
    ```
 
-7. Start the bot:
+10. Start the bot:
 
    ```bash
    mise exec -- mix run --no-halt
@@ -361,8 +409,8 @@ When a property fails, the output shows the smallest input that still fails (the
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. Each job installs the toolchain pinned in `mise.toml` or the root `package.json`, then builds and tests its app:
 
-- `server`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit. It then installs Vite+ and the workspace dependencies, runs `mix deps.get --check-locked` in `packages/client_ex`, and runs `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
-- `bot`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
+- `server`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit. It then installs Vite+ and the workspace dependencies, runs `mix deps.get --check-locked` in `packages/client_ex`, and runs `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
+- `bot`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix format --check-formatted` and `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
 - `web`: `vp install --frozen-lockfile`, then `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), then installs Playwright's headless Chromium and runs the smoke test with `vp run web#e2e` on every change, then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use. A format, lint or type error in `apps/web`, or a home page that fails to load, fails it.
 
 In the `server` and `bot` jobs, `mix compile` also checks the dependency direction between layers and contexts with boundary, so a wrong-way call fails the build (see [Boundaries](apps/server/README.md#boundaries)).
