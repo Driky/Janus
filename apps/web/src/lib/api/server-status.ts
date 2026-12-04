@@ -1,8 +1,11 @@
 import type { ServerClient } from "./client";
 
-export type ServerStatus = { state: "up"; message: string };
+export type ServerStatus = { state: "up"; message: string } | { state: "down" };
 
 export async function getServerStatus(client: ServerClient): Promise<ServerStatus> {
   const { data } = await client.GET("/api/ping");
-  return { state: "up", message: data!.message };
+  if (data === undefined) {
+    return { state: "down" };
+  }
+  return { state: "up", message: data.message };
 }
