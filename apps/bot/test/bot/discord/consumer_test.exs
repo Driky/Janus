@@ -95,6 +95,20 @@ defmodule Bot.Discord.ConsumerTest do
 
         assert log =~ expected_log
       end
+
+      test "logs the connection to a guild other than the test guild as a plain guild" do
+        test_guild_id = 1_100_000_000_000_000_001
+        other_guild_id = 1_100_000_000_000_000_002
+        other_guild_name = "Friends"
+        expected_log = "[info] Connected to guild Friends (1100000000000000002).\n"
+
+        Application.put_env(:bot, :test_guild_id, test_guild_id)
+        guild = %Guild{id: other_guild_id, name: other_guild_name}
+
+        log = capture_log(fn -> Consumer.handle_event({@event_name, guild, %WSState{}}) end)
+
+        assert log =~ expected_log
+      end
     end
   end
 
