@@ -75,6 +75,8 @@ export default defineConfig({
   },
   run: {
     tasks: {
+      // Unused files, exports, types and dependencies, and duplicated code.
+      fallow: "fallow --only dead-code,dupes --fail-on-issues",
       // Dependency direction rules from .dependency-cruiser.js.
       depcruise: "depcruise src",
     },

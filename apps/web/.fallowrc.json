@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/fallow/schema.json",
+  // `vp run fallow` fails on every finding (`--fail-on-issues`), so any clone
+  // group fails the check. A clone is at least 50 tokens over 5 lines, with
+  // whitespace and semicolons normalized. Test files are left out by fallow's
+  // default duplication ignores.
+  "duplicates": {
+    "mode": "mild",
+    "minTokens": 50,
+    "minLines": 5,
+    "threshold": 0
+  }
+}
