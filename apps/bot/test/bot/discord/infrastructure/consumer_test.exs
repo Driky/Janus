@@ -1,10 +1,10 @@
-defmodule Bot.Discord.ConsumerTest do
+defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # Not async: the tests set the application environment the consumer reads.
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
 
-  alias Bot.Discord.Consumer
+  alias Bot.Discord.Infrastructure.Consumer
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.UnavailableGuild

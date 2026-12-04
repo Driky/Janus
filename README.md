@@ -310,3 +310,5 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 - `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
 - `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, then `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
 - `web`: `vp install --frozen-lockfile`, then `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`, then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use.
+
+In the `server` and `bot` jobs, `mix compile` also checks the dependency direction between layers and contexts with boundary, so a wrong-way call fails the build (see [Boundaries](apps/server/README.md#boundaries)).
