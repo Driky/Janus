@@ -124,6 +124,16 @@ defmodule Server.LayerTest do
         "references from Server.Alpha.Application to Server.Alpha.Infrastructure are not allowed"
     },
     %{
+      label: "a Domain module calling the Repo its context depends on",
+      source: ~S"""
+      defmodule Server.Alpha.Domain.Persisted do
+        def all, do: Server.Repo.all()
+      end
+      """,
+      forbidden: "Server.Repo",
+      reason: "references from Server.Alpha.Domain to Server.Repo are not allowed"
+    },
+    %{
       label: "a context calling another context's layer instead of its public API",
       source: ~S"""
       defmodule Server.Beta.Infrastructure.PlanShortcut do
