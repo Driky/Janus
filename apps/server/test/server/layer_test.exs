@@ -58,6 +58,7 @@ defmodule Server.LayerTest do
 
   defmodule Server.Beta do
     use Boundary, deps: [Server.Repo, Server.Alpha]
+    def available?, do: true
   end
 
   defmodule Server.Beta.Domain do
@@ -89,6 +90,102 @@ defmodule Server.LayerTest do
   end
   '''
 
+  # Each row adds one module making a wrong-way call to the convention above.
+  @violations [
+    %{
+      label: "a Domain module calling its context's Infrastructure",
+      source: ~S"""
+      defmodule Server.Alpha.Domain.Lookup do
+        def find(name), do: Server.Alpha.Infrastructure.Store.load(name)
+      end
+      """,
+      forbidden: "Server.Alpha.Infrastructure.Store",
+      reason: "references from Server.Alpha.Domain to Server.Alpha.Infrastructure are not allowed"
+    },
+    %{
+      label: "a Domain module calling its context's Application",
+      source: ~S"""
+      defmodule Server.Alpha.Domain.Shortcut do
+        def plan(name), do: Server.Alpha.Application.Plan.run(name)
+      end
+      """,
+      forbidden: "Server.Alpha.Application.Plan",
+      reason: "references from Server.Alpha.Domain to Server.Alpha.Application are not allowed"
+    },
+    %{
+      label: "an Application module calling its context's Infrastructure",
+      source: ~S"""
+      defmodule Server.Alpha.Application.Reload do
+        def run(name), do: Server.Alpha.Infrastructure.Store.load(name)
+      end
+      """,
+      forbidden: "Server.Alpha.Infrastructure.Store",
+      reason:
+        "references from Server.Alpha.Application to Server.Alpha.Infrastructure are not allowed"
+    },
+    %{
+      label: "a context calling another context's layer instead of its public API",
+      source: ~S"""
+      defmodule Server.Beta.Infrastructure.PlanShortcut do
+        def plan(name), do: Server.Alpha.Application.Plan.run(name)
+      end
+      """,
+      forbidden: "Server.Alpha.Application.Plan",
+      reason:
+        "references from Server.Beta.Infrastructure to Server.Alpha.Application are not allowed"
+    },
+    %{
+      label: "a context calling a module another context keeps private",
+      source: ~S"""
+      defmodule Server.Beta.Infrastructure.NamingShortcut do
+        def normalize(name), do: Server.Alpha.Naming.normalize(name)
+      end
+      """,
+      forbidden: "Server.Alpha.Naming",
+      reason: "module Server.Alpha.Naming is not exported by its owner boundary Server.Alpha"
+    },
+    %{
+      label: "a context calling a context it does not list as a dependency",
+      source: ~S"""
+      defmodule Server.Alpha.Infrastructure.BetaGateway do
+        def beta_available?, do: Server.Beta.available?()
+      end
+      """,
+      forbidden: "Server.Beta",
+      reason: "references from Server.Alpha.Infrastructure to Server.Beta are not allowed"
+    },
+    %{
+      label: "the web layer calling a context's layer instead of its public API",
+      source: ~S"""
+      defmodule ServerWeb.PlanShortcut do
+        def show(name), do: Server.Alpha.Application.Plan.run(name)
+      end
+      """,
+      forbidden: "Server.Alpha.Application.Plan",
+      reason: "references from ServerWeb to Server.Alpha.Application are not allowed"
+    },
+    %{
+      label: "the web layer calling the Repo",
+      source: ~S"""
+      defmodule ServerWeb.RepoShortcut do
+        def index, do: Server.Repo.all()
+      end
+      """,
+      forbidden: "Server.Repo",
+      reason: "references from ServerWeb to Server.Repo are not allowed"
+    },
+    %{
+      label: "a context calling the web layer",
+      source: ~S"""
+      defmodule Server.Alpha.Infrastructure.WebShortcut do
+        def show(name), do: ServerWeb.show(name)
+      end
+      """,
+      forbidden: "ServerWeb",
+      reason: "references from Server.Alpha.Infrastructure to ServerWeb are not allowed"
+    }
+  ]
+
   @tag :tmp_dir
   test "the layer convention compiles", %{tmp_dir: tmp_dir} do
     write_fixture(tmp_dir, [@convention])
@@ -97,6 +194,20 @@ defmodule Server.LayerTest do
 
     assert exit_status == 0, output
     refute output =~ "forbidden reference"
+  end
+
+  for violation <- @violations do
+    @tag :tmp_dir
+    @tag violation: violation
+    test "#{violation.label} fails compilation", %{tmp_dir: tmp_dir, violation: violation} do
+      expected_error = "forbidden reference to #{violation.forbidden}\n  (#{violation.reason})"
+      write_fixture(tmp_dir, [@convention, violation.source])
+
+      {output, exit_status} = compile_fixture(tmp_dir)
+
+      assert exit_status != 0, output
+      assert output =~ expected_error
+    end
   end
 
   defp write_fixture(dir, sources) do
