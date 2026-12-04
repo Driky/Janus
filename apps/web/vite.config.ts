@@ -2,16 +2,18 @@ import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
-// Import specifiers of the generated client (the `client_ts` workspace
-// package) and of openapi-fetch, its HTTP transport.
+// Import specifiers of the generated client and of openapi-fetch, its HTTP
+// transport. The workspace package in packages/client_ts is not generated
+// yet; these lines assume it is named `client_ts` after its folder, so
+// update them if it gets another name.
 const generatedClientImports = [
   "client_ts",
-  "client_ts/*",
+  "client_ts/**",
   "**/packages/client_ts/**",
   "openapi-fetch",
-  "openapi-fetch/*",
+  "openapi-fetch/**",
 ];
-const infrastructureImports = ["#lib/infrastructure/*", "**/lib/infrastructure/**", "node:*"];
+const infrastructureImports = ["#lib/infrastructure/**", "**/lib/infrastructure/**", "node:*"];
 
 export default defineConfig({
   plugins: lazyPlugins(() => [
