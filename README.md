@@ -68,3 +68,57 @@ Each folder has a README saying what it will hold. The apps are not scaffolded y
    It should report Elixir 1.20.3 compiled with Erlang/OTP 29.
 
    If Elixir also warns that the VM is running with latin1 name encoding, your shell has no UTF-8 locale (common in minimal containers). Set one, for example `export LANG=C.UTF-8`, and run the check again.
+
+### Web app (`apps/web`)
+
+The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pins Node.js 26.14.0 and pnpm 12.26.0, and Vite+ downloads and selects both, so you do not install them yourself.
+
+1. Install the Vite+ global CLI. It adds itself to your shell profile, so open a new terminal afterwards:
+
+   ```bash
+   curl -fsSL https://vite.plus | VP_VERSION=1.9.0 bash
+   ```
+
+2. From the repository root, check that Vite+ resolves the pinned versions:
+
+   ```bash
+   vp env current
+   ```
+
+   It should report Node.js 26.14.0 from `devEngines.runtime` and pnpm 12.26.0.
+
+3. Install the JavaScript dependencies of the whole workspace:
+
+   ```bash
+   vp install
+   ```
+
+4. Enter the web app:
+
+   ```bash
+   cd apps/web
+   ```
+
+5. Start the development server, which serves the home page at http://localhost:5173:
+
+   ```bash
+   vp dev
+   ```
+
+6. Run the tests:
+
+   ```bash
+   vp test
+   ```
+
+7. Check formatting, lint rules and TypeScript types. Types inside `.svelte` files are not covered yet:
+
+   ```bash
+   vp check
+   ```
+
+8. Build the production server into `build/`:
+
+   ```bash
+   vp build
+   ```
