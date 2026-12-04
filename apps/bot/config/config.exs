@@ -7,3 +7,5 @@ config :nostrum,
   ffmpeg: nil,
   youtubedl: nil,
   streamlink: nil
+
+config :bot, connect_to_discord: config_env() != :test
