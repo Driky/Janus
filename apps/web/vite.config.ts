@@ -26,8 +26,16 @@ export default defineConfig({
       adapter: adapter(),
     }),
   ]),
-  fmt: {},
+  fmt: {
+    // Oxfmt leaves `.svelte` files alone unless this is on; it then formats
+    // them with its bundled prettier-plugin-svelte and the same options as
+    // every other file.
+    svelte: true,
+  },
   lint: {
+    // Oxlint reports its default rules as warnings, which `vp check` lets
+    // pass; as errors they fail it, locally and in CI.
+    categories: { correctness: "error" },
     // dependency-cruiser (.dependency-cruiser.js) owns the import rules, but
     // the Svelte compiler erases type-only imports before it reads a
     // `.svelte` file. These overrides repeat its rules for `.svelte` files so
@@ -81,6 +89,11 @@ export default defineConfig({
       fallow: "fallow --only dead-code,dupes --fail-on-issues",
       // Dependency direction rules from .dependency-cruiser.js.
       depcruise: "depcruise src",
+      // Types and Svelte compiler warnings in `.svelte` files, which `vp
+      // check` does not see, plus the `.ts` files they import. `--tsgo` runs
+      // TypeScript 7 from the `@typescript/native` alias, since `typescript`
+      // stays on 6 for SvelteKit.
+      "svelte-check": "svelte-check --tsgo --fail-on-warnings",
     },
   },
   test: {},

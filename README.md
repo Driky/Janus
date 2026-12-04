@@ -189,29 +189,35 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    vp test
    ```
 
-7. Check formatting, lint rules and TypeScript types. Types inside `.svelte` files are not covered yet:
+7. Check formatting (`.svelte` files included), lint rules and the TypeScript types of `.ts` files. Lint findings are errors, not warnings. `vp check --fix` fixes formatting and the lint findings that have a safe fix:
 
    ```bash
    vp check
    ```
 
-8. Check for dead code and duplication with fallow. It fails on any unused file, export, type or dependency, and on any block of code repeated elsewhere (50 tokens over 5 lines or more; test files are not checked for duplication):
+8. Check the TypeScript types inside `.svelte` files, and the `.ts` files they import, with svelte-check on TypeScript 7. Unused variables and parameters, and Svelte compiler warnings such as accessibility ones, fail it too:
+
+   ```bash
+   vp run svelte-check
+   ```
+
+9. Check for dead code and duplication with fallow. It fails on any unused file, export, type or dependency, and on any block of code repeated elsewhere (50 tokens over 5 lines or more; test files are not checked for duplication):
 
    ```bash
    vp run fallow
    ```
 
-9. Check the import rules with dependency-cruiser. It fails when `src/lib/domain` imports anything outside itself, when code outside `src/lib/api` imports the generated client or `openapi-fetch`, when a route imports infrastructure (the generated client, `openapi-fetch`, `src/lib/infrastructure` or a Node.js built-in), or when an import does not resolve. Type-only imports inside `.svelte` files are checked by `vp check` instead, because the Svelte compiler removes them before dependency-cruiser sees them:
+10. Check the import rules with dependency-cruiser. It fails when `src/lib/domain` imports anything outside itself, when code outside `src/lib/api` imports the generated client or `openapi-fetch`, when a route imports infrastructure (the generated client, `openapi-fetch`, `src/lib/infrastructure` or a Node.js built-in), or when an import does not resolve. Type-only imports inside `.svelte` files are checked by `vp check` instead, because the Svelte compiler removes them before dependency-cruiser sees them:
 
-   ```bash
-   vp run depcruise
-   ```
+    ```bash
+    vp run depcruise
+    ```
 
-10. Build the production server into `build/`:
+11. Build the production server into `build/`:
 
-   ```bash
-   vp build
-   ```
+    ```bash
+    vp build
+    ```
 
 ### API clients
 
@@ -309,6 +315,6 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
 - `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
 - `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, then `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
-- `web`: `vp install --frozen-lockfile`, then `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`, then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use.
+- `web`: `vp install --frozen-lockfile`, then `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`, then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use. A format, lint or type error in `apps/web` fails it.
 
 In the `server` and `bot` jobs, `mix compile` also checks the dependency direction between layers and contexts with boundary, so a wrong-way call fails the build (see [Boundaries](apps/server/README.md#boundaries)).
