@@ -131,6 +131,12 @@ jobs:
         working-directory: apps/bot
         run: mix test --warnings-as-errors
 
+      # The generated Elixir client in packages/client_ex, which the bot will
+      # use. Outside dev, where its generator runs, it has no dependencies.
+      - name: Build the generated Elixir client
+        working-directory: packages/client_ex
+        run: mix compile --warnings-as-errors
+
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -150,6 +156,18 @@ jobs:
           run-install: |
             args: ['--frozen-lockfile']
 
+      # Oxfmt (`.svelte` files included), Oxlint and the TypeScript type check
+      # of `.ts` files, with the settings in apps/web/vite.config.ts. It runs
+      # in apps/web: from the repository root, which has no Vite+ config,
+      # Oxfmt would also check docs/ and .claude/ with its defaults.
+      - name: Format, lint and types (vp check)
+        working-directory: apps/web
+        run: vp check
+
+      # Types and Svelte compiler warnings in `.svelte` files, on TypeScript 7.
+      - name: Types in Svelte files (svelte-check)
+        run: vp run web#svelte-check
+
       # Unused files, exports, types and dependencies, and duplicated code.
       - name: Dead code and duplication (fallow)
         run: vp run web#fallow
@@ -165,3 +183,9 @@ jobs:
       - name: Test
         working-directory: apps/web
         run: vp test
+
+      # Format, lint and type checks of the generated TypeScript client in
+      # packages/client_ts, which the web app will use.
+      - name: Check the generated TypeScript client
+        working-directory: packages/client_ts
+        run: vp check

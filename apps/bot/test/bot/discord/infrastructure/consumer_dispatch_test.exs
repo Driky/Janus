@@ -1,11 +1,11 @@
-defmodule Bot.Discord.ConsumerDispatchTest do
+defmodule Bot.Discord.Infrastructure.ConsumerDispatchTest do
   # Not async: the test sets the application environment, starts Nostrum's
   # global consumer group and adds a global logger handler.
   use ExUnit.Case, async: false
 
   @moduletag :capture_log
 
-  alias Bot.Discord.Consumer
+  alias Bot.Discord.Infrastructure.Consumer
   alias Nostrum.ConsumerGroup
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild.UnavailableGuild

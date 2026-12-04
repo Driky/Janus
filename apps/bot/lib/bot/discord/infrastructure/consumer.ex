@@ -1,4 +1,4 @@
-defmodule Bot.Discord.Consumer do
+defmodule Bot.Discord.Infrastructure.Consumer do
   @moduledoc """
   Receives the Discord gateway events Nostrum dispatches and logs the bot's
   connection state.
