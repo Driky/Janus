@@ -13,7 +13,8 @@ commit-msg:
     - name: strip-claude-attribution
       run: .lefthook/strip-claude-attribution.sh {1}
 
-# Guards on the added lines, and formatters on the staged files only, so a
+# Guards on the added lines, formatters on the staged files only, and a
+# lockfile check when a Mix project's mix.exs or mix.lock is staged, so a
 # commit stays fast. Each formatter runs in the project whose settings apply
 # (.formatter.exs, vite.config.ts) and gets the staged files under it.
 # lefthook stages what a formatter fixed (stage_fixed). In a file that is only
@@ -43,6 +44,28 @@ pre-commit:
       glob: "*.{ex,exs}"
       run: mise exec -- mix format {staged_files}
       stage_fixed: true
+
+    # When a Mix project's mix.exs or mix.lock is staged, fails if mix.lock
+    # holds an entry that no dependency uses any more, such as one left
+    # behind by removing a dependency from mix.exs. `mix deps.unlock --unused`
+    # drops them. The check compiles nothing and counts the dependencies of
+    # every environment, but it reads the dependencies' own mix.exs from
+    # deps/ to find what they use, so it needs `mix deps.get` first: the
+    # dependencies of a dependency that is not fetched show up as unused.
+    # lefthook matches `glob` against the path from the repository root, so
+    # it names the project folder again; `root` is where the command runs.
+    - name: lockfile-server
+      root: apps/server/
+      glob: "apps/server/mix.{exs,lock}"
+      run: mise exec -- mix deps.unlock --check-unused
+    - name: lockfile-bot
+      root: apps/bot/
+      glob: "apps/bot/mix.{exs,lock}"
+      run: mise exec -- mix deps.unlock --check-unused
+    - name: lockfile-client-ex
+      root: packages/client_ex/
+      glob: "packages/client_ex/mix.{exs,lock}"
+      run: mise exec -- mix deps.unlock --check-unused
 
     # Oxfmt, through Vite+, formats the file types it knows (`.svelte`
     # included in apps/web) and skips the others, so it gets every staged
@@ -95,6 +118,14 @@ pre-push:
                 - name: server-format
                   script: run-in.sh
                   args: apps/server mise exec -- mix format --check-formatted
+                # Fails when mix.lock holds an entry no dependency uses; `mix
+                # deps.unlock --unused` drops it. It counts the dependencies of
+                # every environment, not only test, and reads them from deps/,
+                # so the dependencies of one that is not fetched show up as
+                # unused.
+                - name: server-lockfile
+                  script: run-in.sh
+                  args: apps/server mise exec -- mix deps.unlock --check-unused
                 # Strict mode and the checks are set in apps/server/.credo.exs.
                 - name: server-credo
                   script: run-in.sh
@@ -137,6 +168,9 @@ pre-push:
                 - name: bot-format
                   script: run-in.sh
                   args: apps/bot mise exec -- mix format --check-formatted
+                - name: bot-lockfile
+                  script: run-in.sh
+                  args: apps/bot mise exec -- mix deps.unlock --check-unused
                 # Strict mode and the checks are set in apps/bot/.credo.exs.
                 - name: bot-credo
                   script: run-in.sh
@@ -163,6 +197,12 @@ pre-push:
                 - name: client-ex-format
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix format --check-formatted
+                # Counts the generator, a dev-only dependency, even here in
+                # test, and reads it from deps/, so it needs `mix deps.get` in
+                # packages/client_ex first.
+                - name: client-ex-lockfile
+                  script: run-in.sh
+                  args: packages/client_ex mise exec -- mix deps.unlock --check-unused
                 - name: client-ex-compile
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix compile --warnings-as-errors

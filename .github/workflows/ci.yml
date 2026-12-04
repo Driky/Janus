@@ -100,8 +100,9 @@ jobs:
         with:
           app: server
 
-      # Format, Credo, the build in test and prod (boundary included),
-      # Dialyzer and the tests: the `server` group in lefthook.yml.
+      # Format, unused mix.lock entries, Credo, the build in test and prod
+      # (boundary included), Dialyzer and the tests: the `server` group in
+      # lefthook.yml.
       - name: Gate (lefthook pre-push, server)
         run: vp exec lefthook run pre-push --force --job server
 
@@ -147,15 +148,23 @@ jobs:
           run-install: |
             args: ['--frozen-lockfile']
 
+      # oapi_generator, a dev-only dependency of the generated Elixir client.
+      # The gate's client-ex-lockfile check reads it and its own dependencies
+      # from deps/ to tell which mix.lock entries are still used.
+      - name: Fetch the Elixir client's generator
+        working-directory: packages/client_ex
+        run: mix deps.get --check-locked
+
       - name: Restore the Dialyzer PLTs
         id: plts
         uses: ./.github/actions/dialyzer-plts/restore
         with:
           app: bot
 
-      # Format, Credo, the build in test and prod, Dialyzer and the tests,
-      # then the format check and build of the generated Elixir client in
-      # packages/client_ex: the `bot` group in lefthook.yml.
+      # Format, unused mix.lock entries, Credo, the build in test and prod,
+      # Dialyzer and the tests, then the same format, mix.lock and build
+      # checks of the generated Elixir client in packages/client_ex: the
+      # `bot` group in lefthook.yml.
       - name: Gate (lefthook pre-push, bot)
         run: vp exec lefthook run pre-push --force --job bot
 
