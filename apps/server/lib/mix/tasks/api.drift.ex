@@ -12,7 +12,7 @@ defmodule Mix.Tasks.Api.Drift do
 
   @impl Mix.Task
   def run([directory]) do
-    diff = git!(directory, ["diff"])
+    diff = git!(directory, ["diff", "HEAD"])
 
     untracked =
       git!(directory, ["ls-files", "--others", "--exclude-standard", "--full-name", ":/"])
