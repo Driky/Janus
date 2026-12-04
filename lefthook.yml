@@ -89,6 +89,7 @@ pre-push:
               jobs:
                 - name: server-format
                   run: mise exec -- mix format --check-formatted
+                # Strict mode and the checks are set in apps/server/.credo.exs.
                 - name: server-credo
                   run: mise exec -- mix credo --strict
                 # Also checks the dependency direction: boundary is a
@@ -102,7 +103,11 @@ pre-push:
                   env:
                     MIX_ENV: prod
                   run: mise exec -- mix compile --warnings-as-errors
-                # Builds the PLTs into _plts/ first when they are missing.
+                # Builds the PLTs into _plts/ first when they are missing. The
+                # default output, not --format github: Dialyxir writes paths
+                # relative to the app folder, while GitHub reads annotation
+                # paths from the repository root, so they would point at
+                # missing files.
                 - name: server-dialyzer
                   run: mise exec -- mix dialyzer
                 - name: server-postgres
@@ -120,6 +125,7 @@ pre-push:
               jobs:
                 - name: bot-format
                   run: mise exec -- mix format --check-formatted
+                # Strict mode and the checks are set in apps/bot/.credo.exs.
                 - name: bot-credo
                   run: mise exec -- mix credo --strict
                 - name: bot-compile
@@ -150,11 +156,14 @@ pre-push:
               jobs:
                 # Oxfmt (`.svelte` files included), Oxlint and the TypeScript
                 # type check of `.ts` files, with the settings in
-                # apps/web/vite.config.ts.
+                # apps/web/vite.config.ts. It runs in apps/web: from the
+                # repository root, which has no Vite+ config, Oxfmt would
+                # also check docs/ and .claude/ with its defaults.
                 - name: web-check
                   root: apps/web/
                   run: vp check
-                # Types and Svelte compiler warnings in `.svelte` files.
+                # Types and Svelte compiler warnings in `.svelte` files, on
+                # TypeScript 7.
                 - name: web-svelte-check
                   run: vp run web#svelte-check
                 # Unused files, exports, types and dependencies, and

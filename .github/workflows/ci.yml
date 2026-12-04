@@ -1,10 +1,13 @@
 # Builds and tests every app on each push and pull request.
 #
 # One job per app, so each app is one required status check (server, bot,
-# web) and later checks for an app (format, lint, types, property tests,
-# contract drift) become steps of that app's job. Each step runs the same
-# shell command a developer runs locally, which keeps the job a drop-in for
-# the matching lefthook pre-push command once CI calls lefthook directly.
+# web). Each job runs its app's group of the lefthook pre-push gate defined
+# in lefthook.yml, the same commands a developer's push runs, because local
+# hooks can be skipped with --no-verify. --force runs every check of the
+# group whatever the commit changed. The steps around the gate install the
+# toolchain, restore and save caches, and start services. lefthook prints
+# each check's output under its name and ends with a summary that marks the
+# failing check, so the gate step's log names what failed.
 #
 # Every job runs on every change, without path filters: a required check
 # skipped by a filter stays pending forever, and the generated API clients
@@ -38,7 +41,8 @@ jobs:
       MIX_ENV: test
     services:
       # The same pinned image as the db service in compose.yaml. Move both in
-      # the same commit; the first step below fails if they differ.
+      # the same commit; the first step below fails if they differ. The
+      # gate's server-postgres check finds it listening on port 5432.
       postgres:
         image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
         env:
@@ -72,43 +76,9 @@ jobs:
         with:
           app: server
 
-      - name: Format
-        working-directory: apps/server
-        run: mix format --check-formatted
-
-      # Strict mode and the checks are set in apps/server/.credo.exs.
-      - name: Lint (Credo)
-        working-directory: apps/server
-        run: mix credo --strict
-
-      - name: Build
-        working-directory: apps/server
-        run: mix compile --warnings-as-errors
-
-      # The release is built in prod, where dev and test only dependencies
-      # are missing, so code that calls one only warns there.
-      - name: Build for production
-        working-directory: apps/server
-        run: MIX_ENV=prod mix compile --warnings-as-errors
-
-      - uses: ./.github/actions/dialyzer-plts
-        with:
-          app: server
-
-      # The default output, not --format github: Dialyxir writes file paths
-      # relative to the app folder, while GitHub reads annotation paths from the
-      # repository root, so the annotations would point at missing files.
-      - name: Types (Dialyzer)
-        working-directory: apps/server
-        run: mix dialyzer
-
-      - name: Test
-        working-directory: apps/server
-        run: mix test --warnings-as-errors
-
-      # The contract drift check below regenerates the TypeScript client with
-      # Vite+, which needs the workspace dependencies; the same setup as in the
-      # web job.
+      # lefthook, pinned in the root package.json, and the workspace
+      # dependencies that contract drift needs to regenerate the TypeScript
+      # client; the same setup as in the web job.
       - name: Install Vite+, Node.js, pnpm and the dependencies
         uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
@@ -123,13 +93,31 @@ jobs:
         working-directory: packages/client_ex
         run: mix deps.get --check-locked
 
+      - name: Restore the Dialyzer PLTs
+        id: plts
+        uses: ./.github/actions/dialyzer-plts/restore
+        with:
+          app: server
+
+      # Format, Credo, the build in test and prod (boundary included),
+      # Dialyzer and the tests: the `server` group in lefthook.yml.
+      - name: Gate (lefthook pre-push, server)
+        run: vp exec lefthook run pre-push --force --job server
+
+      - name: Save the Dialyzer PLTs
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/dialyzer-plts/save
+        with:
+          app: server
+          cache-hit: ${{ steps.plts.outputs.cache-hit }}
+          key: ${{ steps.plts.outputs.key }}
+
       # Regenerates api/openapi.json and both clients, then fails if any of
-      # them differs from the commit, printing the diff and any new file.
-      # Needs no database.
-      - name: Contract drift
+      # them differs from the commit, printing the diff and any new file:
+      # the `contract-drift` job in lefthook.yml. Needs no database.
+      - name: Contract drift (lefthook pre-push)
         id: contract-drift
-        working-directory: apps/server
-        run: mix api.check
+        run: vp exec lefthook run pre-push --force --job contract-drift
 
       - name: Explain contract drift
         if: failure() && steps.contract-drift.outcome == 'failure'
@@ -148,50 +136,35 @@ jobs:
         with:
           app: bot
 
-      - name: Format
-        working-directory: apps/bot
-        run: mix format --check-formatted
+      # The bot needs no JavaScript, but lefthook comes from the root
+      # package.json, pinned in pnpm-lock.yaml.
+      - name: Install Vite+, Node.js, pnpm and the dependencies
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          cache: true
+          cache-toolchain: true
+          run-install: |
+            args: ['--frozen-lockfile']
 
-      # Strict mode and the checks are set in apps/bot/.credo.exs.
-      - name: Lint (Credo)
-        working-directory: apps/bot
-        run: mix credo --strict
-
-      - name: Build
-        working-directory: apps/bot
-        run: mix compile --warnings-as-errors
-
-      # The release is built in prod, where dev and test only dependencies
-      # are missing, so code that calls one only warns there.
-      - name: Build for production
-        working-directory: apps/bot
-        run: MIX_ENV=prod mix compile --warnings-as-errors
-
-      - uses: ./.github/actions/dialyzer-plts
+      - name: Restore the Dialyzer PLTs
+        id: plts
+        uses: ./.github/actions/dialyzer-plts/restore
         with:
           app: bot
 
-      - name: Types (Dialyzer)
-        working-directory: apps/bot
-        run: mix dialyzer
+      # Format, Credo, the build in test and prod, Dialyzer and the tests,
+      # then the format check and build of the generated Elixir client in
+      # packages/client_ex: the `bot` group in lefthook.yml.
+      - name: Gate (lefthook pre-push, bot)
+        run: vp exec lefthook run pre-push --force --job bot
 
-      - name: Test
-        working-directory: apps/bot
-        run: mix test --warnings-as-errors
-
-      # The generated Elixir client in packages/client_ex, which the bot will
-      # use. Its generator formats what it writes, so this fails only on a
-      # hand edit, such as one to its mix.exs or config. Credo does not run on
-      # it: its issues would be in generated code, which is never edited by
-      # hand.
-      - name: Format the generated Elixir client
-        working-directory: packages/client_ex
-        run: mix format --check-formatted
-
-      # Outside dev, where its generator runs, it has no dependencies.
-      - name: Build the generated Elixir client
-        working-directory: packages/client_ex
-        run: mix compile --warnings-as-errors
+      - name: Save the Dialyzer PLTs
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/dialyzer-plts/save
+        with:
+          app: bot
+          cache-hit: ${{ steps.plts.outputs.cache-hit }}
+          key: ${{ steps.plts.outputs.key }}
 
   web:
     runs-on: ubuntu-24.04
@@ -212,49 +185,16 @@ jobs:
           run-install: |
             args: ['--frozen-lockfile']
 
-      # Oxfmt (`.svelte` files included), Oxlint and the TypeScript type check
-      # of `.ts` files, with the settings in apps/web/vite.config.ts. It runs
-      # in apps/web: from the repository root, which has no Vite+ config,
-      # Oxfmt would also check docs/ and .claude/ with its defaults.
-      - name: Format, lint and types (vp check)
-        working-directory: apps/web
-        run: vp check
-
-      # Types and Svelte compiler warnings in `.svelte` files, on TypeScript 7.
-      - name: Types in Svelte files (svelte-check)
-        run: vp run web#svelte-check
-
-      # Unused files, exports, types and dependencies, and duplicated code.
-      - name: Dead code and duplication (fallow)
-        run: vp run web#fallow
-
-      # Dependency direction rules in apps/web/.dependency-cruiser.js.
-      - name: Dependency direction (dependency-cruiser)
-        run: vp run web#depcruise
-
-      - name: Build
-        working-directory: apps/web
-        run: vp build
-
-      - name: Test
-        working-directory: apps/web
-        run: vp test
-
       # The headless Chromium of the Playwright version in pnpm-lock.yaml, and
-      # the system libraries it needs.
+      # the system libraries it needs, for the gate's web-e2e check.
       - name: Install Chromium for Playwright
         working-directory: apps/web
         run: vp exec playwright install --with-deps --only-shell chromium
 
-      # Builds the web app, starts it against a stub of the server's ping
-      # endpoint and loads the home page in Chromium: the web-e2e pre-push
-      # command in lefthook.yml. It runs here on every change, while pre-push
-      # runs it only when the pushed commits change apps/web.
-      - name: Smoke test (Playwright)
-        run: vp run web#e2e
-
-      # Format, lint and type checks of the generated TypeScript client in
-      # packages/client_ts, which the web app will use.
-      - name: Check the generated TypeScript client
-        working-directory: packages/client_ts
-        run: vp check
+      # vp check, svelte-check, fallow, dependency-cruiser, the build and the
+      # tests of apps/web, vp check of the generated TypeScript client in
+      # packages/client_ts, then the Playwright smoke test: the `web` group in
+      # lefthook.yml. A push runs the smoke test only when its commits change
+      # apps/web; --force runs it here on every change.
+      - name: Gate (lefthook pre-push, web)
+        run: vp exec lefthook run pre-push --force --job web

@@ -1,0 +1,29 @@
+name: Save the Dialyzer PLTs of an Elixir app
+description: >-
+  Saves the PLTs that the lefthook gate's `mix dialyzer` built or updated,
+  unless dialyzer-plts/restore found an exact hit or no PLTs were built. Run
+  it after the gate unless the run was cancelled (the `cancelled()` status
+  function), so the PLTs of a run that finds a type error, or fails another
+  check, are kept too.
+
+inputs:
+  app:
+    description: Folder of the Mix project under apps/, for example server.
+    required: true
+  cache-hit:
+    description: The cache-hit output of dialyzer-plts/restore.
+    required: true
+  key:
+    description: The key output of dialyzer-plts/restore.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # No PLTs exist when the gate stopped before Dialyzer ran.
+    - name: Save the Dialyzer PLTs
+      if: inputs.cache-hit != 'true' && hashFiles(format('apps/{0}/_plts/**', inputs.app)) != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: apps/${{ inputs.app }}/_plts
+        key: ${{ inputs.key }}
