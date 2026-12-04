@@ -54,7 +54,8 @@ defmodule Server.MixProject do
       {:telemetry_poller, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:bandit, "~> 1.5"},
-      {:open_api_spex, "3.22.4"}
+      {:open_api_spex, "3.22.4"},
+      {:credo, "1.7.19", only: [:dev, :test], runtime: false}
     ]
   end
 
