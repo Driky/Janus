@@ -11,4 +11,13 @@ describe("server base URL", () => {
 
     expect(baseUrl).toBe(configuredUrl);
   });
+
+  it("falls back to the local Phoenix server in development", () => {
+    const localServerUrl = "http://localhost:4000";
+    const env = {};
+
+    const baseUrl = serverBaseUrl(env, { dev: true });
+
+    expect(baseUrl).toBe(localServerUrl);
+  });
 });
