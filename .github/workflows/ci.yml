@@ -3,8 +3,9 @@
 # One job per app, so each app is one required status check (server, bot,
 # web). Each job runs its app's group of the lefthook pre-push gate defined
 # in lefthook.yml, the same commands a developer's push runs, because local
-# hooks can be skipped with --no-verify. --force runs every check of the
-# group whatever the commit changed. The steps around the gate install the
+# hooks can be skipped with --no-verify. Outside a `git push`, every check
+# of the group runs whatever the commit changed; --force also tells lefthook
+# to ignore the changed files. The steps around the gate install the
 # toolchain, restore and save caches, and start services. lefthook prints
 # each check's output under its name and ends with a summary that marks the
 # failing check, so the gate step's log names what failed.
@@ -195,6 +196,6 @@ jobs:
       # tests of apps/web, vp check of the generated TypeScript client in
       # packages/client_ts, then the Playwright smoke test: the `web` group in
       # lefthook.yml. A push runs the smoke test only when its commits change
-      # apps/web; --force runs it here on every change.
+      # apps/web (or on a branch's first push); here it runs on every change.
       - name: Gate (lefthook pre-push, web)
         run: vp exec lefthook run pre-push --force --job web
