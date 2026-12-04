@@ -26,6 +26,18 @@ defmodule Mix.Tasks.Api.Gen.Clients do
   use Boundary, classify_to: ServerWeb
   use Mix.Task
 
+  @typedoc """
+  A client generator: the command to run, the folder to run it in and the
+  environment variables to set for it.
+  """
+  @type generator :: %{
+          name: String.t(),
+          command: String.t(),
+          args: [String.t()],
+          cd: Path.t(),
+          env: [{String.t(), String.t()}]
+        }
+
   @impl Mix.Task
   def run(_args) do
     Enum.each(generators(), &run_generator!/1)
@@ -37,7 +49,7 @@ defmodule Mix.Tasks.Api.Gen.Clients do
   The Elixir client runs in the dev environment whatever `MIX_ENV` this task
   runs in, because oapi_generator is a dev-only dependency of the client.
   """
-  @spec generators() :: [map()]
+  @spec generators() :: [generator()]
   def generators do
     repository_root =
       Mix.Project.project_file()
@@ -68,7 +80,7 @@ defmodule Mix.Tasks.Api.Gen.Clients do
   generator's environment variables. Raises if the command is not on the
   PATH or exits with a non-zero status.
   """
-  @spec run_generator!(map()) :: :ok
+  @spec run_generator!(generator()) :: :ok
   def run_generator!(generator) do
     %{name: name, command: command, args: args, cd: cd, env: env} = generator
 
