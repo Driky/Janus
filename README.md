@@ -87,6 +87,52 @@ Each folder has a README saying what it will hold. The apps are not scaffolded y
 
    The database listens on `127.0.0.1:5432`, user `postgres`, password `postgres` (local only, never used outside your machine). The server's dev and test databases, `janus_dev` and `janus_test`, are created by `mix ecto.create`. If another Postgres already uses port 5432, stop it first. `docker compose down` stops the container and keeps the data; `docker compose down -v` also deletes the volume.
 
+### Server
+
+The Phoenix server lives in `apps/server`. Run these steps with Postgres up (step 5). The commands assume mise is activated in your shell; if it is not, prefix each `mix` command with `mise exec --`.
+
+1. Enter the server app:
+
+   ```bash
+   cd apps/server
+   ```
+
+2. Install Hex and rebar, which Mix needs to fetch and build dependencies (once per Elixir install):
+
+   ```bash
+   mix local.hex --force
+   ```
+
+   ```bash
+   mix local.rebar --force
+   ```
+
+3. Fetch the dependencies and create and migrate the `janus_dev` database:
+
+   ```bash
+   mix setup
+   ```
+
+4. Run the tests. This creates and migrates `janus_test` first:
+
+   ```bash
+   mix test
+   ```
+
+5. Start the server on `http://localhost:4000`:
+
+   ```bash
+   mix phx.server
+   ```
+
+   From another terminal, check its health:
+
+   ```bash
+   curl -i http://localhost:4000/health
+   ```
+
+   It should answer `200 OK` with `{"status":"ok"}`. It answers `503 Service Unavailable` with `{"status":"unavailable"}` when the database does not respond.
+
 ### Web app (`apps/web`)
 
 The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pins Node.js 26.14.0 and pnpm 12.26.0, and Vite+ downloads and selects both, so you do not install them yourself.
