@@ -5,6 +5,28 @@ defmodule Mix.Tasks.Api.GenTest do
 
   alias Mix.Tasks.Api.Gen
 
+  test "regenerates the Elixir client with Mix, then the TypeScript client with Vite+" do
+    # Tests run from apps/server, two levels below the repository root.
+    expected_generators = [
+      %{
+        name: "Elixir client",
+        command: "mix",
+        args: ["generate"],
+        cd: Path.expand("../../packages/client_ex"),
+        env: [{"MIX_ENV", "dev"}]
+      },
+      %{
+        name: "TypeScript client",
+        command: "vp",
+        args: ["run", "generate"],
+        cd: Path.expand("../../packages/client_ts"),
+        env: []
+      }
+    ]
+
+    assert Gen.generators() == expected_generators
+  end
+
   @tag :tmp_dir
   test "runs a client generator's command in the client's folder", %{tmp_dir: tmp_dir} do
     output_file = "ran_in.txt"
