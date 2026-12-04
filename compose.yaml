@@ -1,0 +1,42 @@
+# Local services for development and tests. Start the database once with
+#   docker compose up -d db
+# and leave it running; `docker compose down` stops it and keeps the data.
+#
+# The project name is fixed so every clone and git worktree of the repo
+# shares one database container and one data volume.
+name: janus
+
+services:
+  db:
+    # Same image as production (Coolify resource running postgres:19, which
+    # reports PostgreSQL 19.0) and as the CI service container. The tag says
+    # which major version this is; the digest pins the exact multi-platform
+    # image, so every machine runs identical bits until the pin is moved on
+    # purpose. When you move it, change the CI service container in the same
+    # commit: `docker compose config --images` prints this reference.
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    environment:
+      # Local-only credentials, the Phoenix generator defaults. The dev and
+      # test databases (janus_dev, janus_test) are created by `mix ecto.create`.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      # Loopback only: the database is not reachable from the local network.
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # Postgres 18+ images keep PGDATA in a major-version subdirectory of
+      # /var/lib/postgresql, so the volume is mounted at that parent.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # Checks over TCP: during first-run initialisation the image starts a
+      # temporary server on the Unix socket only, which must not count as ready.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=postgres", "--dbname=postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+
+volumes:
+  pgdata:
