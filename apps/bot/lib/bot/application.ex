@@ -2,7 +2,9 @@ defmodule Bot.Application do
   @moduledoc false
 
   # The composition root: it starts the Discord context, so it sits beside
-  # it as a boundary of its own.
+  # it as a boundary of its own. It names the context's supervised processes
+  # (the consumer) without the context exporting them, which only the
+  # composition root may do (see Bot.Discord).
   use Boundary, deps: [Bot.Discord]
 
   use Application

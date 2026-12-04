@@ -37,7 +37,9 @@ The dependency direction is checked at compile time by [boundary](https://hex.pm
 | `Server.<Context>.Application` | Use cases | `Domain` only |
 | `Server.<Context>.Infrastructure` | Repositories, gateways, other adapters | `Domain`, `Application` and the context's `deps` |
 | `ServerWeb` | Router, controllers, JSON schemas, `ApiSpec`, and the `api.spec` Mix task | `Server` and what it exports: each context's public API |
-| `Server.Application` | The composition root that starts everything | `Server`, `ServerWeb` |
+| `Server.Application` | The composition root that starts everything | `Server`, `ServerWeb`; it also names unexported modules to supervise (see below) |
+
+boundary checks calls, not module names used as values: its `aliases` check is off. That lets the composition roots, `Server.Application` here and `Bot.Application` in the bot, name the processes they supervise (`Server.Repo`, `ServerWeb.Telemetry`, a context's infrastructure processes) without the boundaries that own them exporting them, since wiring the system is their job. Only a composition root may do this; everywhere else, use a module only through its boundary's exports, even as a value.
 
 `Server.Layer` declares the three layers of a context, so their rules live in one place. `test/server/layer_test.exs` and `test/server/layer_violation_test.exs` compile small projects laid out this way (built by `Server.LayerFixture`) to show the allowed calls compiling and each kind of wrong-way call failing. `Server.DataCase` and `ServerWeb.ConnCase` are test support, so their checks are off.
 
