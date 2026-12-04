@@ -3,8 +3,10 @@ defmodule Mix.Tasks.Api.Drift do
 
   @moduledoc """
   Checks that the spec in `api/` and the generated clients in `packages/`
-  match the last commit of the git repository that holds the folder given.
+  match the last commit of the git repository that holds the current folder,
+  or the folder given.
 
+      $ mix api.drift
       $ mix api.drift path/to/a/folder/in/the/repository
 
   It fails, after printing the diff and the new files, if a file there differs
@@ -12,6 +14,10 @@ defmodule Mix.Tasks.Api.Drift do
   committed. `git diff` alone would miss both a staged change and a new file,
   such as the module of a new schema. Changes elsewhere in the repository are
   ignored, so it can run on a working tree with other work in progress.
+
+  It only compares. `mix api.check`, an alias in `mix.exs`, first regenerates
+  the spec and both clients with `mix api.gen`, then runs this task: that is
+  the contract drift check, the one CI runs.
   """
 
   use Mix.Task
@@ -21,6 +27,8 @@ defmodule Mix.Tasks.Api.Drift do
   @generated_paths [":(top)api", ":(top)packages"]
 
   @impl Mix.Task
+  def run([]), do: run([File.cwd!()])
+
   def run([directory]) do
     diff = git!(directory, ["diff", "HEAD", "--" | @generated_paths])
 

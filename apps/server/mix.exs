@@ -77,7 +77,11 @@ defmodule Server.MixProject do
       # same length) is missed and would write a stale spec. It has to be an
       # alias: a task in this project only runs after Mix has compiled the
       # project to find it, so a compile inside the task would be a no-op.
-      "api.gen": ["compile --force", "api.spec", "api.gen.clients"]
+      "api.gen": ["compile --force", "api.spec", "api.gen.clients"],
+      # The contract drift check that CI runs: regenerates the spec and both
+      # clients, then fails if they differ from the last commit. When it
+      # fails, run `mix api.gen` and commit the result.
+      "api.check": ["api.gen", "api.drift"]
     ]
   end
 end
