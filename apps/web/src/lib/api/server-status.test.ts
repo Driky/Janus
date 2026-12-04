@@ -1,9 +1,17 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createServerClient } from "./client";
 import { getServerStatus } from "./server-status";
 
 describe("server status", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("asks the ping endpoint at the server's base URL", async () => {
     const baseUrl = "http://server.test:4000";
     const expectedUrl = "http://server.test:4000/api/ping";
@@ -64,5 +72,28 @@ describe("server status", () => {
     const status = await getServerStatus(createServerClient(baseUrl, fetch), timeoutMs);
 
     expect(status).toEqual({ state: "down" });
+  });
+
+  const failure = new TypeError("fetch failed");
+
+  it.each([
+    {
+      label: "an error status",
+      fetch: async () => new Response("Bad Gateway", { status: 502 }),
+      expectedDetail: 502,
+    },
+    {
+      label: "a failed request",
+      fetch: async () => {
+        throw failure;
+      },
+      expectedDetail: failure,
+    },
+  ])("logs why the server counts as down after $label", async ({ fetch, expectedDetail }) => {
+    const baseUrl = "http://server.test:4000";
+
+    await getServerStatus(createServerClient(baseUrl, fetch));
+
+    expect(console.warn).toHaveBeenCalledWith(expect.any(String), expectedDetail);
   });
 });
