@@ -2,7 +2,7 @@
 
 The SvelteKit web app in TypeScript, driven by Vite+. It talks to the server only through the generated TypeScript client in `packages/client_ts`.
 
-Run `vp dev`, `vp test`, `vp check`, `vp run svelte-check`, `vp run fallow`, `vp run depcruise` and `vp build` from this folder; the setup steps are in the root [README](../../README.md#web-app-appsweb). Formatter, linter, test and task settings live in `vite.config.ts`, and the production build uses `adapter-node`.
+Run `vp dev`, `vp test`, `vp check`, `vp run svelte-check`, `vp run fallow`, `vp run depcruise`, `vp build` and `vp run e2e` from this folder; the setup steps are in the root [README](../../README.md#web-app-appsweb). Formatter, linter, test and task settings live in `vite.config.ts`, and the production build uses `adapter-node`.
 
 | Folder                    | Content                                                                          |
 | ------------------------- | -------------------------------------------------------------------------------- |
@@ -11,6 +11,7 @@ Run `vp dev`, `vp test`, `vp check`, `vp run svelte-check`, `vp run fallow`, `vp
 | `src/lib/api/`            | The only code that calls the server through the generated client                 |
 | `src/lib/infrastructure/` | Not created yet: any other adapter to the outside world, such as browser storage |
 | `src/env.ts`              | The environment variables the app reads, declared with `defineEnvVars`           |
+| `e2e/`                    | Playwright smoke tests and the stub of the server they run against               |
 
 ## Talking to the server
 
@@ -19,6 +20,12 @@ The web app calls the server only from server-side `load` functions (`+page.serv
 The home page shows the server status this way: `getServerStatus` pings `GET /api/ping` and returns `up` with the server's answer, or `down` when the server answers with an error status, the request fails, or no answer comes within 3 seconds. A `down` status is logged with its cause on the web app's server, and the page says the ping failed instead of erroring.
 
 `SERVER_BASE_URL`, declared in `src/env.ts` and imported from `$app/env/private`, is the server's base URL, for example `http://server:4000`. SvelteKit reads and checks it when the app starts. In development (`vp dev`) and during `vp build` it defaults to `http://localhost:4000`; a built app started without it fails to start with an error naming the variable.
+
+## Smoke test
+
+`vp run e2e` runs the Playwright tests in `e2e/` with the settings in `playwright.config.ts`, in Chromium only. Playwright builds the app with `vp build` and starts it with `node build` on http://127.0.0.1:4300, the way the production container runs it, so a broken build, an app that fails to start or a page that fails to render all fail the test. The app's `SERVER_BASE_URL` points at `e2e/server-stub.ts`, which Playwright starts on port 4301 as global setup and which answers `GET /api/ping` with the `PingResponse` of the generated client, so the test checks that the home page shows the server as up without Phoenix or Postgres. A second test fails on any uncaught error or console error in the browser.
+
+`vp test` only runs the unit tests in `src/` (`test.include` in `vite.config.ts`), so the Playwright specs stay out of Vitest. The lefthook `web-e2e` pre-push command and the CI `web` job both run `vp run web#e2e` from the repository root.
 
 ## Code quality checks
 
