@@ -14,7 +14,7 @@ api/
 packages/
   client_ex/     generated Elixir client
   client_ts/     generated TypeScript client
-docs/            design and story slicing
+docs/            design, story slicing, and agent guidance the Elixir apps share
 compose.yaml     local Postgres for development and tests
 lefthook.yml     git hooks
 mise.toml        pinned Erlang and Elixir
