@@ -79,9 +79,13 @@ defmodule Mix.Tasks.Api.DriftTest do
 
   # Work in progress elsewhere in the repository is not contract drift, so the
   # check can run before a push from a working tree that is not clean.
+  # Hand-written files sit beside the generated ones in api/ and packages/;
+  # regenerating never changes them, so an edit there is not drift either.
   for %{label: label, path: path} <- [
         %{label: "a changed committed file", path: "apps/server/mix.exs"},
-        %{label: "a new file", path: "apps/server/notes.txt"}
+        %{label: "a new file", path: "apps/server/notes.txt"},
+        %{label: "a changed hand-written file in packages", path: "packages/client_ex/mix.exs"},
+        %{label: "a new hand-written file in api", path: "api/NOTES.md"}
       ] do
     @tag :tmp_dir
     @tag path: path
@@ -100,12 +104,14 @@ defmodule Mix.Tasks.Api.DriftTest do
     end
   end
 
-  # A repository shaped like this one: the spec, a generated client and the
-  # server app, all committed. Returns the server app's folder, where the task
+  # A repository shaped like this one: the spec, a generated client, a
+  # hand-written file beside the generated ones and the server app, all
+  # committed. Returns the server app's folder, where the task
   # runs.
   defp commit_repository(root) do
     write_file(root, @spec_path, ~s({"openapi": "3.0.0"}\n))
     write_file(root, @client_path, "export interface paths {}\n")
+    write_file(root, "packages/client_ex/mix.exs", "")
     write_file(root, Path.join(@server_path, "mix.exs"), "")
 
     git!(root, ["init", "--quiet"])
