@@ -1,6 +1,6 @@
 import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
-import { defineConfig, lazyPlugins } from "vite-plus";
+import { defaultExclude, defineConfig, lazyPlugins } from "vite-plus";
 
 import { runesModeFor } from "./svelte-runes";
 
@@ -94,7 +94,14 @@ export default defineConfig({
       // TypeScript 7 from the `@typescript/native` alias, since `typescript`
       // stays on 6 for SvelteKit.
       "svelte-check": "svelte-check --tsgo --fail-on-warnings",
+      // Playwright smoke tests in e2e/, against a fresh production build.
+      // Not cached: the result depends on the browser and the running app,
+      // which Vite Task cannot fingerprint.
+      e2e: { command: "playwright test", cache: false },
     },
   },
-  test: {},
+  test: {
+    // Playwright runs e2e/ through `vp run e2e`.
+    exclude: [...defaultExclude, "e2e/**"],
+  },
 });

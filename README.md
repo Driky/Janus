@@ -55,7 +55,7 @@ Each folder has a README saying what it will hold. The apps are not scaffolded y
    mise install
    ```
 
-3. Activate the git hooks. They strip Claude attribution from commit messages and block commits that add em or en dashes or process references (story, ticket or acceptance-criteria IDs) to source files:
+3. Activate the git hooks. They strip Claude attribution from commit messages and block commits that add em or en dashes or process references (story, ticket or acceptance-criteria IDs) to source files. Before a push, they run the web app's Playwright smoke test when the pushed commits change `apps/web` ([Web app](#web-app-appsweb), step 14):
 
    ```bash
    lefthook install
@@ -237,6 +237,18 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     SERVER_BASE_URL=http://localhost:4000 node build
     ```
 
+13. Install the Chromium build that Playwright 1.65.2 drives, once and again whenever the Playwright version changes. On Linux, add `--with-deps` to also install the system libraries Chromium needs (it runs `apt-get` through `sudo`):
+
+    ```bash
+    vp exec playwright install chromium
+    ```
+
+14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up and runs without browser errors. Both ports must be free. The pre-push hook runs the same command whenever the pushed commits change `apps/web`, and skips it otherwise:
+
+    ```bash
+    vp run e2e
+    ```
+
 ### API clients
 
 Both clients in `packages/` are generated from `api/openapi.json` and committed: the Elixir client in `packages/client_ex` by oapi_generator, the TypeScript types in `packages/client_ts` by openapi-typescript. Never edit them by hand. Generating them needs the Elixir toolchain and Vite+ with the workspace dependencies installed (steps 1 and 3 of the web app above); Postgres is not needed.
@@ -351,7 +363,7 @@ When a property fails, the output shows the smallest input that still fails (the
 
 - `server`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit. It then installs Vite+ and the workspace dependencies, runs `mix deps.get --check-locked` in `packages/client_ex`, and runs `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
 - `bot`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
-- `web`: `vp install --frozen-lockfile`, then `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use. A format, lint or type error in `apps/web` fails it.
+- `web`: `vp install --frozen-lockfile`, then `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), then installs Playwright's headless Chromium and runs the smoke test with `vp run web#e2e` on every change, then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use. A format, lint or type error in `apps/web`, or a home page that fails to load, fails it.
 
 In the `server` and `bot` jobs, `mix compile` also checks the dependency direction between layers and contexts with boundary, so a wrong-way call fails the build (see [Boundaries](apps/server/README.md#boundaries)).
 
