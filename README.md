@@ -119,7 +119,7 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix test
    ```
 
-5. Regenerate the OpenAPI spec into `api/openapi.json` after changing an API route, controller operation or schema, and commit the result. Running it on an unchanged server leaves the file as it is:
+5. Regenerate the OpenAPI spec into `api/openapi.json`. Running it on an unchanged server leaves the file as it is. It does not touch the generated clients, so after changing an API route, controller operation or schema, run `mix api.gen` instead (see [API clients](#api-clients)):
 
    ```bash
    mix api.spec
@@ -213,6 +213,46 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    vp build
    ```
 
+### API clients
+
+Both clients in `packages/` are generated from `api/openapi.json` and committed: the Elixir client in `packages/client_ex` by oapi_generator, the TypeScript types in `packages/client_ts` by openapi-typescript. Never edit them by hand. Generating them needs the Elixir toolchain and Vite+ with the workspace dependencies installed (steps 1 and 3 of the web app above); Postgres is not needed.
+
+1. From the repository root, fetch the Elixir client's generator (once, and again when `packages/client_ex/mix.lock` changes):
+
+   ```bash
+   cd packages/client_ex
+   ```
+
+   ```bash
+   mix deps.get
+   ```
+
+2. Check that the Elixir client compiles without warnings:
+
+   ```bash
+   mix compile --warnings-as-errors
+   ```
+
+3. From the repository root, check the TypeScript client's formatting, lint rules and types:
+
+   ```bash
+   cd packages/client_ts
+   ```
+
+   ```bash
+   vp check
+   ```
+
+4. After changing an API route, controller operation or schema, regenerate the spec and both clients in one step, and commit the result. From the repository root, enter the server app and run `mix api.gen` there. It recompiles the server, writes `api/openapi.json`, then runs `mix generate` in `packages/client_ex` and `vp run generate` in `packages/client_ts`. Running it on an unchanged server leaves the working tree clean:
+
+   ```bash
+   cd apps/server
+   ```
+
+   ```bash
+   mix api.gen
+   ```
+
 ### Bot
 
 The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to create a Discord bot and a test guild.
@@ -268,5 +308,5 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. Each job installs the toolchain pinned in `mise.toml` or the root `package.json`, then builds and tests its app:
 
 - `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
-- `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`.
-- `web`: `vp install --frozen-lockfile`, then `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`.
+- `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, then `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
+- `web`: `vp install --frozen-lockfile`, then `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`, then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use.
