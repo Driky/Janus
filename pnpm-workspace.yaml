@@ -50,3 +50,9 @@ permissions:
 peerDependencyRules:
   allowedVersions:
     openapi-typescript>typescript: "6"
+
+# lefthook's install script runs `lefthook install`, which would rewrite the
+# git hooks on every dependency install. It stays off: the hooks are activated
+# once with `vp exec lefthook install`, as the README says.
+allowBuilds:
+  lefthook: false
