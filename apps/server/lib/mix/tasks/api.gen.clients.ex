@@ -1,23 +1,20 @@
-defmodule Mix.Tasks.Api.Gen do
-  @shortdoc "Regenerates the OpenAPI spec and both API clients"
+defmodule Mix.Tasks.Api.Gen.Clients do
+  @shortdoc "Regenerates both API clients from api/openapi.json"
 
   @moduledoc """
-  Regenerates the API contract and both clients generated from it, in order:
+  Regenerates both clients from `api/openapi.json`, in order:
 
-    1. `api/openapi.json`, with `mix api.spec`, after recompiling the server.
-    2. The Elixir client in `packages/client_ex`, with `mix generate` there
+    1. The Elixir client in `packages/client_ex`, with `mix generate` there
        (oapi_generator).
-    3. The TypeScript client in `packages/client_ts`, with `vp run generate`
+    2. The TypeScript client in `packages/client_ts`, with `vp run generate`
        there (openapi-typescript).
 
-        $ mix api.gen
+        $ mix api.gen.clients
 
-  Each step is deterministic, so running it on an unchanged server leaves the
-  working tree clean. It stops at the first step that fails.
-
-  The server is recompiled with `--force` because Mix detects changed sources
-  by modification time, and an edit made in the same second as the previous
-  build can be missed, which would write a stale spec.
+  `mix api.gen`, an alias in `mix.exs`, regenerates the spec first and then
+  runs this task; use it rather than this task after changing the API. Both
+  generators are deterministic, so running them on an unchanged spec leaves
+  the working tree clean. It stops at the first generator that fails.
 
   The Elixir client needs its dependencies (`mix deps.get` in
   `packages/client_ex`), and the TypeScript client needs Vite+ (`vp`) on the
@@ -28,13 +25,11 @@ defmodule Mix.Tasks.Api.Gen do
 
   @impl Mix.Task
   def run(_args) do
-    Mix.Task.run("compile", ["--force"])
-    Mix.Task.run("api.spec")
     Enum.each(generators(), &run_generator!/1)
   end
 
   @doc """
-  The client generators, in the order `mix api.gen` runs them.
+  The client generators, in the order they run.
 
   The Elixir client runs in the dev environment whatever `MIX_ENV` this task
   runs in, because oapi_generator is a dev-only dependency of the client.

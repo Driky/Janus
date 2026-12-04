@@ -70,7 +70,14 @@ defmodule Server.MixProject do
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
-      precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"]
+      precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"],
+      # Regenerates api/openapi.json and both clients generated from it. The
+      # forced compile comes first because Mix detects changed sources by
+      # modification time and size, so an edit that keeps both (same second,
+      # same length) is missed and would write a stale spec. It has to be an
+      # alias: a task in this project only runs after Mix has compiled the
+      # project to find it, so a compile inside the task would be a no-op.
+      "api.gen": ["compile --force", "api.spec", "api.gen.clients"]
     ]
   end
 end

@@ -1,9 +1,9 @@
-defmodule Mix.Tasks.Api.GenTest do
+defmodule Mix.Tasks.Api.Gen.ClientsTest do
   use ExUnit.Case, async: true
 
   import ExUnit.CaptureIO
 
-  alias Mix.Tasks.Api.Gen
+  alias Mix.Tasks.Api.Gen.Clients
 
   test "regenerates the Elixir client with Mix, then the TypeScript client with Vite+" do
     # Tests run from apps/server, two levels below the repository root.
@@ -24,7 +24,7 @@ defmodule Mix.Tasks.Api.GenTest do
       }
     ]
 
-    assert Gen.generators() == expected_generators
+    assert Clients.generators() == expected_generators
   end
 
   @tag :tmp_dir
@@ -40,7 +40,7 @@ defmodule Mix.Tasks.Api.GenTest do
       env: []
     }
 
-    capture_io(fn -> Gen.run_generator!(generator) end)
+    capture_io(fn -> Clients.run_generator!(generator) end)
 
     assert File.read!(Path.join(tmp_dir, output_file)) == expected_output
   end
@@ -61,7 +61,7 @@ defmodule Mix.Tasks.Api.GenTest do
       env: [{"MIX_ENV", mix_env}]
     }
 
-    capture_io(fn -> Gen.run_generator!(generator) end)
+    capture_io(fn -> Clients.run_generator!(generator) end)
 
     assert File.read!(Path.join(tmp_dir, output_file)) == expected_output
   end
@@ -80,7 +80,7 @@ defmodule Mix.Tasks.Api.GenTest do
     }
 
     capture_io(fn ->
-      assert_raise Mix.Error, expected_message, fn -> Gen.run_generator!(generator) end
+      assert_raise Mix.Error, expected_message, fn -> Clients.run_generator!(generator) end
     end)
   end
 
@@ -101,6 +101,6 @@ defmodule Mix.Tasks.Api.GenTest do
       env: []
     }
 
-    assert_raise Mix.Error, expected_message, fn -> Gen.run_generator!(generator) end
+    assert_raise Mix.Error, expected_message, fn -> Clients.run_generator!(generator) end
   end
 end
