@@ -10,12 +10,19 @@ defmodule Mix.Tasks.Api.Drift do
 
   use Mix.Task
 
+  # The spec and the generated clients, from the repository root whichever
+  # folder git runs in.
+  @generated_paths [":(top)api", ":(top)packages"]
+
   @impl Mix.Task
   def run([directory]) do
-    diff = git!(directory, ["diff", "HEAD"])
+    diff = git!(directory, ["diff", "HEAD", "--" | @generated_paths])
 
     untracked =
-      git!(directory, ["ls-files", "--others", "--exclude-standard", "--full-name", ":/"])
+      git!(
+        directory,
+        ["ls-files", "--others", "--exclude-standard", "--full-name", "--" | @generated_paths]
+      )
 
     case {diff, untracked} do
       {"", ""} ->
