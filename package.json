@@ -1,0 +1,17 @@
+{
+  "name": "janus",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "vite-plus": "catalog:"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.14.0",
+      "onFail": "download"
+    }
+  },
+  "packageManager": "pnpm@12.26.0"
+}
