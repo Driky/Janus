@@ -1,6 +1,6 @@
 import type { ServerClient } from "./client";
 
-export type ServerStatus = { state: "up"; message: string } | { state: "down" };
+type ServerStatus = { state: "up"; message: string } | { state: "down" };
 
 // The server answers a ping in milliseconds; past this, the page shows it as
 // down instead of keeping the visitor waiting.
