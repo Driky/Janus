@@ -1,6 +1,10 @@
 defmodule Bot.Application do
   @moduledoc false
 
+  # The composition root: it starts the Discord context, so it sits beside
+  # it as a boundary of its own.
+  use Boundary, deps: [Bot.Discord]
+
   use Application
 
   @impl true
