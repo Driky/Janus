@@ -28,7 +28,7 @@ Each folder has a README saying what it will hold. The apps are not scaffolded y
 ### Prerequisites
 
 - [Git](https://git-scm.com/)
-- [mise](https://mise.jdx.dev/getting-started.html), which installs the pinned Erlang and Elixir from `mise.toml`
+- [mise](https://mise.jdx.dev/getting-started.html), which installs the pinned Erlang and Elixir from `mise.toml`. For example: `npm install -g @jdxcode/mise` or `brew install mise`
 - [lefthook](https://lefthook.dev/installation/) 2.2.4, the git hook manager. For example: `npm install -g lefthook@2.2.4` or `brew install lefthook`
 
 ### Steps
@@ -66,3 +66,5 @@ Each folder has a README saying what it will hold. The apps are not scaffolded y
    ```
 
    It should report Elixir 1.20.3 compiled with Erlang/OTP 29.
+
+   If Elixir also warns that the VM is running with latin1 name encoding, your shell has no UTF-8 locale (common in minimal containers). Set one, for example `export LANG=C.UTF-8`, and run the check again.
