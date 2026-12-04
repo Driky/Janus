@@ -119,7 +119,13 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix test
    ```
 
-5. Start the server on `http://localhost:4000`:
+5. Regenerate the OpenAPI spec into `api/openapi.json` after changing an API route, controller operation or schema, and commit the result. Running it on an unchanged server leaves the file as it is:
+
+   ```bash
+   mix api.spec
+   ```
+
+6. Start the server on `http://localhost:4000`:
 
    ```bash
    mix phx.server
@@ -132,6 +138,14 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    ```
 
    It should answer `200 OK` with `{"status":"ok"}`. It answers `503 Service Unavailable` with `{"status":"unavailable"}` when the database does not respond.
+
+   Then call the API:
+
+   ```bash
+   curl -i http://localhost:4000/api/ping
+   ```
+
+   It should answer `200 OK` with `{"message":"pong"}`.
 
 ### Web app (`apps/web`)
 
