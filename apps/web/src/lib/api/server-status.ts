@@ -11,12 +11,19 @@ export async function getServerStatus(
   timeoutMs = pingTimeoutMs,
 ): Promise<ServerStatus> {
   try {
-    const { data } = await client.GET("/api/ping", { signal: AbortSignal.timeout(timeoutMs) });
+    const { data, response } = await client.GET("/api/ping", {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
     if (data === undefined) {
+      console.warn(
+        "The server answered /api/ping with an error status; showing it as down.",
+        response.status,
+      );
       return { state: "down" };
     }
     return { state: "up", message: data.message };
-  } catch {
+  } catch (error) {
+    console.warn("The request to /api/ping failed; showing the server as down.", error);
     return { state: "down" };
   }
 }
