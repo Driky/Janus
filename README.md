@@ -253,6 +253,12 @@ Both clients in `packages/` are generated from `api/openapi.json` and committed:
    mix api.gen
    ```
 
+5. Before pushing, check for contract drift the way CI does, from `apps/server`. It runs `mix api.gen`, so it rewrites the spec and both clients in place, then fails if anything in `api/` or `packages/` differs from the last commit, printing the diff and any new file that is not committed (a staged change counts as a difference too). Changes elsewhere in the working tree are ignored. When it fails, commit the regenerated files:
+
+   ```bash
+   mix api.check
+   ```
+
 ### Bot
 
 The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to create a Discord bot and a test guild.
@@ -307,6 +313,6 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. Each job installs the toolchain pinned in `mise.toml` or the root `package.json`, then builds and tests its app:
 
-- `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
+- `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit. It then installs Vite+ and the workspace dependencies, runs `mix deps.get --check-locked` in `packages/client_ex`, and runs `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
 - `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, then `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
 - `web`: `vp install --frozen-lockfile`, then `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`, then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use.
