@@ -101,6 +101,12 @@ jobs:
         working-directory: apps/bot
         run: mix test --warnings-as-errors
 
+      # The generated Elixir client in packages/client_ex, which the bot will
+      # use. Outside dev, where its generator runs, it has no dependencies.
+      - name: Build the generated Elixir client
+        working-directory: packages/client_ex
+        run: mix compile --warnings-as-errors
+
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -147,3 +153,9 @@ jobs:
       - name: Test
         working-directory: apps/web
         run: vp test
+
+      # Format, lint and type checks of the generated TypeScript client in
+      # packages/client_ts, which the web app will use.
+      - name: Check the generated TypeScript client
+        working-directory: packages/client_ts
+        run: vp check

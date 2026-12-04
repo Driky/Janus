@@ -43,3 +43,10 @@ minimumReleaseAgeExclude:
 permissions:
   fallow:
     skills: false
+
+# openapi-typescript 7.13.0 asks for TypeScript 5 but only uses the compiler
+# API that TypeScript 6 still ships, and it generates the client with the
+# catalog's TypeScript 6 without problems.
+peerDependencyRules:
+  allowedVersions:
+    openapi-typescript>typescript: "6"
