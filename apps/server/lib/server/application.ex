@@ -4,7 +4,10 @@ defmodule Server.Application do
   @moduledoc false
 
   # The composition root: it starts the core and the web layer, so it sits
-  # beside them as a top-level boundary rather than inside Server.
+  # beside them as a top-level boundary rather than inside Server. It names
+  # modules that Server and ServerWeb do not export (Server.Repo,
+  # ServerWeb.Telemetry) as children to supervise, which only the composition
+  # root may do: boundary checks calls, not module names used as values.
   use Boundary, top_level?: true, deps: [Server, ServerWeb]
 
   use Application

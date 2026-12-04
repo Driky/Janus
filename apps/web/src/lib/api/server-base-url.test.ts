@@ -37,4 +37,16 @@ describe("server base URL", () => {
       );
     },
   );
+
+  // A value without a scheme, such as server:4000, would let the app start
+  // and then show the server as down on every visit.
+  it.each([
+    { label: "has no scheme", configured: "server:4000" },
+    { label: "is not a URL", configured: "the server" },
+    { label: "is not an http or https URL", configured: "ftp://server:4000" },
+  ])("refuses a SERVER_BASE_URL that $label", ({ configured }) => {
+    const expectedError = /SERVER_BASE_URL must be an http or https URL/;
+
+    expect(() => serverBaseUrl(configured, { dev: false, building: false })).toThrow(expectedError);
+  });
 });

@@ -14,6 +14,10 @@ It is an HTTP API only: the web UI is the SvelteKit app in `apps/web`, so there 
 
 `GET /health` runs `SELECT 1` against the database. It answers `200` with `{"status":"ok"}` when the query succeeds, and `503` with `{"status":"unavailable"}` when it fails, so the container health check marks an instance that cannot reach Postgres as unhealthy. Production reads `DATABASE_URL`, `SECRET_KEY_BASE` and `PHX_HOST` from the environment (see `config/runtime.exs`).
 
+## HTTPS in production
+
+Coolify's proxy terminates TLS and passes the scheme the client used in `X-Forwarded-Proto`. In production (`force_ssl` in `config/prod.exs`), the server redirects a request that came through the proxy over plain HTTP to HTTPS, and sets HSTS on HTTPS responses. It leaves two kinds of request alone: `/health`, which the container health check calls over plain HTTP, and requests without `X-Forwarded-Proto`, which come straight from the container network, such as the web app and the bot calling `http://server:4000` (`ServerWeb.ForceSSL`). `test/server_web/force_ssl_test.exs` runs those options through `Plug.SSL`.
+
 ## API contract
 
 Routes under `/api` form the HTTP API that the bot and the web app use. Each one declares its OpenAPI operation in its controller with `OpenApiSpex.ControllerSpecs`, and its request and response schemas live under `lib/server_web/schemas`. `ServerWeb.ApiSpec` collects the operations from the router, and `mix api.spec` writes the spec to [`api/openapi.json`](../../api/openapi.json) with sorted keys, so regenerating an unchanged spec produces no diff. `mix api.gen`, an alias in `mix.exs`, runs `compile --force`, `mix api.spec` and then `mix api.gen.clients` (`Mix.Tasks.Api.Gen.Clients`), which regenerates both clients in `packages/` from the spec; run it after any change to the API. `mix api.check`, another alias, runs `mix api.gen` and then `mix api.drift`, which fails if the spec or a generated client differs from the last commit; CI runs it to catch contract drift. The forced compile keeps an edit that Mix's change detection misses (same second, same file size) from producing a stale spec. Controller tests check responses against the spec with `OpenApiSpex.TestAssertions.assert_operation_response/2`. Schemas set `additionalProperties: false`, so a field the spec does not describe fails those tests.
@@ -32,8 +36,10 @@ The dependency direction is checked at compile time by [boundary](https://hex.pm
 | `Server.<Context>.Domain` | Entities, value objects, domain events | Nothing outside itself, not even a library |
 | `Server.<Context>.Application` | Use cases | `Domain` only |
 | `Server.<Context>.Infrastructure` | Repositories, gateways, other adapters | `Domain`, `Application` and the context's `deps` |
-| `ServerWeb` | Router, controllers, JSON schemas, `ApiSpec`, and the `api.spec` Mix task | `Server` and what it exports: each context's public API |
-| `Server.Application` | The composition root that starts everything | `Server`, `ServerWeb` |
+| `ServerWeb` | Router, controllers, JSON schemas, `ApiSpec`, and the `api.spec`, `api.gen.clients` and `api.drift` Mix tasks | `Server` and what it exports: each context's public API |
+| `Server.Application` | The composition root that starts everything | `Server`, `ServerWeb`; it also names unexported modules to supervise (see below) |
+
+boundary checks calls, not module names used as values: its `aliases` check is off. That lets the composition roots, `Server.Application` here and `Bot.Application` in the bot, name the processes they supervise (`Server.Repo`, `ServerWeb.Telemetry`, a context's infrastructure processes) without the boundaries that own them exporting them, since wiring the system is their job. Only a composition root may do this; everywhere else, use a module only through its boundary's exports, even as a value.
 
 `Server.Layer` declares the three layers of a context, so their rules live in one place. `test/server/layer_test.exs` and `test/server/layer_violation_test.exs` compile small projects laid out this way (built by `Server.LayerFixture`) to show the allowed calls compiling and each kind of wrong-way call failing. `Server.DataCase` and `ServerWeb.ConnCase` are test support, so their checks are off.
 

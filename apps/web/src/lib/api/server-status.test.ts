@@ -96,4 +96,32 @@ describe("server status", () => {
 
     expect(console.warn).toHaveBeenCalledWith(expect.any(String), expectedDetail);
   });
+
+  // openapi-fetch returns no data for a 204 or an empty success, which is
+  // not an error status: the log has to say what really happened.
+  it("logs a success without a body as such, not as an error status", async () => {
+    const baseUrl = "http://server.test:4000";
+    const emptySuccessStatus = 204;
+    const expectedCause = "without a PingResponse body";
+    const fetch = async () => new Response(null, { status: emptySuccessStatus });
+
+    await getServerStatus(createServerClient(baseUrl, fetch));
+
+    expect(console.warn).toHaveBeenCalledWith(
+      expect.stringContaining(expectedCause),
+      emptySuccessStatus,
+    );
+  });
+
+  // openapi-fetch does not check a body against the spec, so a server that
+  // answers 200 with something else would otherwise count as up.
+  it("reports the server as down when a success body is not a PingResponse", async () => {
+    const baseUrl = "http://server.test:4000";
+    const unexpectedBody = { status: "ok" };
+    const fetch = async () => Response.json(unexpectedBody);
+
+    const status = await getServerStatus(createServerClient(baseUrl, fetch));
+
+    expect(status).toEqual({ state: "down" });
+  });
 });

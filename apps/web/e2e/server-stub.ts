@@ -2,13 +2,14 @@ import type { components } from "client_ts";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
+import { serverStubPort } from "./ports.ts";
+
 type PingResponse = components["schemas"]["PingResponse"];
 
 const host = "127.0.0.1";
-const port = 4301;
 
 /** Base URL the web app under test calls instead of the Phoenix server. */
-export const serverStubUrl = `http://${host}:${port}`;
+export const serverStubUrl = `http://${host}:${serverStubPort}`;
 
 const pong: PingResponse = { message: "pong" };
 
@@ -26,7 +27,7 @@ export default async function startServerStub(): Promise<() => Promise<void>> {
     }
     response.writeHead(404).end();
   });
-  server.listen(port, host);
+  server.listen(serverStubPort, host);
   await once(server, "listening");
 
   return async () => {

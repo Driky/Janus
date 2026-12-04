@@ -1,15 +1,19 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { webAppPort } from "./e2e/ports.ts";
 import { serverStubUrl } from "./e2e/server-stub.ts";
 
-const webAppUrl = "http://127.0.0.1:4300";
+const webAppUrl = `http://127.0.0.1:${webAppPort}`;
 
 // Smoke tests of the production build: `vp build`, then the adapter-node
 // server started with `node build`, the way the web app's container runs it.
-// The server it pings is the stub in e2e/server-stub.ts.
+// The server it pings is the stub in e2e/server-stub.ts. Both ports are set
+// in e2e/ports.ts and can be moved with environment variables.
 export default defineConfig({
   testDir: "e2e",
-  forbidOnly: Boolean(process.env.CI),
+  // A stray `test.only` would skip every other test, in CI and in the
+  // pre-push gate alike.
+  forbidOnly: true,
   globalSetup: "./e2e/server-stub.ts",
   use: {
     baseURL: webAppUrl,
@@ -24,7 +28,7 @@ export default defineConfig({
     url: `${webAppUrl}/_app/version.json`,
     env: {
       HOST: "127.0.0.1",
-      PORT: new URL(webAppUrl).port,
+      PORT: String(webAppPort),
       SERVER_BASE_URL: serverStubUrl,
     },
     reuseExistingServer: false,

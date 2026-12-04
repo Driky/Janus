@@ -1,15 +1,21 @@
 import Config
 
-# Force using SSL in production. This also sets the "strict-security-transport" header,
-# known as HSTS. The container health check calls /health over plain HTTP from inside
-# the container, so that path is excluded and never redirected.
+# Redirects plain HTTP to HTTPS and sets the Strict-Transport-Security header
+# (HSTS) on HTTPS responses. Coolify's proxy terminates TLS and tells the
+# scheme the client used in X-Forwarded-Proto, which rewrite_on reads, so a
+# public request over HTTP is redirected. Two kinds of request are left
+# alone: the container health check, which calls /health over plain HTTP from
+# inside the container, and requests from the container network (the web app
+# and the bot call http://server:4000 directly), which never pass the proxy
+# and so carry no X-Forwarded-Proto header (see ServerWeb.ForceSSL).
+# test/server_web/force_ssl_test.exs runs these options through Plug.SSL.
 # Note `:force_ssl` is required to be set at compile-time.
 config :janus_server, ServerWeb.Endpoint,
   force_ssl: [
     rewrite_on: [:x_forwarded_proto],
     exclude: [
       paths: ["/health"],
-      hosts: ["localhost", "127.0.0.1"]
+      conn: {ServerWeb.ForceSSL, :direct_request?, []}
     ]
   ]
 

@@ -3,7 +3,9 @@
 # and leave it running; `docker compose down` stops it and keeps the data.
 #
 # The project name is fixed so every clone and git worktree of the repo
-# shares one database container and one data volume.
+# shares one database container and one data volume. Each checkout still gets
+# its own dev and test databases in it: apps/server/config/config.exs names
+# them after the checkout's folder and path.
 name: janus
 
 services:
@@ -16,8 +18,8 @@ services:
     # commit: `docker compose config --images` prints this reference.
     image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     environment:
-      # Local-only credentials, the Phoenix generator defaults. The dev and
-      # test databases (janus_dev, janus_test) are created by `mix ecto.create`.
+      # Local-only credentials, the Phoenix generator defaults. Each
+      # checkout's dev and test databases are created by `mix ecto.create`.
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:

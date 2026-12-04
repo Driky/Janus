@@ -14,8 +14,13 @@ defmodule Bot.Discord do
     libraries such as Nostrum.
 
   A wrong-way call fails `mix compile`. This module is the context's public
-  API: the composition root (`Bot.Application`) may use it and whatever it
-  exports, nothing else.
+  API: the composition root (`Bot.Application`) may call it and whatever it
+  exports, nothing else. The composition root may also name the context's
+  processes in its supervision tree, such as
+  `Bot.Discord.Infrastructure.Consumer`, without the context exporting them:
+  wiring infrastructure is its job. boundary allows this because it checks
+  calls, not module names used as values (its `aliases` check is off); keep
+  such references to the composition root.
   """
 
   use Boundary, deps: [], exports: []

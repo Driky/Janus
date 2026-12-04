@@ -1,6 +1,10 @@
+import type { components } from "client_ts";
+
 import type { ServerClient } from "./client";
 
 type ServerStatus = { state: "up"; message: string } | { state: "down" };
+
+type PingResponse = components["schemas"]["PingResponse"];
 
 // The server answers a ping in milliseconds; past this, the page shows it as
 // down instead of keeping the visitor waiting.
@@ -14,9 +18,18 @@ export async function getServerStatus(
     const { data, response } = await client.GET("/api/ping", {
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (data === undefined) {
+    if (!response.ok) {
       console.warn(
         "The server answered /api/ping with an error status; showing it as down.",
+        response.status,
+      );
+      return { state: "down" };
+    }
+    // openapi-fetch gives no data for a 204 or a success with an empty body,
+    // and does not check a body it parsed against the spec.
+    if (!isPingResponse(data)) {
+      console.warn(
+        "The server answered /api/ping with a success status but without a PingResponse body; showing it as down.",
         response.status,
       );
       return { state: "down" };
@@ -26,4 +39,8 @@ export async function getServerStatus(
     console.warn("The request to /api/ping failed; showing the server as down.", error);
     return { state: "down" };
   }
+}
+
+function isPingResponse(body: unknown): body is PingResponse {
+  return typeof body === "object" && body !== null && "message" in body && body.message === "pong";
 }

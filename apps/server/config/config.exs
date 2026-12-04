@@ -12,6 +12,40 @@ config :janus_server,
   ecto_repos: [Server.Repo],
   generators: [timestamp_type: :utc_datetime, binary_id: true]
 
+# The dev and test databases, one pair per checkout of the repository (a
+# clone or a git worktree). Every checkout uses the one Postgres of
+# compose.yaml, so with shared names a branch's migrations would change the
+# schema that other branches test against, and two pushes at once would race
+# to create and migrate it. Each name carries the checkout folder's name,
+# shortened, and a hash of the checkout's full path, so two clones in folders
+# of the same name still differ: for example janus_test_janus_1a2b3c4d. The
+# MIX_TEST_PARTITION environment variable, which tells `mix test --partitions`
+# which partition to run, adds _p and its number to the test database's name,
+# so partitions running at once do not share one either.
+if config_env() in [:dev, :test] do
+  env = config_env()
+  checkout = Path.expand("../../..", __DIR__)
+
+  folder =
+    checkout
+    |> Path.basename()
+    |> String.downcase()
+    |> String.replace(~r/[^a-z0-9]+/, "_")
+    |> String.slice(0, 20)
+    |> String.trim("_")
+
+  path_hash =
+    :sha256 |> :crypto.hash(checkout) |> Base.encode16(case: :lower) |> binary_part(0, 8)
+
+  partition =
+    case {env, System.get_env("MIX_TEST_PARTITION", "")} do
+      {:test, number} when number != "" -> "_p#{number}"
+      _no_partition -> ""
+    end
+
+  config :janus_server, Server.Repo, database: "janus_#{env}_#{folder}_#{path_hash}#{partition}"
+end
+
 # Configure the endpoint
 config :janus_server, ServerWeb.Endpoint,
   url: [host: "localhost"],

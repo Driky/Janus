@@ -78,7 +78,15 @@ Each folder has a README saying what it holds. The three apps are scaffolded and
 
    It should report PostgreSQL 19.0. If the container is still starting, wait a few seconds, or start it with `docker compose up -d --wait db`, which returns once the healthcheck passes.
 
-   The database listens on `127.0.0.1:5432`, user `postgres`, password `postgres` (local only, never used outside your machine). The server's dev and test databases, `janus_dev` and `janus_test`, are created by `mix ecto.create`. If another Postgres already uses port 5432, stop it first. `docker compose down` stops the container and keeps the data; `docker compose down -v` also deletes the volume.
+   The database listens on `127.0.0.1:5432`, user `postgres`, password `postgres` (local only, never used outside your machine). If another Postgres already uses port 5432, stop it first. `docker compose down` stops the container and keeps the data; `docker compose down -v` also deletes the volume.
+
+   Every clone and git worktree of the repository uses this one Postgres, but each gets its own dev and test databases, so a migration on one branch never changes the schema another branch tests against, and two pushes at once do not race to set up one database. `apps/server/config/config.exs` names them after the checkout: `janus_dev_` or `janus_test_`, then the checkout folder's name (shortened) and a hash of its full path, for example `janus_test_janus_1a2b3c4d`. When `MIX_TEST_PARTITION` is set, for `mix test --partitions`, the test database's name ends with `_p` and the partition number. `mix ecto.create` creates them (see [Server](#server)). To list the databases:
+
+   ```bash
+   docker compose exec db psql -U postgres -l
+   ```
+
+   Before you delete a worktree, drop its databases from its `apps/server` folder with `mix ecto.drop` and `MIX_ENV=test mix ecto.drop`; otherwise they stay in the volume until you drop them by hand.
 
 ### Server
 
@@ -100,13 +108,13 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix local.rebar --force
    ```
 
-3. Fetch the dependencies and create and migrate the `janus_dev` database:
+3. Fetch the dependencies and create and migrate this checkout's dev database (see step 4 of [Steps](#steps) for its name):
 
    ```bash
    mix setup
    ```
 
-4. Run the tests, unit and property-based. This creates and migrates `janus_test` first:
+4. Run the tests, unit and property-based. This creates and migrates this checkout's test database first:
 
    ```bash
    mix test
@@ -258,7 +266,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp exec playwright install chromium
     ```
 
-14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up and runs without browser errors. Both ports must be free. The pre-push hook runs the same command whenever the pushed commits change `apps/web`, and skips it otherwise:
+14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up and runs without browser errors. A `test.only` left in a spec fails it. Both ports must be free; to run it in two checkouts at once, give one of them other ports with `E2E_WEB_PORT` and `E2E_SERVER_STUB_PORT`, for example `E2E_WEB_PORT=4310 E2E_SERVER_STUB_PORT=4311 vp run e2e` (the pre-push hook passes them on too). The pre-push hook runs the same command whenever the pushed commits change `apps/web`, and skips it otherwise:
 
     ```bash
     vp run e2e
@@ -308,7 +316,7 @@ Both clients in `packages/` are generated from `api/openapi.json` and committed:
    mix api.gen
    ```
 
-5. Before pushing, check for contract drift the way CI does, from `apps/server`. It runs `mix api.gen`, so it rewrites the spec and both clients in place, then fails if anything in `api/` or `packages/` differs from the last commit, printing the diff and any new file that is not committed (a staged change counts as a difference too). Changes elsewhere in the working tree are ignored. When it fails, commit the regenerated files:
+5. Before pushing, check for contract drift the way CI does, from `apps/server`. It runs `mix api.gen`, so it rewrites the spec and both clients in place, then fails if the spec (`api/openapi.json`) or a generated client (`packages/client_ex/lib/generated`, `packages/client_ts/src/openapi.ts`) differs from the last commit, printing the diff and any new file that is not committed (a staged change counts as a difference too). Changes elsewhere in the working tree, hand-written files in `api/` and `packages/` included, are ignored. When it fails, commit the regenerated files:
 
    ```bash
    mix api.check
