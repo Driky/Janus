@@ -22,7 +22,7 @@ mise.toml        pinned Erlang and Elixir
 
 The Elixir apps are separate Mix projects linked by path dependencies. The TypeScript side uses pnpm workspaces driven by Vite+. The server's OpenAPI spec in `api/` is the only contract between the server and its two clients, and both clients in `packages/` are generated from it.
 
-Each folder has a README saying what it will hold. The apps are not scaffolded yet, so the only thing to run so far is the local database; each app adds its own setup steps below when it lands.
+Each folder has a README saying what it holds. The three apps are scaffolded and each does its first job: the server answers `/health` and `/api/ping`, the web app's home page shows whether the server is up, and the bot connects to Discord. The sections below set up, check and run each of them.
 
 ## Setup
 
@@ -30,7 +30,6 @@ Each folder has a README saying what it will hold. The apps are not scaffolded y
 
 - [Git](https://git-scm.com/)
 - [mise](https://mise.jdx.dev/getting-started.html), which installs the pinned Erlang and Elixir from `mise.toml`. For example: `npm install -g @jdxcode/mise` or `brew install mise`
-- [lefthook](https://lefthook.dev/installation/) 2.2.4, the git hook manager. For example: `npm install -g lefthook@2.2.4` or `brew install lefthook`
 - [Docker](https://docs.docker.com/get-started/get-docker/) with the Compose plugin (`docker compose`), which runs the local Postgres
 
 ### Steps
@@ -55,13 +54,7 @@ Each folder has a README saying what it will hold. The apps are not scaffolded y
    mise install
    ```
 
-3. Activate the git hooks. They strip Claude attribution from commit messages and block commits that add em or en dashes or process references (story, ticket or acceptance-criteria IDs) to source files. Before a push, they run the web app's Playwright smoke test when the pushed commits change `apps/web` ([Web app](#web-app-appsweb), step 14):
-
-   ```bash
-   lefthook install
-   ```
-
-4. Check the toolchain:
+3. Check the toolchain:
 
    ```bash
    mise exec -- elixir --version
@@ -71,7 +64,7 @@ Each folder has a README saying what it will hold. The apps are not scaffolded y
 
    If Elixir also warns that the VM is running with latin1 name encoding, your shell has no UTF-8 locale (common in minimal containers). Set one, for example `export LANG=C.UTF-8`, and run the check again.
 
-5. Start Postgres 19. It runs the same pinned image as production and CI, keeps its data in the `janus_pgdata` volume, and restarts with Docker, so you start it once and leave it running:
+4. Start Postgres 19. It runs the same pinned image as production and CI, keeps its data in the `janus_pgdata` volume, and restarts with Docker, so you start it once and leave it running:
 
    ```bash
    docker compose up -d db
@@ -89,7 +82,7 @@ Each folder has a README saying what it will hold. The apps are not scaffolded y
 
 ### Server
 
-The Phoenix server lives in `apps/server`. Run these steps with Postgres up (step 5). The commands assume mise is activated in your shell; if it is not, prefix each `mix` command with `mise exec --`.
+The Phoenix server lives in `apps/server`. Run these steps with Postgres up (step 4). The commands assume mise is activated in your shell; if it is not, prefix each `mix` command with `mise exec --`.
 
 1. Enter the server app:
 
@@ -211,7 +204,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    vp dev
    ```
 
-   The home page shows the server status: on each visit, the web app's own server pings the Phoenix server's `/api/ping` through the generated client and shows `Up` with its answer (`pong`), or `Down` when the ping fails or takes more than 3 seconds. In development it pings `http://localhost:4000`, so start the Phoenix server first ([Server](#server), step 6) to see it up. To ping a server elsewhere, set `SERVER_BASE_URL` before `vp dev`, for example:
+   The home page shows the server status: on each visit, the web app's own server pings the Phoenix server's `/api/ping` through the generated client and shows `Up` with its answer (`pong`), or `Down` when the ping fails or takes more than 3 seconds. In development it pings `http://localhost:4000`, so start the Phoenix server first ([Server](#server), step 10) to see it up. To ping a server elsewhere, set `SERVER_BASE_URL` before `vp dev`, for example:
 
    ```bash
    export SERVER_BASE_URL=http://localhost:4123
@@ -399,6 +392,36 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
    It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Connected to test guild ...`.
 
+### Git hooks
+
+[lefthook](https://lefthook.dev) 2.2.4 runs the git hooks defined in `lefthook.yml`. It is pinned in the root `package.json`, so `vp install` ([Web app](#web-app-appsweb), step 3) installs it, and it is the only hook manager: Vite+'s own staged-file hooks (`vp config`, `vp staged`) are not installed. The hooks run every check of the sections above, through `mise exec` and `vp`, so set those up first.
+
+1. From the repository root, activate the hooks, once per clone (worktrees of the clone share them):
+
+   ```bash
+   vp exec lefthook install
+   ```
+
+   They then run on their own:
+
+   - **commit-msg** strips Claude attribution from the message.
+   - **pre-commit** blocks a commit whose added lines contain an em or en dash, or a process reference (story, ticket or acceptance-criteria ID). It also formats the staged files, and only those: `mix format` in `apps/server`, `apps/bot` and `packages/client_ex`, and Oxfmt through `vp fmt` in `apps/web` (`.svelte` files included) and `packages/client_ts`, then stages what it fixed. In a file that is only partly staged, lefthook sets the unstaged lines aside first and puts them back afterwards, still unstaged and unformatted. When the formatter changes a line that an unstaged edit also changes, it cannot put them back: it undoes the formatting, leaves both the staged and the unstaged changes as they were, and stops the commit. Stage the whole file and commit again.
+   - **pre-push** runs the full gate, the same commands CI runs, on the working tree, so uncommitted changes count too: the `server`, `bot` and `web` checks of the sections above in parallel, each app's checks one after the other, then contract drift (`mix api.check`). The Playwright smoke test runs only when the pushed commits change `apps/web`. The first run compiles each Elixir app for production and builds the Dialyzer PLTs, which takes a few minutes; later runs take under a minute. Before the server tests it checks that Postgres listens on `127.0.0.1:5432`, and starts it with `docker compose up -d --wait db` when nothing does. The push is blocked when a check fails; the summary at the end marks it.
+
+2. Run the pre-push gate without pushing. `--force` runs every check, the smoke test included, whatever changed:
+
+   ```bash
+   vp exec lefthook run pre-push --force
+   ```
+
+   Or only one app's checks (`server`, `bot`, `web` or `contract-drift`), or one check by the name the summary shows, such as `web-fallow`:
+
+   ```bash
+   vp exec lefthook run pre-push --force --job server
+   ```
+
+`git commit --no-verify` and `git push --no-verify` skip the hooks, but CI runs the same gate on every push.
+
 ## Property-based tests
 
 Invariants are tested with generated inputs: [StreamData](https://hexdocs.pm/stream_data) in the server and the bot, [fast-check](https://fast-check.dev) in the web app. Properties sit next to the unit tests and run with them in `mix test` and `vp test`, 100 generated cases each, so they need no command of their own.
@@ -407,12 +430,14 @@ When a property fails, the output shows the smallest input that still fails (the
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. Each job installs the toolchain pinned in `mise.toml` or the root `package.json`, then builds and tests its app:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. The checks are not listed in the workflow: each job installs the toolchain pinned in `mise.toml` and the root `package.json` (lefthook included), then runs its app's part of the pre-push gate in `lefthook.yml` with `vp exec lefthook run pre-push --force --job <app>`, the same commands a push runs locally ([Git hooks](#git-hooks)). `--force` runs every check of the app whatever the commit changed, so the Playwright smoke test runs on every change in CI. A failing check is named in the gate step's log, where its output is printed under its name, and in the summary at the end of that step.
 
-- `server`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit. It then installs Vite+ and the workspace dependencies, runs `mix deps.get --check-locked` in `packages/client_ex`, and runs `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
+- `server`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit, property and integration tests), against a Postgres service container that uses the image pinned in `compose.yaml`. A step before the gate fails if the two image references differ, so move them in the same commit. A last step runs the `contract-drift` job, `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
 - `bot`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix format --check-formatted` and `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
-- `web`: `vp install --frozen-lockfile`, then `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), then installs Playwright's headless Chromium and runs the smoke test with `vp run web#e2e` on every change, then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use. A format, lint or type error in `apps/web`, or a home page that fails to load, fails it.
+- `web`: `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use, then the smoke test with `vp run web#e2e`, after the workflow installed Playwright's headless Chromium.
+
+Besides the gate, the workflow fails when a lock file is out of date, while it installs the dependencies (`mix deps.get --check-locked`, `vp install --frozen-lockfile`), and when the Postgres images differ.
 
 In the `server` and `bot` jobs, `mix compile` also checks the dependency direction between layers and contexts with boundary, so a wrong-way call fails the build (see [Boundaries](apps/server/README.md#boundaries)).
 
-The Elixir jobs cache each app's Dialyzer PLTs (`apps/<app>/_plts`) through [`.github/actions/dialyzer-plts`](.github/actions/dialyzer-plts/action.yml), keyed on `mise.toml`, the app's `mix.lock` and its `mix.exs`. With an exact hit Dialyzer starts at once. After a change to `mix.lock` or `mix.exs`, the newest PLTs built with the same toolchain are restored and only the changed dependencies are analysed again; a change to `mise.toml` builds them from scratch. The PLTs are saved before Dialyzer runs, so a run that finds a type error still keeps them.
+The Elixir jobs cache each app's Dialyzer PLTs (`apps/<app>/_plts`) through [`.github/actions/dialyzer-plts`](.github/actions/dialyzer-plts/restore/action.yml), keyed on `mise.toml`, the app's `mix.lock` and its `mix.exs`. With an exact hit Dialyzer starts at once. After a change to `mix.lock` or `mix.exs`, the newest PLTs built with the same toolchain are restored and the gate's `mix dialyzer` only analyses the changed dependencies again; a change to `mise.toml` builds them from scratch. The PLTs are saved after the gate even when it fails, so a run that finds a type error still keeps them.
