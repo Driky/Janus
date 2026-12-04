@@ -119,13 +119,35 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix test
    ```
 
-5. Regenerate the OpenAPI spec into `api/openapi.json` after changing an API route, controller operation or schema, and commit the result. Running it on an unchanged server leaves the file as it is:
+5. Check the formatting. It fails if any file differs from what `mix format` writes, and `mix format` fixes them:
+
+   ```bash
+   mix format --check-formatted
+   ```
+
+6. Lint with Credo in strict mode. The checks are set in `apps/server/.credo.exs`, and `mix credo explain` followed by the location Credo printed for an issue (`file:line:column`) tells why it matters:
+
+   ```bash
+   mix credo --strict
+   ```
+
+7. Check that the code compiles without warnings, in the test environment and in the production one the release is built in. Only the second fails when code calls a dependency that exists in dev and test only. `mix test --warnings-as-errors`, as CI runs it, also fails on a warning in a test file, a config file or a migration:
+
+   ```bash
+   MIX_ENV=test mix compile --warnings-as-errors
+   ```
+
+   ```bash
+   MIX_ENV=prod mix compile --warnings-as-errors
+   ```
+
+8. Regenerate the OpenAPI spec into `api/openapi.json` after changing an API route, controller operation or schema, and commit the result. Running it on an unchanged server leaves the file as it is:
 
    ```bash
    mix api.spec
    ```
 
-6. Start the server on `http://localhost:4000`:
+9. Start the server on `http://localhost:4000`:
 
    ```bash
    mix phx.server
@@ -245,7 +267,29 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix test
    ```
 
-5. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
+5. Check the formatting. It fails if any file differs from what `mix format` writes, and `mix format` fixes them:
+
+   ```bash
+   mise exec -- mix format --check-formatted
+   ```
+
+6. Lint with Credo in strict mode. The checks are set in `apps/bot/.credo.exs`, and `mix credo explain` followed by the location Credo printed for an issue (`file:line:column`) tells why it matters:
+
+   ```bash
+   mise exec -- mix credo --strict
+   ```
+
+7. Check that the code compiles without warnings, in the test environment and in the production one the release is built in. Only the second fails when code calls a dependency that exists in dev and test only. `mix test --warnings-as-errors`, as CI runs it, also fails on a warning in a test file or a config file:
+
+   ```bash
+   MIX_ENV=test mise exec -- mix compile --warnings-as-errors
+   ```
+
+   ```bash
+   MIX_ENV=prod mise exec -- mix compile --warnings-as-errors
+   ```
+
+8. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
 
    ```bash
    export DISCORD_BOT_TOKEN=your-bot-token
@@ -255,7 +299,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    export DISCORD_TEST_GUILD_ID=your-test-guild-id
    ```
 
-6. Start the bot:
+9. Start the bot:
 
    ```bash
    mise exec -- mix run --no-halt
@@ -267,6 +311,6 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. Each job installs the toolchain pinned in `mise.toml` or the root `package.json`, then builds and tests its app:
 
-- `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
-- `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`.
+- `server`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
+- `bot`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, and `mix test --warnings-as-errors`.
 - `web`: `vp install --frozen-lockfile`, then `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`.
