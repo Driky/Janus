@@ -56,7 +56,7 @@ defmodule Server.MixProject do
 
   def cli do
     [
-      preferred_envs: [precommit: :test, dialyzer: :test]
+      preferred_envs: [dialyzer: :test]
     ]
   end
 
@@ -99,7 +99,6 @@ defmodule Server.MixProject do
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
-      precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"],
       # Regenerates api/openapi.json and both clients generated from it. The
       # forced compile comes first because Mix detects changed sources by
       # modification time and size, so an edit that keeps both (same second,
