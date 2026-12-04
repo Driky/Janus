@@ -11,7 +11,23 @@ defmodule Mix.Tasks.Api.Drift do
   use Mix.Task
 
   @impl Mix.Task
-  def run([_directory]) do
-    Mix.shell().info("The spec and the generated clients match the last commit.")
+  def run([directory]) do
+    case git!(directory, ["diff"]) do
+      "" ->
+        Mix.shell().info("The spec and the generated clients match the last commit.")
+
+      diff ->
+        Mix.shell().info(diff)
+
+        Mix.raise(
+          "The spec or a generated client differs from the last commit. " <>
+            "Run `mix api.gen` in apps/server and commit the result."
+        )
+    end
+  end
+
+  defp git!(directory, args) do
+    {output, 0} = System.cmd("git", args, cd: directory)
+    output
   end
 end
