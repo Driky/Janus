@@ -1,0 +1,11 @@
+This is a Discord bot written using Nostrum, with no Phoenix and no Ecto.
+
+The Elixir, Mix and test guidelines it shares with the server are in [docs/agents/elixir.md](../../docs/agents/elixir.md).
+
+## Project guidelines
+
+- The gate is the lefthook pre-push hook, which CI runs too. Run the bot's checks, and those of the generated client in `packages/client_ex`, by hand from the repository root with `vp exec lefthook run pre-push --force --job bot`, and fix whatever fails
+- The bot is the Discord Integration bounded context, `Bot.Discord`, in three layers that boundary checks at compile time: `Domain` uses nothing outside itself, `Application` may use `Domain` only, and `Infrastructure` may use both and libraries such as Nostrum. `Domain` and `Application` reach no library outside Elixir's standard library, and `Logger` counts as one. A wrong-way call fails `mix compile`, and so `mix test`. The README's "Layers" section says where a module goes and how to allow a library
+- The bot holds no state of its own and reaches the server only over HTTP, through the generated Elixir client in `packages/client_ex`: it shares no other code with the server. It does not call the server yet, so the client is not a dependency yet
+- Nostrum does not start in tests, so they need no token and no network: they feed the consumer the event structs Nostrum would deliver
+- Settings and secrets come from environment variables read in `config/runtime.exs`, never from the repository. The README's "Configuration" section lists them
