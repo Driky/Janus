@@ -255,7 +255,11 @@ Both clients in `packages/` are generated from `api/openapi.json` and committed:
    mix deps.get
    ```
 
-2. Check that the Elixir client compiles without warnings:
+2. Check that the Elixir client is formatted and compiles without warnings. Its generator formats what it writes, so only a hand edit fails the first check:
+
+   ```bash
+   mix format --check-formatted
+   ```
 
    ```bash
    mix compile --warnings-as-errors

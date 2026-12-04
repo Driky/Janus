@@ -132,7 +132,15 @@ jobs:
         run: mix test --warnings-as-errors
 
       # The generated Elixir client in packages/client_ex, which the bot will
-      # use. Outside dev, where its generator runs, it has no dependencies.
+      # use. Its generator formats what it writes, so this fails only on a
+      # hand edit, such as one to its mix.exs or config. Credo does not run on
+      # it: its issues would be in generated code, which is never edited by
+      # hand.
+      - name: Format the generated Elixir client
+        working-directory: packages/client_ex
+        run: mix format --check-formatted
+
+      # Outside dev, where its generator runs, it has no dependencies.
       - name: Build the generated Elixir client
         working-directory: packages/client_ex
         run: mix compile --warnings-as-errors
