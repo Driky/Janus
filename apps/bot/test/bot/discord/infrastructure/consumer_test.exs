@@ -1,10 +1,11 @@
-defmodule Bot.Discord.ConsumerTest do
+defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # Not async: the tests set the application environment the consumer reads.
   use ExUnit.Case, async: false
+  use ExUnitProperties
 
   import ExUnit.CaptureLog
 
-  alias Bot.Discord.Consumer
+  alias Bot.Discord.Infrastructure.Consumer
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.UnavailableGuild
@@ -75,6 +76,24 @@ defmodule Bot.Discord.ConsumerTest do
 
       assert log =~ expected_log
     end
+
+    property "finds the test guild wherever it sits in the bot's guild list" do
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+
+      check all other_guild_ids <- list_of(snowflake()),
+                test_guild_id <- snowflake(),
+                position <- integer(0..length(other_guild_ids)) do
+        expected_log = "Test guild #{test_guild_id} is among them."
+
+        Application.put_env(:bot, :test_guild_id, test_guild_id)
+        guild_ids = List.insert_at(other_guild_ids, position, test_guild_id)
+        ready = ready_event(bot_user, guild_ids)
+
+        log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+        assert log =~ expected_log
+      end
+    end
   end
 
   # Nostrum sends GUILD_AVAILABLE for the guilds READY listed and GUILD_CREATE
@@ -118,4 +137,7 @@ defmodule Bot.Discord.ConsumerTest do
     guilds = Enum.map(guild_ids, &%UnavailableGuild{id: &1, unavailable: true})
     %Ready{v: 10, user: bot_user, guilds: guilds, session_id: "session", shard: {0, 1}}
   end
+
+  # Discord IDs are snowflakes: unsigned 64-bit integers.
+  defp snowflake, do: integer(1..0xFFFF_FFFF_FFFF_FFFF)
 end

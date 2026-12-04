@@ -1,0 +1,138 @@
+defmodule Mix.Tasks.Api.DriftTest do
+  use ExUnit.Case, async: false
+
+  alias Mix.Tasks.Api.Drift
+
+  @spec_path "api/openapi.json"
+  @client_path "packages/client_ts/src/openapi.ts"
+  @server_path "apps/server"
+
+  setup do
+    Mix.shell(Mix.Shell.Process)
+    on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+  end
+
+  @tag :tmp_dir
+  test "passes when the spec and the generated clients match the last commit", %{
+    tmp_dir: tmp_dir
+  } do
+    expected_message = "The spec and the generated clients match the last commit."
+    server_directory = commit_repository(tmp_dir)
+
+    Drift.run([server_directory])
+
+    assert_received {:mix_shell, :info, [^expected_message]}
+  end
+
+  @tag :tmp_dir
+  test "fails and prints the diff when a committed file differs", %{tmp_dir: tmp_dir} do
+    regenerated_spec = ~s({"openapi": "3.0.0", "paths": {}}\n)
+    expected_diff_line = ~s(+{"openapi": "3.0.0", "paths": {}})
+
+    expected_message =
+      "The spec or a generated client differs from the last commit. " <>
+        "Run `mix api.gen` in apps/server and commit the result."
+
+    server_directory = commit_repository(tmp_dir)
+    write_file(tmp_dir, @spec_path, regenerated_spec)
+
+    assert_raise Mix.Error, expected_message, fn -> Drift.run([server_directory]) end
+
+    assert_received {:mix_shell, :info, [diff]}
+    assert diff =~ @spec_path
+    assert diff =~ expected_diff_line
+  end
+
+  @tag :tmp_dir
+  test "fails and lists the file when a generator adds a file that is not committed", %{
+    tmp_dir: tmp_dir
+  } do
+    new_schema_path = "packages/client_ex/lib/generated/new_schema.ex"
+
+    expected_message =
+      "The spec or a generated client differs from the last commit. " <>
+        "Run `mix api.gen` in apps/server and commit the result."
+
+    server_directory = commit_repository(tmp_dir)
+    write_file(tmp_dir, new_schema_path, "defmodule Janus.Client.NewSchema do\nend\n")
+
+    assert_raise Mix.Error, expected_message, fn -> Drift.run([server_directory]) end
+
+    assert_received {:mix_shell, :info, [report]}
+    assert report =~ new_schema_path
+  end
+
+  @tag :tmp_dir
+  test "fails when a regenerated file is staged but not committed", %{tmp_dir: tmp_dir} do
+    regenerated_client = "export interface paths { \"/api/ping\": {} }\n"
+
+    expected_message =
+      "The spec or a generated client differs from the last commit. " <>
+        "Run `mix api.gen` in apps/server and commit the result."
+
+    server_directory = commit_repository(tmp_dir)
+    write_file(tmp_dir, @client_path, regenerated_client)
+    git!(tmp_dir, ["add", @client_path])
+
+    assert_raise Mix.Error, expected_message, fn -> Drift.run([server_directory]) end
+  end
+
+  # Work in progress elsewhere in the repository is not contract drift, so the
+  # check can run before a push from a working tree that is not clean.
+  for %{label: label, path: path} <- [
+        %{label: "a changed committed file", path: "apps/server/mix.exs"},
+        %{label: "a new file", path: "apps/server/notes.txt"}
+      ] do
+    @tag :tmp_dir
+    @tag path: path
+    test "ignores #{label} outside the spec and the generated clients", %{
+      tmp_dir: tmp_dir,
+      path: path
+    } do
+      content = "work in progress\n"
+      expected_message = "The spec and the generated clients match the last commit."
+      server_directory = commit_repository(tmp_dir)
+      write_file(tmp_dir, path, content)
+
+      Drift.run([server_directory])
+
+      assert_received {:mix_shell, :info, [^expected_message]}
+    end
+  end
+
+  # A repository shaped like this one: the spec, a generated client and the
+  # server app, all committed. Returns the server app's folder, where the task
+  # runs.
+  defp commit_repository(root) do
+    write_file(root, @spec_path, ~s({"openapi": "3.0.0"}\n))
+    write_file(root, @client_path, "export interface paths {}\n")
+    write_file(root, Path.join(@server_path, "mix.exs"), "")
+
+    git!(root, ["init", "--quiet"])
+    git!(root, ["add", "--all"])
+    git!(root, ["commit", "--quiet", "--message", "Initial commit"])
+
+    Path.join(root, @server_path)
+  end
+
+  defp write_file(root, relative_path, content) do
+    path = Path.join(root, relative_path)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, content)
+  end
+
+  # Runs git with a fixed identity and no signing, so commits work the same on
+  # a CI runner with no git identity and on a machine that signs its commits.
+  defp git!(root, args) do
+    config = [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false"
+    ]
+
+    {_output, 0} = System.cmd("git", config ++ args, cd: root, stderr_to_stdout: true)
+  end
+end

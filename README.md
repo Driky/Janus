@@ -113,7 +113,7 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix setup
    ```
 
-4. Run the tests. This creates and migrates `janus_test` first:
+4. Run the tests, unit and property-based. This creates and migrates `janus_test` first:
 
    ```bash
    mix test
@@ -125,7 +125,7 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix dialyzer
    ```
 
-6. Regenerate the OpenAPI spec into `api/openapi.json` after changing an API route, controller operation or schema, and commit the result. Running it on an unchanged server leaves the file as it is:
+6. Regenerate the OpenAPI spec into `api/openapi.json`. Running it on an unchanged server leaves the file as it is. It does not touch the generated clients, so after changing an API route, controller operation or schema, run `mix api.gen` instead (see [API clients](#api-clients)):
 
    ```bash
    mix api.spec
@@ -189,34 +189,98 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    vp dev
    ```
 
-6. Run the tests:
+   The home page shows the server status: on each visit, the web app's own server pings the Phoenix server's `/api/ping` through the generated client and shows `Up` with its answer (`pong`), or `Down` when the ping fails or takes more than 3 seconds. In development it pings `http://localhost:4000`, so start the Phoenix server first ([Server](#server), step 6) to see it up. To ping a server elsewhere, set `SERVER_BASE_URL` before `vp dev`, for example:
+
+   ```bash
+   export SERVER_BASE_URL=http://localhost:4123
+   ```
+
+6. Run the tests, unit and property-based:
 
    ```bash
    vp test
    ```
 
-7. Check formatting, lint rules and TypeScript types. Types inside `.svelte` files are not covered yet:
+7. Check formatting (`.svelte` files included), lint rules and the TypeScript types of `.ts` files. Lint findings are errors, not warnings. `vp check --fix` fixes formatting and the lint findings that have a safe fix:
 
    ```bash
    vp check
    ```
 
-8. Check for dead code and duplication with fallow. It fails on any unused file, export, type or dependency, and on any block of code repeated elsewhere (50 tokens over 5 lines or more; test files are not checked for duplication):
+8. Check the TypeScript types inside `.svelte` files, and the `.ts` files they import, with svelte-check on TypeScript 7. Unused variables and parameters, and Svelte compiler warnings such as accessibility ones, fail it too:
+
+   ```bash
+   vp run svelte-check
+   ```
+
+9. Check for dead code and duplication with fallow. It fails on any unused file, export, type or dependency, and on any block of code repeated elsewhere (50 tokens over 5 lines or more; test files are not checked for duplication):
 
    ```bash
    vp run fallow
    ```
 
-9. Check the import rules with dependency-cruiser. It fails when `src/lib/domain` imports anything outside itself, when code outside `src/lib/api` imports the generated client or `openapi-fetch`, when a route imports infrastructure (the generated client, `openapi-fetch`, `src/lib/infrastructure` or a Node.js built-in), or when an import does not resolve. Type-only imports inside `.svelte` files are checked by `vp check` instead, because the Svelte compiler removes them before dependency-cruiser sees them:
+10. Check the import rules with dependency-cruiser. It fails when `src/lib/domain` imports anything outside itself, when code outside `src/lib/api` imports the generated client or `openapi-fetch`, when a route imports infrastructure (the generated client, `openapi-fetch`, `src/lib/infrastructure` or a Node.js built-in), or when an import does not resolve. Type-only imports inside `.svelte` files are checked by `vp check` instead, because the Svelte compiler removes them before dependency-cruiser sees them:
+
+    ```bash
+    vp run depcruise
+    ```
+
+11. Build the production server into `build/`. The build needs no `SERVER_BASE_URL`:
+
+    ```bash
+    vp build
+    ```
+
+12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` is required, read when the app starts, and the app refuses to start without it:
+
+    ```bash
+    SERVER_BASE_URL=http://localhost:4000 node build
+    ```
+
+### API clients
+
+Both clients in `packages/` are generated from `api/openapi.json` and committed: the Elixir client in `packages/client_ex` by oapi_generator, the TypeScript types in `packages/client_ts` by openapi-typescript. Never edit them by hand. Generating them needs the Elixir toolchain and Vite+ with the workspace dependencies installed (steps 1 and 3 of the web app above); Postgres is not needed.
+
+1. From the repository root, fetch the Elixir client's generator (once, and again when `packages/client_ex/mix.lock` changes):
 
    ```bash
-   vp run depcruise
+   cd packages/client_ex
    ```
 
-10. Build the production server into `build/`:
+   ```bash
+   mix deps.get
+   ```
+
+2. Check that the Elixir client compiles without warnings:
 
    ```bash
-   vp build
+   mix compile --warnings-as-errors
+   ```
+
+3. From the repository root, check the TypeScript client's formatting, lint rules and types:
+
+   ```bash
+   cd packages/client_ts
+   ```
+
+   ```bash
+   vp check
+   ```
+
+4. After changing an API route, controller operation or schema, regenerate the spec and both clients in one step, and commit the result. From the repository root, enter the server app and run `mix api.gen` there. It recompiles the server, writes `api/openapi.json`, then runs `mix generate` in `packages/client_ex` and `vp run generate` in `packages/client_ts`. Running it on an unchanged server leaves the working tree clean:
+
+   ```bash
+   cd apps/server
+   ```
+
+   ```bash
+   mix api.gen
+   ```
+
+5. Before pushing, check for contract drift the way CI does, from `apps/server`. It runs `mix api.gen`, so it rewrites the spec and both clients in place, then fails if anything in `api/` or `packages/` differs from the last commit, printing the diff and any new file that is not committed (a staged change counts as a difference too). Changes elsewhere in the working tree are ignored. When it fails, commit the regenerated files:
+
+   ```bash
+   mix api.check
    ```
 
 ### Bot
@@ -245,7 +309,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix deps.get
    ```
 
-4. Run the tests. They need no Discord token and no network:
+4. Run the tests, unit and property-based. They need no Discord token and no network:
 
    ```bash
    mise exec -- mix test
@@ -275,12 +339,20 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
    It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Connected to test guild ...`.
 
+## Property-based tests
+
+Invariants are tested with generated inputs: [StreamData](https://hexdocs.pm/stream_data) in the server and the bot, [fast-check](https://fast-check.dev) in the web app. Properties sit next to the unit tests and run with them in `mix test` and `vp test`, 100 generated cases each, so they need no command of their own.
+
+When a property fails, the output shows the smallest input that still fails (the shrunk counterexample). To replay the same inputs, rerun `mix test` with the `--seed` it printed, or pass the `seed` and `path` fast-check printed to `fc.assert` as `{ seed, path }`.
+
 ## Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. Each job installs the toolchain pinned in `mise.toml` or the root `package.json`, then builds and tests its app:
 
-- `server`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
-- `bot`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors`.
-- `web`: `vp install --frozen-lockfile`, then `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`.
+- `server`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit. It then installs Vite+ and the workspace dependencies, runs `mix deps.get --check-locked` in `packages/client_ex`, and runs `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
+- `bot`: `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
+- `web`: `vp install --frozen-lockfile`, then `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), then `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use. A format, lint or type error in `apps/web` fails it.
+
+In the `server` and `bot` jobs, `mix compile` also checks the dependency direction between layers and contexts with boundary, so a wrong-way call fails the build (see [Boundaries](apps/server/README.md#boundaries)).
 
 The Elixir jobs cache each app's Dialyzer PLTs (`apps/<app>/_plts`) through [`.github/actions/dialyzer-plts`](.github/actions/dialyzer-plts/action.yml), keyed on `mise.toml`, the app's `mix.lock` and its `mix.exs`. With an exact hit Dialyzer starts at once. After a change to `mix.lock` or `mix.exs`, the newest PLTs built with the same toolchain are restored and only the changed dependencies are analysed again; a change to `mise.toml` builds them from scratch. The PLTs are saved before Dialyzer runs, so a run that finds a type error still keeps them.

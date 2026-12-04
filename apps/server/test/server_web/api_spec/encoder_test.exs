@@ -1,5 +1,6 @@
 defmodule ServerWeb.ApiSpec.EncoderTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias ServerWeb.ApiSpec.Encoder
 
@@ -40,4 +41,45 @@ defmodule ServerWeb.ApiSpec.EncoderTest do
 
     assert encoded_keys == Enum.sort(path_names)
   end
+
+  property "writes the keys of every map in sorted order, at any depth" do
+    check all document <- json_object() do
+      decoded =
+        document
+        |> Encoder.encode!()
+        |> Jason.decode!(objects: :ordered_objects)
+
+      assert unsorted_key_lists(decoded) == []
+    end
+  end
+
+  # JSON-like documents as the encoder receives them once OpenApiSpex has
+  # turned the spec into plain maps: string keys, no nil values. The top map
+  # holds up to 40 keys and inner maps grow with the tree, so many maps pass
+  # 32 keys, the size from which Erlang no longer iterates a map in sorted
+  # order. Strings are short ASCII, which keeps the runs fast and a failing
+  # example readable.
+  defp json_object do
+    key = string(:ascii, max_length: 8)
+    scalar = one_of([integer(), boolean(), string(:ascii, max_length: 8)])
+
+    json_value =
+      tree(scalar, fn child ->
+        one_of([list_of(child), map_of(key, child)])
+      end)
+
+    map_of(key, json_value, max_length: 40)
+  end
+
+  # The key lists of every decoded JSON object, at any depth, that are not in
+  # sorted order.
+  defp unsorted_key_lists(%Jason.OrderedObject{values: entries}) do
+    keys = Enum.map(entries, fn {key, _value} -> key end)
+    nested = Enum.flat_map(entries, fn {_key, value} -> unsorted_key_lists(value) end)
+    unsorted_here = if keys == Enum.sort(keys), do: [], else: [keys]
+    unsorted_here ++ nested
+  end
+
+  defp unsorted_key_lists(list) when is_list(list), do: Enum.flat_map(list, &unsorted_key_lists/1)
+  defp unsorted_key_lists(_scalar), do: []
 end

@@ -15,7 +15,13 @@ defmodule ServerWeb do
   Do NOT define functions inside the quoted expressions
   below. Instead, define additional modules and import
   those modules here.
+
+  `ServerWeb` is a boundary: it may call `Server` and the modules `Server`
+  exports (each context's public API), never a context's internals or
+  `Server.Repo`.
   """
+
+  use Boundary, deps: [Server], exports: [Endpoint]
 
   def router do
     quote do

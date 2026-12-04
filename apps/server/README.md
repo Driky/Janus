@@ -16,8 +16,55 @@ It is an HTTP API only: the web UI is the SvelteKit app in `apps/web`, so there 
 
 ## API contract
 
-Routes under `/api` form the HTTP API that the bot and the web app use. Each one declares its OpenAPI operation in its controller with `OpenApiSpex.ControllerSpecs`, and its request and response schemas live under `lib/server_web/schemas`. `ServerWeb.ApiSpec` collects the operations from the router, and `mix api.spec` writes the spec to [`api/openapi.json`](../../api/openapi.json) with sorted keys, so regenerating an unchanged spec produces no diff. Controller tests check responses against the spec with `OpenApiSpex.TestAssertions.assert_operation_response/2`. Schemas set `additionalProperties: false`, so a field the spec does not describe fails those tests.
+Routes under `/api` form the HTTP API that the bot and the web app use. Each one declares its OpenAPI operation in its controller with `OpenApiSpex.ControllerSpecs`, and its request and response schemas live under `lib/server_web/schemas`. `ServerWeb.ApiSpec` collects the operations from the router, and `mix api.spec` writes the spec to [`api/openapi.json`](../../api/openapi.json) with sorted keys, so regenerating an unchanged spec produces no diff. `mix api.gen`, an alias in `mix.exs`, runs `compile --force`, `mix api.spec` and then `mix api.gen.clients` (`Mix.Tasks.Api.Gen.Clients`), which regenerates both clients in `packages/` from the spec; run it after any change to the API. `mix api.check`, another alias, runs `mix api.gen` and then `mix api.drift`, which fails if the spec or a generated client differs from the last commit; CI runs it to catch contract drift. The forced compile keeps an edit that Mix's change detection misses (same second, same file size) from producing a stale spec. Controller tests check responses against the spec with `OpenApiSpex.TestAssertions.assert_operation_response/2`. Schemas set `additionalProperties: false`, so a field the spec does not describe fails those tests.
 
 `GET /api/ping` answers `200` with `{"message":"pong"}`. `/health` is an operations endpoint for the container health check, not part of the contract.
+
+## Boundaries
+
+The dependency direction is checked at compile time by [boundary](https://hex.pm/packages/boundary) (see [Code quality](../../docs/design.md#code-quality)). A call the rules below do not allow fails `mix compile`, and so `mix test`, the dev server's code reloader and CI: the `compile.boundary` alias in `mix.exs` passes `--warnings-as-errors` to the boundary compiler alone. A module that belongs to no boundary fails the same way.
+
+| Boundary | Holds | May use |
+| --- | --- | --- |
+| `Server` | The bounded contexts, as sub-boundaries, and the platform modules (`Health`, `Release`) | Its own sub-boundaries' exports |
+| `Server.Repo` | The Ecto repo; a sub-boundary that `Server` does not export | No other boundary |
+| `Server.<Context>` | One bounded context: its root module is its public API, plus the modules it exports | What it lists in `deps`: `Server.Repo`, other contexts |
+| `Server.<Context>.Domain` | Entities, value objects, domain events | Nothing outside itself, not even a library |
+| `Server.<Context>.Application` | Use cases | `Domain` only |
+| `Server.<Context>.Infrastructure` | Repositories, gateways, other adapters | `Domain`, `Application` and the context's `deps` |
+| `ServerWeb` | Router, controllers, JSON schemas, `ApiSpec`, and the `api.spec` Mix task | `Server` and what it exports: each context's public API |
+| `Server.Application` | The composition root that starts everything | `Server`, `ServerWeb` |
+
+`Server.Layer` declares the three layers of a context, so their rules live in one place. `test/server/layer_test.exs` and `test/server/layer_violation_test.exs` compile small projects laid out this way (built by `Server.LayerFixture`) to show the allowed calls compiling and each kind of wrong-way call failing. `Server.DataCase` and `ServerWeb.ConnCase` are test support, so their checks are off.
+
+### Adding a context
+
+A context is a sub-boundary of `Server` with one sub-boundary per layer. For a context `Planning`:
+
+```elixir
+defmodule Server.Planning do
+  # The public API. deps lists what the Infrastructure layer may use: the
+  # Repo here, and the root of any other context it calls.
+  use Boundary, deps: [Server.Repo], exports: [Domain.EventId]
+end
+
+defmodule Server.Planning.Domain do
+  use Server.Layer, layer: :domain, exports: [EventId]
+end
+
+defmodule Server.Planning.Application do
+  use Server.Layer, layer: :application, exports: [ConfirmDate]
+end
+
+defmodule Server.Planning.Infrastructure do
+  use Server.Layer, layer: :infrastructure
+end
+```
+
+Then add `{Planning, :all}` to the `exports` of `Server`, so `ServerWeb` may use `Server.Planning` and what it exports. The root module calls the use cases the Application layer exports; nothing outside the context reaches a layer directly. Define each layer with its full name (`defmodule Server.Planning.Application`), not as a module nested inside `defmodule Server.Planning`: nesting aliases `Application` to the layer for the rest of that module, hiding Elixir's `Application`.
+
+- **Calling another context:** list it in the context root's `deps`. Only the Infrastructure layer inherits it, and only the other context's root module and exports are reachable.
+- **A library in Domain or Application:** these layers are strict, so they reach no library outside Elixir's standard library, and `Logger` counts as one. To allow one, list it in the layer's `deps` (`use Server.Layer, layer: :application, deps: [Logger]`), in the context root's `deps` and in `Server`'s `deps`.
+- **A new Mix task:** tasks live in `Mix.Tasks`, outside every boundary, so classify each with `use Boundary, classify_to: ServerWeb` (or the boundary whose modules it calls).
 
 Setup steps are in the root [README](../../README.md#server).
