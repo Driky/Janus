@@ -20,7 +20,7 @@ defmodule Server.Layer do
 
   The layer names its siblings from its own module name:
 
-  - `:domain` lists no dependencies.
+  - `:domain` lists no dependencies: not its context's, not a library's.
   - `:application` may use `Domain`.
   - `:infrastructure` may use `Domain` and `Application`, plus whatever
     the context root lists in its own `deps`.
@@ -48,9 +48,18 @@ defmodule Server.Layer do
     exports = Keyword.get(opts, :exports, [])
 
     quote do
-      use Boundary, deps: unquote(deps), exports: unquote(exports)
+      use Boundary,
+        type: unquote(layer_type(layer)),
+        deps: unquote(deps),
+        exports: unquote(exports)
     end
   end
+
+  # A relaxed sub-boundary also inherits the deps of its context and of
+  # Server; a strict one gets only what it lists, and no library outside
+  # Elixir's standard library.
+  defp layer_type(:domain), do: :strict
+  defp layer_type(_layer), do: :relaxed
 
   defp layer_deps(:domain, _context), do: []
   defp layer_deps(:application, context), do: [Module.concat(context, Domain)]
