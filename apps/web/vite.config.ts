@@ -102,5 +102,9 @@ export default defineConfig({
   test: {
     // Playwright runs e2e/ through `vp run e2e`.
     exclude: [...defaultExclude, "e2e/**"],
+    // A stray `it.only` would skip every other test in its file. Vitest
+    // fails on it only in CI by default; this fails the pre-push gate too,
+    // like `forbidOnly` in playwright.config.ts.
+    allowOnly: false,
   },
 });

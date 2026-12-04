@@ -69,14 +69,23 @@ defmodule Mix.Tasks.Api.Drift do
   defp untracked_report(""), do: ""
   defp untracked_report(untracked), do: "New files that are not committed:\n" <> untracked
 
-  # git's error output goes into the message when it fails, for example in a
-  # folder outside any repository, or in one with no commit yet.
+  # Only git's standard output is compared: git can succeed and still write a
+  # warning to standard error (core.autocrlf on a file with CRLF line
+  # endings), which is not drift, so it goes to the terminal as it is. When
+  # git fails, for example in a folder outside any repository or in one with
+  # no commit yet, the command runs again with its error output captured for
+  # the message; every command here only reads, so running one twice is safe.
+  # git runs in the C locale, so its messages are in English like the rest of
+  # the message, whatever the language of the machine.
   defp git!(directory, args) do
-    case System.cmd("git", args, cd: directory, stderr_to_stdout: true) do
+    options = [cd: directory, env: [{"LC_ALL", "C"}]]
+
+    case System.cmd("git", args, options) do
       {output, 0} ->
         output
 
-      {output, status} ->
+      {_output, _status} ->
+        {output, status} = System.cmd("git", args, [stderr_to_stdout: true] ++ options)
         command = Enum.join(["git" | args], " ")
         Mix.raise("`#{command}` failed in #{directory} with exit status #{status}:\n#{output}")
     end

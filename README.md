@@ -88,6 +88,16 @@ Each folder has a README saying what it holds. The three apps are scaffolded and
 
    Before you delete a worktree, drop its databases from its `apps/server` folder with `mix ecto.drop` and `MIX_ENV=test mix ecto.drop`; otherwise they stay in the volume until you drop them by hand.
 
+   Before the names carried the checkout, every checkout used `janus_dev` and `janus_test`. Nothing uses them any more, and their data is not copied to the new databases, so a checkout that had seed data starts empty: run `mix setup` again (see [Server](#server)). If the volume still holds the old databases, drop them:
+
+   ```bash
+   docker compose exec db dropdb -U postgres --if-exists janus_dev
+   ```
+
+   ```bash
+   docker compose exec db dropdb -U postgres --if-exists janus_test
+   ```
+
 ### Server
 
 The Phoenix server lives in `apps/server`. Run these steps with Postgres up (step 4). The commands assume mise is activated in your shell; if it is not, prefix each `mix` command with `mise exec --`.
@@ -266,7 +276,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp exec playwright install chromium
     ```
 
-14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up and runs without browser errors. A `test.only` left in a spec fails it. Both ports must be free; to run it in two checkouts at once, give one of them other ports with `E2E_WEB_PORT` and `E2E_SERVER_STUB_PORT`, for example `E2E_WEB_PORT=4310 E2E_SERVER_STUB_PORT=4311 vp run e2e` (the pre-push hook passes them on too). The pre-push hook runs the same command whenever the pushed commits change `apps/web`, and skips it otherwise:
+14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up and runs without browser errors. A `test.only` left in a spec fails it. Both ports must be free; to run it in two checkouts at once, give one of them other ports with `E2E_WEB_PORT` and `E2E_SERVER_STUB_PORT`, for example `E2E_WEB_PORT=4310 E2E_SERVER_STUB_PORT=4311 vp run e2e` (the pre-push hook passes them on too). On a `git push`, the pre-push hook runs the same command when the pushed commits change `apps/web` or the branch is pushed for the first time, and skips it otherwise:
 
     ```bash
     vp run e2e
@@ -414,9 +424,9 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
    - **commit-msg** strips Claude attribution from the message.
    - **pre-commit** blocks a commit whose added lines contain an em or en dash, or a process reference (story, ticket or acceptance-criteria ID). It also formats the staged files, and only those: `mix format` in `apps/server`, `apps/bot` and `packages/client_ex`, and Oxfmt through `vp fmt` in `apps/web` (`.svelte` files included) and `packages/client_ts`, then stages what it fixed. In a file that is only partly staged, lefthook sets the unstaged lines aside first and puts them back afterwards, still unstaged and unformatted. When the formatter changes a line that an unstaged edit also changes, it cannot put them back: it undoes the formatting, leaves both the staged and the unstaged changes as they were, and stops the commit. Stage the whole file and commit again.
-   - **pre-push** runs the full gate, the same commands CI runs, on the working tree, so uncommitted changes count too: the `server`, `bot` and `web` checks of the sections above in parallel, each app's checks one after the other, then contract drift (`mix api.check`). The Playwright smoke test runs only when the pushed commits change `apps/web`. The first run compiles each Elixir app for production and builds the Dialyzer PLTs, which takes a few minutes; later runs take under a minute. Before the server tests it checks that Postgres listens on `127.0.0.1:5432`, and starts it with `docker compose up -d --wait db` when nothing does. The push is blocked when a check fails; the summary at the end marks it.
+   - **pre-push** runs the full gate, the same commands CI runs, on the working tree, so uncommitted changes count too: the `server`, `bot` and `web` checks of the sections above in parallel, each app's checks one after the other, then contract drift (`mix api.check`). Every check runs whatever the pushed commits change, a push that only deletes files included, except the Playwright smoke test, which runs only when they change `apps/web` or the branch is pushed for the first time (`.lefthook/pre-push/web-e2e.sh`). The first run compiles each Elixir app for production and builds the Dialyzer PLTs, which takes a few minutes; later runs take under a minute. Before the server tests it makes sure Postgres is ready on `127.0.0.1:5432`: when the `db` container of `compose.yaml` runs, or nothing listens there, it runs `docker compose up -d --wait --no-recreate db`, which starts the container if needed and waits for its healthcheck; another Postgres already listening there is used as it is. The push is blocked when a check fails; the summary at the end marks it.
 
-2. Run the pre-push gate without pushing. `--force` runs every check, the smoke test included, whatever changed:
+2. Run the pre-push gate without pushing. Run by hand, it runs every check, the smoke test included:
 
    ```bash
    vp exec lefthook run pre-push --force
@@ -438,7 +448,7 @@ When a property fails, the output shows the smallest input that still fails (the
 
 ## Continuous integration
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. The checks are not listed in the workflow: each job installs the toolchain pinned in `mise.toml` and the root `package.json` (lefthook included), then runs its app's part of the pre-push gate in `lefthook.yml` with `vp exec lefthook run pre-push --force --job <app>`, the same commands a push runs locally ([Git hooks](#git-hooks)). `--force` runs every check of the app whatever the commit changed, so the Playwright smoke test runs on every change in CI. A failing check is named in the gate step's log, where its output is printed under its name, and in the summary at the end of that step.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. The checks are not listed in the workflow: each job installs the toolchain pinned in `mise.toml` and the root `package.json` (lefthook included), then runs its app's part of the pre-push gate in `lefthook.yml` with `vp exec lefthook run pre-push --force --job <app>`, the same commands a push runs locally ([Git hooks](#git-hooks)). Run this way, outside a `git push`, every check of the app runs whatever the commit changed, so the Playwright smoke test runs on every change in CI. A failing check is named in the gate step's log, where its output is printed under its name, and in the summary at the end of that step.
 
 - `server`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit, property and integration tests), against a Postgres service container that uses the image pinned in `compose.yaml`. A step before the gate fails if the two image references differ, so move them in the same commit. A last step runs the `contract-drift` job, `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
 - `bot`: `mix format --check-formatted`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix format --check-formatted` and `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use.
@@ -448,4 +458,4 @@ Besides the gate, the workflow fails when a lock file is out of date, while it i
 
 In the `server` and `bot` jobs, `mix compile` also checks the dependency direction between layers and contexts with boundary, so a wrong-way call fails the build (see [Boundaries](apps/server/README.md#boundaries)).
 
-The Elixir jobs cache each app's Dialyzer PLTs (`apps/<app>/_plts`) through [`.github/actions/dialyzer-plts`](.github/actions/dialyzer-plts/restore/action.yml), keyed on `mise.toml`, the app's `mix.lock` and its `mix.exs`. With an exact hit Dialyzer starts at once. After a change to `mix.lock` or `mix.exs`, the newest PLTs built with the same toolchain are restored and the gate's `mix dialyzer` only analyses the changed dependencies again; a change to `mise.toml` builds them from scratch. The PLTs are saved after the gate even when it fails, so a run that finds a type error still keeps them.
+The Elixir jobs cache each app's Dialyzer PLTs (`apps/<app>/_plts`) through [`.github/actions/dialyzer-plts`](.github/actions/dialyzer-plts/restore/action.yml), keyed on `mise.toml`, the app's `mix.lock` and its `mix.exs`. With an exact hit Dialyzer starts at once. After a change to `mix.lock` or `mix.exs`, the newest PLTs built with the same toolchain are restored and the gate's `mix dialyzer` only analyses the changed dependencies again; a change to `mise.toml` builds them from scratch. After the gate, even when it fails, `mix dialyzer --plt` brings the PLTs up to date, since the gate may have stopped before Dialyzer ran, and they are saved, so a run that finds a type error or fails an earlier check still keeps them. When the app does not compile, they are left unsaved rather than saved out of date.

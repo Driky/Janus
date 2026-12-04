@@ -23,6 +23,26 @@ defmodule Server.DatabaseNameTest do
     end
   end
 
+  # The folder name alone does not tell two clones apart when both are called
+  # janus, for example ~/work/janus and ~/review/janus: only the hash of the
+  # full path does.
+  for env <- [:dev, :test] do
+    @tag :tmp_dir
+    @tag env: env
+    test "gives checkouts in folders of the same name their own #{env} databases", %{
+      tmp_dir: tmp_dir,
+      env: env
+    } do
+      first_checkout = Path.join([tmp_dir, "work", "janus"])
+      second_checkout = Path.join([tmp_dir, "review", "janus"])
+
+      first_name = database_name(first_checkout, env)
+      second_name = database_name(second_checkout, env)
+
+      refute first_name == second_name
+    end
+  end
+
   # Postgres cuts longer names to this many bytes without an error, which
   # would drop the path hash and let two checkouts share a database again.
   @tag :tmp_dir

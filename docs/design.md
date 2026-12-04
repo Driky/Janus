@@ -346,7 +346,7 @@ Coolify, self-hosted on our server, deploys every service from the monorepo as i
 
 | Service | Image | Exposed | Notes |
 | --- | --- | --- | --- |
-| Server | Multi-stage Dockerfile building a `mix release` | HTTPS via Coolify's proxy | Migrations run as Coolify's pre-deploy command (`bin/server eval "Server.Release.migrate()"`); health check on `/health` |
+| Server | Multi-stage Dockerfile building a `mix release` | HTTPS via Coolify's proxy | Migrations run as Coolify's pre-deploy command (`bin/server eval "Server.Release.migrate()"`); health check on `/health`; never publishes its port, since a request without `X-Forwarded-Proto` counts as internal and is not redirected to HTTPS (Traefik 2.11.9, 3.1.3 or later; see `apps/server/README.md`) |
 | Bot | Multi-stage Dockerfile building a `mix release` | Nothing public | Config: server base URL, API token, Discord token |
 | Web app | Dockerfile with SvelteKit `adapter-node` | HTTPS via Coolify's proxy | Server base URL as an env var |
 | Postgres | Coolify database resource, `postgres:19` | Internal network only | Scheduled dumps kept on the server, copied off-site (see Backups) |

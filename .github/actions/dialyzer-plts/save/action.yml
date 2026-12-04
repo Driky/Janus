@@ -1,10 +1,10 @@
 name: Save the Dialyzer PLTs of an Elixir app
 description: >-
-  Saves the PLTs that the lefthook gate's `mix dialyzer` built or updated,
-  unless dialyzer-plts/restore found an exact hit or no PLTs were built. Run
-  it after the gate unless the run was cancelled (the `cancelled()` status
-  function), so the PLTs of a run that finds a type error, or fails another
-  check, are kept too.
+  Brings the app's PLTs up to date with `mix dialyzer --plt` and saves them,
+  unless dialyzer-plts/restore found an exact hit or there are no PLTs. Run
+  it from the repository root with MIX_ENV set, after the gate, unless the
+  run was cancelled (the `cancelled()` status function), so the PLTs of a run
+  that finds a type error, or fails another check, are kept too.
 
 inputs:
   app:
@@ -20,9 +20,32 @@ inputs:
 runs:
   using: composite
   steps:
-    # No PLTs exist when the gate stopped before Dialyzer ran.
-    - name: Save the Dialyzer PLTs
+    # After a partial hit through restore-keys, _plts/ holds the PLTs of older
+    # dependencies or settings, and still does when the gate stopped before
+    # its `mix dialyzer` ran. Saved as they are under this key, they would be
+    # an exact hit for every later run, so no run would save them again and
+    # each would update them anew. `mix dialyzer --plt` updates them first;
+    # when the gate's Dialyzer already did, it only checks them. It compiles
+    # the app, so when the app does not compile the PLTs are left unsaved
+    # rather than saved stale. With no PLTs at all (none restored, and the
+    # gate stopped before building them) nothing is built here, so a failing
+    # run stays short; the next run builds them.
+    - name: Bring the Dialyzer PLTs up to date
+      id: plts
       if: inputs.cache-hit != 'true' && hashFiles(format('apps/{0}/_plts/**', inputs.app)) != ''
+      shell: bash
+      working-directory: apps/${{ inputs.app }}
+      env:
+        APP: ${{ inputs.app }}
+      run: |
+        if mix dialyzer --plt; then
+          echo "up-to-date=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=Dialyzer PLTs not saved::mix dialyzer --plt failed in apps/$APP, so its PLTs could be out of date and are not saved."
+        fi
+
+    - name: Save the Dialyzer PLTs
+      if: steps.plts.outputs.up-to-date == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: apps/${{ inputs.app }}/_plts
