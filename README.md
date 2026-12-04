@@ -88,6 +88,16 @@ Each folder has a README saying what it holds. The three apps are scaffolded and
 
    Before you delete a worktree, drop its databases from its `apps/server` folder with `mix ecto.drop` and `MIX_ENV=test mix ecto.drop`; otherwise they stay in the volume until you drop them by hand.
 
+   Before the names carried the checkout, every checkout used `janus_dev` and `janus_test`. Nothing uses them any more, and their data is not copied to the new databases, so a checkout that had seed data starts empty: run `mix setup` again (see [Server](#server)). If the volume still holds the old databases, drop them:
+
+   ```bash
+   docker compose exec db dropdb -U postgres --if-exists janus_dev
+   ```
+
+   ```bash
+   docker compose exec db dropdb -U postgres --if-exists janus_test
+   ```
+
 ### Server
 
 The Phoenix server lives in `apps/server`. Run these steps with Postgres up (step 4). The commands assume mise is activated in your shell; if it is not, prefix each `mix` command with `mise exec --`.
