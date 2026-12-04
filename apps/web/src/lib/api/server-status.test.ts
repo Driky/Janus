@@ -30,4 +30,14 @@ describe("server status", () => {
 
     expect(status).toEqual({ state: "up", message: answer.message });
   });
+
+  it("reports the server as down when it answers with an error status", async () => {
+    const baseUrl = "http://server.test:4000";
+    const errorStatus = 502;
+    const fetch = async () => new Response("Bad Gateway", { status: errorStatus });
+
+    const status = await getServerStatus(createServerClient(baseUrl, fetch));
+
+    expect(status).toEqual({ state: "down" });
+  });
 });
