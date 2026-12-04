@@ -12,12 +12,17 @@ defmodule Mix.Tasks.Api.Drift do
 
   @impl Mix.Task
   def run([directory]) do
-    case git!(directory, ["diff"]) do
-      "" ->
+    diff = git!(directory, ["diff"])
+
+    untracked =
+      git!(directory, ["ls-files", "--others", "--exclude-standard", "--full-name", ":/"])
+
+    case {diff, untracked} do
+      {"", ""} ->
         Mix.shell().info("The spec and the generated clients match the last commit.")
 
-      diff ->
-        Mix.shell().info(diff)
+      _drift ->
+        Mix.shell().info(diff <> untracked)
 
         Mix.raise(
           "The spec or a generated client differs from the last commit. " <>
