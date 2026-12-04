@@ -9,13 +9,14 @@ import Config
 
 # ## Using releases
 #
-# If you use `mix release`, you need to explicitly enable the server
-# by passing the PHX_SERVER=true when you start it:
+# The release is named server. Enable the HTTP server by passing
+# PHX_SERVER=true when you start it:
 #
-#     PHX_SERVER=true bin/janus_server start
+#     PHX_SERVER=true bin/server start
 #
-# Alternatively, you can use `mix phx.gen.release` to generate a `bin/server`
-# script that automatically sets the env var above.
+# The bin/server script that `mix phx.gen.release` generates is left out:
+# it would overwrite the release's own bin/server, which also runs
+# `bin/server eval "Server.Release.migrate()"`.
 if System.get_env("PHX_SERVER") do
   config :janus_server, ServerWeb.Endpoint, server: true
 end

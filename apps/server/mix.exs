@@ -10,8 +10,15 @@ defmodule Server.MixProject do
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
       deps: deps(),
-      listeners: [Phoenix.CodeReloader]
+      listeners: [Phoenix.CodeReloader],
+      releases: releases()
     ]
+  end
+
+  # The release is named server, so its start script is bin/server and
+  # migrations run with `bin/server eval "Server.Release.migrate()"`.
+  defp releases do
+    [server: []]
   end
 
   # Configuration for the OTP application.
