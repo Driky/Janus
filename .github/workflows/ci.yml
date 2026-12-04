@@ -120,6 +120,18 @@ jobs:
           run-install: |
             args: ['--frozen-lockfile']
 
+      # Oxfmt (`.svelte` files included), Oxlint and the TypeScript type check
+      # of `.ts` files, with the settings in apps/web/vite.config.ts. It runs
+      # in apps/web: from the repository root, which has no Vite+ config,
+      # Oxfmt would also check docs/ and .claude/ with its defaults.
+      - name: Format, lint and types (vp check)
+        working-directory: apps/web
+        run: vp check
+
+      # Types and Svelte compiler warnings in `.svelte` files, on TypeScript 7.
+      - name: Types in Svelte files (svelte-check)
+        run: vp run web#svelte-check
+
       # Unused files, exports, types and dependencies, and duplicated code.
       - name: Dead code and duplication (fallow)
         run: vp run web#fallow
