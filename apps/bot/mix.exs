@@ -22,7 +22,10 @@ defmodule Bot.MixProject do
     [
       # Nostrum connects to Discord as soon as it starts, so it does not start
       # in tests: they need no bot token and no network.
-      {:nostrum, "0.10.4", runtime: Mix.env() != :test}
+      {:nostrum, "0.10.4", runtime: Mix.env() != :test},
+      # Property-based tests. Also in dev, so `mix format` can import its
+      # formatter rules (`check all` and `property` without parentheses).
+      {:stream_data, "1.4.0", only: [:dev, :test]}
     ]
   end
 end
