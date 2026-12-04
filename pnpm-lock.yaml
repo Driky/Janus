@@ -21,7 +21,11 @@ overrides:
 
 importers:
 
-  .: {}
+  .:
+    devDependencies:
+      vite-plus:
+        specifier: 'catalog:'
+        version: 1.9.0(@vitest/ui@5.1.2)(svelte@5.60.0)(typescript@6.0.3)
 
   apps/web:
     devDependencies:
