@@ -14,6 +14,10 @@ defmodule Server.DataCase do
   this option is not recommended for other databases.
   """
 
+  # Test support reaches into the Repo and the web layer on purpose, so it
+  # is a top-level boundary with its checks turned off.
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
   use ExUnit.CaseTemplate
 
   using do

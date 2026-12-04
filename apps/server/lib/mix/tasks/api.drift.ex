@@ -20,6 +20,9 @@ defmodule Mix.Tasks.Api.Drift do
   the contract drift check, the one CI runs.
   """
 
+  # Mix tasks live outside every boundary namespace; this one belongs with
+  # the API contract, so it is checked as part of ServerWeb.
+  use Boundary, classify_to: ServerWeb
   use Mix.Task
 
   # The spec and the generated clients, from the repository root whichever

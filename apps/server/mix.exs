@@ -7,6 +7,7 @@ defmodule Server.MixProject do
       version: "0.1.0",
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
+      compilers: [:boundary] ++ Mix.compilers(),
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
       deps: deps(),
@@ -54,7 +55,8 @@ defmodule Server.MixProject do
       {:telemetry_poller, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:bandit, "~> 1.5"},
-      {:open_api_spex, "3.22.4"}
+      {:open_api_spex, "3.22.4"},
+      {:boundary, "0.12.0", runtime: false}
     ]
   end
 
@@ -81,7 +83,33 @@ defmodule Server.MixProject do
       # The contract drift check that CI runs: regenerates the spec and both
       # clients, then fails if they differ from the last commit. When it
       # fails, run `mix api.gen` and commit the result.
-      "api.check": ["api.gen", "api.drift"]
+      "api.check": ["api.gen", "api.drift"],
+      # The boundary compiler reports a wrong-way call as a warning and only
+      # fails with --warnings-as-errors. Passing that flag to this compiler
+      # alone makes every `mix compile` (and so `mix test` and the code
+      # reloader) fail on a boundary violation, while other warnings stay
+      # warnings until the gate runs `mix compile --warnings-as-errors`.
+      "compile.boundary": [
+        &recompile_build_unseen_by_boundary/1,
+        "compile.boundary --warnings-as-errors"
+      ]
     ]
+  end
+
+  # Boundary only knows the modules it saw being compiled. A build made
+  # before boundary was added (an older checkout, or a CI cache restored
+  # from an older mix.lock) has no boundary manifests, so the modules it
+  # does not recompile look unknown and their calls go unchecked. Dropping
+  # the app's compiled modules and its Elixir manifest makes this one
+  # compile rebuild the whole app.
+  defp recompile_build_unseen_by_boundary(_args) do
+    manifest_path = Mix.Project.manifest_path()
+    elixir_manifest = Path.join(manifest_path, "compile.elixir")
+    boundary_manifests = Path.wildcard(Path.join(manifest_path, "compile.boundary_*"))
+
+    if File.exists?(elixir_manifest) and boundary_manifests == [] do
+      File.rm_rf!(Mix.Project.compile_path())
+      File.rm!(elixir_manifest)
+    end
   end
 end

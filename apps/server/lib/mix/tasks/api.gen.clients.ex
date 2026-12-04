@@ -21,6 +21,9 @@ defmodule Mix.Tasks.Api.Gen.Clients do
   PATH and `vp install` run at the repository root.
   """
 
+  # Mix tasks live outside every boundary namespace; this one belongs with
+  # the API contract, so it is checked as part of ServerWeb.
+  use Boundary, classify_to: ServerWeb
   use Mix.Task
 
   @impl Mix.Task
