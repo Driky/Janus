@@ -17,6 +17,10 @@
 
   <section aria-labelledby="server-status">
     <h2 id="server-status">Server status</h2>
-    <p>Up: the server answered <q>{data.serverStatus.message}</q> to a ping.</p>
+    {#if data.serverStatus.state === "up"}
+      <p>Up: the server answered <q>{data.serverStatus.message}</q> to a ping.</p>
+    {:else}
+      <p>Down: the ping to the server failed.</p>
+    {/if}
   </section>
 </main>
