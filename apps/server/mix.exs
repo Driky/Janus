@@ -7,6 +7,7 @@ defmodule Server.MixProject do
       version: "0.1.0",
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
+      compilers: [:boundary] ++ Mix.compilers(),
       start_permanent: Mix.env() == :prod,
       aliases: aliases(),
       deps: deps(),
@@ -54,7 +55,8 @@ defmodule Server.MixProject do
       {:telemetry_poller, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:bandit, "~> 1.5"},
-      {:open_api_spex, "3.22.4"}
+      {:open_api_spex, "3.22.4"},
+      {:boundary, "0.12.0", runtime: false}
     ]
   end
 
@@ -70,7 +72,13 @@ defmodule Server.MixProject do
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
-      precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"]
+      precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"],
+      # The boundary compiler reports a wrong-way call as a warning and only
+      # fails with --warnings-as-errors. Passing that flag to this compiler
+      # alone makes every `mix compile` (and so `mix test` and the code
+      # reloader) fail on a boundary violation, while other warnings stay
+      # warnings until the gate runs `mix compile --warnings-as-errors`.
+      "compile.boundary": "compile.boundary --warnings-as-errors"
     ]
   end
 end
