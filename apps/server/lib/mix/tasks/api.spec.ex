@@ -12,6 +12,9 @@ defmodule Mix.Tasks.Api.Spec do
   again on an unchanged server leaves the file untouched.
   """
 
+  # Mix tasks live outside the ServerWeb namespace; this one writes the web
+  # layer's API spec, so it is checked as part of ServerWeb.
+  use Boundary, classify_to: ServerWeb
   use Mix.Task
 
   alias ServerWeb.ApiSpec

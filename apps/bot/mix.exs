@@ -7,6 +7,8 @@ defmodule Bot.MixProject do
       version: "0.1.0",
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
+      compilers: [:boundary] ++ Mix.compilers(),
+      aliases: aliases(),
       deps: deps()
     ]
   end
@@ -23,9 +25,41 @@ defmodule Bot.MixProject do
       # Nostrum connects to Discord as soon as it starts, so it does not start
       # in tests: they need no bot token and no network.
       {:nostrum, "0.10.4", runtime: Mix.env() != :test},
+      {:boundary, "0.12.0", runtime: false},
       # Property-based tests. Also in dev, so `mix format` can import its
       # formatter rules (`check all` and `property` without parentheses).
       {:stream_data, "1.4.0", only: [:dev, :test]}
     ]
+  end
+
+  defp aliases do
+    [
+      # The boundary compiler reports a wrong-way call as a warning and only
+      # fails with --warnings-as-errors. Passing that flag to this compiler
+      # alone makes every `mix compile` (and so `mix test`) fail on a
+      # boundary violation, while other warnings stay warnings until the gate
+      # runs `mix compile --warnings-as-errors`.
+      "compile.boundary": [
+        &recompile_build_unseen_by_boundary/1,
+        "compile.boundary --warnings-as-errors"
+      ]
+    ]
+  end
+
+  # Boundary only knows the modules it saw being compiled. A build made
+  # before boundary was added (an older checkout, or a CI cache restored
+  # from an older mix.lock) has no boundary manifests, so the modules it
+  # does not recompile look unknown and their calls go unchecked. Dropping
+  # the app's compiled modules and its Elixir manifest makes this one
+  # compile rebuild the whole app.
+  defp recompile_build_unseen_by_boundary(_args) do
+    manifest_path = Mix.Project.manifest_path()
+    elixir_manifest = Path.join(manifest_path, "compile.elixir")
+    boundary_manifests = Path.wildcard(Path.join(manifest_path, "compile.boundary_*"))
+
+    if File.exists?(elixir_manifest) and boundary_manifests == [] do
+      File.rm_rf!(Mix.Project.compile_path())
+      File.rm!(elixir_manifest)
+    end
   end
 end
