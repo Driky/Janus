@@ -40,4 +40,16 @@ describe("server status", () => {
 
     expect(status).toEqual({ state: "down" });
   });
+
+  it("reports the server as down when the request fails", async () => {
+    const baseUrl = "http://server.test:4000";
+    const failure = new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") });
+    const fetch = async () => {
+      throw failure;
+    };
+
+    const status = await getServerStatus(createServerClient(baseUrl, fetch));
+
+    expect(status).toEqual({ state: "down" });
+  });
 });
