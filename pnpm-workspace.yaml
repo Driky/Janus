@@ -8,8 +8,11 @@ runtimeOnFail: ignore
 pmOnFail: ignore
 
 # Toolchain versions shared by every TypeScript package in the workspace.
+# SvelteKit needs the JavaScript compiler API, which TypeScript 7 no longer
+# ships, so `typescript` stays on 6; type checks run on TypeScript 7 through
+# `vp check`.
 catalog:
-  typescript: 7.0.2
+  typescript: 6.0.3
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
   vite-plus: 1.9.0
 
