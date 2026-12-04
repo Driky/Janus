@@ -2,6 +2,10 @@ defmodule Bot.Discord.Consumer do
   @moduledoc """
   Receives the Discord gateway events Nostrum dispatches and logs the bot's
   connection state.
+
+  When `:test_guild_id` is set in the `:bot` application environment, the
+  logs say whether the bot reached that guild, so a developer can check the
+  bot is connected to their test guild.
   """
 
   use Nostrum.Consumer
@@ -17,14 +21,16 @@ defmodule Bot.Discord.Consumer do
     guild_list = guild_list(guild_ids)
     ready_line = "Discord bot ready as #{bot_name}. Guilds: #{guild_list}."
 
-    log_ready(ready_line, Application.get_env(:bot, :test_guild_id), guild_ids)
+    log_ready(ready_line, test_guild_id(), guild_ids)
   end
 
   def handle_event({event_name, %Guild{} = guild, _ws_state})
       when event_name in [:GUILD_AVAILABLE, :GUILD_CREATE] do
-    guild_kind = guild_kind(guild.id, Application.get_env(:bot, :test_guild_id))
+    guild_kind = guild_kind(guild.id, test_guild_id())
     Logger.info("Connected to #{guild_kind} #{guild.name} (#{guild.id}).")
   end
+
+  defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
 
   defp guild_kind(test_guild_id, test_guild_id), do: "test guild"
   defp guild_kind(_guild_id, _test_guild_id), do: "guild"
