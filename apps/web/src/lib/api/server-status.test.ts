@@ -52,4 +52,17 @@ describe("server status", () => {
 
     expect(status).toEqual({ state: "down" });
   });
+
+  it("reports the server as down when it does not answer in time", async () => {
+    const baseUrl = "http://server.test:4000";
+    const timeoutMs = 10;
+    const fetch = (request: Request) =>
+      new Promise<Response>((_resolve, reject) => {
+        request.signal.addEventListener("abort", () => reject(request.signal.reason));
+      });
+
+    const status = await getServerStatus(createServerClient(baseUrl, fetch), timeoutMs);
+
+    expect(status).toEqual({ state: "down" });
+  });
 });
