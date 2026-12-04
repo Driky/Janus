@@ -43,6 +43,25 @@ defmodule Mix.Tasks.Api.DriftTest do
     assert diff =~ expected_diff_line
   end
 
+  @tag :tmp_dir
+  test "fails and lists the file when a generator adds a file that is not committed", %{
+    tmp_dir: tmp_dir
+  } do
+    new_schema_path = "packages/client_ex/lib/generated/new_schema.ex"
+
+    expected_message =
+      "The spec or a generated client differs from the last commit. " <>
+        "Run `mix api.gen` in apps/server and commit the result."
+
+    server_directory = commit_repository(tmp_dir)
+    write_file(tmp_dir, new_schema_path, "defmodule Janus.Client.NewSchema do\nend\n")
+
+    assert_raise Mix.Error, expected_message, fn -> Drift.run([server_directory]) end
+
+    assert_received {:mix_shell, :info, [report]}
+    assert report =~ new_schema_path
+  end
+
   # A repository shaped like this one: the spec, a generated client and the
   # server app, all committed. Returns the server app's folder, where the task
   # runs.
