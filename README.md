@@ -183,6 +183,12 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    vp dev
    ```
 
+   The home page shows the server status: on each visit, the web app's own server pings the Phoenix server's `/api/ping` through the generated client and shows `Up` with its answer (`pong`), or `Down` when the ping fails or takes more than 3 seconds. In development it pings `http://localhost:4000`, so start the Phoenix server first ([Server](#server), step 6) to see it up. To ping a server elsewhere, set `SERVER_BASE_URL` before `vp dev`, for example:
+
+   ```bash
+   export SERVER_BASE_URL=http://localhost:4123
+   ```
+
 6. Run the tests:
 
    ```bash
@@ -213,10 +219,16 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp run depcruise
     ```
 
-11. Build the production server into `build/`:
+11. Build the production server into `build/`. The build needs no `SERVER_BASE_URL`:
 
     ```bash
     vp build
+    ```
+
+12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` is required, read when the app starts, and the app refuses to start without it:
+
+    ```bash
+    SERVER_BASE_URL=http://localhost:4000 node build
     ```
 
 ### API clients
