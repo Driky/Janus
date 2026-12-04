@@ -27,8 +27,10 @@ defmodule ClientEx.MixProject do
   defp aliases do
     [
       # Regenerates the client from api/openapi.json (see config/config.exs),
-      # then formats it so `mix format --check-formatted` passes on it.
-      generate: [&remove_generated_code/1, "api.gen default", "format"]
+      # then formats it so `mix format --check-formatted` passes on it. The
+      # dependency check comes first so that a missing `mix deps.get` fails
+      # before the old client is removed.
+      generate: ["deps.loadpaths", &remove_generated_code/1, "api.gen default", "format"]
     ]
   end
 
