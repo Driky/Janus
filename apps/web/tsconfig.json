@@ -3,5 +3,5 @@
   "compilerOptions": {
     "strict": true
   },
-  "include": ["src", "vite.config.ts", "svelte-runes.ts"]
+  "include": ["src", "vite.config.ts", "svelte-runes.ts", "svelte-runes.test.ts"]
 }
