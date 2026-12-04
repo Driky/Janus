@@ -112,4 +112,16 @@ describe("server status", () => {
       emptySuccessStatus,
     );
   });
+
+  // openapi-fetch does not check a body against the spec, so a server that
+  // answers 200 with something else would otherwise count as up.
+  it("reports the server as down when a success body is not a PingResponse", async () => {
+    const baseUrl = "http://server.test:4000";
+    const unexpectedBody = { status: "ok" };
+    const fetch = async () => Response.json(unexpectedBody);
+
+    const status = await getServerStatus(createServerClient(baseUrl, fetch));
+
+    expect(status).toEqual({ state: "down" });
+  });
 });
