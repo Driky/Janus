@@ -1,33 +1,193 @@
-# Git hooks managed by lefthook (https://lefthook.dev).
-# Activate in a fresh clone with: lefthook install
+# Git hooks managed by lefthook (https://lefthook.dev), a pinned dependency in
+# the root package.json. Activate them in a fresh clone, after `vp install`,
+# with: vp exec lefthook install
 # Scripts live in .lefthook/; the process-reference patterns in
 # .lefthook/process-ref-patterns.txt are read live by the guard.
+#
+# CI runs the pre-push gate through lefthook too, one app per job, so the
+# commands below are the one definition of the gate (see the README,
+# "Continuous integration").
 
 commit-msg:
-  commands:
-    strip-claude-attribution:
+  jobs:
+    - name: strip-claude-attribution
       run: .lefthook/strip-claude-attribution.sh {1}
 
+# Guards on the added lines, and formatters on the staged files only, so a
+# commit stays fast. Each formatter runs in the project whose settings apply
+# (.formatter.exs, vite.config.ts) and gets the staged files under it.
+# lefthook stages what a formatter fixed (stage_fixed). In a file that is only
+# partly staged, it first sets the unstaged lines aside, so the formatter sees
+# the staged version only, then puts them back, still unstaged. Files with no
+# staged change are never touched.
 pre-commit:
   parallel: true
-  commands:
-    process-references:
+  jobs:
+    - name: process-references
       run: .lefthook/process-ref-guard.sh
-    typographic-dashes:
+    - name: typographic-dashes
       run: .lefthook/dash-guard.sh
 
-# The gate before a push, run in parallel. A command with a glob runs only
-# when the push changes a matching file, and is skipped otherwise. lefthook
-# takes the changed files from `git diff HEAD @{push}`; on the first push of a
-# branch, which has no @{push} yet, from the diff against its merge base with
-# origin's default branch (origin/HEAD); with neither, every tracked file
-# counts as changed, so the command runs.
+    - name: format-server
+      root: apps/server/
+      glob: "*.{ex,exs}"
+      run: mise exec -- mix format {staged_files}
+      stage_fixed: true
+    - name: format-bot
+      root: apps/bot/
+      glob: "*.{ex,exs}"
+      run: mise exec -- mix format {staged_files}
+      stage_fixed: true
+    - name: format-client-ex
+      root: packages/client_ex/
+      glob: "*.{ex,exs}"
+      run: mise exec -- mix format {staged_files}
+      stage_fixed: true
+
+    # Oxfmt, through Vite+, formats the file types it knows (`.svelte`
+    # included in apps/web) and skips the others, so it gets every staged
+    # file; the flag keeps it from failing when it knows none of them.
+    - name: format-web
+      root: apps/web/
+      run: vp fmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+    - name: format-client-ts
+      root: packages/client_ts/
+      run: vp fmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+
+# The full gate, on the working tree, before a push. The three apps run in
+# parallel, and each app's checks one after the other: they share the app's
+# _build (Elixir) or apps/web/build, and the first failure skips the rest of
+# that app. Contract drift runs once all three passed, because it rewrites
+# api/ and packages/, which the bot and web checks read.
+#
+# Every job runs on every push except web-e2e, which has a glob: a job with a
+# glob runs only when the push changes a matching file. lefthook takes the
+# changed files from `git diff HEAD @{push}`; on the first push of a branch,
+# which has no @{push} yet, from the diff against its merge base with origin's
+# default branch (origin/HEAD); with neither, every tracked file counts as
+# changed, so the job runs. CI passes --force, which runs every job whatever
+# changed.
+#
+# Run one app's gate, or a single check, by hand with for example:
+#   vp exec lefthook run pre-push --force --job server
+#   vp exec lefthook run pre-push --force --job web-fallow
 pre-push:
-  parallel: true
-  commands:
-    # Playwright smoke test of the web app (apps/web/e2e). It builds apps/web
-    # into apps/web/build itself, so no other command that builds apps/web
-    # may run in parallel with it.
-    web-e2e:
-      glob: "apps/web/**"
-      run: vp run web#e2e
+  piped: true
+  jobs:
+    - name: apps
+      group:
+        parallel: true
+        jobs:
+          - name: server
+            root: apps/server/
+            env:
+              MIX_ENV: test
+            group:
+              piped: true
+              jobs:
+                - name: server-format
+                  run: mise exec -- mix format --check-formatted
+                - name: server-credo
+                  run: mise exec -- mix credo --strict
+                # Also checks the dependency direction: boundary is a
+                # compiler, so a wrong-way call fails the build.
+                - name: server-compile
+                  run: mise exec -- mix compile --warnings-as-errors
+                # The release is built in prod, where dev and test only
+                # dependencies are missing, so code that calls one only warns
+                # there.
+                - name: server-compile-prod
+                  env:
+                    MIX_ENV: prod
+                  run: mise exec -- mix compile --warnings-as-errors
+                # Builds the PLTs into _plts/ first when they are missing.
+                - name: server-dialyzer
+                  run: mise exec -- mix dialyzer
+                - name: server-postgres
+                  run: ../../.lefthook/ensure-postgres.sh
+                # Unit, property and integration tests, against Postgres.
+                - name: server-test
+                  run: mise exec -- mix test --warnings-as-errors
+
+          - name: bot
+            root: apps/bot/
+            env:
+              MIX_ENV: test
+            group:
+              piped: true
+              jobs:
+                - name: bot-format
+                  run: mise exec -- mix format --check-formatted
+                - name: bot-credo
+                  run: mise exec -- mix credo --strict
+                - name: bot-compile
+                  run: mise exec -- mix compile --warnings-as-errors
+                - name: bot-compile-prod
+                  env:
+                    MIX_ENV: prod
+                  run: mise exec -- mix compile --warnings-as-errors
+                - name: bot-dialyzer
+                  run: mise exec -- mix dialyzer
+                - name: bot-test
+                  run: mise exec -- mix test --warnings-as-errors
+                # The generated Elixir client the bot will use. Its generator
+                # formats what it writes, so the format check fails only on a
+                # hand edit. Credo does not run on it: its issues would be in
+                # generated code, which is never edited by hand. Outside dev,
+                # where its generator runs, it has no dependencies.
+                - name: client-ex-format
+                  root: packages/client_ex/
+                  run: mise exec -- mix format --check-formatted
+                - name: client-ex-compile
+                  root: packages/client_ex/
+                  run: mise exec -- mix compile --warnings-as-errors
+
+          - name: web
+            group:
+              piped: true
+              jobs:
+                # Oxfmt (`.svelte` files included), Oxlint and the TypeScript
+                # type check of `.ts` files, with the settings in
+                # apps/web/vite.config.ts.
+                - name: web-check
+                  root: apps/web/
+                  run: vp check
+                # Types and Svelte compiler warnings in `.svelte` files.
+                - name: web-svelte-check
+                  run: vp run web#svelte-check
+                # Unused files, exports, types and dependencies, and
+                # duplicated code.
+                - name: web-fallow
+                  run: vp run web#fallow
+                # Dependency direction rules in apps/web/.dependency-cruiser.js.
+                - name: web-depcruise
+                  run: vp run web#depcruise
+                - name: web-build
+                  root: apps/web/
+                  run: vp build
+                # Unit and property tests.
+                - name: web-test
+                  root: apps/web/
+                  run: vp test
+                # The generated TypeScript client the web app will use.
+                - name: client-ts-check
+                  root: packages/client_ts/
+                  run: vp check
+                # Playwright smoke test of the web app (apps/web/e2e). It
+                # builds apps/web into apps/web/build itself, so it comes after
+                # web-build and never beside it.
+                - name: web-e2e
+                  glob: "apps/web/**"
+                  run: vp run web#e2e
+
+    # Regenerates api/openapi.json and both clients, then fails if any of them
+    # differs from the last commit, printing the diff and any new file. Needs
+    # the Elixir client's generator (mix deps.get in packages/client_ex) and
+    # the workspace dependencies (vp install), but no database.
+    - name: contract-drift
+      root: apps/server/
+      env:
+        MIX_ENV: test
+      run: mise exec -- mix api.check
