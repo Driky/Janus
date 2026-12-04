@@ -62,13 +62,15 @@ pre-commit:
 # that app. Contract drift runs once all three passed, because it rewrites
 # api/ and packages/, which the bot and web checks read.
 #
-# Every job runs on every push except web-e2e, which has a glob: a job with a
-# glob runs only when the push changes a matching file. lefthook takes the
-# changed files from `git diff HEAD @{push}`; on the first push of a branch,
-# which has no @{push} yet, from the diff against its merge base with origin's
-# default branch (origin/HEAD); with neither, every tracked file counts as
-# changed, so the job runs. CI passes --force, which runs every job whatever
-# changed.
+# Every job runs on every push that changes a file, except web-e2e, which
+# has a glob: a job with a glob runs only when the push changes a matching
+# file. lefthook takes the changed files from `git diff HEAD @{push}`; on the
+# first push of a branch, which has no @{push} yet, from the diff against its
+# merge base with origin's default branch (origin/HEAD); with neither, every
+# tracked file counts as changed. CI passes --force, which runs every job
+# whatever changed. The jobs `cd` into their folder instead of setting
+# `root`, because lefthook also reads `root` as a filter and would skip an
+# app's checks when the push changes nothing in that app's folder.
 #
 # Run one app's gate, or a single check, by hand with for example:
 #   vp exec lefthook run pre-push --force --job server
@@ -81,74 +83,70 @@ pre-push:
         parallel: true
         jobs:
           - name: server
-            root: apps/server/
             env:
               MIX_ENV: test
             group:
               piped: true
               jobs:
                 - name: server-format
-                  run: mise exec -- mix format --check-formatted
+                  run: cd apps/server && mise exec -- mix format --check-formatted
                 # Strict mode and the checks are set in apps/server/.credo.exs.
                 - name: server-credo
-                  run: mise exec -- mix credo --strict
+                  run: cd apps/server && mise exec -- mix credo --strict
                 # Also checks the dependency direction: boundary is a
                 # compiler, so a wrong-way call fails the build.
                 - name: server-compile
-                  run: mise exec -- mix compile --warnings-as-errors
+                  run: cd apps/server && mise exec -- mix compile --warnings-as-errors
                 # The release is built in prod, where dev and test only
                 # dependencies are missing, so code that calls one only warns
                 # there.
                 - name: server-compile-prod
                   env:
                     MIX_ENV: prod
-                  run: mise exec -- mix compile --warnings-as-errors
+                  run: cd apps/server && mise exec -- mix compile --warnings-as-errors
                 # Builds the PLTs into _plts/ first when they are missing. The
                 # default output, not --format github: Dialyxir writes paths
                 # relative to the app folder, while GitHub reads annotation
                 # paths from the repository root, so they would point at
                 # missing files.
                 - name: server-dialyzer
-                  run: mise exec -- mix dialyzer
+                  run: cd apps/server && mise exec -- mix dialyzer
                 - name: server-postgres
-                  run: ../../.lefthook/ensure-postgres.sh
+                  run: .lefthook/ensure-postgres.sh
                 # Unit, property and integration tests, against Postgres.
                 - name: server-test
-                  run: mise exec -- mix test --warnings-as-errors
+                  run: cd apps/server && mise exec -- mix test --warnings-as-errors
 
           - name: bot
-            root: apps/bot/
             env:
               MIX_ENV: test
             group:
               piped: true
               jobs:
                 - name: bot-format
-                  run: mise exec -- mix format --check-formatted
+                  run: cd apps/bot && mise exec -- mix format --check-formatted
                 # Strict mode and the checks are set in apps/bot/.credo.exs.
                 - name: bot-credo
-                  run: mise exec -- mix credo --strict
+                  run: cd apps/bot && mise exec -- mix credo --strict
                 - name: bot-compile
-                  run: mise exec -- mix compile --warnings-as-errors
+                  run: cd apps/bot && mise exec -- mix compile --warnings-as-errors
                 - name: bot-compile-prod
                   env:
                     MIX_ENV: prod
-                  run: mise exec -- mix compile --warnings-as-errors
+                  run: cd apps/bot && mise exec -- mix compile --warnings-as-errors
                 - name: bot-dialyzer
-                  run: mise exec -- mix dialyzer
+                  run: cd apps/bot && mise exec -- mix dialyzer
                 - name: bot-test
-                  run: mise exec -- mix test --warnings-as-errors
+                  run: cd apps/bot && mise exec -- mix test --warnings-as-errors
                 # The generated Elixir client the bot will use. Its generator
                 # formats what it writes, so the format check fails only on a
                 # hand edit. Credo does not run on it: its issues would be in
                 # generated code, which is never edited by hand. Outside dev,
                 # where its generator runs, it has no dependencies.
                 - name: client-ex-format
-                  root: packages/client_ex/
-                  run: mise exec -- mix format --check-formatted
+                  run: cd packages/client_ex && mise exec -- mix format --check-formatted
                 - name: client-ex-compile
-                  root: packages/client_ex/
-                  run: mise exec -- mix compile --warnings-as-errors
+                  run: cd packages/client_ex && mise exec -- mix compile --warnings-as-errors
 
           - name: web
             group:
@@ -160,8 +158,7 @@ pre-push:
                 # repository root, which has no Vite+ config, Oxfmt would
                 # also check docs/ and .claude/ with its defaults.
                 - name: web-check
-                  root: apps/web/
-                  run: vp check
+                  run: cd apps/web && vp check
                 # Types and Svelte compiler warnings in `.svelte` files, on
                 # TypeScript 7.
                 - name: web-svelte-check
@@ -174,16 +171,13 @@ pre-push:
                 - name: web-depcruise
                   run: vp run web#depcruise
                 - name: web-build
-                  root: apps/web/
-                  run: vp build
+                  run: cd apps/web && vp build
                 # Unit and property tests.
                 - name: web-test
-                  root: apps/web/
-                  run: vp test
+                  run: cd apps/web && vp test
                 # The generated TypeScript client the web app will use.
                 - name: client-ts-check
-                  root: packages/client_ts/
-                  run: vp check
+                  run: cd packages/client_ts && vp check
                 # Playwright smoke test of the web app (apps/web/e2e). It
                 # builds apps/web into apps/web/build itself, so it comes after
                 # web-build and never beside it.
@@ -196,7 +190,6 @@ pre-push:
     # the Elixir client's generator (mix deps.get in packages/client_ex) and
     # the workspace dependencies (vp install), but no database.
     - name: contract-drift
-      root: apps/server/
       env:
         MIX_ENV: test
-      run: mise exec -- mix api.check
+      run: cd apps/server && mise exec -- mix api.check
