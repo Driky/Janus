@@ -77,6 +77,29 @@ defmodule Mix.Tasks.Api.DriftTest do
     assert_raise Mix.Error, expected_message, fn -> Drift.run([server_directory]) end
   end
 
+  # Work in progress elsewhere in the repository is not contract drift, so the
+  # check can run before a push from a working tree that is not clean.
+  for %{label: label, path: path} <- [
+        %{label: "a changed committed file", path: "apps/server/mix.exs"},
+        %{label: "a new file", path: "apps/server/notes.txt"}
+      ] do
+    @tag :tmp_dir
+    @tag path: path
+    test "ignores #{label} outside the spec and the generated clients", %{
+      tmp_dir: tmp_dir,
+      path: path
+    } do
+      content = "work in progress\n"
+      expected_message = "The spec and the generated clients match the last commit."
+      server_directory = commit_repository(tmp_dir)
+      write_file(tmp_dir, path, content)
+
+      Drift.run([server_directory])
+
+      assert_received {:mix_shell, :info, [^expected_message]}
+    end
+  end
+
   # A repository shaped like this one: the spec, a generated client and the
   # server app, all committed. Returns the server app's folder, where the task
   # runs.
