@@ -183,6 +183,19 @@ jobs:
         working-directory: apps/web
         run: vp test
 
+      # The headless Chromium of the Playwright version in pnpm-lock.yaml, and
+      # the system libraries it needs.
+      - name: Install Chromium for Playwright
+        working-directory: apps/web
+        run: vp exec playwright install --with-deps --only-shell chromium
+
+      # Builds the web app, starts it against a stub of the server's ping
+      # endpoint and loads the home page in Chromium: the web-e2e pre-push
+      # command in lefthook.yml. It runs here on every change, while pre-push
+      # runs it only when the pushed commits change apps/web.
+      - name: Smoke test (Playwright)
+        run: vp run web#e2e
+
       # Format, lint and type checks of the generated TypeScript client in
       # packages/client_ts, which the web app will use.
       - name: Check the generated TypeScript client
