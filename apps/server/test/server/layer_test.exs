@@ -144,6 +144,27 @@ defmodule Server.LayerTest do
       reason: "references from Server.Beta.Application to Server.Alpha are not allowed"
     },
     %{
+      label: "an Application module calling the Repo its context depends on",
+      source: ~S"""
+      defmodule Server.Alpha.Application.Persist do
+        def run, do: Server.Repo.all()
+      end
+      """,
+      forbidden: "Server.Repo",
+      reason: "references from Server.Alpha.Application to Server.Repo are not allowed"
+    },
+    %{
+      label: "an Application module calling a library it does not list",
+      source: ~S"""
+      defmodule Server.Alpha.Application.Audit do
+        require Logger
+        def run(name), do: Logger.info("planned #{name}")
+      end
+      """,
+      forbidden: "Logger",
+      reason: "references from Server.Alpha.Application to Logger are not allowed"
+    },
+    %{
       label: "a context calling another context's layer instead of its public API",
       source: ~S"""
       defmodule Server.Beta.Infrastructure.PlanShortcut do
@@ -209,6 +230,45 @@ defmodule Server.LayerTest do
   @tag :tmp_dir
   test "the layer convention compiles", %{tmp_dir: tmp_dir} do
     write_fixture(tmp_dir, [@convention])
+
+    {output, exit_status} = compile_fixture(tmp_dir)
+
+    assert exit_status == 0, output
+    refute output =~ "forbidden reference"
+  end
+
+  # A library outside Elixir's standard library reaches a strict layer only
+  # when Server, the context and the layer all list it.
+  @tag :tmp_dir
+  test "a layer may use a library listed down from Server", %{tmp_dir: tmp_dir} do
+    listed_library = ~S"""
+    defmodule Server do
+      use Boundary, deps: [Logger], exports: [Gamma]
+    end
+
+    defmodule Server.Gamma do
+      use Boundary, deps: [Logger]
+    end
+
+    defmodule Server.Gamma.Domain do
+      use Server.Layer, layer: :domain
+    end
+
+    defmodule Server.Gamma.Application do
+      use Server.Layer, layer: :application, deps: [Logger]
+    end
+
+    defmodule Server.Gamma.Application.Audit do
+      require Logger
+      def run(name), do: Logger.info("planned #{name}")
+    end
+
+    defmodule Server.Gamma.Infrastructure do
+      use Server.Layer, layer: :infrastructure
+    end
+    """
+
+    write_fixture(tmp_dir, [listed_library])
 
     {output, exit_status} = compile_fixture(tmp_dir)
 
