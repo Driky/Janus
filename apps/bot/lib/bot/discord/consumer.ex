@@ -13,11 +13,14 @@ defmodule Bot.Discord.Consumer do
   def handle_event({:READY, %Ready{} = ready, _ws_state}) do
     bot_name = User.full_name(ready.user)
     guild_ids = Enum.map(ready.guilds, & &1.id)
-    guild_list = Enum.join(guild_ids, ", ")
+    guild_list = guild_list(guild_ids)
     ready_line = "Discord bot ready as #{bot_name}. Guilds: #{guild_list}."
 
     log_ready(ready_line, Application.get_env(:bot, :test_guild_id), guild_ids)
   end
+
+  defp guild_list([]), do: "none"
+  defp guild_list(guild_ids), do: Enum.join(guild_ids, ", ")
 
   defp log_ready(ready_line, nil = _test_guild_id, _guild_ids), do: Logger.info(ready_line)
 
