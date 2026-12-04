@@ -195,7 +195,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    vp check
    ```
 
-8. Check the TypeScript types inside `.svelte` files, and the `.ts` files they import, with svelte-check on TypeScript 7. Svelte compiler warnings, such as accessibility ones, fail it too:
+8. Check the TypeScript types inside `.svelte` files, and the `.ts` files they import, with svelte-check on TypeScript 7. Unused variables and parameters, and Svelte compiler warnings such as accessibility ones, fail it too:
 
    ```bash
    vp run svelte-check
