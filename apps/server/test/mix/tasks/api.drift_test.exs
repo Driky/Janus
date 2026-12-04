@@ -77,6 +77,20 @@ defmodule Mix.Tasks.Api.DriftTest do
     assert_raise Mix.Error, expected_message, fn -> Drift.run([server_directory]) end
   end
 
+  # A repository whose first commit is not made yet has no HEAD to compare
+  # with, so git itself fails.
+  @tag :tmp_dir
+  test "fails with git's own error when git cannot compare with the last commit", %{
+    tmp_dir: tmp_dir
+  } do
+    git_error = "unknown revision"
+    git!(tmp_dir, ["init", "--quiet"])
+
+    error = assert_raise Mix.Error, fn -> Drift.run([tmp_dir]) end
+
+    assert error.message =~ git_error
+  end
+
   # Work in progress elsewhere in the repository is not contract drift, so the
   # check can run before a push from a working tree that is not clean.
   # Hand-written files sit beside the generated ones in api/ and packages/;
