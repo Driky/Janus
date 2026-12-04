@@ -1,0 +1,14 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { serverBaseUrl } from "./server-base-url";
+
+describe("server base URL", () => {
+  it("uses the URL set in SERVER_BASE_URL", () => {
+    const configuredUrl = "http://server:4000";
+    const env = { SERVER_BASE_URL: configuredUrl };
+
+    const baseUrl = serverBaseUrl(env, { dev: false });
+
+    expect(baseUrl).toBe(configuredUrl);
+  });
+});
