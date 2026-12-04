@@ -78,7 +78,27 @@ defmodule Server.MixProject do
       # alone makes every `mix compile` (and so `mix test` and the code
       # reloader) fail on a boundary violation, while other warnings stay
       # warnings until the gate runs `mix compile --warnings-as-errors`.
-      "compile.boundary": "compile.boundary --warnings-as-errors"
+      "compile.boundary": [
+        &recompile_build_unseen_by_boundary/1,
+        "compile.boundary --warnings-as-errors"
+      ]
     ]
+  end
+
+  # Boundary only knows the modules it saw being compiled. A build made
+  # before boundary was added (an older checkout, or a CI cache restored
+  # from an older mix.lock) has no boundary manifests, so the modules it
+  # does not recompile look unknown and their calls go unchecked. Dropping
+  # the app's compiled modules and its Elixir manifest makes this one
+  # compile rebuild the whole app.
+  defp recompile_build_unseen_by_boundary(_args) do
+    manifest_path = Mix.Project.manifest_path()
+    elixir_manifest = Path.join(manifest_path, "compile.elixir")
+    boundary_manifests = Path.wildcard(Path.join(manifest_path, "compile.boundary_*"))
+
+    if File.exists?(elixir_manifest) and boundary_manifests == [] do
+      File.rm_rf!(Mix.Project.compile_path())
+      File.rm!(elixir_manifest)
+    end
   end
 end

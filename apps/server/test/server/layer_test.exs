@@ -310,7 +310,12 @@ defmodule Server.LayerTest do
     config = Mix.Project.config()
     compilers = inspect(config[:compilers])
     boundary = inspect(Keyword.get(config, :boundary, []))
-    boundary_alias = inspect(Keyword.take(config[:aliases], [:"compile.boundary"]))
+    # The alias's function step only repairs builds made before boundary was
+    # added; the fixture's build is always fresh, so only the tasks are kept.
+    boundary_steps =
+      config[:aliases][:"compile.boundary"] |> List.wrap() |> Enum.filter(&is_binary/1)
+
+    boundary_alias = inspect("compile.boundary": boundary_steps)
     deps_path = inspect(Mix.Project.deps_path())
 
     """
