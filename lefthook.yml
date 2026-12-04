@@ -15,3 +15,19 @@ pre-commit:
       run: .lefthook/process-ref-guard.sh
     typographic-dashes:
       run: .lefthook/dash-guard.sh
+
+# The gate before a push, run in parallel. A command with a glob runs only
+# when the push changes a matching file, and is skipped otherwise. lefthook
+# takes the changed files from `git diff HEAD @{push}`; on the first push of a
+# branch, which has no @{push} yet, from the diff against its merge base with
+# origin's default branch (origin/HEAD); with neither, every tracked file
+# counts as changed, so the command runs.
+pre-push:
+  parallel: true
+  commands:
+    # Playwright smoke test of the web app (apps/web/e2e). It builds apps/web
+    # into apps/web/build itself, so no other command that builds apps/web
+    # may run in parallel with it.
+    web-e2e:
+      glob: "apps/web/**"
+      run: vp run web#e2e

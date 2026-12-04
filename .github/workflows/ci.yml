@@ -91,9 +91,49 @@ jobs:
         working-directory: apps/server
         run: MIX_ENV=prod mix compile --warnings-as-errors
 
+      - uses: ./.github/actions/dialyzer-plts
+        with:
+          app: server
+
+      # The default output, not --format github: Dialyxir writes file paths
+      # relative to the app folder, while GitHub reads annotation paths from the
+      # repository root, so the annotations would point at missing files.
+      - name: Types (Dialyzer)
+        working-directory: apps/server
+        run: mix dialyzer
+
       - name: Test
         working-directory: apps/server
         run: mix test --warnings-as-errors
+
+      # The contract drift check below regenerates the TypeScript client with
+      # Vite+, which needs the workspace dependencies; the same setup as in the
+      # web job.
+      - name: Install Vite+, Node.js, pnpm and the dependencies
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          cache: true
+          cache-toolchain: true
+          run-install: |
+            args: ['--frozen-lockfile']
+
+      # oapi_generator, a dev-only dependency of the generated Elixir client,
+      # which the contract drift check below runs to regenerate it.
+      - name: Fetch the Elixir client's generator
+        working-directory: packages/client_ex
+        run: mix deps.get --check-locked
+
+      # Regenerates api/openapi.json and both clients, then fails if any of
+      # them differs from the commit, printing the diff and any new file.
+      # Needs no database.
+      - name: Contract drift
+        id: contract-drift
+        working-directory: apps/server
+        run: mix api.check
+
+      - name: Explain contract drift
+        if: failure() && steps.contract-drift.outcome == 'failure'
+        run: echo "::error title=Contract drift::The OpenAPI spec or a generated client is out of date with the server. Run mix api.gen in apps/server and commit the result; the Contract drift step shows the diff."
 
   bot:
     runs-on: ubuntu-24.04
@@ -126,6 +166,14 @@ jobs:
       - name: Build for production
         working-directory: apps/bot
         run: MIX_ENV=prod mix compile --warnings-as-errors
+
+      - uses: ./.github/actions/dialyzer-plts
+        with:
+          app: bot
+
+      - name: Types (Dialyzer)
+        working-directory: apps/bot
+        run: mix dialyzer
 
       - name: Test
         working-directory: apps/bot
@@ -191,6 +239,19 @@ jobs:
       - name: Test
         working-directory: apps/web
         run: vp test
+
+      # The headless Chromium of the Playwright version in pnpm-lock.yaml, and
+      # the system libraries it needs.
+      - name: Install Chromium for Playwright
+        working-directory: apps/web
+        run: vp exec playwright install --with-deps --only-shell chromium
+
+      # Builds the web app, starts it against a stub of the server's ping
+      # endpoint and loads the home page in Chromium: the web-e2e pre-push
+      # command in lefthook.yml. It runs here on every change, while pre-push
+      # runs it only when the pushed commits change apps/web.
+      - name: Smoke test (Playwright)
+        run: vp run web#e2e
 
       # Format, lint and type checks of the generated TypeScript client in
       # packages/client_ts, which the web app will use.
