@@ -113,7 +113,7 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
    mix setup
    ```
 
-4. Run the tests. This creates and migrates `janus_test` first:
+4. Run the tests, unit and property-based. This creates and migrates `janus_test` first:
 
    ```bash
    mix test
@@ -183,7 +183,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    vp dev
    ```
 
-6. Run the tests:
+6. Run the tests, unit and property-based:
 
    ```bash
    vp test
@@ -239,7 +239,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix deps.get
    ```
 
-4. Run the tests. They need no Discord token and no network:
+4. Run the tests, unit and property-based. They need no Discord token and no network:
 
    ```bash
    mise exec -- mix test
@@ -263,10 +263,16 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
 
    It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Connected to test guild ...`.
 
+## Property-based tests
+
+Invariants are tested with generated inputs: [StreamData](https://hexdocs.pm/stream_data) in the server and the bot, [fast-check](https://fast-check.dev) in the web app. Properties sit next to the unit tests and run with them in `mix test` and `vp test`, 100 generated cases each, so they need no command of their own.
+
+When a property fails, the output shows the smallest input that still fails (the shrunk counterexample). To replay the same inputs, rerun `mix test` with the `--seed` it printed, or pass the `seed` and `path` fast-check printed to `fc.assert` as `{ seed, path }`.
+
 ## Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. Each job installs the toolchain pinned in `mise.toml` or the root `package.json`, then builds and tests its app:
 
-- `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`, against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
-- `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors`.
-- `web`: `vp install --frozen-lockfile`, then `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test`.
+- `server`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors` (unit and property tests), against a Postgres service container that uses the image pinned in `compose.yaml`. The job fails if the two image references differ, so move them in the same commit.
+- `bot`: `mix compile --warnings-as-errors` and `mix test --warnings-as-errors` (unit and property tests).
+- `web`: `vp install --frozen-lockfile`, then `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests).
