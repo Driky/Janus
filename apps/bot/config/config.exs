@@ -20,13 +20,6 @@ config :bot, :health_file,
   path: "/tmp/janus-bot-healthy",
   interval: :timer.seconds(10)
 
-# The adapters the Discord consumer reaches the outside world through: the
-# server port and Discord's REST API. Nostrum calls the consumer without
-# arguments, in a new process for each event, so they cannot be passed to it
-# and are wired here. The tests replace both with the mocks defined in
-# test/test_helper.exs. gateway_sessions is what the health file process
-# reads the shard sessions through; Bot.Application hands it over when it
-# starts that process, which it does only outside tests.
 # How long, in milliseconds, ActingMember waits for Discord's REST API to
 # answer when it fetches a guild its cache does not hold, before the member
 # counts as no server admin. Nostrum queues the call behind Discord's rate
@@ -34,6 +27,13 @@ config :bot, :health_file,
 config :bot,
   guild_fetch_timeout_ms: if(config_env() == :test, do: 200, else: :timer.seconds(2))
 
+# The adapters the Discord consumer reaches the outside world through: the
+# server port and Discord's REST API. Nostrum calls the consumer without
+# arguments, in a new process for each event, so they cannot be passed to it
+# and are wired here. The tests replace both with the mocks defined in
+# test/test_helper.exs. gateway_sessions is what the health file process
+# reads the shard sessions through; Bot.Application hands it over when it
+# starts that process, which it does only outside tests.
 if config_env() == :test do
   config :bot,
     server: Bot.ServerMock,
