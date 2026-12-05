@@ -245,4 +245,10 @@ A command records its domain events in the outbox table `domain_events.outbox`, 
 
 Sequence numbers become visible in commit order: every append takes a transaction-scoped advisory lock first, so appending transactions take turns until they commit. A rolled-back append leaves a gap in the numbers; readers must not wait for it.
 
+**Testing a context that records events:** the append lock is taken in tests too, so they exercise the real path. Under the SQL sandbox, a test's transactions only end when the test does, so a test that records events holds the append lock until it ends, and every other test that records events waits for it: those tests run one after another, even in `async: true` modules. So:
+
+- keep tests that record events short, and do slow setup before the command runs rather than after;
+- prefer `async: false` for a test module whose tests record many events, since running them async gains nothing and only ties up connections while they wait;
+- never make a test that has recorded events wait for another test to record one (a message, a shared process, a poll): the other test waits for the lock, both stall until the query times out (15 seconds) and one fails.
+
 Setup steps are in the root [README](../../README.md#server).

@@ -20,6 +20,19 @@ defmodule Server.DomainEvents.Outbox do
   Gaps are expected: a transaction that appends and then rolls back has
   used its numbers, and they are never handed out again. A reader must not
   wait for a missing number.
+
+  ## In tests
+
+  The lock is taken in every environment, so tests exercise the real path.
+  It is released when the top-level transaction ends, and under the SQL
+  sandbox that is the rollback at the end of the test, not the end of
+  `Server.DomainEvents.transact/2`. So a test that records events holds the
+  append lock until it ends, and every other test that records events
+  waits for it: such tests run one at a time, even in `async: true`
+  modules. Keep them short, prefer `async: false` for a module whose tests
+  record many events, and never keep a test that has recorded events
+  waiting on another test's appends (a test that waits for another to
+  record an event blocks both until the query times out).
   """
 
   alias Server.DomainEvents.{Contract, OutboxRow, Published}
