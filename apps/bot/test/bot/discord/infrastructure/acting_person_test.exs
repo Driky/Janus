@@ -6,12 +6,15 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
 
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ActingPerson
+  alias Nostrum.Struct.Guild
+  alias Nostrum.Struct.Guild.Role
   alias Nostrum.Struct.Interaction
 
   setup :verify_on_exit!
 
   @guild_id 1_100_000_000_000_000_001
   @user_id 80_351_110_224_678_912
+  @owner_id 1_500_000_000_000_000_001
 
   # Not knowing the member's admin rights never costs them their Person:
   # a guild fetch that crashes, as Nostrum's REST call can, leaves them
@@ -46,5 +49,45 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
     capture_log(fn -> ActingPerson.resolve(interaction) end)
 
     assert_received {:resolved, ^expected_member}
+  end
+
+  # A handler that gates on who acts, as /setup does, reads the member
+  # from here, so the member is read once per interaction.
+  test "returns the acting member it resolved the Person of" do
+    interaction = guild_interaction()
+
+    expected_member = %DiscordMember{
+      user_id: Integer.to_string(@user_id),
+      display_name: "ada",
+      server_id: Integer.to_string(@guild_id),
+      server_admin?: false
+    }
+
+    resolved = %{person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", created?: false, roles: []}
+
+    stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild_without_admins()} end)
+    stub(Bot.ServerMock, :resolve_person, fn _member -> {:ok, resolved} end)
+
+    assert ActingPerson.resolve(interaction) == {:ok, expected_member}
+  end
+
+  # A guild interaction as Nostrum hands it to consumers, by the member
+  # Ada, who holds no role.
+  defp guild_interaction do
+    Interaction.to_struct(%{
+      id: "1300000000000000001",
+      type: 2,
+      guild_id: Integer.to_string(@guild_id),
+      member: %{roles: [], user: %{id: Integer.to_string(@user_id), username: "ada"}}
+    })
+  end
+
+  # A guild Ada does not own, where @everyone grants no permission.
+  defp guild_without_admins do
+    %Guild{
+      id: @guild_id,
+      owner_id: @owner_id,
+      roles: %{@guild_id => %Role{id: @guild_id, permissions: 0}}
+    }
   end
 end
