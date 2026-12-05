@@ -10,6 +10,10 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
 
   defstruct buffer: "", id: nil, data: nil
 
+  # A line ends with a carriage return and line feed pair, a line feed, or a
+  # carriage return alone.
+  @line_end ~r/\r\n|\n|\r/
+
   @typedoc "What a parsed stream holds: a message, with its `id` and `data`."
   @type item :: {:message, String.t() | nil, String.t() | nil}
 
@@ -20,7 +24,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   @doc "Parses `chunk`, returning the items it completes and the parser for the next chunk."
   @spec parse(t(), binary()) :: {[item()], t()}
   def parse(%__MODULE__{} = parser, chunk) do
-    {lines, [rest]} = (parser.buffer <> chunk) |> String.split("\n") |> Enum.split(-1)
+    {lines, [rest]} = (parser.buffer <> chunk) |> String.split(@line_end) |> Enum.split(-1)
     {items, parser} = Enum.flat_map_reduce(lines, parser, &line/2)
     {items, %{parser | buffer: rest}}
   end
