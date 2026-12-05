@@ -45,6 +45,13 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     {:ok, post_id}
   end
 
+  # A post's first message has the post's ID.
+  def edit_first_message(post_id, message) do
+    id = String.to_integer(post_id)
+    {:ok, _message} = discord_api().edit_message(id, id, discord_message(message))
+    :ok
+  end
+
   def edit_post(post_id, title, tag_ids),
     do: modify(post_id, %{name: title, applied_tags: tag_ids})
 
