@@ -247,8 +247,9 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
   describe "the tag lock" do
     # Discord refuses to turn on Require tag while every tag is moderated,
-    # so Start here stays open to members until the flag is on. They
-    # cannot post meanwhile: the @everyone deny is already in place.
+    # so Start here stays open to members until the flag is on. The
+    # @everyone deny keeps most of them from posting meanwhile; a member
+    # whose role overwrite allows Send Messages can post tagged Start here.
     test "on a forum that does not require a tag yet, sets the tags with Start here open, then requires a tag" do
       forum = forum(available_tags: [], flags: 2)
       {:ok, moderated_tags} = ForumLock.tags(forum)

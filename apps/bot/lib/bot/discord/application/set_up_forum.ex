@@ -6,9 +6,9 @@ defmodule Bot.Discord.Application.SetUpForum do
 
   Only a server admin may: Discord shows the command by default to
   members with Administrator, a default a server admin can widen, so a
-  member whose admin rights the bot did not read (the `server_admin?` of
-  their `Bot.Discord.Domain.DiscordMember`) gets a reply saying so, and
-  nothing is touched. The server checks again, with the role check of
+  member without admin rights (the `server_admin?` of their
+  `Bot.Discord.Domain.DiscordMember`, false too when the bot could not
+  read them) gets a reply saying so, and nothing is touched. The server checks again, with the role check of
   its Identity context, before it saves.
 
   The lock goes in steps, each a call to Discord: the bot's own
@@ -18,9 +18,11 @@ defmodule Bot.Discord.Application.SetUpForum do
   refuses to turn on Require tag while every tag is moderated, so on a
   forum that requires no tag yet the tags go first with Start here open
   to members, then the flag, then, read back with the IDs Discord gave
-  them, every tag moderated; members cannot post in between, since the
-  `@everyone` deny is already in place. On a forum that already requires
-  a tag, one write moderates every tag. The server saves the forum only
+  them, every tag moderated. In between, the `@everyone` deny keeps most
+  members from posting, but a member whose role overwrite allows Send
+  Messages can post tagged Start here, and that window stays open should
+  the final write be refused, until `/setup` runs again. On a forum that
+  already requires a tag, one write moderates every tag. The server saves the forum only
   once every step succeeded, so the bot never posts in a forum members
   can post in too. A refused step stops the setup there, and may leave
   the forum partly locked; running `/setup` again redoes every step and
