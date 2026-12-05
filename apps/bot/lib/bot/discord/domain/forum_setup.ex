@@ -23,8 +23,9 @@ defmodule Bot.Discord.Domain.ForumSetup do
   @type refusal :: :missing_access | :missing_permissions | term()
 
   @typedoc """
-  Why the server could not save the locked forum: it could not be reached
-  or did not answer in time, it refused the bot's API token, its role
+  Why the server could not save the locked forum: it could not be reached,
+  did not answer in time, failed on its side or limited the bot's rate,
+  any of which a rerun can get past, it refused the bot's API token, its role
   check does not count the member as a server admin there, or it refused
   the request or answered it in a way the bot does not expect.
   """
@@ -126,7 +127,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   def reply({:server_failed, forum_id, :unreachable}) do
     "#{mention(forum_id)} is locked, but I could not save it as this server's forum: " <>
-      "the Janus server could not be reached. Run /setup again."
+      "the Janus server could not be reached or failed to answer. Run /setup again."
   end
 
   def reply(:crashed) do
