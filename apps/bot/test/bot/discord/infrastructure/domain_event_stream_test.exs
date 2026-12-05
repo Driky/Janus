@@ -358,10 +358,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   test "starts the delay over once a connect succeeds", context do
     unavailable = {:status, 503}
+    keep_alive = {:end, [": keep-alive\n\n"]}
     reconnect_delay = 10
     max_backoff = 50
     expected_delays = [10, 20, 10, 10]
-    serve_script(context, [unavailable, unavailable, {:end, []}, unavailable])
+    serve_script(context, [unavailable, unavailable, keep_alive, unavailable])
 
     log =
       capture_log(fn ->
