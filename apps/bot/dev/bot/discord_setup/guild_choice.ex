@@ -37,8 +37,10 @@ defmodule Bot.DiscordSetup.GuildChoice do
       #{source.invite_url}
     """)
 
-    terminal.ask.("Press Enter once the bot is in your server: ")
-    choose(source, terminal)
+    case terminal.ask.("Press Enter once the bot is in your server, or s to skip: ") do
+      "s" -> {:ok, nil}
+      _joined -> choose(source, terminal)
+    end
   end
 
   defp confirm(guild, terminal) do
