@@ -38,6 +38,24 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
     assert Enum.map(messages, & &1["id"]) == expected_ids
   end
 
+  # An SSE client sends the id of the last message it handled when it
+  # reconnects, and must not see that message or any before it again.
+  test "resumes after the sequence number the client sends as Last-Event-ID", %{port: port} do
+    {:ok, _result, [handled, missed]} =
+      record([WireEvent.roster_changed(), WireEvent.roster_changed()])
+
+    last_event_id = Integer.to_string(handled.sequence)
+    expected_id = Integer.to_string(missed.sequence)
+
+    client =
+      SseClient.get(port, @path, request_headers([{"last-event-id", last_event_id}]), @wait)
+
+    {[message], client} = SseClient.receive_messages(client, 1, &Map.has_key?(&1, "id"), @wait)
+    :ok = SseClient.close(client)
+
+    assert message["id"] == expected_id
+  end
+
   defp record(events), do: DomainEvents.transact(fn -> {:ok, :recorded, events} end)
 
   defp request_headers(extra \\ []) do
