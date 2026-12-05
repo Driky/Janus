@@ -54,6 +54,30 @@ defmodule Bot.Discord.Infrastructure.Consumer do
     type: 1
   }
 
+  # Only members with Administrator see /setup (default_member_permissions
+  # "8"), and only in a server (context 0): Discord itself keeps everyone
+  # else from running it. Its one option is a channel (option type 7) among
+  # the server's forums (channel type 15).
+  @setup_command %{
+    name: "setup",
+    description: "Pick the forum channel where the bot posts events",
+    type: 1,
+    default_member_permissions: "8",
+    contexts: [0],
+    options: [
+      %{
+        type: 7,
+        name: "forum",
+        description:
+          "The forum where the bot posts events; it gets locked so only the bot creates posts",
+        required: true,
+        channel_types: [15]
+      }
+    ]
+  }
+
+  @commands [@ping_command, @setup_command]
+
   @impl Nostrum.Consumer
   def handle_event({:READY, %Ready{} = ready, _ws_state}) do
     bot_name = User.full_name(ready.user)
@@ -97,21 +121,24 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # there; without one, as in production, they are global.
   defp register_commands(application_id, nil = _test_guild_id) do
     application_id
-    |> discord_api().bulk_overwrite_global_commands([@ping_command])
+    |> discord_api().bulk_overwrite_global_commands(@commands)
     |> log_registration("globally")
   end
 
   defp register_commands(application_id, test_guild_id) do
     application_id
-    |> discord_api().bulk_overwrite_guild_commands(test_guild_id, [@ping_command])
+    |> discord_api().bulk_overwrite_guild_commands(test_guild_id, @commands)
     |> log_registration("in test guild #{test_guild_id}")
   end
 
   defp log_registration({:ok, _commands}, target),
-    do: Logger.info("Registered the /ping command #{target}.")
+    do: Logger.info("Registered the /ping and /setup commands #{target}.")
 
   defp log_registration({:error, reason}, target),
-    do: Logger.error("Could not register the /ping command #{target}: #{inspect(reason)}")
+    do:
+      Logger.error(
+        "Could not register the /ping and /setup commands #{target}: #{inspect(reason)}"
+      )
 
   # After the command registration, so that a failed fetch never delays it.
   defp log_application do
