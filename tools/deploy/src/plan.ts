@@ -48,6 +48,23 @@ export async function buildPlan(
   return { head, entries, stages: [...stages.values()] };
 }
 
+// The plan as log lines: each service's decision and why, then the stages.
+export function formatPlan(plan: Plan): string {
+  const head = shortSha(plan.head);
+  const width = Math.max(...plan.entries.map((entry) => entry.service.name.length));
+  const decisions = plan.entries.map((entry) => {
+    const name = entry.service.name.padEnd(width);
+    const action = (entry.deploy ? "deploy" : "skip").padEnd("deploy".length);
+    return `  ${name}  ${action}  ${entry.reason}`;
+  });
+  const stages = plan.stages.map((stage) => {
+    const number = stage[0]?.stage;
+    const names = stage.map((service) => service.name).join(", ");
+    return `Stage ${number}: ${names}`;
+  });
+  return [`Deploy plan for ${head}:`, ...decisions, ...stages].join("\n");
+}
+
 // Decides whether `service` deploys at `head`, given the commit it was last
 // deployed from (`previous`, null when none is recorded).
 export async function planService(
