@@ -22,6 +22,10 @@ defmodule Server.Identity.Domain.PersonId do
 
   def new(_value), do: invalid()
 
+  @doc "Like `new/1`, for trusted input: raises `DomainError` when the value breaks the rule."
+  @spec new!(String.t()) :: t()
+  def new!(value), do: value |> new() |> DomainError.unwrap!()
+
   defp uuid_v7?(
          <<a::binary-8, ?-, b::binary-4, ?-, c::binary-4, ?-, d::binary-4, ?-, e::binary-12>>
        ) do

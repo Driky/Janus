@@ -27,5 +27,9 @@ defmodule Server.Identity.Domain.DisplayName do
 
   def new(_value), do: {:error, {:invalid, "a display name is a string"}}
 
+  @doc "Like `new/1`, for trusted input: raises `DomainError` when the value breaks the rule."
+  @spec new!(String.t()) :: t()
+  def new!(value), do: value |> new() |> DomainError.unwrap!()
+
   defp too_long, do: "a display name has at most #{@max_length} characters"
 end

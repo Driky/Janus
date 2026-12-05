@@ -26,6 +26,10 @@ defmodule Server.Identity.Domain.DiscordUserId do
 
   def new(_value), do: invalid()
 
+  @doc "Like `new/1`, for trusted input: raises `DomainError` when the value breaks the rule."
+  @spec new!(String.t()) :: t()
+  def new!(value), do: value |> new() |> DomainError.unwrap!()
+
   defp invalid,
     do: {:error, {:invalid, "a Discord user ID is the decimal string of a 64-bit snowflake"}}
 end
