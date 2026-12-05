@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { requiredEnv, run, type Io } from "./main.ts";
+import { requiredEnv, run, USAGE, type Io } from "./main.ts";
 
 // An Io that keeps what the command prints and fails any request or sleep
 // a test did not expect.
@@ -40,6 +40,15 @@ describe("run", () => {
     const expected = { exitCode: 0, out: ["apps/server/**\napi/openapi.json"] };
 
     const exitCode = await run(["watch-paths", "janus-server"], cli);
+
+    expect({ exitCode, out }).toEqual(expected);
+  });
+
+  it("prints the usage and exits with 2 for an unknown command", async () => {
+    const { io: cli, out } = io();
+    const expected = { exitCode: 2, out: ["::error::Unknown command: rollback", USAGE] };
+
+    const exitCode = await run(["rollback"], cli);
 
     expect({ exitCode, out }).toEqual(expected);
   });
