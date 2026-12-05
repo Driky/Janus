@@ -51,6 +51,7 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   defp set_up_and_edit_reply(interaction, subject) do
     ActingPerson.resolve(interaction)
     outcome = set_up(interaction, subject)
+    log_failure(outcome, interaction, subject)
 
     edit = %{content: ForumSetup.reply(outcome)}
 
@@ -72,6 +73,21 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
       Logger.error("The setup for the #{subject} #{interaction.id} crashed: #{crash}")
       :crashed
+  end
+
+  # A success needs no line, and a crash has its own. The reply tells the
+  # admin what to do; the log keeps the whole outcome, such as Discord's
+  # error for a refusal the reply does not detail.
+  defp log_failure({:locked, _forum_id}, _interaction, _subject), do: :ok
+  defp log_failure(:crashed, _interaction, _subject), do: :ok
+
+  defp log_failure(outcome, interaction, subject) do
+    forum_id = elem(outcome, 1)
+
+    Logger.warning(
+      "Setting up forum #{forum_id} for the #{subject} #{interaction.id} failed: " <>
+        inspect(outcome)
+    )
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
