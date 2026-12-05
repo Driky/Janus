@@ -15,6 +15,22 @@ defmodule Bot.DiscordSetup.EnvFileTest do
     assert EnvFile.merge("", settings) == expected
   end
 
+  test "replaces a setting in place and keeps every other line" do
+    content = """
+    # Local settings
+    DISCORD_BOT_TOKEN='old-token'
+    OTHER_SETTING=kept
+    """
+
+    expected = """
+    # Local settings
+    DISCORD_BOT_TOKEN='new-token'
+    OTHER_SETTING=kept
+    """
+
+    assert EnvFile.merge(content, [{"DISCORD_BOT_TOKEN", "new-token"}]) == expected
+  end
+
   # Quotes, dollar signs, backslashes and spaces must reach the shell as
   # they are. A value never spans lines: a token or a guild id has none.
   @tag :tmp_dir
