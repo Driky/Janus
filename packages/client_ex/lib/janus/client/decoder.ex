@@ -85,6 +85,9 @@ defmodule Janus.Client.Decoder do
   def decode(value, {module, type} = schema) when is_atom(module) and is_atom(type),
     do: mismatch(schema, value)
 
+  def decode(_value, type),
+    do: {:error, %Error{reason: :unsupported_type, details: %{path: [], type: type}}}
+
   # Decodes every item in order, or returns the first item's error.
   defp decode_each(items, decode_item) do
     items
