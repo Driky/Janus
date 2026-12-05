@@ -73,6 +73,20 @@ defmodule Bot.Discord.Application.SetUpForumTest do
              {{:locked, @forum_id}, expected_calls}
   end
 
+  # No write is expected, so changing the forum or saving it fails the
+  # test: a forum the bot cannot fully lock is left as it was.
+  test "refuses a forum whose tags would exceed Discord's limit, changing nothing" do
+    request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+    forum = %Forum{forum() | available_tags: admin_tags(14)}
+    {:error, {:too_many_tags, expected_count}} = ForumLock.tags(forum)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) ==
+             {:too_many_tags, @forum_id, expected_count}
+  end
+
   # The messages already in the test process's mailbox, oldest first.
   defp received_in_order(count) do
     for _message <- 1..count//1 do
@@ -82,6 +96,17 @@ defmodule Bot.Discord.Application.SetUpForumTest do
         0 -> :nothing
       end
     end
+  end
+
+  defp admin_tags(count) do
+    for n <- 1..count,
+        do: %Bot.Discord.Domain.ForumTag{
+          id: Integer.to_string(1_578_694_137_836_730_000 + n),
+          name: "Topic #{n}",
+          moderated: false,
+          emoji_id: nil,
+          emoji_name: nil
+        }
   end
 
   defp forum do
