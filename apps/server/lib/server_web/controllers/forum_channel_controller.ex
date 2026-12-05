@@ -37,16 +37,22 @@ defmodule ServerWeb.ForumChannelController do
     ]
 
   # CastAndValidate leaves the path parameter, cast by the spec, in params
-  # under an atom key, and the body in body_params.
+  # under an atom key, and the body in body_params. The domain refuses what
+  # the spec's pattern lets through, an ID with a final newline; that comes
+  # back as a 422 of the same shape.
   def update(%{params: %{discord_server_id: discord_server_id}, body_params: request} = conn, _) do
     input = %{discord_server_id: discord_server_id, forum_channel_id: request.forum_channel_id}
 
-    {:ok,
-     %ServerSettings{
-       discord_server_id: %DiscordServerId{value: discord_server_id},
-       forum_channel: %ChannelId{value: forum_channel_id}
-     }} = Server.DiscordIntegration.set_forum_channel(input)
+    case Server.DiscordIntegration.set_forum_channel(input) do
+      {:ok,
+       %ServerSettings{
+         discord_server_id: %DiscordServerId{value: discord_server_id},
+         forum_channel: %ChannelId{value: forum_channel_id}
+       }} ->
+        json(conn, %{discord_server_id: discord_server_id, forum_channel_id: forum_channel_id})
 
-    json(conn, %{discord_server_id: discord_server_id, forum_channel_id: forum_channel_id})
+      {:error, {:invalid, field, message}} ->
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/#{field}", message: message}])
+    end
   end
 end
