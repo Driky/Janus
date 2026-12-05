@@ -49,6 +49,9 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
     {[{:message, parser.id, data}], %{parser | id: nil, data: nil}}
   end
 
+  # A comment, such as the server's keep-alive.
+  defp line(":" <> _comment, parser), do: {[], parser}
+
   defp line(line, parser) do
     [name, value] = String.split(line, ": ", parts: 2)
     {[], field(name, value, parser)}
