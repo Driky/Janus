@@ -379,6 +379,53 @@ defmodule Server.DomainEventsTest do
     end
   end
 
+  describe "a dispatch that does not end by its deadline" do
+    # The task start calls wait on the bus's Task.Supervisor without a
+    # timeout, so a supervisor that does not answer holds the dispatcher.
+    @tag :capture_log
+    test "stops holding the command, which returns its result, while the dispatcher carries on" do
+      notebook = Fixture.create_notebook!()
+      failure_event = [:server, :domain_events, :dispatch, :failure]
+      handler_timeout = 50
+      grace = 50
+      return_wait = 5_000
+      report_wait = 5_000
+      test_pid = self()
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      tasks = start_supervised!(Task.Supervisor)
+      supervisor = start_unanswering_supervisor(test_pid)
+
+      bus =
+        supervisor
+        |> Bus.new(timeout: handler_timeout, grace: grace)
+        |> Bus.on(NoteWritten, :quiet, fn _published -> :ok end)
+
+      command =
+        Task.Supervisor.async_nolink(tasks, fn ->
+          with_log(fn ->
+            DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
+          end)
+        end)
+
+      assert {:ok, {{:ok, _note_ids, [published]}, log}} = Task.yield(command, return_wait)
+      %{event_id: event_id} = published
+
+      assert log =~ "domain event dispatch failed for NoteWritten #{event_id}"
+
+      assert_received {^failure_event, ^telemetry_ref, %{count: 1},
+                       %{events: [%{event_id: ^event_id}]}}
+
+      # The dispatcher is still waiting on the supervisor, and reports for
+      # itself once it stops.
+      send(supervisor, :stop)
+
+      assert_receive {^failure_event, ^telemetry_ref, %{count: 1},
+                      %{events: [%{event_id: ^event_id}]}},
+                     report_wait
+    end
+  end
+
   describe "dispatch latency" do
     # The command waits for its dispatch, so more deliveries than schedulers,
     # within the bus's max_concurrency, must not queue up behind each other. Each handler blocks until the test
