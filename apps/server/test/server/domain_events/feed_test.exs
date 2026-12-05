@@ -58,5 +58,15 @@ defmodule Server.DomainEvents.FeedTest do
 
       assert Feed.last_sequence() == last.sequence
     end
+
+    # Before the first command records an event, or after the outbox was
+    # restored from an empty backup.
+    test "returns 0 when the outbox is empty" do
+      expected = 0
+      # Rolled back with the test.
+      _deleted = Repo.query!("DELETE FROM domain_events.outbox")
+
+      assert Feed.last_sequence() == expected
+    end
   end
 end
