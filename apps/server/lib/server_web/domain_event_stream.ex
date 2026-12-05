@@ -38,15 +38,30 @@ defmodule ServerWeb.DomainEventStream do
 
     {:ok, conn} = Plug.Conn.chunk(conn, ["retry: ", Integer.to_string(retry), "\n\n"])
 
-    {:ok, conn} =
-      after_sequence
-      |> DomainEvents.list_after(batch_size)
-      |> Enum.reduce({:ok, conn}, fn event, {:ok, conn} -> send_event(conn, event) end)
+    {:ok, conn, _last_sequence} = catch_up(conn, after_sequence, batch_size)
 
     receive do
       :stop -> conn
     end
   end
+
+  # Sends every event after `after_sequence`, a batch at a time, until a
+  # batch comes back short: the stream never loads a backlog whole, and holds
+  # a database connection only for one batch's query.
+  defp catch_up(conn, after_sequence, batch_size) do
+    events = DomainEvents.list_after(after_sequence, batch_size)
+
+    case Enum.reduce(events, {:ok, conn}, fn event, {:ok, conn} -> send_event(conn, event) end) do
+      {:ok, conn} when length(events) < batch_size ->
+        {:ok, conn, last_sequence(events, after_sequence)}
+
+      {:ok, conn} ->
+        catch_up(conn, last_sequence(events, after_sequence), batch_size)
+    end
+  end
+
+  defp last_sequence([], after_sequence), do: after_sequence
+  defp last_sequence(events, _after_sequence), do: List.last(events).sequence
 
   # A row whose type has no DomainEvent variant would be an event no client
   # can decode: it is logged and passed over, never sent, and the stream
