@@ -204,6 +204,22 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       assert ForumLock.tag_lock(forum) == {:ok, {:require_tag, expected_tags, expected_flags}}
     end
 
+    test "leaves open an admin's Start here tag written their own way" do
+      start_here = %ForumTag{
+        id: "1578694137836730004",
+        name: "start HERE ",
+        moderated: true,
+        emoji_id: nil,
+        emoji_name: nil
+      }
+
+      forum = forum(available_tags: [start_here])
+
+      {:ok, {:require_tag, opening_tags, _flags}} = ForumLock.tag_lock(forum)
+
+      assert hd(opening_tags) == %{start_here | moderated: false}
+    end
+
     # A rerun of /setup: Discord keeps the flag when every tag turns
     # moderated, so one write of the tags does it and the flags stay.
     test "on a forum that already requires a tag, moderates every tag and leaves the flags" do
