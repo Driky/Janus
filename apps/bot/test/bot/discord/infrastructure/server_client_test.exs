@@ -76,6 +76,19 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       assert log =~ expected_line
     end
 
+    # The runtime configuration checks the URL's form, not its port, and
+    # Finch exits on a port out of range.
+    test "when the request crashes" do
+      base_url = "http://localhost:99999"
+      expected_line = "[warning] Ping to the server at #{base_url} failed: the request crashed"
+
+      Application.put_env(:bot, :server_base_url, base_url)
+
+      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+      assert log =~ expected_line
+    end
+
     test "when no server base URL is configured" do
       expected_line = "[warning] Ping to the server failed: no server base URL is configured"
 
