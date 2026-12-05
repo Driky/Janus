@@ -8,10 +8,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
   alias Bot.Discord.Infrastructure.Consumer
   alias Nostrum.Error.ApiError
+  alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.Event.PartialApplication
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.UnavailableGuild
+  alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
   alias Nostrum.Struct.WSState
 
@@ -197,6 +199,25 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
+  describe "on a /ping interaction" do
+    # The server may take up to the ping's 3 seconds, and Discord drops an
+    # interaction that gets no response within 3 seconds, so the bot first
+    # says it is working on it, visible only to the member who asked.
+    test "first acknowledges it with a private deferred response" do
+      interaction = ping_interaction()
+      expected_response = %{type: 5, data: %{flags: 64}}
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn
+        ^interaction, ^expected_response -> {:ok}
+      end)
+
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
+  end
+
   # Nostrum sends GUILD_AVAILABLE for the guilds READY listed and GUILD_CREATE
   # for a guild the bot joins while running.
   for event_name <- [:GUILD_AVAILABLE, :GUILD_CREATE] do
@@ -230,6 +251,19 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         assert log =~ expected_log
       end
     end
+  end
+
+  # A /ping as Nostrum hands it to consumers: an application command
+  # interaction (type 2) for a slash command (data type 1).
+  defp ping_interaction do
+    %Interaction{
+      id: 1_300_000_000_000_000_001,
+      application_id: @application_id,
+      type: 2,
+      token: "interaction-token",
+      guild_id: 1_100_000_000_000_000_001,
+      data: %ApplicationCommandInteractionData{name: "ping", type: 1}
+    }
   end
 
   defp stub_command_registration(result) do
