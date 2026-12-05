@@ -82,5 +82,6 @@ defmodule Bot.Discord.Infrastructure.Crash do
   defp type_of(term) when is_function(term), do: "a function"
   defp type_of(term) when is_pid(term), do: "a pid"
   defp type_of(term) when is_port(term), do: "a port"
-  defp type_of(term) when is_reference(term), do: "a reference"
+  # The one type left once every other clause failed.
+  defp type_of(_reference), do: "a reference"
 end
