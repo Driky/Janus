@@ -498,6 +498,23 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert {log =~ expected_line, log =~ "Ada"} == {true, false}
     end
 
+    # Every interaction resolves the Person: an info line for each would
+    # bury the log. A guard: the creation line's test drives the code.
+    test "logs nothing at info for a member whose Person already exists" do
+      interaction = ping_interaction()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      log =
+        capture_log([level: :info], fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log == ""
+    end
+
     # The member asked for a ping, which works without their Person. The
     # server client has already logged why the server call failed.
     test "answers the ping as usual and logs it went on when the Person cannot be resolved" do
