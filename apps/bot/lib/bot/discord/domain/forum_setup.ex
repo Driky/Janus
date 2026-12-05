@@ -8,6 +8,8 @@ defmodule Bot.Discord.Domain.ForumSetup do
   is already in place as it is.
   """
 
+  alias Bot.Discord.Domain.ForumLock
+
   @typedoc """
   The step of the lock Discord refused: reading the forum, writing its
   permission overwrites, its tags or its flags.
@@ -42,7 +44,10 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "#{mention(channel_id)} is not a forum channel. Run /setup again and pick a forum channel."
 
   def reply({:too_many_tags, forum_id, tag_count}) do
-    "#{mention(forum_id)} would have #{tag_count} tags once I add mine, and Discord allows 20. " <>
+    max_tags = ForumLock.max_tags()
+
+    "#{mention(forum_id)} would have #{tag_count} tags once I add mine, and Discord allows " <>
+      "#{max_tags}. " <>
       "Delete some of its tags, then run /setup again."
   end
 

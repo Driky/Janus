@@ -48,6 +48,10 @@ defmodule Bot.Discord.Domain.ForumLock do
   # Discord allows a forum at most this many tags.
   @max_tags 20
 
+  @doc "The most tags Discord allows a forum."
+  @spec max_tags() :: 20
+  def max_tags, do: @max_tags
+
   @doc "The channel flag that makes a forum require a tag on every post."
   @spec require_tag() :: 16
   def require_tag, do: @require_tag
