@@ -393,6 +393,55 @@ defmodule Server.DomainEventsCommitTest do
                "for #{duration} ms by the visibility horizon, transaction #{xmin}"
   end
 
+  # Under load, almost every read finds committed rows behind some young
+  # transaction, a different one each time: the horizon moves, and
+  # nothing is stuck. A stall is one transaction holding the stream back,
+  # so a new horizon starts a new stall, and its clock.
+  test "the stream does not warn when the horizon moves on before the threshold, however long it has been held back in all",
+       %{notebook: notebook, tasks: tasks, test: test} do
+    held_back_warning_after = 400
+    poll_interval = 20
+    # Past the threshold from the first stall's start, short of it from
+    # the second's.
+    first_stall_for = div(held_back_warning_after, 2)
+    second_stall_for = held_back_warning_after - 4 * poll_interval
+    held_back_event = [:server, :domain_events, :stream, :held_back]
+    _pubsub = start_supervised!({Phoenix.PubSub, name: test})
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [held_back_event])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    after_position = Fixture.outside_sandbox(tasks, &Feed.last_position/0)
+
+    first = hold_open_after(tasks, fn -> Fixture.write_note(notebook, "Bring the tent") end)
+    assert_receive {:held_open, first_pid, _first_note_id}
+    second = hold_open_after(tasks, fn -> Fixture.write_note(notebook, "Bring the map") end)
+    assert_receive {:held_open, second_pid, _second_note_id}
+
+    {:ok, _published} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn -> {:ok, Outbox.append([wire_event(notebook)])} end)
+      end)
+
+    _stream =
+      start_stream(tasks, after_position,
+        pubsub: test,
+        poll_interval: poll_interval,
+        keep_alive_interval: 60_000,
+        held_back_warning_after: held_back_warning_after
+      )
+
+    # The first transaction holds the stream back, then ends while the
+    # second one holds it back on its own.
+    Process.sleep(first_stall_for)
+    send(first_pid, :commit)
+    {:ok, _first_note_id} = Task.await(first)
+
+    refute_receive {^held_back_event, ^telemetry_ref, _measurements, _metadata},
+                   second_stall_for
+
+    send(second_pid, :commit)
+    {:ok, _second_note_id} = Task.await(second)
+  end
+
   # The warning of a stall needs its end, so the log shows how long the
   # stream was held back in all.
   test "the stream logs at info when a stall it warned about clears, and how long it lasted",
