@@ -41,12 +41,21 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 
-  defp register_commands(application_id, nil = _test_guild_id),
-    do: discord_api().bulk_overwrite_global_commands(application_id, [@ping_command])
+  # Guild commands show up at once, so a developer's test guild gets them
+  # there; without one, as in production, they are global.
+  defp register_commands(application_id, nil = _test_guild_id) do
+    {:ok, _commands} =
+      discord_api().bulk_overwrite_global_commands(application_id, [@ping_command])
 
-  defp register_commands(application_id, test_guild_id),
-    do:
+    Logger.info("Registered the /ping command globally.")
+  end
+
+  defp register_commands(application_id, test_guild_id) do
+    {:ok, _commands} =
       discord_api().bulk_overwrite_guild_commands(application_id, test_guild_id, [@ping_command])
+
+    Logger.info("Registered the /ping command in test guild #{test_guild_id}.")
+  end
 
   defp guild_kind(test_guild_id, test_guild_id), do: "test guild"
   defp guild_kind(_guild_id, _test_guild_id), do: "guild"
