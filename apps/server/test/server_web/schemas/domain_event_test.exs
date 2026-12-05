@@ -1,11 +1,11 @@
 defmodule ServerWeb.Schemas.DomainEventTest do
   use ExUnit.Case, async: true
 
-  alias OpenApiSpex.{Cast, Discriminator, Reference}
+  alias OpenApiSpex.{Cast, Discriminator, Reference, Schema}
   alias ServerWeb.ApiSpec
-  alias ServerWeb.Schemas.{EventCancelled, RosterChanged}
 
-  @domain_event_ref %Reference{"$ref": "#/components/schemas/DomainEvent"}
+  @schemas_ref "#/components/schemas/"
+  @domain_event_ref %Reference{"$ref": @schemas_ref <> "DomainEvent"}
 
   # No operation references the envelope yet (the event stream comes later),
   # so the spec must register it by itself for the clients to be generated
@@ -52,32 +52,35 @@ defmodule ServerWeb.Schemas.DomainEventTest do
 
   # open_api_spex follows the discriminator: it reads `type`, casts the value
   # against the variant the mapping names, and returns that variant's struct.
-  for variant <- [RosterChanged, EventCancelled] do
-    test "casts a valid #{inspect(variant)} envelope to that variant" do
-      variant = unquote(variant)
-      type = variant.schema().title
+  # The variants come from the envelope's oneOf, so a new domain event gets
+  # this test with no edit here, its `data` built from its payload schema.
+  for %Reference{"$ref": "#/components/schemas/" <> type} <-
+        ApiSpec.spec().components.schemas["DomainEvent"].oneOf do
+    test "casts a valid #{type} envelope to that variant" do
+      type = unquote(type)
       id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
-      event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
       occurred_at = "2026-12-05T10:00:00Z"
       expected_occurred_at = ~U[2026-12-05 10:00:00Z]
 
-      envelope = %{
-        "type" => type,
-        "id" => id,
-        "occurred_at" => occurred_at,
-        "data" => %{"event_id" => event_id}
-      }
+      spec = ApiSpec.spec()
+      variant = spec.components.schemas[type]
+      data_schema = Reference.resolve_schema(variant.properties.data, spec.components.schemas)
+      data = sample_data(data_schema, spec)
+      # The payload as its own schema casts it: the envelope must carry it
+      # through unchanged.
+      {:ok, expected_data} = OpenApiSpex.cast_value(data, data_schema, spec)
+
+      envelope = %{"type" => type, "id" => id, "occurred_at" => occurred_at, "data" => data}
 
       expected =
-        struct!(variant,
+        struct!(variant."x-struct",
           type: type,
           id: id,
           occurred_at: expected_occurred_at,
-          data: %{event_id: event_id}
+          data: expected_data
         )
 
-      assert OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec()) ==
-               {:ok, expected}
+      assert OpenApiSpex.cast_value(envelope, @domain_event_ref, spec) == {:ok, expected}
     end
   end
 
@@ -144,6 +147,11 @@ defmodule ServerWeb.Schemas.DomainEventTest do
   end
 
   defp properties(schema), do: Map.to_list(schema.properties || %{})
+
+  # A valid payload for `data_schema`, as JSON decodes it: open_api_spex's
+  # example of each property, which matches its type and format.
+  defp sample_data(data_schema, spec),
+    do: data_schema |> Schema.example(spec) |> JSON.encode!() |> JSON.decode!()
 
   # A RosterChanged envelope that matches the spec, for the rejection tests
   # to break one part of.
