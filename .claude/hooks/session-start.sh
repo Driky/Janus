@@ -184,7 +184,9 @@ fi
 
 # Bounded, because a daemon that hangs would otherwise hang the session too.
 # A refused socket is remembered: waiting will not change it, so the hook
-# says so at once instead of waiting for a daemon that already runs.
+# says so at once instead of waiting for a daemon that already runs. The
+# match names the connection, since a user who may not read the client's
+# config file gets a permission denied warning about that too.
 socket_denied=false
 docker_ready() {
   local error
@@ -194,7 +196,7 @@ docker_ready() {
   fi
   log "docker info failed: $error"
   case $error in
-    *[Pp]"ermission denied"*) socket_denied=true ;;
+    *"ermission denied while trying to connect"*) socket_denied=true ;;
   esac
   return 1
 }
