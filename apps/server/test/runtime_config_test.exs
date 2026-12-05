@@ -120,6 +120,18 @@ defmodule Server.RuntimeConfigTest do
     end
   end
 
+  # With one token for both clients, revoking one client's would revoke the
+  # other's too.
+  test "refuses the same token for both clients" do
+    shared_token = String.duplicate("x", 32)
+    expected_message = "BOT_API_TOKEN and WEB_API_TOKEN must differ"
+    System.put_env(%{"BOT_API_TOKEN" => shared_token, "WEB_API_TOKEN" => shared_token})
+
+    error = assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_config, env: :prod) end
+
+    assert error.message =~ expected_message
+  end
+
   defp set_env({name, nil}), do: System.delete_env(name)
   defp set_env({name, value}), do: System.put_env(name, value)
 end
