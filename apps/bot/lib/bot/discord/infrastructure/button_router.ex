@@ -11,13 +11,19 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
 
   require Logger
 
-  @typedoc "Which `ButtonHandler` answers the clicks of each action."
-  @type routes :: %{String.t() => module()}
+  @typedoc """
+  Whether an action's buttons are tied to an event, and so carry its ID in
+  their custom ID (`<action>:<event_id>`), or to none (`<action>`).
+  """
+  @type event_tie :: :event | :no_event
+
+  @typedoc "Which `ButtonHandler` answers the clicks of each action, and its tie."
+  @type routes :: %{String.t() => {module(), event_tie()}}
 
   # An action, once a button carrying it has been posted, is never renamed,
-  # removed or given another meaning: Discord keeps the buttons already
-  # posted (see the README's "Buttons").
-  @routes %{"ping" => PingButton}
+  # removed or given another meaning, its tie to an event included: Discord
+  # keeps the buttons already posted (see the README's "Buttons").
+  @routes %{"ping" => {PingButton, :no_event}}
 
   # Seen only by the member who clicked (interaction response type 4,
   # message flag EPHEMERAL).
@@ -55,7 +61,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
 
   defp fetch_handler(routes, action) do
     case Map.fetch(routes, action) do
-      {:ok, handler} -> {:ok, handler}
+      {:ok, {handler, _event_tie}} -> {:ok, handler}
       :error -> {:error, :unknown_action}
     end
   end

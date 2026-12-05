@@ -16,7 +16,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   test "routes a click to its action's handler, with the event ID from the custom ID" do
     event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
     custom_id = "interested:0193f1a2-7b3c-7def-8123-456789abcdef"
-    routes = %{"interested" => Bot.ButtonHandlerMock}
+    routes = %{"interested" => {Bot.ButtonHandlerMock, :event}}
     {:ok, expected_button_id} = ButtonId.new("interested", event_id)
     interaction = button_interaction(custom_id)
 
@@ -36,7 +36,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
       ] do
     test "logs a handler that #{label} as an error and returns" do
       custom_id = "ping"
-      routes = %{"ping" => Bot.ButtonHandlerMock}
+      routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
       interaction = button_interaction(custom_id)
 
       expected_line =
@@ -63,7 +63,12 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     @tag :capture_log
     test "answers privately that the button no longer works: #{label}" do
       custom_id = unquote(custom_id)
-      routes = %{"interested" => Bot.ButtonHandlerMock, "ping" => Bot.ButtonHandlerMock}
+
+      routes = %{
+        "interested" => {Bot.ButtonHandlerMock, :event},
+        "ping" => {Bot.ButtonHandlerMock, :no_event}
+      }
+
       interaction = button_interaction(custom_id)
 
       expected_response = %{
@@ -83,7 +88,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
 
   test "logs a warning naming the interaction and the custom ID of an unknown button" do
     custom_id = "rsvp"
-    routes = %{"ping" => Bot.ButtonHandlerMock}
+    routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
     interaction = button_interaction(custom_id)
 
     expected_line =
@@ -101,7 +106,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   # gateway's word for it: a longer one must not flood the log.
   test "logs at most the first 100 characters of an overlong custom ID" do
     custom_id = String.duplicate("a", 1_000)
-    routes = %{"ping" => Bot.ButtonHandlerMock}
+    routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
     interaction = button_interaction(custom_id)
     logged_part = String.duplicate("a", 100)
     expected_fragment = ~s(custom ID "#{logged_part}" <> ... \(malformed\).\n)
@@ -118,7 +123,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   # is sent, so it says the answer is being given, not that it was.
   test "logs a refused answer to an unknown button" do
     custom_id = "rsvp"
-    routes = %{"ping" => Bot.ButtonHandlerMock}
+    routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
     interaction = button_interaction(custom_id)
 
     refusal = %ApiError{
