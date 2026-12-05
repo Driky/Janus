@@ -280,6 +280,29 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  test "doubles the delay after each failed connect in a row, up to the cap", context do
+    unavailable = {:status, 503}
+    reconnect_delay = 10
+    max_backoff = 50
+    expected_delays = [10, 20, 40, 50]
+    serve_script(context, [unavailable, unavailable, unavailable, unavailable])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, retry: reconnect_delay, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert reconnect_delays(log) == expected_delays
+  end
+
+  # The delays the stream logged it would wait before each reconnect.
+  defp reconnect_delays(log) do
+    ~r/Reconnecting to the domain event stream at \S+ in (\d+) ms/
+    |> Regex.scan(log, capture: :all_but_first)
+    |> Enum.map(fn [delay] -> String.to_integer(delay) end)
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
