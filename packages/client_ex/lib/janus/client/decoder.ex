@@ -46,36 +46,36 @@ defmodule Janus.Client.Decoder do
       when primitive in [:string, :integer, :number, :boolean] and is_binary(format),
       do: mismatch(type, value)
 
-  def decode(values, [element_type]) when is_list(values) do
-    values
-    |> Enum.reduce_while({:ok, []}, fn value, {:ok, elements} ->
-      case decode(value, element_type) do
-        {:ok, element} -> {:cont, {:ok, [element | elements]}}
-        {:error, _error} = error -> {:halt, error}
-      end
-    end)
-    |> case do
-      {:ok, elements} -> {:ok, Enum.reverse(elements)}
-      {:error, _error} = error -> error
-    end
-  end
+  def decode(values, [element_type]) when is_list(values),
+    do: decode_each(values, fn value -> decode(value, element_type) end)
 
   def decode(body, {module, type}) when is_map(body) and is_atom(module) and is_atom(type) do
-    module.__fields__(type)
-    |> Enum.reduce_while({:ok, []}, fn {name, field_type}, {:ok, fields} ->
-      case decode(Map.get(body, Atom.to_string(name)), field_type) do
-        {:ok, field_value} -> {:cont, {:ok, [{name, field_value} | fields]}}
-        {:error, _error} = error -> {:halt, error}
-      end
-    end)
-    |> case do
-      {:ok, fields} -> {:ok, struct(module, fields)}
-      {:error, _error} = error -> error
+    decode_field = fn {name, field_type} ->
+      with {:ok, field_value} <- decode(Map.get(body, Atom.to_string(name)), field_type),
+           do: {:ok, {name, field_value}}
     end
+
+    with {:ok, fields} <- decode_each(module.__fields__(type), decode_field),
+         do: {:ok, struct(module, fields)}
   end
 
   def decode(value, {module, type} = schema) when is_atom(module) and is_atom(type),
     do: mismatch(schema, value)
+
+  # Decodes every item in order, or returns the first item's error.
+  defp decode_each(items, decode_item) do
+    items
+    |> Enum.reduce_while({:ok, []}, fn item, {:ok, decoded} ->
+      case decode_item.(item) do
+        {:ok, decoded_item} -> {:cont, {:ok, [decoded_item | decoded]}}
+        {:error, _error} = error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, decoded} -> {:ok, Enum.reverse(decoded)}
+      {:error, _error} = error -> error
+    end
+  end
 
   defp parsed_or_mismatch({:ok, parsed}, _type, _value), do: {:ok, parsed}
   defp parsed_or_mismatch({:error, _parse_error}, type, value), do: mismatch(type, value)
