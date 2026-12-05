@@ -12,7 +12,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.PingCommand
   alias Nostrum.Error.ApiError
 
   setup :verify_on_exit!
@@ -254,5 +256,21 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
     assert log =~ expected_crash
     refute log =~ member_name
+  end
+
+  # The button router and the consumer check their tables with it while
+  # they compile, so a handler that would skip the acknowledgement or the
+  # Person, as one built on another behaviour would, fails the build. The
+  # /ping command's handler is no button's.
+  test "refuses a handler that does not implement the table's behaviour, naming it" do
+    handler = PingCommand
+
+    expected_message =
+      "Bot.Discord.Infrastructure.PingCommand does not implement " <>
+        "Bot.Discord.Infrastructure.ButtonHandler, so it cannot be in its table"
+
+    assert_raise ArgumentError, expected_message, fn ->
+      InteractionHandling.ensure_handler!(handler, ButtonHandler)
+    end
   end
 end
