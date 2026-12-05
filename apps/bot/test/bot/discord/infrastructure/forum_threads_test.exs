@@ -19,8 +19,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
   describe "list_open_posts" do
     # GET /guilds/{id}/threads/active lists the active threads of the
     # whole guild, as Discord answers it, decoded with string keys.
-    test "reads the forum's posts among the guild's active threads, leaving out other channels' threads" do
-      ours = %{
+    test "reads a forum post's ID, owner, title, tags, flags and state" do
+      thread = %{
         "id" => @post_id,
         "parent_id" => @forum_id,
         "owner_id" => @bot_user_id,
@@ -30,44 +30,50 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
         "thread_metadata" => %{"archived" => false, "locked" => true}
       }
 
-      elsewhere = %{ours | "id" => "1578694137836750009", "parent_id" => "1578694137836799999"}
-
-      # Discord marks a thread's flags and tags optional: one it leaves out
-      # has none.
-      bare = %{
-        "id" => "1578694137836750002",
-        "parent_id" => @forum_id,
-        "owner_id" => "80351110224678912",
-        "name" => "Questions",
-        "thread_metadata" => %{"archived" => false, "locked" => false}
+      expected = %ForumPost{
+        id: @post_id,
+        owner_id: @bot_user_id,
+        name: "Start here",
+        applied_tag_ids: [@start_here_tag_id],
+        flags: 2,
+        archived?: false,
+        locked?: true
       }
 
-      expected = [
-        %ForumPost{
-          id: @post_id,
-          owner_id: @bot_user_id,
-          name: "Start here",
-          applied_tag_ids: [@start_here_tag_id],
-          flags: 2,
-          archived?: false,
-          locked?: true
-        },
-        %ForumPost{
-          id: "1578694137836750002",
-          owner_id: "80351110224678912",
-          name: "Questions",
-          applied_tag_ids: [],
-          flags: 0,
-          archived?: false,
-          locked?: false
-        }
-      ]
-
       expect(Bot.DiscordApiMock, :list_active_guild_threads, fn 1_100_000_000_000_000_001 ->
-        {:ok, %{"threads" => [ours, elsewhere, bare], "members" => []}}
+        {:ok, %{"threads" => [thread], "members" => []}}
       end)
 
-      assert ForumThreads.list_open_posts(@guild_id, @forum_id) == {:ok, expected}
+      assert ForumThreads.list_open_posts(@guild_id, @forum_id) == {:ok, [expected]}
+    end
+
+    # The listing holds the active threads of every channel of the guild.
+    test "leaves out the active threads of other channels" do
+      other_channel_id = "1578694137836799999"
+      ours = open_thread(@post_id, @forum_id)
+      elsewhere = open_thread("1578694137836750009", other_channel_id)
+
+      expect(Bot.DiscordApiMock, :list_active_guild_threads, fn _guild_id ->
+        {:ok, %{"threads" => [ours, elsewhere], "members" => []}}
+      end)
+
+      {:ok, posts} = ForumThreads.list_open_posts(@guild_id, @forum_id)
+
+      assert Enum.map(posts, & &1.id) == [@post_id]
+    end
+
+    # Discord marks a thread's flags and tags optional: one it leaves out
+    # has none.
+    test "reads a thread without flags or tags as carrying none" do
+      thread = open_thread(@post_id, @forum_id)
+
+      expect(Bot.DiscordApiMock, :list_active_guild_threads, fn _guild_id ->
+        {:ok, %{"threads" => [thread], "members" => []}}
+      end)
+
+      {:ok, [post]} = ForumThreads.list_open_posts(@guild_id, @forum_id)
+
+      assert {post.flags, post.applied_tag_ids} == {0, []}
     end
 
     # Discord marks a channel's thread_metadata optional and sends it on
@@ -243,6 +249,17 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
 
       assert unquote(call) == expected
     end
+  end
+
+  # An open post of the channel `parent_id`, with no flags and no tags.
+  defp open_thread(id, parent_id) do
+    %{
+      "id" => id,
+      "parent_id" => parent_id,
+      "owner_id" => "80351110224678912",
+      "name" => "Questions",
+      "thread_metadata" => %{"archived" => false, "locked" => false}
+    }
   end
 
   # A closed post of the forum, archived at `archive_timestamp`.
