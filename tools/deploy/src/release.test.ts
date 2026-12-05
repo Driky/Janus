@@ -74,7 +74,7 @@ function fakeGitHub({
       }
       const id = nextId++;
       writes.push(`create ${id} ${task}`);
-      return id;
+      return { id, sha: head };
     },
     setDeploymentStatus: async (
       id: number,

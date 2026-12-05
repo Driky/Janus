@@ -115,13 +115,14 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
       return null;
     }
   };
-  const id = await recording(() =>
+  const created = await recording(() =>
     github.createDeployment({
       ref: options.head,
       task: deployTask(service),
       description: `Deploy ${service.name} to production`,
     }),
   );
+  const id = created?.id ?? null;
   if (id !== null) {
     await recording(() => github.setDeploymentStatus(id, "in_progress", logUrl));
   }

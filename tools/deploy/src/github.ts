@@ -9,8 +9,8 @@ export const ENVIRONMENT = "production";
 export type GitHub = {
   // The commit of the newest deployment for `task` that succeeded, or null.
   lastDeployedSha(task: string): Promise<string | null>;
-  // Creates a deployment of `ref` in the environment and returns its ID.
-  createDeployment(deployment: DeploymentRequest): Promise<number>;
+  // Creates a deployment of `ref` in the environment.
+  createDeployment(deployment: DeploymentRequest): Promise<CreatedDeployment>;
   // Adds a status to the deployment; `logUrl` links to the workflow run,
   // and `description`, when given, says why.
   setDeploymentStatus(
@@ -31,6 +31,12 @@ export type DeploymentRequest = {
   readonly ref: string;
   readonly task: string;
   readonly description: string;
+};
+
+export type CreatedDeployment = {
+  readonly id: number;
+  // The commit GitHub resolved the ref to.
+  readonly sha: string;
 };
 
 export type GitHubOptions = {
@@ -93,12 +99,13 @@ export function gitHubApi({ apiUrl, repository, token, fetch }: GitHubOptions): 
         description,
       });
       const id = field(answer, "id");
-      if (typeof id !== "number") {
+      const sha = field(answer, "sha");
+      if (typeof id !== "number" || typeof sha !== "string") {
         throw new Error(
           `GitHub created no deployment for ${task}. It answered: ${JSON.stringify(answer)}`,
         );
       }
-      return id;
+      return { id, sha };
     },
     branchSha: async (branch) => {
       const answer = await get(`/git/ref/heads/${branch}`);

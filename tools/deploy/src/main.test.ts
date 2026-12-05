@@ -336,7 +336,7 @@ describe("run release", () => {
         return json({ object: { sha: head } });
       }
       if (url === "https://api.github.com/repos/owner/janus/deployments") {
-        return json({ id: 7 });
+        return json({ id: 7, sha: head });
       }
       const application = SERVICES.find(
         (service) => url === `https://coolify.driky.lol/api/v1/applications/${service.coolifyUuid}`,
