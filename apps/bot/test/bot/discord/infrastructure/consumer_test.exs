@@ -347,6 +347,27 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
     # Discord leaves out the key of a setting that is not chosen, but may
     # also answer it as null.
+    # An installation context that is on without install settings, as on an
+    # application with Install Link None, holds no oauth2_install_params.
+    for {label, integration_types_config} <- [
+          {"null integration_types_config", nil},
+          {"null installation context", %{"0" => nil}},
+          {"installation context without install settings", %{"0" => %{}, "1" => %{}}},
+          {"null install settings", %{"0" => %{"oauth2_install_params" => nil}}}
+        ] do
+      test "read a #{label} as no install link" do
+        integration_types_config = unquote(Macro.escape(integration_types_config))
+        expected_fragment = "install link none."
+
+        application =
+          Map.put(production_application(), "integration_types_config", integration_types_config)
+
+        log = ready_log_with_application({:ok, application})
+
+        assert log =~ expected_fragment
+      end
+    end
+
     for key <- ["install_params", "custom_install_url"] do
       test "read a null #{key} as no install link" do
         application = Map.put(production_application(), unquote(key), nil)
