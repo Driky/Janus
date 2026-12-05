@@ -36,7 +36,8 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
     }
 
     # A file left by an earlier run, such as one before Docker restarted the
-    # container, says nothing about this one, which is not connected yet.
+    # container, says nothing about this one, which is not connected yet. A
+    # failure is logged by the first check, which removes it again.
     _result = File.rm(state.path)
 
     schedule_check(state.interval)
@@ -50,11 +51,20 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
     if GatewayHealth.connected?(sessions, DateTime.utc_now()) do
       state.path |> File.touch() |> log_failure("write", state.path)
     else
-      state.path |> File.rm() |> log_failure("remove", state.path)
+      state.path |> remove() |> log_failure("remove", state.path)
     end
 
     schedule_check(state.interval)
     {:noreply, state}
+  end
+
+  # No file is what removing it leads to anyway: the usual case while the
+  # bot connects or reconnects.
+  defp remove(path) do
+    case File.rm(path) do
+      {:error, :enoent} -> :ok
+      result -> result
+    end
   end
 
   # The health check then fails, which is what an operator sees; the bot
