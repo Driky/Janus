@@ -17,8 +17,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   then by editing it into the reply, with a Ping again button. A button
   click goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it
   by its custom ID alone. Any other interaction, a select menu's included,
-  is ignored. A refused
-  Discord call is logged, never raised.
+  is ignored. A refused Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see
