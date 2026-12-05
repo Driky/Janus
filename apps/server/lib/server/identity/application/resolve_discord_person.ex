@@ -37,9 +37,19 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
   defp valid(_field, {:ok, value}), do: {:ok, value}
   defp valid(field, {:error, {:invalid, message}}), do: {:error, {:invalid, field, message}}
 
+  # The unique Discord account decides a race between two first
+  # interactions: the Person stored first wins, and the other call returns
+  # it, as if it had found it.
   defp register(persons, user_id, display_name) do
     {:ok, person} = Person.new(persons.next_id(), display_name, [DiscordAccount.new(user_id)])
-    :ok = persons.add(person)
-    {:ok, %{person: person, created?: true}}
+
+    case persons.add(person) do
+      :ok ->
+        {:ok, %{person: person, created?: true}}
+
+      {:error, :discord_account_taken} ->
+        {:ok, winner} = persons.find_by_discord_user_id(user_id)
+        {:ok, %{person: winner, created?: false}}
+    end
   end
 end
