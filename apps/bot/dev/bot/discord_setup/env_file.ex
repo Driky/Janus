@@ -74,6 +74,21 @@ defmodule Bot.DiscordSetup.EnvFile do
 
   defp double_quoted(<<char, rest::binary>>, read), do: double_quoted(rest, [char | read])
 
+  @doc """
+  Writes `content` to `path`, if `ignored?` says git ignores that path, so
+  the token never ends up in a commit.
+  """
+  @spec write(Path.t(), String.t(), (Path.t() -> boolean())) :: :ok | {:error, String.t()}
+  def write(path, content, ignored?) do
+    if ignored?.(path) do
+      File.write!(path, content)
+    else
+      {:error,
+       "git does not ignore #{path}, so the token could end up in a commit. " <>
+         "Nothing was written. Add the file to .gitignore and run mix discord.setup again."}
+    end
+  end
+
   # The lines of the file, without the empty string that splitting leaves
   # after its final line ending.
   defp lines(content) do
