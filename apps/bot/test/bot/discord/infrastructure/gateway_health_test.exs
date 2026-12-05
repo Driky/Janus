@@ -20,4 +20,16 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
 
     refute GatewayHealth.connected?([], now)
   end
+
+  # The states a shard session goes through while it connects or reconnects:
+  # it keeps its last acknowledgement from the previous connection.
+  for state_name <- [:disconnected, :connecting_http, :connecting_ws] do
+    test "does not count a session in the #{state_name} state as connected" do
+      state_name = unquote(state_name)
+      now = ~U[2026-12-05 12:00:00.000Z]
+      ws_state = %WSState{heartbeat_interval: @heartbeat_interval, last_heartbeat_ack: now}
+
+      refute GatewayHealth.connected?([{state_name, ws_state}], now)
+    end
+  end
 end
