@@ -80,9 +80,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       assert log =~ expected_line
     end
 
-    # The log line of a failed ping holds the client's error, whose details
-    # may come from the request that carried the token.
-    test "without the API token when the server rejects the token", %{bypass: bypass} do
+    # A guard, not the proof of the redaction: the log line of a refused ping
+    # holds the server's 401 body, which never holds the token, so this
+    # passes with or without the client's own redaction. It guards against
+    # the 401 line ever logging the request that carried the token. The
+    # client's test where Mint refuses the header proves the redaction.
+    test "without the API token should the 401 line ever log the request", %{bypass: bypass} do
       api_token = Application.fetch_env!(:bot, :server_api_token)
 
       arrange(:answers_401, bypass)
