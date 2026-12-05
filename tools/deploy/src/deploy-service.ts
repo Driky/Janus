@@ -44,8 +44,16 @@ export async function deployService(
     );
   }
   const deploymentUuid = await coolify.deploy(service.coolifyUuid);
+  const started = options.now();
   let deployment = await coolify.deployment(deploymentUuid);
   while (deployment.status === "queued" || deployment.status === "in_progress") {
+    if (options.now() - started >= options.deploymentTimeoutMs) {
+      const limit = minutes(options.deploymentTimeoutMs);
+      return {
+        ok: false,
+        error: `${service.name}'s Coolify deployment ${deploymentUuid} did not finish within ${limit}; its last status was ${deployment.status}.`,
+      };
+    }
     await options.sleep(options.pollIntervalMs);
     deployment = await coolify.deployment(deploymentUuid);
   }
@@ -65,4 +73,9 @@ export async function deployService(
 function samePatterns(first: readonly string[], second: readonly string[]): boolean {
   const sorted = (patterns: readonly string[]): string => [...patterns].sort().join("\n");
   return sorted(first) === sorted(second);
+}
+
+function minutes(ms: number): string {
+  const count = ms / 60_000;
+  return count === 1 ? "1 minute" : `${count} minutes`;
 }
