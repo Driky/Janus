@@ -129,6 +129,47 @@ defmodule Bot.Discord.Application.PostStartHereTest do
              {:ok, @post_id}
   end
 
+  # Discord refuses to edit a closed post, and a closed post cannot be
+  # pinned: archiving one unpins it. A locked one only moderators reopen.
+  for {label, archived?, locked?} <- [
+        {"closed", true, false},
+        {"locked", false, true},
+        {"closed and locked", true, true}
+      ] do
+    test "reopens the bot's #{label} Start here post before editing and pinning it" do
+      post = %ForumPost{our_post() | archived?: unquote(archived?), locked?: unquote(locked?)}
+
+      expected_calls = [
+        {:reopen, @post_id},
+        {:edit_message, @post_id},
+        {:flags, @post_id, @pinned}
+      ]
+
+      expect_listing([], [post])
+      test_pid = self()
+
+      expect(Bot.ForumPostsMock, :reopen_post, fn post_id ->
+        send(test_pid, {:reopen, post_id})
+        :ok
+      end)
+
+      expect(Bot.ForumPostsMock, :edit_first_message, fn post_id, _message ->
+        send(test_pid, {:edit_message, post_id})
+        :ok
+      end)
+
+      expect(Bot.ForumPostsMock, :set_post_flags, fn post_id, flags ->
+        send(test_pid, {:flags, post_id, flags})
+        :ok
+      end)
+
+      outcome = PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id)
+
+      assert {outcome, received_in_order(length(expected_calls))} ==
+               {{:ok, @post_id}, expected_calls}
+    end
+  end
+
   # Reading the locked forum and listing its posts, which succeed with
   # `open_posts` and `closed_posts`.
   defp expect_listing(open_posts, closed_posts) do
