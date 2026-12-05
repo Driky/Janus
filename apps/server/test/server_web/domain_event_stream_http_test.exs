@@ -79,6 +79,31 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
     assert message["id"] == expected_id
   end
 
+  # A bot not yet redeployed still holds a bare sequence an earlier server
+  # sent. Every row older than transaction IDs is in transaction 0, so the
+  # stream resumes there: it skips none of the events recorded since, and
+  # the bot deduplicates the ones it already handled on their envelope ID.
+  test "resumes in transaction 0 after a bare sequence an earlier server sent", %{port: port} do
+    {:ok, _result, published} =
+      record([WireEvent.roster_changed(), WireEvent.roster_changed()])
+
+    legacy_last_event_id = Integer.to_string(List.last(published).sequence)
+    expected_ids = Enum.map(published, &id_of/1)
+
+    client =
+      SseClient.get(
+        port,
+        @path,
+        request_headers([{"last-event-id", legacy_last_event_id}]),
+        @wait
+      )
+
+    {messages, client} = SseClient.receive_messages(client, 2, &Map.has_key?(&1, "id"), @wait)
+    :ok = SseClient.close(client)
+
+    assert Enum.map(messages, & &1["id"]) == expected_ids
+  end
+
   # The bot restarting, or a deploy, closes the connection: routine. The
   # next keep-alive fails to write, and the request ends without a crash
   # or an error in the log.
