@@ -10,7 +10,8 @@ defmodule Server.DomainEventsCommitTest do
   alias Server.DomainEvents
   alias Server.DomainEvents.{Bus, Feed, Outbox, Position, Published}
   alias Server.DomainEventsFixture, as: Fixture
-  alias Server.DomainEventsFixture.NoteWritten
+  alias Server.DomainEventsFixture.{NoteWritten, WireEvent}
+  alias ServerWeb.{ChunkSpy, DomainEventStream, Sse, StreamPosition}
 
   @read_limit 100
   @horizon_wait 5_000
@@ -259,6 +260,83 @@ defmodule Server.DomainEventsCommitTest do
     assert first_read.event_id == first_published.event_id
     assert Enum.map(resumed, & &1.event_id) == [second_published.event_id]
   end
+
+  # The same guarantee, end to end: the stream withholds the younger
+  # transaction's event while the older one is open, then sends both, the
+  # older first, each with its position as id.
+  test "the stream sends a younger transaction's event only once an older one has committed, after it",
+       %{notebook: notebook, tasks: tasks, test: test} do
+    first_event = wire_event(notebook)
+    second_event = wire_event(notebook)
+    poll_interval = 20
+    # Many polls: a stream that did not wait for the horizon sends the
+    # younger event within the first of them.
+    withheld_for = poll_interval * 10
+    _pubsub = start_supervised!({Phoenix.PubSub, name: test})
+    spy = ChunkSpy.new()
+
+    _stream =
+      Task.Supervisor.async_nolink(tasks, fn ->
+        Sandbox.unboxed_run(Repo, fn ->
+          spy
+          |> ChunkSpy.conn("/api/domain-events")
+          |> DomainEventStream.serve(Position.start(),
+            pubsub: test,
+            poll_interval: poll_interval,
+            keep_alive_interval: 60_000
+          )
+        end)
+      end)
+
+    first = hold_open_after(tasks, fn -> Outbox.append([first_event]) end)
+    assert_receive {:held_open, first_pid, [first_published]}
+
+    {:ok, [second_published]} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn -> {:ok, Outbox.append([second_event])} end)
+      end)
+
+    withheld = stream_messages(notebook, 1, withheld_for)
+
+    send(first_pid, :commit)
+    {:ok, _first_published} = Task.await(first)
+    sent = stream_messages(notebook, 2, @horizon_wait)
+
+    assert withheld == []
+
+    assert Enum.map(sent, &{&1["id"], JSON.decode!(&1["data"])["id"]}) == [
+             {StreamPosition.event_id(Position.of(first_published)), first_published.event_id},
+             {StreamPosition.event_id(Position.of(second_published)), second_published.event_id}
+           ]
+  end
+
+  defp wire_event(notebook),
+    do:
+      WireEvent.new("RosterChanged", %{
+        "event_id" => Ecto.UUID.generate(),
+        "notebook" => notebook
+      })
+
+  # The stream's messages about the notebook, until `count` of them arrived
+  # or `wait` milliseconds passed without one.
+  defp stream_messages(notebook, count, wait, buffer \\ "", kept \\ []) do
+    receive do
+      {:chunk_spy, :chunk, data} ->
+        {messages, rest} = Sse.parse(buffer <> data)
+        kept = kept ++ Enum.filter(messages, &about_notebook?(&1, notebook))
+
+        if length(kept) >= count,
+          do: kept,
+          else: stream_messages(notebook, count, wait, rest, kept)
+    after
+      wait -> kept
+    end
+  end
+
+  defp about_notebook?(%{"data" => data}, notebook),
+    do: JSON.decode!(data)["data"]["notebook"] == notebook
+
+  defp about_notebook?(_message, _notebook), do: false
 
   # The notebook's events a reader outside the sandbox gets after `position`.
   defp read_notebook(tasks, notebook, position) do
