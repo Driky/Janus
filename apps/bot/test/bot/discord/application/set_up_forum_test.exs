@@ -29,18 +29,23 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   end
 
   # The server saves the forum only once it is locked, so the bot never
-  # posts in a forum that members can post in too. The flag comes after
-  # the tags: the spike saw Discord need them first.
-  test "locks the forum, then saves it as the server's forum channel" do
+  # posts in a forum that members can post in too. Discord refuses Require
+  # tag while every tag is moderated, so the tags go first with Start here
+  # open, then the flag, then the tags again, read back with the IDs
+  # Discord gave them, every one moderated.
+  test "locks a forum that requires no tag yet, then saves it as the server's forum channel" do
     request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
     forum = forum()
-    {:ok, expected_tags} = ForumLock.tags(forum)
+    {:ok, {:require_tag, opening_tags, expected_flags}} = ForumLock.tag_lock(forum)
+    tagged_forum = %Forum{forum | available_tags: created(opening_tags), flags: expected_flags}
+    {:ok, expected_tags} = ForumLock.tags(tagged_forum)
 
     expected_calls = [
       {:overwrite, ForumLock.everyone_overwrite(forum)},
       {:overwrite, ForumLock.bot_overwrite(forum, @bot_user_id)},
+      {:tags, opening_tags},
+      {:flags, expected_flags},
       {:tags, expected_tags},
-      {:flags, ForumLock.flags(forum)},
       {:saved, @guild_id, @forum_id}
     ]
 
@@ -53,13 +58,14 @@ defmodule Bot.Discord.Application.SetUpForumTest do
       :ok
     end)
 
-    expect(Bot.ForumsMock, :set_tags, fn @forum_id, tags ->
+    expect(Bot.ForumsMock, :set_tags, 2, fn @forum_id, tags ->
       send(test_pid, {:tags, tags})
       :ok
     end)
 
     expect(Bot.ForumsMock, :set_flags, fn @forum_id, flags ->
       send(test_pid, {:flags, flags})
+      expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, tagged_forum} end)
       :ok
     end)
 
@@ -152,6 +158,12 @@ defmodule Bot.Discord.Application.SetUpForumTest do
     stub(Bot.ForumsMock, :put_overwrite, fn _forum_id, _overwrite -> results.put_overwrite end)
     stub(Bot.ForumsMock, :set_tags, fn _forum_id, _tags -> results.set_tags end)
     stub(Bot.ForumsMock, :set_flags, fn _forum_id, _flags -> results.set_flags end)
+  end
+
+  # The tags as Discord keeps them once written: each with an ID.
+  defp created(tags) do
+    for {tag, n} <- Enum.with_index(tags, 1),
+        do: %ForumTag{tag | id: tag.id || Integer.to_string(1_578_694_137_836_731_000 + n)}
   end
 
   defp admin_tags(count) do
