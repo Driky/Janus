@@ -133,6 +133,34 @@ From the repository root, with Postgres up (`docker compose up -d db`):
 
 A wrong `SERVER_BASE_URL`, a missing alias or a different network shows only on the home page, as `Down`: the health check never calls the server, so Coolify still marks the container healthy.
 
-After a deploy, `https://janus.driky.lol` should show the server as up, and on the Coolify server `docker port <web container>` must print nothing.
+### After a deploy
+
+`https://janus.driky.lol` should show the server as up. The page goes through Cloudflare's edge, then Traefik, then the web app, which pings the server over the Docker network:
+
+```bash
+curl -fsS https://janus.driky.lol/ | grep 'Up: the server answered'
+```
+
+Then the same against the origin, bypassing Cloudflare. `<origin ip>` is the public IP of the Coolify server (Servers in the Coolify dashboard), which stays out of this repository; `--resolve` sends the request there while keeping the hostname for TLS and routing:
+
+```bash
+curl -fsS --resolve janus.driky.lol:443:<origin ip> https://janus.driky.lol/ | grep 'Up: the server answered'
+```
+
+Plain HTTP must be redirected to HTTPS, both through Cloudflare and at the origin. Each answers a redirect to `https://janus.driky.lol/`, never a `200`:
+
+```bash
+curl -i http://janus.driky.lol/
+curl -i --resolve janus.driky.lol:80:<origin ip> http://janus.driky.lol/
+```
+
+On the Coolify server, the health check must answer `ok` inside the container, the way Coolify runs it, and the container must publish no port, so the second command prints nothing:
+
+```bash
+docker exec <web container> curl -fsS http://localhost:3000/health
+docker port <web container>
+```
+
+When the home page shows `Down: the ping to the server failed.` while `/health` answers `ok`, the web app runs but cannot reach the server. The web app's log names the cause. Check, in this order, that `SERVER_BASE_URL` is `http://janus-server:4000`, that the server's resource has the network alias `janus-server`, that the server is up and healthy, and that both resources are on the same destination network.
 
 See [Stack](../../docs/design.md#stack), [Code quality](../../docs/design.md#code-quality) and [Web app](../../docs/design.md#web-app).
