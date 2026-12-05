@@ -1,0 +1,639 @@
+defmodule Bot.Discord.Infrastructure.DomainEventStream do
+  @moduledoc """
+  Reads the domain events the server publishes, from its event stream
+  `GET /api/domain-events` (server-sent events, see the server's README,
+  "Event stream"), and hands each one to the configured
+  `Bot.Discord.Infrastructure.DomainEventHandler`s through
+  `Bot.Discord.Infrastructure.DomainEventDispatcher`, one event after the
+  other, in the order of the stream.
+
+  It sends the bot's API token as `Authorization: Bearer <token>` and
+  `Accept: text/event-stream`, parses the body with
+  `Bot.Discord.Infrastructure.ServerSentEvents`, and decodes each message's
+  data with `Janus.Client.DomainEvents.decode/1`. The generated client has
+  no function for this endpoint: this module is the thin SSE transport the
+  design calls for.
+
+  ## Position and replay
+
+  The process keeps, in memory only, the position: the ID (the outbox
+  sequence) of the last message it dealt with. A message moves it once it
+  is fully dealt with, whatever happened to it:
+
+  - an event, once its handlers ran, whether they succeeded or not;
+  - an event skipped as already handled (see below);
+  - a message with an `id` and no data, which the server sends after rows
+    it skipped for good: it is never dispatched;
+  - an event of a type the client does not know yet (the server deploys
+    first), skipped with an info line;
+  - a message whose data is not JSON, or not a `DomainEvent` envelope,
+    skipped with a warning.
+
+  A message without an `id` keeps the position, as SSE keeps the last ID;
+  the server sends one with every message.
+
+  Every reconnect sends the position as `Last-Event-ID`, so the stream
+  resumes after it. Gaps in the sequence are expected (a rolled-back
+  append, rows skipped) and never waited on. The bot holds no state of its
+  own, so nothing is written to disk: a restart of the bot, or of this
+  process, starts with no position, sends no `Last-Event-ID`, and the server
+  replays the whole outbox from the start. Replaying beats losing events,
+  and every handler is idempotent (see `DomainEventHandler`).
+
+  ## Deduplication
+
+  The bot may see an event twice: a replay after a restart, or after a
+  `400` (see below). The process remembers the envelope IDs of the events
+  it handled recently (`Bot.Discord.Infrastructure.RecentEventIds`, at
+  most `:recent_event_ids` of them, the oldest forgotten first), and an
+  event whose envelope ID it holds is not dispatched again, logged at
+  debug, while its sequence still moves the position. The envelope ID
+  decides, as the design prescribes, never the sequence: the server sends
+  only the rows past `Last-Event-ID`, in the order of their sequences, so
+  a filter on the sequence would skip nothing the server sends, while the
+  IDs catch an event read again while the process still remembers it, as
+  when it reads from the start after a `400`. The set is empty after a
+  restart, which is why handlers must be idempotent on their own.
+
+  Neither the position nor the IDs cover a restored database. The server
+  numbers new events on from the restored outbox's last sequence, which
+  can be below the position, and sends a bot that reconnects only the rows
+  past its `Last-Event-ID`: the bot misses them until the outbox passes
+  its position again. After restoring
+  the database from a backup, restart the bot, which then reads from the
+  start of the outbox.
+
+  ## Reconnecting
+
+  The connection is made by a process of its own, linked to this one, so
+  that this process stays free to notice a stall. It hands over each chunk
+  of a `200`'s body and reads the next only once this process acknowledged
+  it, after handling its events: the socket is read only as fast as the
+  handlers work, so a replay of the whole outbox waits in the server and
+  TCP's flow control, not in this process's memory. The first chunk logs
+  that the stream is connected. Whenever the connection ends, the process
+  connects again after a delay:
+
+  - the stream ended (the server shuts it down on every deploy), or broke
+    while streaming: the `retry` time the server last sent (`:retry` until
+    it sends one; the server sends 3000 ms);
+  - a connection that never proved healthy (the server unreachable, an
+    error status, a crash, or a `200` that ended before it delivered a
+    message or a comment): that delay, doubled for each such failure in a
+    row after the first, up to `:max_backoff`. A connection proves healthy,
+    and starts the delay over, once it delivers a message (with an `id`, or
+    data) or a comment such as the keep-alive: the server sends its `retry`
+    with its `200`, before it first reads the outbox, so the `200` and the
+    `retry` alone show nothing, and a server whose reads fail for good (a
+    missing table) ends every stream right after them;
+  - a stall: nothing at all, not even the server's keep-alive comment
+    (every 15 seconds), arrived for `:stall_timeout`, counted from the
+    connect or from the moment the last chunk was handled. The connection is dropped and counts as
+    a failure only if it never proved healthy;
+  - more than `:max_pending_bytes` without the end of a line or a message:
+    the connection is dropped with a warning rather than cut an event
+    short, and counts as a failure whatever it delivered before, so a
+    server that sends it again is backed off from.
+
+  Every delay is at least `:min_delay` and at most `:max_backoff`, and the
+  server's `retry` is bounded by `:max_backoff` as it arrives, so a `retry`
+  of 0 cannot make a tight loop and a huge one cannot overflow a timer.
+
+  `401` is logged as an error naming `SERVER_API_TOKEN`, and `406`, or a
+  `200` whose content type is not `text/event-stream` (parameters and
+  letter case aside), as an error naming `SERVER_BASE_URL`: the SSE spec
+  fails such a connection, its body is never read, and it counts as a
+  failed connect. The process keeps trying, so a fixed configuration
+  recovers without a restart. `400` means the server refused the position
+  as `Last-Event-ID`: sending it again would be refused again, so the
+  process drops it, logs an error saying so, and its next connect reads
+  from the start of the outbox (replaying beats losing events, and the
+  remembered envelope IDs skip what it handled recently). No log line
+  holds the API token, and neither does the process's state when
+  inspected, as in a crash report.
+  """
+
+  use GenServer
+
+  alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
+  alias Bot.Discord.Infrastructure.RecentEventIds
+  alias Bot.Discord.Infrastructure.ServerSentEvents
+  alias Janus.Client.DomainEvents
+  alias Janus.Client.Error
+
+  require Logger
+
+  @stream_path "/api/domain-events"
+
+  # Enough doublings for a delay of 1 ms to pass any timer's limit
+  # (2^32 - 1 ms).
+  @max_doublings 32
+
+  @typedoc """
+  - `:base_url`: the server's base URL (`SERVER_BASE_URL`).
+  - `:api_token`: the bot's API token (`SERVER_API_TOKEN`).
+  - `:handlers`: the `DomainEventHandler` modules each event goes to.
+  - `:task_supervisor`: the `Task.Supervisor` the handlers run under.
+  - `:handler_timeout`: how long each handler may run per event, in ms.
+  - `:retry`: the reconnect delay until the server sends a `retry`, in ms.
+  - `:min_delay`: the shortest reconnect delay, whatever `retry` says, in ms.
+  - `:max_backoff`: the cap on the delay after failed connects, in ms.
+  - `:stall_timeout`: how long a connection may send nothing, in ms.
+  - `:recent_event_ids`: how many handled envelope IDs to remember.
+  - `:max_pending_bytes`: how much of a line or message not yet ended a
+    connection may send, in bytes.
+  """
+  @type option ::
+          {:base_url, String.t()}
+          | {:api_token, String.t()}
+          | {:handlers, [module()]}
+          | {:task_supervisor, Supervisor.supervisor()}
+          | {:handler_timeout, pos_integer()}
+          | {:retry, non_neg_integer()}
+          | {:min_delay, pos_integer()}
+          | {:max_backoff, non_neg_integer()}
+          | {:stall_timeout, pos_integer()}
+          | {:recent_event_ids, pos_integer()}
+          | {:max_pending_bytes, pos_integer()}
+
+  # A crash report prints the state: the API token stays out of it.
+  @derive {Inspect, except: [:api_token]}
+  defstruct [
+    :base_url,
+    :api_token,
+    :dispatch_options,
+    :retry,
+    :min_delay,
+    :max_backoff,
+    :stall_timeout,
+    :max_pending_bytes,
+    :watchdog,
+    :connection,
+    :parser,
+    :position,
+    :handled,
+    failures: 0,
+    connected?: false,
+    healthy?: false
+  ]
+
+  @spec start_link([option()]) :: GenServer.on_start()
+  def start_link(options), do: GenServer.start_link(__MODULE__, options)
+
+  @impl GenServer
+  def init(options) do
+    # The connection process is linked, and its end is a message here.
+    Process.flag(:trap_exit, true)
+
+    state = %__MODULE__{
+      base_url: Keyword.fetch!(options, :base_url),
+      api_token: Keyword.fetch!(options, :api_token),
+      dispatch_options: [
+        handlers: Keyword.fetch!(options, :handlers),
+        task_supervisor: Keyword.fetch!(options, :task_supervisor),
+        timeout: Keyword.fetch!(options, :handler_timeout)
+      ],
+      retry: Keyword.fetch!(options, :retry),
+      min_delay: Keyword.fetch!(options, :min_delay),
+      max_backoff: Keyword.fetch!(options, :max_backoff),
+      stall_timeout: Keyword.fetch!(options, :stall_timeout),
+      max_pending_bytes: Keyword.fetch!(options, :max_pending_bytes),
+      handled: RecentEventIds.new(Keyword.fetch!(options, :recent_event_ids))
+    }
+
+    {:ok, state, {:continue, :connect}}
+  end
+
+  @impl GenServer
+  def handle_continue(:connect, state) do
+    request = request(state, self())
+    connection = spawn_link(fn -> read(request) end)
+
+    state = %{
+      state
+      | connection: connection,
+        connected?: false,
+        healthy?: false,
+        parser: ServerSentEvents.new(state.max_pending_bytes)
+    }
+
+    {:noreply, rearm_watchdog(state)}
+  end
+
+  # A chunk of a 200's body. The connection reads no more of the socket
+  # until the chunk is acknowledged, once its events were handled, so the
+  # stall timer starts over from then: the time the handlers took is no
+  # silence from the server, and a timer that fired meanwhile is stale.
+  @impl GenServer
+  def handle_info({:data, connection, ack, chunk}, %{connection: connection} = state) do
+    state = note_connected(state)
+
+    case ServerSentEvents.parse(state.parser, chunk) do
+      {:error, :too_large} ->
+        {:noreply, drop_too_large(state)}
+
+      {items, parser} ->
+        healthy? = state.healthy? or Enum.any?(items, &shows_health?/1)
+        state = Enum.reduce(items, %{state | parser: parser, healthy?: healthy?}, &handle_item/2)
+        send(connection, {:ack, ack})
+        {:noreply, rearm_watchdog(state)}
+    end
+  end
+
+  def handle_info({:stalled, token}, %{watchdog: {token, _timer}} = state) do
+    Logger.warning(
+      "The domain event stream at #{state.base_url} sent nothing for #{state.stall_timeout} ms, " <>
+        "so the bot dropped the connection."
+    )
+
+    Process.exit(state.connection, :kill)
+    {:noreply, %{state | watchdog: nil}}
+  end
+
+  # A watchdog rearmed or dropped since its timer fired.
+  def handle_info({:stalled, _token}, state), do: {:noreply, state}
+
+  def handle_info({:EXIT, connection, reason}, %{connection: connection} = state) do
+    log_end(reason, state)
+    failures = if state.healthy?, do: 0, else: state.failures + 1
+    delay = reconnect_delay(state, failures)
+
+    Logger.info("Reconnecting to the domain event stream at #{state.base_url} in #{delay} ms.")
+
+    _timer = Process.send_after(self(), :reconnect, delay)
+    state = %{disarm_watchdog(state) | connection: nil, failures: failures}
+    {:noreply, %{state | position: position_after(reason, state.position)}}
+  end
+
+  def handle_info(:reconnect, state), do: {:noreply, state, {:continue, :connect}}
+
+  # Nothing sends anything else today. A crash would restart the process,
+  # which then replays the whole outbox, so a stray message is only noted.
+  def handle_info(message, state) do
+    Logger.debug(
+      "The domain event stream ignored an unexpected message: " <>
+        inspect(message, limit: 10, printable_limit: 100)
+    )
+
+    {:noreply, state}
+  end
+
+  # A line or message that never ends would grow the parser without bound,
+  # and cutting it short would hand on a truncated event: the connection is
+  # dropped, and the next one reads it again from the position. A server
+  # that sends it again would be reconnected to at once, so the drop counts
+  # as a failed connect, whatever the connection delivered before.
+  defp drop_too_large(state) do
+    Logger.warning(
+      "The domain event stream at #{state.base_url} sent more than " <>
+        "#{state.max_pending_bytes} bytes without ending a message, so the bot dropped " <>
+        "the connection."
+    )
+
+    Process.exit(state.connection, :kill)
+    %{disarm_watchdog(state) | healthy?: false}
+  end
+
+  # The server sends its retry with its 200, before it first reads the
+  # outbox; a message or a keep-alive comment shows the reads work.
+  defp shows_health?({:retry, _retry}), do: false
+  defp shows_health?(_item), do: true
+
+  # A comment, such as the server's keep-alive, carries nothing to handle.
+  defp handle_item(:comment, state), do: state
+
+  # Bounded at once, so no value the server sends can overflow a timer.
+  defp handle_item({:retry, retry}, state), do: %{state | retry: min(retry, state.max_backoff)}
+
+  # No data: the server moves the position past rows it skipped.
+  defp handle_item({:message, sequence, nil = _data}, state) when is_binary(sequence),
+    do: %{state | position: sequence}
+
+  defp handle_item({:message, sequence, data}, state) when is_binary(data) do
+    state =
+      case decode(data) do
+        {:ok, event} ->
+          handle_event(event, sequence, state)
+
+        {:unknown_type, envelope_id, type} ->
+          Logger.info(
+            "Skipped the domain event #{envelope_id} (sequence #{sequence}) of type " <>
+              "#{type}, which this bot does not know yet."
+          )
+
+          state
+
+        {:invalid, reason} ->
+          Logger.warning(
+            "Skipped the message at sequence #{sequence} of the domain event stream: its data " <>
+              "is not a DomainEvent envelope: #{why_invalid(reason)}"
+          )
+
+          state
+      end
+
+    move_position(state, sequence)
+  end
+
+  # The value that did not match can be the whole envelope or its whole
+  # payload: only its type is logged, after where it is and what was
+  # expected there, which come from the schema.
+  defp why_invalid(%Error{
+         reason: :invalid_body,
+         details: %{path: path, expected: expected, got: got}
+       }) do
+    got_shape = Crash.shape(got)
+    "invalid_body at #{inspect(path)}, expected #{inspect(expected)}, got #{got_shape}"
+  end
+
+  # Any other mismatch the client reports: its reason, without the details.
+  defp why_invalid(%Error{reason: reason}), do: inspect(reason)
+
+  # The JSON parser's error quotes the bytes it could not read, which are
+  # part of the data: only what went wrong and where is logged.
+  defp why_invalid({error, offset}), do: "it is not JSON (#{error} at byte #{offset})"
+  defp why_invalid({error, offset, _bytes}), do: "it is not JSON (#{error} at byte #{offset})"
+
+  # A message without an ID keeps the position, as SSE keeps the last ID.
+  defp move_position(state, nil = _sequence), do: state
+  defp move_position(state, sequence), do: %{state | position: sequence}
+
+  defp decode(data) do
+    case JSON.decode(data) do
+      {:ok, envelope} -> decode_envelope(envelope)
+      {:error, reason} -> {:invalid, reason}
+    end
+  end
+
+  defp decode_envelope(envelope) do
+    case DomainEvents.decode(envelope) do
+      {:ok, event} ->
+        {:ok, event}
+
+      {:error, %Error{reason: :unknown_event_type, details: %{type: type}}} ->
+        {:unknown_type, envelope_id(envelope), type}
+
+      {:error, error} ->
+        {:invalid, error}
+    end
+  end
+
+  # An envelope of an unknown type is a JSON object, but its ID may be
+  # anything: the log line shows it as it is.
+  defp envelope_id(%{"id" => id}) when is_binary(id), do: id
+  defp envelope_id(envelope), do: inspect(envelope["id"])
+
+  defp handle_event(event, sequence, state) do
+    if RecentEventIds.member?(state.handled, event.id) do
+      Logger.debug(
+        "Skipped the domain event #{event.id} (sequence #{sequence}), " <>
+          "which this bot handled already."
+      )
+
+      state
+    else
+      :ok = DomainEventDispatcher.dispatch(event, sequence, state.dispatch_options)
+      %{state | handled: RecentEventIds.put(state.handled, event.id)}
+    end
+  end
+
+  # The server refused the position the bot sent: sending it again would be
+  # refused again, so the next connect reads from the start of the outbox.
+  defp position_after({:shutdown, {:status, 400}}, _position), do: nil
+  defp position_after(_reason, position), do: position
+
+  # Restarts the stall timer: each message from the connection shows it is
+  # alive. The token tells a timer that fired before it was cancelled, its
+  # message already queued, from the current one.
+  defp rearm_watchdog(state) do
+    state = disarm_watchdog(state)
+    token = make_ref()
+    timer = Process.send_after(self(), {:stalled, token}, state.stall_timeout)
+    %{state | watchdog: {token, timer}}
+  end
+
+  defp disarm_watchdog(%{watchdog: nil} = state), do: state
+
+  defp disarm_watchdog(%{watchdog: {_token, timer}} = state) do
+    _remaining = Process.cancel_timer(timer)
+    %{state | watchdog: nil}
+  end
+
+  # The server's retry time after a connection that worked, or the minimum
+  # delay should the retry be below it, doubled for each failed connect in a
+  # row after the first, never more than the cap; the minimum delay wins
+  # should it exceed the cap. The base is raised to the minimum before it
+  # doubles, so a retry of 0 still backs off. The doublings stop at
+  # `@max_doublings`, past which even a 1 ms delay is over any cap a timer
+  # can hold, so a long outage does not compute ever larger powers of two.
+  defp reconnect_delay(state, failures) do
+    doublings = min(max(failures - 1, 0), @max_doublings)
+
+    (max(state.retry, state.min_delay) * Integer.pow(2, doublings))
+    |> min(state.max_backoff)
+    |> max(state.min_delay)
+  end
+
+  defp log_end(:normal, state),
+    do: Logger.info("The server ended the domain event stream at #{state.base_url}.")
+
+  defp log_end({:shutdown, {:status, 401}}, state) do
+    Logger.error(
+      "The server rejected the bot's API token (401) on the domain event stream at " <>
+        "#{state.base_url}; check SERVER_API_TOKEN."
+    )
+  end
+
+  defp log_end({:shutdown, {:status, 406}}, state) do
+    Logger.error(
+      "The server at #{state.base_url} answered 406 to the domain event stream: it does not " <>
+        "serve text/event-stream there; check that SERVER_BASE_URL is the Janus server."
+    )
+  end
+
+  defp log_end({:shutdown, {:status, 400}}, state) do
+    Logger.error(
+      "The server at #{state.base_url} answered 400 to the domain event stream: it refused " <>
+        "the Last-Event-ID the bot sent (#{state.position || "none"}), so the bot reads from " <>
+        "the start of the outbox on its next connect."
+    )
+  end
+
+  defp log_end({:shutdown, {:content_type, content_type}}, state) do
+    Logger.error(
+      "The server at #{state.base_url} answered the domain event stream with " <>
+        "#{content_type || "no content type"}, not text/event-stream; check that " <>
+        "SERVER_BASE_URL is the Janus server."
+    )
+  end
+
+  defp log_end({:shutdown, {:status, status}}, state) do
+    Logger.warning(
+      "The domain event stream at #{state.base_url} failed: the server answered with " <>
+        "status #{status}."
+    )
+  end
+
+  # The server unreachable, or a 200 whose connection closed before the
+  # first byte of its body: Req hands over nothing before the body, so the
+  # two cannot be told apart here, and the cause says which.
+  defp log_end({:shutdown, {:failed, exception}}, %{connected?: false} = state) do
+    Logger.warning(
+      "The domain event stream at #{state.base_url} failed before the stream began " <>
+        "(#{Exception.message(exception)})."
+    )
+  end
+
+  defp log_end({:shutdown, {:failed, exception}}, %{connected?: true} = state) do
+    Logger.warning(
+      "The domain event stream at #{state.base_url} broke while streaming: " <>
+        "#{Exception.message(exception)}"
+    )
+  end
+
+  defp log_end({:shutdown, {:crashed, crash}}, state),
+    do: Logger.error("The domain event stream request to #{state.base_url} crashed: " <> crash)
+
+  # The stall watchdog killed it, and logged why.
+  defp log_end(:killed, _state), do: :ok
+
+  # The connection process catches what its request raises, so only an
+  # exit signal from another process, such as one sent from a remote
+  # console, ends it with any other reason. The reason can hold anything,
+  # so only its shape is logged.
+  defp log_end(reason, state) do
+    shape = Crash.format_without_arguments(:exit, reason, [])
+
+    Logger.error(
+      "The domain event stream request to #{state.base_url} crashed: " <>
+        String.trim_trailing(shape)
+    )
+  end
+
+  defp resume_point(nil = _position), do: "reading from the start of the outbox"
+  defp resume_point(position), do: "resuming after sequence #{position}"
+
+  # The first chunk of a 200's body: the connection works.
+  defp note_connected(%{connected?: true} = state), do: state
+
+  defp note_connected(state) do
+    Logger.info(
+      "Connected to the domain event stream at #{state.base_url}, #{resume_point(state.position)}."
+    )
+
+    %{state | connected?: true}
+  end
+
+  # Req retries nothing on its own: this process owns reconnecting. No
+  # receive timeout either, since the stream stays open for as long as the
+  # server runs: the stall watchdog notices a dead connection instead. The
+  # body streams through `forward/3`, in the connection process, so the
+  # socket is read only as fast as `owner` handles it.
+  defp request(state, owner) do
+    Req.new(
+      base_url: state.base_url,
+      url: @stream_path,
+      auth: {:bearer, state.api_token},
+      headers: [{"accept", "text/event-stream"} | last_event_id(state.position)],
+      into: fn {:data, chunk}, acc -> forward(chunk, acc, owner) end,
+      retry: false,
+      receive_timeout: :infinity
+    )
+  end
+
+  defp last_event_id(nil = _position), do: []
+  defp last_event_id(position), do: [{"last-event-id", position}]
+
+  # The connection process: it sends the request, and `forward/3` hands
+  # the stream process each chunk of a 200's body. It returns, and so ends
+  # normally, once the server ended the stream, and otherwise ends with
+  # `{:shutdown, cause}`, which the stream process logs, so a connection
+  # that ends as connections do writes no crash report. A 200 that is no
+  # event stream fails the connection, as the SSE spec has it.
+  defp read(request) do
+    case get(request) do
+      {:ok, %Req.Response{status: 200} = response} ->
+        if not event_stream?(response),
+          do: exit({:shutdown, {:content_type, content_type(response)}})
+
+      {:ok, %Req.Response{status: status}} ->
+        exit({:shutdown, {:status, status}})
+
+      {:error, exception} ->
+        exit({:shutdown, {:failed, exception}})
+
+      {:crashed, crash} ->
+        exit({:shutdown, {:crashed, crash}})
+    end
+  end
+
+  # Req raises on some requests it cannot make, such as a URL without
+  # http:// or https://. The crash is caught here, so that the stream logs
+  # it once, formatted without the arguments of its stack frames: they hold
+  # the request's headers, the API token included, and the runtime's own
+  # report of a crashed process would print them.
+  defp get(request) do
+    Req.get(request)
+  catch
+    kind, reason -> {:crashed, format_crash(kind, reason, __STACKTRACE__)}
+  end
+
+  # A base URL whose scheme is not http or https. Finch's message names the
+  # scheme and the URL, which every line of the stream names already, so it
+  # holds no secret, and it tells the operator what to fix.
+  defp format_crash(:error, %ArgumentError{} = error, [{Finch.Request, :parse_url, _, _} | _]) do
+    Exception.message(error) <>
+      "; check that SERVER_BASE_URL starts with http:// or https://."
+  end
+
+  # Finch's connection pool exits with the error a request raised in it and
+  # that error's stack, as on a port out of range: it is told as the error
+  # it is, where it happened.
+  defp format_crash(
+         :exit,
+         {error, [{_module, _function, _arity, _location} | _] = stack},
+         _stack
+       ),
+       do: Crash.format_without_arguments(:error, error, stack)
+
+  defp format_crash(kind, reason, stack), do: Crash.format_without_arguments(kind, reason, stack)
+
+  # The media type decides, whatever its parameters and letter case.
+  defp event_stream?(response) do
+    case content_type(response) do
+      nil -> false
+      content_type -> media_type(content_type) == "text/event-stream"
+    end
+  end
+
+  defp content_type(response) do
+    case Req.Response.get_header(response, "content-type") do
+      [content_type | _rest] -> content_type
+      [] -> nil
+    end
+  end
+
+  defp media_type(content_type) do
+    [media_type | _parameters] = String.split(content_type, ";", parts: 2)
+    media_type |> String.trim() |> String.downcase()
+  end
+
+  # Runs in the connection process for each chunk of the body. A chunk of a
+  # 200 goes to the stream process, and the next is read only once it is
+  # acknowledged: the socket is passive, so until then the server's writes
+  # wait in TCP's buffers and flow control, not in the stream's mailbox.
+  # The wait needs no timeout: the stream process is linked, so the
+  # connection dies with it, and the acknowledgement's reference is new for
+  # each chunk, so no other one can be taken for it. The body of another
+  # status, or of a 200 that is no event stream, is not read at all.
+  defp forward(chunk, {_request, response} = acc, owner) do
+    if response.status == 200 and event_stream?(response) do
+      ack = make_ref()
+      send(owner, {:data, self(), ack, chunk})
+      receive do: ({:ack, ^ack} -> {:cont, acc})
+    else
+      {:halt, acc}
+    end
+  end
+end

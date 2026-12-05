@@ -1,8 +1,9 @@
 defmodule Bot.Discord.Infrastructure.Crash do
   @moduledoc """
-  Formats a crash caught while handling an interaction for the log, without
-  the arguments its stack frames carry or the terms its reason holds, which
-  can include a member's names and the interaction's data.
+  Formats a crash caught while handling an interaction, or a domain event,
+  for the log, without the arguments its stack frames carry or the terms its
+  reason holds, which can include a member's names, the interaction's data or
+  an event's payload.
   """
 
   @doc """
@@ -32,6 +33,21 @@ defmodule Bot.Discord.Infrastructure.Crash do
 
     banner(kind, reason, frames) <> "\n" <> Exception.format_stacktrace(frames)
   end
+
+  @doc """
+  The shape of `term`, for a log line that must not carry the values it
+  holds: an atom as it is, such as `:card_gone`, a tuple whose first element
+  is an atom as that tag and the shapes of its other elements, such as
+  `{:error, a binary}`, and any other term by its type, such as `a map` or
+  `a Nostrum.Error.ApiError struct`.
+  """
+  @spec shape(term()) :: String.t()
+  def shape(term) when is_atom(term), do: inspect(term)
+
+  def shape(term) when tuple_size(term) > 0 and is_atom(elem(term, 0)),
+    do: "{" <> Enum.map_join(Tuple.to_list(term), ", ", &shape/1) <> "}"
+
+  def shape(term), do: type_of(term)
 
   defp banner(:exit, reason, _frames), do: "** (exit) " <> exit_shape(reason)
   defp banner(:throw, value, _frames), do: "** (throw) " <> type_of(value)
@@ -66,5 +82,6 @@ defmodule Bot.Discord.Infrastructure.Crash do
   defp type_of(term) when is_function(term), do: "a function"
   defp type_of(term) when is_pid(term), do: "a pid"
   defp type_of(term) when is_port(term), do: "a port"
-  defp type_of(term) when is_reference(term), do: "a reference"
+  # The one type left once every other clause failed.
+  defp type_of(_reference), do: "a reference"
 end

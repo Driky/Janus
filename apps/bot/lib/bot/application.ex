@@ -3,7 +3,8 @@ defmodule Bot.Application do
 
   # The composition root: it starts the Discord context, so it sits beside
   # it as a boundary of its own. It names the context's supervised processes
-  # (the consumer and the health file process) without the context exporting
+  # (the guild fetch supervisor, the consumer, the health file process and
+  # the domain event stream's supervisor) without the context exporting
   # them, which only the composition root may do (see Bot.Discord).
   #
   # The adapters the consumer uses (the server port and Discord's REST API)
@@ -36,9 +37,27 @@ defmodule Bot.Application do
 
     [
       Bot.Discord.Infrastructure.Consumer,
-      {Bot.Discord.Infrastructure.HealthFile, health_file_options}
+      {Bot.Discord.Infrastructure.HealthFile, health_file_options},
+      {Bot.Discord.Infrastructure.DomainEventStreamSupervisor, domain_event_stream_options()}
     ]
   end
 
   defp discord_children(false = _connect_to_discord), do: []
+
+  # The stream reads the server's domain events with the same base URL and
+  # API token as the server client, and hands them to the handlers in
+  # config/config.exs. It runs under a supervisor of its own, with the task
+  # supervisor its handlers run under (see DomainEventStreamSupervisor).
+  # It starts with the other Discord children, since its handlers will post
+  # to Discord, and so not in tests, which start it themselves against a
+  # local server.
+  defp domain_event_stream_options do
+    :bot
+    |> Application.fetch_env!(:domain_event_stream)
+    |> Keyword.merge(
+      base_url: Application.fetch_env!(:bot, :server_base_url),
+      api_token: Application.fetch_env!(:bot, :server_api_token),
+      handlers: Application.fetch_env!(:bot, :domain_event_handlers)
+    )
+  end
 end

@@ -1,0 +1,1241 @@
+defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
+  # The stream process against a local HTTP server, started by Bypass, that
+  # answers like the server's GET /api/domain-events.
+  #
+  # Not async: the handlers run in tasks of the stream process, which starts
+  # reading before a test could allow it to use a private mock, so the
+  # mocks are global.
+  use ExUnit.Case, async: false
+
+  import Bot.Test.DomainEvents
+  import ExUnit.CaptureLog
+  import Mox
+
+  alias Bot.Discord.Infrastructure.DomainEventStream
+  alias Bot.Test.LogForwarder
+
+  setup :set_mox_global
+  setup :verify_on_exit!
+
+  @api_token "test-bot-api-token-0123456789abcdef"
+  @stream_path "/api/domain-events"
+
+  # Long enough that no test waits for it, unless it asks for less.
+  @never 60_000
+
+  # How long a test waits for what crosses the network: a request, a
+  # response, a reconnect delay. Generous, so a loaded machine does not
+  # fail a test that only waits.
+  @network_wait 2_000
+
+  setup do
+    {:ok, bypass: Bypass.open(), task_supervisor: start_supervised!(Task.Supervisor)}
+  end
+
+  test "asks the server for its event stream with the API token and no position on first connect",
+       %{bypass: bypass} = context do
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
+      conn = conn |> as_event_stream() |> Plug.Conn.send_resp(200, "")
+      send(test_process, {:request, conn.req_headers})
+      conn
+    end)
+
+    start_stream(context, [])
+
+    assert_receive {:request, headers}, @network_wait
+    assert {"accept", "text/event-stream"} in headers
+    assert {"authorization", "Bearer #{@api_token}"} in headers
+    refute List.keymember?(headers, "last-event-id", 0)
+  end
+
+  test "hands each event the stream delivers to the handlers", %{bypass: bypass} = context do
+    event_id = "0193f1a2-0000-7000-8000-000000000101"
+    expected_event = roster_changed(event_id)
+    body = "retry: #{@never}\n\nid: 1\ndata: #{roster_changed_json(event_id)}\n\n"
+
+    Bypass.expect_once(bypass, "GET", @stream_path, serve([body]))
+    expect_handled(Bot.DomainEventHandlerMock)
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+    assert_receive {:handled, Bot.DomainEventHandlerMock, ^expected_event}, @network_wait
+    assert_receive :served, @network_wait
+  end
+
+  test "resumes after the last event it handled with Last-Event-ID when the stream ends",
+       context do
+    first_id = "0193f1a2-0000-7000-8000-000000000201"
+    second_id = "0193f1a2-0000-7000-8000-000000000203"
+    last_sequence = "3"
+    reconnect_delay = 10
+
+    first_response =
+      {:end,
+       [message("1", roster_changed_json(first_id)), message("3", roster_changed_json(second_id))]}
+
+    serve_script(context, [first_response])
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> :ok end)
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+    assert_receive {:request, first_headers}, @network_wait
+    refute List.keymember?(first_headers, "last-event-id", 0)
+    assert_receive {:request, second_headers}, @network_wait
+    assert {"last-event-id", last_sequence} in second_headers
+    finish(context)
+  end
+
+  # The bot handles events 1 to N, the connection drops, the bot reconnects,
+  # and the server delivers an event the bot already handled (same envelope
+  # ID, another sequence) along with a new one.
+  test "resumes after the last handled event and handles a replayed event only once", context do
+    first = roster_changed("0193f1a2-0000-7000-8000-000000000301")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000000302")
+    third = roster_changed("0193f1a2-0000-7000-8000-000000000304")
+    new_event = roster_changed("0193f1a2-0000-7000-8000-000000000305")
+    last_handled_sequence = "4"
+    reconnect_delay = 10
+
+    first_response =
+      {:end,
+       [
+         message("1", roster_changed_json(first.id)),
+         message("2", roster_changed_json(second.id)),
+         message("4", roster_changed_json(third.id))
+       ]}
+
+    second_response =
+      {:last,
+       [
+         message("5", roster_changed_json(second.id)),
+         message("6", roster_changed_json(new_event.id))
+       ]}
+
+    test_process = self()
+    serve_script(context, [first_response, second_response])
+    stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+    assert_receive {:request, _first_headers}, @network_wait
+    assert_receive {:request, second_headers}, @network_wait
+    assert {"last-event-id", last_handled_sequence} in second_headers
+    assert_receive {:handled, ^new_event}, @network_wait
+    finish(context)
+    assert handled_events() == [first, second, third]
+  end
+
+  # After rows it skipped for good, the server sends an id with no data.
+  test "moves its position on a message with an id and no data, which it hands to no handler",
+       context do
+    event = roster_changed("0193f1a2-0000-7000-8000-000000000401")
+    skipped_up_to = "9"
+
+    first_response =
+      {:end, [message("1", roster_changed_json(event.id)), "id: #{skipped_up_to}\n\n"]}
+
+    expect_handled(Bot.DomainEventHandlerMock)
+
+    assert reconnect_position(context, first_response) == skipped_up_to
+    assert_received {:handled, Bot.DomainEventHandlerMock, ^event}
+  end
+
+  # The server deploys before the bot, so it can publish a type this bot's
+  # client does not know yet.
+  test "skips an event of a type it does not know and moves its position past it", context do
+    event_id = "0193f1a2-0000-7000-8000-000000000501"
+    sequence = "11"
+    unknown_type = "EventRescheduled"
+
+    data =
+      JSON.encode!(%{
+        "type" => unknown_type,
+        "id" => event_id,
+        "occurred_at" => "2026-12-01T18:30:00Z",
+        "data" => %{}
+      })
+
+    stub_handled()
+
+    log =
+      capture_log(fn ->
+        assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+      end)
+
+    refute_received {:handled, _handler, _event}
+
+    assert log =~
+             "Skipped the domain event #{event_id} (sequence #{sequence}) of type " <>
+               "#{unknown_type}, which this bot does not know yet."
+  end
+
+  # The server never sends either; a bug or a proxy could, and the stream
+  # must not stall on it.
+  for {label, data} <- [
+        {"is not JSON", "{not json"},
+        {"is not a DomainEvent envelope", ~s({"type":"RosterChanged","id":"0193f1a2"})}
+      ] do
+    test "skips a message whose data #{label} and moves its position past it", context do
+      sequence = "12"
+      data = unquote(data)
+      stub_handled()
+
+      log =
+        capture_log(fn ->
+          assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+        end)
+
+      refute_received {:handled, _handler, _event}
+
+      assert log =~
+               "[warning] Skipped the message at sequence #{sequence} of the domain event " <>
+                 "stream: its data is not a DomainEvent envelope:"
+    end
+  end
+
+  # The value that did not match can be the whole payload: the warning says
+  # where and what was expected, and only the type of what came.
+  test "logs where an envelope does not match and the type of what came, not its value",
+       context do
+    sequence = "15"
+    payload_text = "a payload the log must not hold"
+
+    data =
+      JSON.encode!(%{
+        "type" => "RosterChanged",
+        "id" => "0193f1a2-0000-7000-8000-000000001601",
+        "occurred_at" => "2026-12-01T18:30:00Z",
+        "data" => payload_text
+      })
+
+    expected_reason =
+      ~s(its data is not a DomainEvent envelope: invalid_body at ["data"], ) <>
+        "expected {Janus.Client.RosterChangedData, :t}, got a binary"
+
+    stub_handled()
+
+    log =
+      capture_log(fn ->
+        assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+      end)
+
+    assert log =~ expected_reason
+    refute log =~ payload_text
+  end
+
+  # The JSON parser's error quotes the bytes it could not read, which are
+  # part of the data: the warning says what went wrong and where.
+  test "logs where data is not JSON without the bytes it could not read", context do
+    sequence = "16"
+    unreadable_bytes = ~S(\uSECR)
+    data = ~s({"name":"#{unreadable_bytes}"})
+
+    expected_reason =
+      "its data is not a DomainEvent envelope: it is not JSON (unexpected_sequence at byte 9)"
+
+    stub_handled()
+
+    log =
+      capture_log(fn ->
+        assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+      end)
+
+    assert log =~ expected_reason
+    refute log =~ unreadable_bytes
+  end
+
+  test "logs at debug an event it skips as already handled, and still moves its position",
+       context do
+    event = roster_changed("0193f1a2-0000-7000-8000-000000000601")
+    replayed_sequence = "14"
+
+    first_response =
+      {:end,
+       [
+         message("13", roster_changed_json(event.id)),
+         message(replayed_sequence, roster_changed_json(event.id))
+       ]}
+
+    expect_handled(Bot.DomainEventHandlerMock)
+
+    log =
+      capture_log([level: :debug], fn ->
+        assert reconnect_position(context, first_response) == replayed_sequence
+      end)
+
+    assert log =~
+             "[debug] Skipped the domain event #{event.id} (sequence #{replayed_sequence}), " <>
+               "which this bot handled already."
+  end
+
+  test "waits the time the server's retry field sets before it reconnects", context do
+    server_retry = 10
+    first_response = {:end, ["retry: #{server_retry}\n\n"]}
+    serve_script(context, [first_response])
+
+    start_stream(context, retry: @never)
+
+    assert_receive {:request, _first_headers}, @network_wait
+    assert_receive {:request, _second_headers}, @network_wait
+    finish(context)
+  end
+
+  # A retry of 0 would make the stream reconnect in a tight loop.
+  test "never waits less than the minimum delay before it reconnects", context do
+    min_delay = 50
+    first_response = {:end, ["retry: 0\n\n"]}
+    serve_script(context, [first_response])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, min_delay: min_delay)
+        finish(context)
+      end)
+
+    assert List.first(reconnect_delays(log)) == min_delay
+  end
+
+  # A retry of 0, doubled, is still 0: the minimum delay is what doubles.
+  test "doubles the minimum delay after failed connects when the server's retry is below it",
+       context do
+    unavailable = {:status, 503}
+    min_delay = 10
+    max_backoff = 50
+    expected_delays = [10, 20, 40, 50]
+    serve_script(context, [{:end, ["retry: 0\n\n"]}, unavailable, unavailable, unavailable])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, min_delay: min_delay, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
+  end
+
+  # A retry past what a timer can hold would crash the stream, and a crash
+  # replays the whole outbox.
+  test "never waits more than the backoff cap before it reconnects", context do
+    max_backoff = 50
+    first_response = {:end, ["retry: 99999999999\n\n"]}
+    serve_script(context, [first_response])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert List.first(reconnect_delays(log)) == max_backoff
+  end
+
+  # A fixed token must not need a restart: the stream keeps trying.
+  @tag :capture_log
+  test "logs a rejected API token as an error naming SERVER_API_TOKEN, without the token, and retries",
+       context do
+    unauthorized = 401
+    reconnect_delay = 10
+    serve_script(context, [{:status, unauthorized}])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, retry: reconnect_delay)
+
+        assert_receive {:request, _first_headers}, @network_wait
+        assert_receive {:request, _second_headers}, @network_wait
+        finish(context)
+      end)
+
+    assert log =~
+             "[error] The server rejected the bot's API token (401) on the domain event " <>
+               "stream at http://localhost:#{context.bypass.port}; check SERVER_API_TOKEN."
+
+    refute log =~ @api_token
+  end
+
+  for {status, expected_line} <- [
+        {406,
+         "[error] The server at <base url> answered 406 to the domain event stream: it does not " <>
+           "serve text/event-stream there; check that SERVER_BASE_URL is the Janus server."},
+        {400,
+         "[error] The server at <base url> answered 400 to the domain event stream: it refused " <>
+           "the Last-Event-ID the bot sent (none), so the bot reads from the start of the " <>
+           "outbox on its next connect."},
+        {503,
+         "[warning] The domain event stream at <base url> failed: the server answered with " <>
+           "status 503."}
+      ] do
+    @tag :capture_log
+    test "logs a #{status} answer to the stream request and retries", context do
+      reconnect_delay = 10
+      base_url = "http://localhost:#{context.bypass.port}"
+      expected_line = String.replace(unquote(expected_line), "<base url>", base_url)
+      serve_script(context, [{:status, unquote(status)}])
+
+      log =
+        capture_log(fn ->
+          start_stream(context, retry: reconnect_delay)
+
+          assert_receive {:request, _first_headers}, @network_wait
+          assert_receive {:request, _second_headers}, @network_wait
+          finish(context)
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  # Sending the refused Last-Event-ID again would be refused again forever;
+  # replaying beats losing events, and the remembered envelope IDs skip
+  # what the bot handled recently.
+  @tag :capture_log
+  test "drops its position after a 400 so the next connect reads from the start", context do
+    event_id = "0193f1a2-0000-7000-8000-000000001201"
+    refused_position = "5"
+    reconnect_delay = 10
+    first_response = {:end, [message(refused_position, roster_changed_json(event_id))]}
+    serve_script(context, [first_response, {:status, 400}])
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> :ok end)
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+    assert_receive {:request, _first_headers}, @network_wait
+    assert_receive {:request, refused_headers}, @network_wait
+    assert {"last-event-id", refused_position} in refused_headers
+    assert_receive {:request, third_headers}, @network_wait
+    refute List.keymember?(third_headers, "last-event-id", 0)
+    finish(context)
+  end
+
+  # A SERVER_BASE_URL that points at another service can answer 200 with a
+  # page: per the SSE spec that fails the connection.
+  @tag :capture_log
+  test "logs a 200 that is not an event stream as an error naming SERVER_BASE_URL and retries",
+       context do
+    content_type = "text/html; charset=utf-8"
+    reconnect_delay = 10
+    base_url = "http://localhost:#{context.bypass.port}"
+
+    expected_line =
+      "[error] The server at #{base_url} answered the domain event stream with " <>
+        "#{content_type}, not text/event-stream; check that SERVER_BASE_URL is the Janus server."
+
+    serve_script(context, [{:content_type, content_type}])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, retry: reconnect_delay)
+
+        assert_receive {:request, _first_headers}, @network_wait
+        assert_receive {:request, _second_headers}, @network_wait
+        finish(context)
+      end)
+
+    assert log =~ expected_line
+  end
+
+  test "backs off from 200s that are not an event stream", context do
+    not_a_stream = {:content_type, "application/json"}
+    reconnect_delay = 10
+    max_backoff = 50
+    expected_delays = [10, 20, 40]
+    serve_script(context, [not_a_stream, not_a_stream, not_a_stream])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, retry: reconnect_delay, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
+  end
+
+  # The media type decides, as the SSE spec has it.
+  for content_type <- ["text/event-stream; charset=utf-8", "Text/Event-Stream"] do
+    test "reads a stream whose content type is #{content_type}", %{bypass: bypass} = context do
+      content_type = unquote(content_type)
+      event = roster_changed("0193f1a2-0000-7000-8000-000000001501")
+
+      Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
+        conn
+        |> Plug.Conn.put_resp_header("content-type", content_type)
+        |> Plug.Conn.send_resp(200, message("1", roster_changed_json(event.id)))
+      end)
+
+      expect_handled(Bot.DomainEventHandlerMock)
+
+      start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {:handled, Bot.DomainEventHandlerMock, ^event}, @network_wait
+    end
+  end
+
+  test "doubles the delay after each failed connect in a row, up to the cap", context do
+    unavailable = {:status, 503}
+    reconnect_delay = 10
+    max_backoff = 50
+    expected_delays = [10, 20, 40, 50]
+    serve_script(context, [unavailable, unavailable, unavailable, unavailable])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, retry: reconnect_delay, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
+  end
+
+  test "starts the delay over once a connect succeeds", context do
+    unavailable = {:status, 503}
+    keep_alive = {:end, [": keep-alive\n\n"]}
+    reconnect_delay = 10
+    max_backoff = 50
+    expected_delays = [10, 20, 10, 10]
+    serve_script(context, [unavailable, unavailable, keep_alive, unavailable])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, retry: reconnect_delay, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
+  end
+
+  # The server answers 200 and sends its retry before it first reads the
+  # outbox, and a read that fails for good (a missing table) ends the
+  # stream: each such connect is a failure, however it began.
+  test "backs off from a stream that ends after only its retry field", context do
+    only_retry = {:end, ["retry: 10\n\n"]}
+    max_backoff = 50
+    expected_delays = [10, 20, 40]
+    serve_script(context, [only_retry, only_retry, only_retry])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
+  end
+
+  @tag :capture_log
+  test "logs a server it cannot reach as a warning and retries", context do
+    reconnect_delay = 10
+    base_url = "http://localhost:#{context.bypass.port}"
+
+    expected_line =
+      "The domain event stream at #{base_url} failed before the stream began " <>
+        "(connection refused)."
+
+    serve_script(context, [])
+    Bypass.down(context.bypass)
+    LogForwarder.forward_to_self()
+
+    start_stream(context, retry: reconnect_delay, max_backoff: reconnect_delay)
+
+    assert_receive {:log, :warning, ^expected_line}, @network_wait
+    Bypass.up(context.bypass)
+    assert_receive {:request, _headers}, @network_wait
+    finish(context)
+  end
+
+  # Bypass cannot cut a response short, so a bare TCP server answers here:
+  # it starts a chunked 200, then closes the connection without the last
+  # chunk, as a server that crashes or a network that fails does.
+  @tag :capture_log
+  test "logs a connection that breaks while streaming as a warning and reconnects", context do
+    reconnect_delay = 10
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
+    {:ok, port} = :inet.port(listener)
+    base_url = "http://localhost:#{port}"
+
+    response_start =
+      "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n" <>
+        "transfer-encoding: chunked\r\n\r\n6\r\nid: 1\n\r\n"
+
+    LogForwarder.forward_to_self()
+    start_stream(context, base_url: base_url, retry: reconnect_delay)
+
+    {:ok, socket} = :gen_tcp.accept(listener, @network_wait)
+    {:ok, _request} = :gen_tcp.recv(socket, 0, @network_wait)
+    :ok = :gen_tcp.send(socket, response_start)
+    :ok = :gen_tcp.close(socket)
+
+    assert_receive {:log, :warning, "The domain event stream at " <> _rest = line}, @network_wait
+    assert line =~ "#{base_url} broke while streaming:"
+    assert {:ok, _reconnect} = :gen_tcp.accept(listener, @network_wait)
+  end
+
+  # The server answered, so it is reachable, but no byte of the stream came
+  # before the connection closed.
+  @tag :capture_log
+  test "logs a 200 that closes before its first byte of stream as failed before it began",
+       context do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
+    {:ok, port} = :inet.port(listener)
+    base_url = "http://localhost:#{port}"
+    expected_start = "The domain event stream at #{base_url} failed before the stream began ("
+
+    response_head =
+      "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n" <>
+        "transfer-encoding: chunked\r\n\r\n"
+
+    LogForwarder.forward_to_self()
+    start_stream(context, base_url: base_url)
+
+    {:ok, socket} = :gen_tcp.accept(listener, @network_wait)
+    {:ok, _request} = :gen_tcp.recv(socket, 0, @network_wait)
+    :ok = :gen_tcp.send(socket, response_head)
+    :ok = :gen_tcp.close(socket)
+
+    assert_receive {:log, :warning, ^expected_start <> _cause}, @network_wait
+  end
+
+  # A stream that never ends its line or message would grow the parser
+  # without bound, and cutting it short would hand on a truncated event.
+  @tag :capture_log
+  test "drops a connection that sends more than it may hold without ending a message",
+       context do
+    max_pending_bytes = 16
+    endless_line = "data: " <> String.duplicate("x", 32)
+    base_url = "http://localhost:#{context.bypass.port}"
+
+    expected_line =
+      "The domain event stream at #{base_url} sent more than #{max_pending_bytes} bytes " <>
+        "without ending a message, so the bot dropped the connection."
+
+    serve_script(context, [{:end, [endless_line]}])
+    LogForwarder.forward_to_self()
+
+    start_stream(context, retry: 10, max_pending_bytes: max_pending_bytes)
+
+    assert_receive {:log, :warning, ^expected_line}, @network_wait
+    assert_receive {:request, _first_headers}, @network_wait
+    assert_receive {:request, _second_headers}, @network_wait
+    finish(context)
+  end
+
+  # The connection proved healthy with a keep-alive, but what it sent next
+  # could not be read: the drop still counts as a failed connect.
+  @tag :capture_log
+  test "backs off from a connection it dropped for sending more than it may hold", context do
+    max_pending_bytes = 16
+    reconnect_delay = 10
+    endless_line = "data: " <> String.duplicate("x", 32)
+    expected_delays = [10, 20]
+    connected = "Connected to the domain event stream at http://localhost:#{context.bypass.port}"
+
+    serve_script(context, [{:status, 503}, {:gated, ": keep-alive\n\n", endless_line}])
+    LogForwarder.forward_to_self()
+
+    start_stream(context, retry: reconnect_delay, max_pending_bytes: max_pending_bytes)
+
+    assert_receive {:gated, server}, @network_wait
+    assert_receive {:log, :info, ^connected <> _resume_point}, @network_wait
+    send(server, :write_the_rest)
+    finish(context)
+
+    assert Enum.take(logged_reconnect_delays(), length(expected_delays)) == expected_delays
+  end
+
+  # A connection can die without either side closing it (a vanished peer, a
+  # proxy that drops it), and a request can hang before any answer. The
+  # server writes at least a keep-alive comment every 15 seconds, so
+  # silence past the stall timeout means the connection is gone. The stall
+  # timeout counts from the connect, so while streaming it outlasts the
+  # accept, read and write of a loaded machine, or the watchdog could fire
+  # before the id arrives.
+  for {label, sent_before_silence, stall_timeout, expected_position} <- [
+        {"before the server answers", "", 100, nil},
+        {"while streaming",
+         "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n" <>
+           "transfer-encoding: chunked\r\n\r\n7\r\nid: 7\n\n\r\n", 1_000, "7"}
+      ] do
+    @tag :capture_log
+    test "drops a connection that sends nothing for the stall timeout #{label} and reconnects",
+         context do
+      stall_timeout = unquote(stall_timeout)
+      reconnect_delay = 10
+      {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
+      {:ok, port} = :inet.port(listener)
+      base_url = "http://localhost:#{port}"
+
+      expected_line =
+        "The domain event stream at #{base_url} sent nothing for #{stall_timeout} ms, " <>
+          "so the bot dropped the connection."
+
+      LogForwarder.forward_to_self()
+
+      start_stream(context,
+        base_url: base_url,
+        retry: reconnect_delay,
+        stall_timeout: stall_timeout
+      )
+
+      {:ok, socket} = :gen_tcp.accept(listener, @network_wait)
+      {:ok, _request} = :gen_tcp.recv(socket, 0, @network_wait)
+      :ok = :gen_tcp.send(socket, unquote(sent_before_silence))
+
+      assert_receive {:log, :warning, ^expected_line}, stall_timeout + @network_wait
+      {:ok, reconnect} = :gen_tcp.accept(listener, @network_wait)
+      {:ok, request} = :gen_tcp.recv(reconnect, 0, @network_wait)
+      assert last_event_id(request) == unquote(expected_position)
+    end
+  end
+
+  defp last_event_id(raw_request) do
+    case Regex.run(~r/^last-event-id: (.*)\r$/mi, raw_request) do
+      [_line, value] -> value
+      nil -> nil
+    end
+  end
+
+  # The delays the stream logged it would wait before each reconnect. The
+  # one after the script's last response may or may not be logged yet.
+  defp reconnect_delays(log) do
+    ~r/Reconnecting to the domain event stream at \S+ in (\d+) ms/
+    |> Regex.scan(log, capture: :all_but_first)
+    |> Enum.map(fn [delay] -> String.to_integer(delay) end)
+  end
+
+  test "goes on with the next event after a handler fails", context do
+    first = roster_changed("0193f1a2-0000-7000-8000-000000000701")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000000702")
+    test_process = self()
+
+    last_response =
+      {:last,
+       [message("1", roster_changed_json(first.id)), message("2", roster_changed_json(second.id))]}
+
+    serve_script(context, [last_response])
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> raise "the handler broke" end)
+    stub(Bot.OtherDomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+    log =
+      capture_log(fn ->
+        stream =
+          start_stream(context,
+            handlers: [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
+          )
+
+        assert_receive {:handled, ^second}, @network_wait
+        finish(context)
+        # Returns once the stream finished the dispatch it is in, logging
+        # included.
+        _state = :sys.get_state(stream)
+      end)
+
+    assert_received {:handled, ^first}
+
+    assert log =~
+             "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
+               "#{first.id} (sequence 1)"
+
+    assert log =~
+             "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
+               "#{second.id} (sequence 2)"
+  end
+
+  @tag :capture_log
+  test "logs where it resumes each time it connects", context do
+    event_id = "0193f1a2-0000-7000-8000-000000000801"
+    reconnect_delay = 10
+    base_url = "http://localhost:#{context.bypass.port}"
+    first_response = {:end, [message("5", roster_changed_json(event_id))]}
+
+    first_line =
+      "Connected to the domain event stream at #{base_url}, reading from the start of the outbox."
+
+    second_line =
+      "Connected to the domain event stream at #{base_url}, resuming after sequence 5."
+
+    serve_script(context, [first_response])
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> :ok end)
+    LogForwarder.forward_to_self()
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+    assert_receive {:log, :info, ^first_line}, @network_wait
+    assert_receive {:log, :info, ^second_line}, @network_wait
+    finish(context)
+  end
+
+  # The server ends every stream when it shuts down, on each deploy.
+  @tag :capture_log
+  test "logs at info that the server ended the stream", context do
+    reconnect_delay = 10
+    base_url = "http://localhost:#{context.bypass.port}"
+    expected_line = "The server ended the domain event stream at #{base_url}."
+    serve_script(context, [{:end, []}])
+    LogForwarder.forward_to_self()
+
+    start_stream(context, retry: reconnect_delay)
+
+    assert_receive {:log, :info, ^expected_line}, @network_wait
+    finish(context)
+  end
+
+  # A port out of range makes the HTTP client's connection pool exit with
+  # the error and its stack, rather than return an error. The stream logs
+  # it once, naming the error, without the arguments of the stack frames,
+  # and keeps trying; the connection process writes no crash report.
+  @tag :capture_log
+  test "logs a stream request that exits with an error by its exception and retries", context do
+    reconnect_delay = 10
+    base_url = "http://localhost:99999"
+
+    expected_start =
+      "The domain event stream request to #{base_url} crashed: ** (FunctionClauseError)"
+
+    # The top frame's arguments start with the address it connects to.
+    frame_arguments = "{127, 0, 0, 1}"
+    LogForwarder.forward_to_self()
+
+    start_stream(context,
+      base_url: base_url,
+      retry: reconnect_delay,
+      max_backoff: reconnect_delay
+    )
+
+    assert_receive {:log, :error, ^expected_start <> first_crash}, @network_wait
+    assert_receive {:log, :error, ^expected_start <> _second_crash}, @network_wait
+    refute first_crash =~ frame_arguments
+    _proxy_state = :sys.get_state(:logger_proxy)
+    refute_received {:log, _level, "Process " <> _crash_report}
+  end
+
+  # A SERVER_BASE_URL without http:// or https:// makes the HTTP client
+  # raise in the connection process. The stream logs it once: the runtime's
+  # own report of a crashed process would print the stack frames with their
+  # arguments, which can hold the request's headers.
+  @tag :capture_log
+  test "logs a stream request that raises once, with no crash report of its own", context do
+    base_url = "ftp://localhost:#{context.bypass.port}"
+    expected_start = "The domain event stream request to #{base_url} crashed: "
+    LogForwarder.forward_to_self()
+
+    start_stream(context, base_url: base_url, retry: 10, max_backoff: 10)
+
+    assert_receive {:log, :error, ^expected_start <> first_crash}, @network_wait
+    assert_receive {:log, :error, ^expected_start <> _second_crash}, @network_wait
+    refute first_crash =~ @api_token
+    # The runtime hands its report of a crashed process to the logger
+    # proxy, which logs it in its own time.
+    _proxy_state = :sys.get_state(:logger_proxy)
+    refute_received {:log, _level, "Process " <> _crash_report}
+  end
+
+  # The HTTP client's message names the scheme it refused and the URL, which
+  # every line of the stream names already: it holds no secret, and tells
+  # the operator what to fix.
+  @tag :capture_log
+  test "names the invalid scheme of a SERVER_BASE_URL it cannot request", context do
+    base_url = "ftp://localhost:#{context.bypass.port}"
+    expected_start = "The domain event stream request to #{base_url} crashed: "
+    refused_scheme = ~s(invalid scheme "ftp")
+    expected_hint = "check that SERVER_BASE_URL starts with http:// or https://."
+    LogForwarder.forward_to_self()
+
+    start_stream(context, base_url: base_url)
+
+    assert_receive {:log, :error, ^expected_start <> crash}, @network_wait
+    assert crash =~ refused_scheme
+    assert crash =~ expected_hint
+  end
+
+  # The connection process catches what its request raises, so only an exit
+  # signal from another process, such as one an operator sends from a
+  # remote console, ends it with any other reason. That reason can hold
+  # anything: the stream logs only its shape.
+  @tag :capture_log
+  test "logs only the shape of an exit signal that ends the connection", context do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
+    {:ok, port} = :inet.port(listener)
+    base_url = "http://localhost:#{port}"
+    exit_reason = {:stopped_by, @api_token}
+
+    expected_line =
+      "The domain event stream request to #{base_url} crashed: ** (exit) a tuple of 2 elements"
+
+    LogForwarder.forward_to_self()
+    stream = start_stream(context, base_url: base_url)
+    {:ok, _socket} = :gen_tcp.accept(listener, @network_wait)
+
+    Process.exit(:sys.get_state(stream).connection, exit_reason)
+
+    assert_receive {:log, :error, ^expected_line}, @network_wait
+  end
+
+  # No process sends the stream anything else today, but a crash would cost
+  # a replay of the whole outbox, so a stray message must not cause one.
+  # The server here takes the request and never answers, so the stream's
+  # state holds still while the test compares it.
+  test "logs at debug a message it does not expect and keeps going", context do
+    unexpected = {:unexpected, make_ref()}
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
+    {:ok, port} = :inet.port(listener)
+    stream = start_stream(context, base_url: "http://localhost:#{port}")
+    {:ok, _socket} = :gen_tcp.accept(listener, @network_wait)
+    state_before = :sys.get_state(stream)
+
+    log =
+      capture_log([level: :debug], fn ->
+        send(stream, unexpected)
+        assert :sys.get_state(stream) == state_before
+      end)
+
+    assert log =~ "[debug] The domain event stream ignored an unexpected message:"
+  end
+
+  # After a restart the server replays the whole outbox at network speed,
+  # while handlers paced by Discord's rate limits take their time: the
+  # socket is read only as fast as the stream handles what it read, so the
+  # rest waits in the server, not in the stream's memory.
+  test "reads no more of the stream while a handler is still at work",
+       %{bypass: bypass} = context do
+    first = roster_changed("0193f1a2-0000-7000-8000-000000001301")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000001302")
+    third = roster_changed("0193f1a2-0000-7000-8000-000000001303")
+    quiet_time = 500
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
+      conn = conn |> as_event_stream() |> Plug.Conn.send_chunked(200)
+      {:ok, conn} = Plug.Conn.chunk(conn, message("1", roster_changed_json(first.id)))
+      send(test_process, {:serving, self()})
+      receive do: (:write_the_rest -> :ok)
+      {:ok, conn} = Plug.Conn.chunk(conn, message("2", roster_changed_json(second.id)))
+      {:ok, conn} = Plug.Conn.chunk(conn, message("3", roster_changed_json(third.id)))
+      send(test_process, :served)
+      conn
+    end)
+
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn
+      ^first ->
+        send(test_process, {:working, self()})
+        receive do: (:done -> :ok)
+
+      event ->
+        report_handled(event, test_process)
+    end)
+
+    stream =
+      start_stream(context, handlers: [Bot.DomainEventHandlerMock], handler_timeout: @never)
+
+    assert_receive {:working, handler}, @network_wait
+    assert_receive {:serving, server}, @network_wait
+    1 = :erlang.trace(stream, true, [:receive])
+    send(server, :write_the_rest)
+    assert_receive :served, @network_wait
+
+    # The stream waits on its handler and nothing else is due: the only
+    # message that could reach it is more of the stream.
+    refute_receive {:trace, ^stream, :receive, _message}, quiet_time
+
+    send(handler, :done)
+    assert_receive {:handled, ^second}, @network_wait
+    assert_receive {:handled, ^third}, @network_wait
+  end
+
+  # While the stream handles a chunk it reads nothing more, so that time is
+  # no silence from the server. The stall timeout outlasts a connect on a
+  # loaded machine, and the handler outlasts the stall timeout.
+  test "does not count the time its handlers take as silence from the server", context do
+    event = roster_changed("0193f1a2-0000-7000-8000-000000001401")
+    stall_timeout = 1_000
+    handler_time = 1_500
+    base_url = "http://localhost:#{context.bypass.port}"
+
+    stall_line =
+      "The domain event stream at #{base_url} sent nothing for #{stall_timeout} ms, " <>
+        "so the bot dropped the connection."
+
+    ended_line = "The server ended the domain event stream at #{base_url}."
+    test_process = self()
+    serve_script(context, [{:last, [message("1", roster_changed_json(event.id))]}])
+
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn ^event ->
+      send(test_process, {:working, self()})
+      receive do: (:done -> :ok)
+    end)
+
+    LogForwarder.forward_to_self()
+
+    start_stream(context,
+      handlers: [Bot.DomainEventHandlerMock],
+      handler_timeout: @never,
+      stall_timeout: stall_timeout
+    )
+
+    assert_receive {:working, handler}, @network_wait
+    refute_receive {:log, :warning, ^stall_line}, handler_time
+    send(handler, :done)
+    assert_receive {:log, :info, ^ended_line}, @network_wait
+    refute_received {:log, :warning, ^stall_line}
+  end
+
+  # A crash report of the stream process prints its state.
+  test "keeps the API token out of its inspected state", context do
+    serve_script(context, [])
+
+    stream = start_stream(context, [])
+    finish(context)
+
+    refute inspect(:sys.get_state(stream)) =~ @api_token
+  end
+
+  # The server sends an id with every event. A message without one, as a
+  # proxy or a later server could send, carries no position (SSE keeps the
+  # last ID) and must not send the bot back to the start of the outbox.
+  test "keeps its position on an event that comes without an id", context do
+    first = roster_changed("0193f1a2-0000-7000-8000-000000000901")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000000902")
+    last_id = "4"
+
+    first_response =
+      {:end,
+       [
+         message(last_id, roster_changed_json(first.id)),
+         "data: #{roster_changed_json(second.id)}\n\n"
+       ]}
+
+    expect_handled(Bot.DomainEventHandlerMock, 2)
+
+    assert reconnect_position(context, first_response) == last_id
+    assert_received {:handled, Bot.DomainEventHandlerMock, ^second}
+  end
+
+  # The envelope ID decides, never the sequence: the server never sends a
+  # sequence that is not past the position on one connection, but the bot
+  # keeps no filter of its own on it.
+  test "hands on a new event whose sequence is not past its position", context do
+    first = roster_changed("0193f1a2-0000-7000-8000-000000001001")
+    lower_sequence = roster_changed("0193f1a2-0000-7000-8000-000000001002")
+
+    first_response =
+      {:end,
+       [
+         message("9", roster_changed_json(first.id)),
+         message("3", roster_changed_json(lower_sequence.id))
+       ]}
+
+    expect_handled(Bot.DomainEventHandlerMock, 2)
+
+    assert reconnect_position(context, first_response) == "3"
+    assert_received {:handled, Bot.DomainEventHandlerMock, ^first}
+    assert_received {:handled, Bot.DomainEventHandlerMock, ^lower_sequence}
+  end
+
+  test "hands on again an event whose ID it forgot past its capacity", context do
+    capacity = 1
+    first = roster_changed("0193f1a2-0000-7000-8000-000000001101")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000001102")
+    test_process = self()
+
+    last_response =
+      {:last,
+       [
+         message("1", roster_changed_json(first.id)),
+         message("2", roster_changed_json(second.id)),
+         message("3", roster_changed_json(first.id))
+       ]}
+
+    serve_script(context, [last_response])
+    stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], recent_event_ids: capacity)
+
+    assert_receive {:handled, ^first}, @network_wait
+    assert_receive {:handled, ^second}, @network_wait
+    assert_receive {:handled, ^first}, @network_wait
+    finish(context)
+  end
+
+  # Serves `first_response`, then returns the Last-Event-ID the stream sends
+  # when it reconnects.
+  defp reconnect_position(context, first_response) do
+    reconnect_delay = 10
+    serve_script(context, [first_response])
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+    assert_receive {:request, _first_headers}, @network_wait
+    assert_receive {:request, second_headers}, @network_wait
+    finish(context)
+    second_headers |> List.keyfind("last-event-id", 0) |> elem(1)
+  end
+
+  defp report_handled(event, test_process) do
+    send(test_process, {:handled, event})
+    :ok
+  end
+
+  # The events handled so far, in the order they were handled.
+  defp handled_events do
+    receive do
+      {:handled, event} -> [event | handled_events()]
+    after
+      0 -> []
+    end
+  end
+
+  defp message(id, data), do: "id: #{id}\ndata: #{data}\n\n"
+
+  # Answers the requests in turn with the responses in `responses`, then
+  # the next one with `{:last, []}`:
+  #
+  # - `{:end, chunks}`: a 200 that writes the chunks, then ends, as the
+  #   server's stream does when it shuts down.
+  # - `{:status, status}`: a response with that status and an error body.
+  # - `{:content_type, content_type}`: a 200 with that content type and a
+  #   page as its body.
+  # - `{:gated, first_chunk, rest_chunk}`: a 200 that writes the first
+  #   chunk, tells the test process `{:gated, server}`, waits for
+  #   `:write_the_rest`, then writes the rest and ends.
+  # - `{:last, chunks}`: the script's last response, a 200 that writes the
+  #   chunks, then a retry field that keeps the stream from reconnecting
+  #   during the test, then ends. `finish/1` waits for it.
+  #
+  # Each request is reported to the test process as `{:request, headers}`.
+  defp serve_script(context, responses) do
+    test_process = self()
+    script = start_supervised!({Agent, fn -> responses end})
+
+    Bypass.expect(context.bypass, "GET", @stream_path, fn conn ->
+      send(test_process, {:request, conn.req_headers})
+      response = Agent.get_and_update(script, &next_response/1)
+      respond(conn, response, test_process)
+    end)
+  end
+
+  defp next_response([response | rest]), do: {response, rest}
+  defp next_response([]), do: {{:last, []}, []}
+
+  defp respond(conn, {:end, chunks}, _test_process), do: write_chunks(conn, chunks)
+
+  defp respond(conn, {:status, status}, _test_process),
+    do: Plug.Conn.send_resp(conn, status, ~s({"errors":{"detail":"refused"}}))
+
+  defp respond(conn, {:content_type, content_type}, _test_process) do
+    conn
+    |> Plug.Conn.put_resp_header("content-type", content_type)
+    |> Plug.Conn.send_resp(200, "<html><body>Not the Janus server</body></html>")
+  end
+
+  defp respond(conn, {:gated, first_chunk, rest_chunk}, test_process) do
+    conn = write_chunks(conn, [first_chunk])
+    send(test_process, {:gated, self()})
+    receive do: (:write_the_rest -> :ok)
+    {:ok, conn} = Plug.Conn.chunk(conn, rest_chunk)
+    conn
+  end
+
+  defp respond(conn, {:last, chunks}, test_process) do
+    conn = write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
+    send(test_process, :last_served)
+    conn
+  end
+
+  defp write_chunks(conn, chunks) do
+    conn = conn |> as_event_stream() |> Plug.Conn.send_chunked(200)
+
+    Enum.reduce(chunks, conn, fn chunk, conn ->
+      {:ok, conn} = Plug.Conn.chunk(conn, chunk)
+      conn
+    end)
+  end
+
+  # The content type the server's stream answers with.
+  defp as_event_stream(conn), do: Plug.Conn.put_resp_content_type(conn, "text/event-stream", nil)
+
+  # The reconnect delays logged so far, from the lines forwarded to the
+  # test process.
+  defp logged_reconnect_delays do
+    receive do
+      {:log, :info, "Reconnecting to the domain event stream at " <> _rest = line} ->
+        reconnect_delays(line) ++ logged_reconnect_delays()
+    after
+      0 -> []
+    end
+  end
+
+  # Waits until the script's last response was written: the stream then
+  # sends no request for the rest of the test, so the test ends with no
+  # response Bypass still serves. It waits one round trip at a time, each
+  # request of the script starting the wait over, so that a script of
+  # several responses and reconnect delays does not share one wait on a
+  # loaded machine.
+  defp finish(context) do
+    receive do
+      :last_served -> :ok
+      {:request, _headers} -> finish(context)
+    after
+      @network_wait ->
+        flunk("The script's next request or last response took over #{@network_wait} ms.")
+    end
+  end
+
+  # Answers like the server: a chunked 200 that writes each chunk, then
+  # ends, as the server's stream does when it shuts down. It tells the test
+  # process once it wrote them all: a test waits for it before it ends, so
+  # that stopping the stream does not cut a response Bypass still serves.
+  defp serve(chunks) do
+    test_process = self()
+
+    fn conn ->
+      conn = conn |> as_event_stream() |> Plug.Conn.send_chunked(200)
+
+      conn =
+        Enum.reduce(chunks, conn, fn chunk, conn ->
+          {:ok, conn} = Plug.Conn.chunk(conn, chunk)
+          conn
+        end)
+
+      send(test_process, :served)
+      conn
+    end
+  end
+
+  # The handler tells the test process about every event it gets, without
+  # expecting any.
+  defp stub_handled do
+    test_process = self()
+
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn event ->
+      send(test_process, {:handled, Bot.DomainEventHandlerMock, event})
+      :ok
+    end)
+  end
+
+  # The handler tells the test process about every event it gets.
+  defp expect_handled(handler, times \\ 1) do
+    test_process = self()
+
+    expect(handler, :handle_event, times, fn event ->
+      send(test_process, {:handled, handler, event})
+      :ok
+    end)
+  end
+
+  defp start_stream(context, options) do
+    defaults = [
+      base_url: "http://localhost:#{context.bypass.port}",
+      api_token: @api_token,
+      handlers: [],
+      task_supervisor: context.task_supervisor,
+      handler_timeout: 1_000,
+      retry: @never,
+      min_delay: 1,
+      max_backoff: @never,
+      stall_timeout: @never,
+      recent_event_ids: 100,
+      max_pending_bytes: 1_048_576
+    ]
+
+    start_supervised!({DomainEventStream, Keyword.merge(defaults, options)})
+  end
+end
