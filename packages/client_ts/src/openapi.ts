@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+  "/api/discord-servers/{discord_server_id}/forum-channel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set the forum channel a Discord server's bot posts events in, replacing any before */
+    put: operations["setForumChannel"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/persons/discord": {
     parameters: {
       query?: never;
@@ -104,6 +121,16 @@ export interface components {
       event_id: string;
     };
     /**
+     * ForumChannelResponse
+     * @description The forum channel a Discord server's bot posts events in.
+     */
+    ForumChannelResponse: {
+      /** @description The Discord server's ID, a snowflake as its decimal string. */
+      discord_server_id: string;
+      /** @description The forum channel's Discord channel ID, a snowflake as its decimal string. */
+      forum_channel_id: string;
+    };
+    /**
      * PingResponse
      * @description The server's answer to a ping.
      */
@@ -158,6 +185,14 @@ export interface components {
       event_id: string;
     };
     /**
+     * SetForumChannelRequest
+     * @description The forum channel a server admin picked for the bot to post events in.
+     */
+    SetForumChannelRequest: {
+      /** @description The forum channel's Discord channel ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+      forum_channel_id: string;
+    };
+    /**
      * ValidationErrorResponse
      * @description Why the server refused the request's body or parameters, field by field.
      */
@@ -169,7 +204,7 @@ export interface components {
         fields: {
           /** @description Why the field was refused. */
           message: string;
-          /** @description The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. */
+          /** @description The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. A refused path parameter gets / and its name, such as /discord_server_id. */
           pointer: string;
         }[];
       };
@@ -183,6 +218,81 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  setForumChannel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The Discord server's ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+        discord_server_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The forum channel, already locked by the bot */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetForumChannelRequest"];
+      };
+    };
+    responses: {
+      /** @description The forum channel is set for the Discord server */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ForumChannelResponse"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes no JSON, the one format the API answers in */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The Discord server ID in the path, or the body, is not what is described here */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
   resolveDiscordPerson: {
     parameters: {
       query?: never;

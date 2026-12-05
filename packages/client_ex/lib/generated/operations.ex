@@ -62,4 +62,40 @@ defmodule Janus.Client.Operations do
       opts: opts
     })
   end
+
+  @doc """
+  Set the forum channel a Discord server's bot posts events in, replacing any before
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The forum channel, already locked by the bot
+  """
+  @spec set_forum_channel(
+          discord_server_id :: String.t(),
+          body :: Janus.Client.SetForumChannelRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.ForumChannelResponse.t()} | {:error, Janus.Client.Error.t()}
+  def set_forum_channel(discord_server_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [discord_server_id: discord_server_id, body: body],
+      call: {Janus.Client.Operations, :set_forum_channel},
+      url: "/api/discord-servers/#{discord_server_id}/forum-channel",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.SetForumChannelRequest, :t}}],
+      response: [
+        {200, {Janus.Client.ForumChannelResponse, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
 end
