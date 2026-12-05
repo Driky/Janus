@@ -45,6 +45,13 @@ export async function planService(
       reason: `last deployed from ${last}, which is newer than this commit; a release never rolls back`,
     };
   }
+  if (!(await git.isAncestor(previous, head))) {
+    return {
+      service,
+      deploy: true,
+      reason: `last deployed from ${last}, which is not an ancestor of this commit (main was rewritten)`,
+    };
+  }
   return { service, deploy: false, reason: "" };
 }
 
