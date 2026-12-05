@@ -51,4 +51,19 @@ defmodule Server.Identity.Domain.RoleCheckTest do
 
     assert RoleCheck.roles(actor) == expected_roles
   end
+
+  for {label, actor} <- [
+        {"has no admin rights in the Discord server they act in",
+         quote(
+           do: Actor.in_server(@person_id, DiscordServerId.new!("1100000000000000001"), false)
+         )},
+        {"acts outside any Discord server", quote(do: Actor.outside_server(@person_id))}
+      ] do
+    test "gives no role to a member who #{label}" do
+      actor = unquote(actor)
+      expected_roles = []
+
+      assert RoleCheck.roles(actor) == expected_roles
+    end
+  end
 end
