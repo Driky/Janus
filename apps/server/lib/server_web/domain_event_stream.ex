@@ -7,8 +7,11 @@ defmodule ServerWeb.DomainEventStream do
   JSON (`ServerWeb.Schemas.DomainEvent`).
   """
 
+  require Logger
+
   alias Server.DomainEvents
   alias Server.DomainEvents.StoredEvent
+  alias ServerWeb.Schemas.DomainEvent
 
   @default_batch_size 100
   # How long a generic SSE client waits before it reconnects, in ms.
@@ -38,12 +41,26 @@ defmodule ServerWeb.DomainEventStream do
     {:ok, conn} =
       after_sequence
       |> DomainEvents.list_after(batch_size)
-      |> Enum.reduce({:ok, conn}, fn event, {:ok, conn} ->
-        Plug.Conn.chunk(conn, message(event))
-      end)
+      |> Enum.reduce({:ok, conn}, fn event, {:ok, conn} -> send_event(conn, event) end)
 
     receive do
       :stop -> conn
+    end
+  end
+
+  # A row whose type has no DomainEvent variant would be an event no client
+  # can decode: it is logged and passed over, never sent, and the stream
+  # moves on. Its payload stays out of the log.
+  defp send_event(conn, %StoredEvent{} = event) do
+    if event.type in DomainEvent.types() do
+      Plug.Conn.chunk(conn, message(event))
+    else
+      Logger.warning(
+        "skipped domain event #{event.event_id} at sequence #{event.sequence}: " <>
+          "its type #{event.type} has no DomainEvent variant"
+      )
+
+      {:ok, conn}
     end
   end
 
