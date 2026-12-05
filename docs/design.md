@@ -72,7 +72,7 @@ The model rests on a person who is independent of Discord, an event with its ros
 
 | Aggregate | Holds | Main rules |
 | --- | --- | --- |
-| Person | Internal ID, display name, linked identities (Discord account, email with sign-in link, passkeys), notification preferences | At least one identity. Linking a second identity merges two persons into one and keeps both histories. A member's first interaction with the bot registers their Person, with their Discord global display name (or their username when they set none, or one that is only whitespace) as display name; a Discord user ID is a snowflake, carried as its decimal string. |
+| Person | Internal ID, display name, linked identities (Discord account, email with sign-in link, passkeys), notification preferences | At least one identity, and none linked twice. Linking a second identity merges two persons into one and keeps both histories. A member's first interaction with the bot registers their Person, with their Discord global display name (or their username when they set none, or one that is only whitespace) as display name; a Discord user ID is a snowflake, carried as its decimal string. |
 | Server settings | Forum channel, optional notice channel, defaults for new events, server admins | One per Discord server. |
 | Event | Organizers, title, description, schedule, place, status, commitment deadline, settings (auto-accept, require payment confirmation), invite links, forum post reference | At least one organizer. Status follows the lifecycle in the design model. |
 | Date poll | Options, deadline, auto-accept flag, one ballot per person | Votes only while open. The chosen date is one of the options. A tie is never auto-accepted. |
