@@ -93,8 +93,12 @@ defmodule Server.ReleaseTest do
     # The rollback compiles the migration files again, in the same VM here
     # (in production each `bin/server eval` starts a new one), which would
     # warn that their modules are redefined.
+    previous_ignore_module_conflict = Code.get_compiler_option(:ignore_module_conflict)
     Code.put_compiler_option(:ignore_module_conflict, true)
-    on_exit(fn -> Code.put_compiler_option(:ignore_module_conflict, false) end)
+
+    on_exit(fn ->
+      Code.put_compiler_option(:ignore_module_conflict, previous_ignore_module_conflict)
+    end)
 
     Release.rollback(ReleaseTestRepo, second_version)
 
