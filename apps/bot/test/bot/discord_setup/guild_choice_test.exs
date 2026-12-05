@@ -51,6 +51,15 @@ defmodule Bot.DiscordSetup.GuildChoiceTest do
     assert GuildChoice.choose(source, terminal) == {:ok, second}
   end
 
+  test "skips the test guild on s even when one is already in .env" do
+    first = %{id: "1100000000000000001", name: "Janus test"}
+    second = %{id: "1100000000000000002", name: "Raid night"}
+    terminal = FakeTerminal.new(["s"])
+    source = source(fn -> {:ok, [first, second]} end, second.id)
+
+    assert GuildChoice.choose(source, terminal) == {:ok, nil}
+  end
+
   defp source(fetch_guilds, current_guild_id \\ nil) do
     %{fetch_guilds: fetch_guilds, invite_url: @invite_url, current_guild_id: current_guild_id}
   end
