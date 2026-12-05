@@ -242,6 +242,23 @@ defmodule Janus.Client.DecoderTest do
       assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
     end
 
+    # A `{module, type}` pair names a schema only when the module has the
+    # `__fields__/1` the generator writes: another tuple of two atoms, which a
+    # newer generator could write, is a form this decoder does not know.
+    for {label, type, value} <- [
+          {"a module without __fields__/1, given an object", {URI, :t}, %{"host" => "janus"}},
+          {"a module without __fields__/1, given a string", {URI, :t}, "janus"},
+          {"a module that does not exist", {Janus.Client.NoSuchSchema, :t}, %{"name" => "Ada"}}
+        ] do
+      test "is reported as unsupported for #{label}" do
+        type = unquote(Macro.escape(type))
+        value = unquote(Macro.escape(value))
+        expected_reason = :unsupported_type
+
+        assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
+      end
+    end
+
     # Otherwise a value of the unknown form would read as a server error.
     test "in a union no other type matches is reported as unsupported" do
       type = {:union, [{:tuple, [:string, :integer]}, :null]}
