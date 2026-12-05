@@ -9,8 +9,10 @@ defmodule Server.DomainEvents do
   for its events and write `Server.DomainEvents.Handler` modules.
 
   The outbox (`domain_events.outbox`) is the durable record of every event:
-  durable consumers, such as the SSE stream the bot reads, read it by
-  sequence number. The in-process handlers of `Server.DomainEvents.Bus`
+  durable consumers, such as the event stream the bot reads
+  (`ServerWeb.DomainEventStream`), read it by sequence number with
+  `list_after/2`, and `subscribe/1` wakes them once a command has committed
+  new events. The wake-up is best effort, so a reader polls too. The in-process handlers of `Server.DomainEvents.Bus`
   are best effort: they run after the commit, the command's process waits
   for them (so they add to its latency), and they are lost if the node dies
   between the commit and the dispatch.
