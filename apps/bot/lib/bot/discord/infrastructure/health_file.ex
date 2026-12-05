@@ -46,9 +46,7 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
 
   @impl GenServer
   def handle_info(:check, state) do
-    {:ok, sessions} = state.gateway_sessions.list()
-
-    if GatewayHealth.connected?(sessions, DateTime.utc_now()) do
+    if connected?(state.gateway_sessions) do
       state.path |> File.touch() |> log_failure("write", state.path)
     else
       state.path |> remove() |> log_failure("remove", state.path)
@@ -56,6 +54,13 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
 
     schedule_check(state.interval)
     {:noreply, state}
+  end
+
+  defp connected?(gateway_sessions) do
+    case gateway_sessions.list() do
+      {:ok, sessions} -> GatewayHealth.connected?(sessions, DateTime.utc_now())
+      {:error, _reason} -> false
+    end
   end
 
   # No file is what removing it leads to anyway: the usual case while the
