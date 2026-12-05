@@ -30,12 +30,15 @@ function io(env: Record<string, string> = {}): { io: Io; out: string[] } {
 
 describe("requiredEnv", () => {
   it("names every missing or empty variable, and never a value", () => {
-    const env = { COOLIFY_TOKEN: "secret-value", GITHUB_TOKEN: "", GITHUB_SHA: "abc" };
+    const secret = "secret-value";
+    const env = { COOLIFY_TOKEN: secret, GITHUB_TOKEN: "", GITHUB_SHA: "abc" };
     const expected = "Missing environment variables: GITHUB_TOKEN, GITHUB_REPOSITORY.";
+    const check = (): unknown =>
+      requiredEnv(env, ["COOLIFY_TOKEN", "GITHUB_TOKEN", "GITHUB_REPOSITORY", "GITHUB_SHA"]);
 
-    expect(() =>
-      requiredEnv(env, ["COOLIFY_TOKEN", "GITHUB_TOKEN", "GITHUB_REPOSITORY", "GITHUB_SHA"]),
-    ).toThrow(expected);
+    // The whole message, not a part of it, so nothing can follow it.
+    expect(check).toThrow(new Error(expected));
+    expect(check).not.toThrow(secret);
   });
 });
 
