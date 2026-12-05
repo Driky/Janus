@@ -158,6 +158,34 @@ defmodule Janus.Client.ClientTest do
              Client.request(request)
   end
 
+  # A spec's `default` response covers every status it does not list, and
+  # oapi_generator writes it as :default. The 2xx rule still applies.
+  for {status, body, expected} <- [
+        {201, ~s({"id":7}), {:ok, %{"id" => 7}}},
+        {500, ~s({"errors":{"detail":"Internal Server Error"}}),
+         {:error,
+          %Error{
+            reason: {:error_response, 500},
+            details: %{"errors" => %{"detail" => "Internal Server Error"}}
+          }}}
+      ] do
+    test "decodes a #{status} answer with the default response the operation lists", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      status = unquote(status)
+      body = unquote(body)
+      request = request_to(base_url, [{200, {PingResponse, :t}}, {:default, :map}])
+      expected = unquote(Macro.escape(expected))
+
+      Bypass.expect_once(bypass, "GET", @path, fn conn ->
+        Plug.Conn.resp(conn, status, body)
+      end)
+
+      assert Client.request(request) == expected
+    end
+  end
+
   # oapi_generator declares a response without content, such as a 204, as
   # :null.
   test "decodes an empty body as null against the type the operation declares", %{
