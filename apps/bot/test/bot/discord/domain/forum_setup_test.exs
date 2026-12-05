@@ -41,6 +41,9 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
          {:discord_refused, "1578694137836732426", :tags, {:status, 500}},
          "Discord refused to set up <#1578694137836732426>. Run /setup again; if it keeps " <>
            "failing, the bot's log says why."},
+        {"the bot is still connecting to Discord", {:still_connecting, "1578694137836732426"},
+         "I am still connecting to Discord, so I could not set up <#1578694137836732426>. " <>
+           "Try /setup again in a minute."},
         {"the server cannot save the locked forum", {:server_failed, "1578694137836732426"},
          "<#1578694137836732426> is locked, but I could not save it as this server's forum: " <>
            "the Janus server could not be reached. Run /setup again."},
