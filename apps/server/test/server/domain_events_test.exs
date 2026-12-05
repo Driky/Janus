@@ -3,6 +3,7 @@ defmodule Server.DomainEventsTest do
   use ExUnitProperties
 
   alias Server.DomainEvents
+  alias Server.DomainEvents.Bus
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.NoteWritten
 
@@ -73,6 +74,24 @@ defmodule Server.DomainEventsTest do
         Ecto.UUID.dump(published.event_id)
 
       assert {version, variant} == {uuid_version, rfc_variant}
+    end
+
+    test "leaves no trace of a command that returns an error" do
+      notebook = Fixture.create_notebook!()
+      reason = :notebook_full
+      test_pid = self()
+      bus = Bus.on(Bus.new(), NoteWritten, :spy, &send(test_pid, {:handled, &1}))
+
+      work = fn ->
+        {:ok, _note_ids, _events} = Fixture.write_notes(notebook, ["Bring the tent"]).()
+        {:error, reason}
+      end
+
+      assert {:error, ^reason} = DomainEvents.transact(work, bus: bus)
+
+      assert Fixture.notes(notebook) == []
+      assert Fixture.outbox(notebook) == []
+      refute_received {:handled, _published}
     end
   end
 end
