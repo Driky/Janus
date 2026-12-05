@@ -3,6 +3,9 @@ defmodule ServerWeb.Schemas.DomainEventTest do
 
   alias OpenApiSpex.{Discriminator, Reference}
   alias ServerWeb.ApiSpec
+  alias ServerWeb.Schemas.{EventCancelled, RosterChanged}
+
+  @domain_event_ref %Reference{"$ref": "#/components/schemas/DomainEvent"}
 
   # No operation references the envelope yet (the event stream comes later),
   # so the spec must register it by itself for the clients to be generated
@@ -23,5 +26,36 @@ defmodule ServerWeb.Schemas.DomainEventTest do
 
     assert variant_refs == [roster_changed_ref, event_cancelled_ref]
     assert envelope.discriminator == expected_discriminator
+  end
+
+  # open_api_spex follows the discriminator: it reads `type`, casts the value
+  # against the variant the mapping names, and returns that variant's struct.
+  for variant <- [RosterChanged, EventCancelled] do
+    test "casts a valid #{inspect(variant)} envelope to that variant" do
+      variant = unquote(variant)
+      type = variant.schema().title
+      id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+      event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+      occurred_at = "2026-12-05T10:00:00Z"
+      expected_occurred_at = ~U[2026-12-05 10:00:00Z]
+
+      envelope = %{
+        "type" => type,
+        "id" => id,
+        "occurred_at" => occurred_at,
+        "data" => %{"event_id" => event_id}
+      }
+
+      expected =
+        struct!(variant,
+          type: type,
+          id: id,
+          occurred_at: expected_occurred_at,
+          data: %{event_id: event_id}
+        )
+
+      assert OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec()) ==
+               {:ok, expected}
+    end
   end
 end
