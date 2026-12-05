@@ -130,6 +130,24 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
              {:ok, @post_id}
   end
 
+  # PATCH /channels/{post} changes a post as it does any channel. A tag
+  # sent replaces the post's tags, so the ones it keeps go with it.
+  for {label, write, expected_changes} <- [
+        {"edit_post sends the post's title and tags",
+         quote(do: ForumThreads.edit_post(@post_id, "Start here", ["1", "2"])),
+         %{name: "Start here", applied_tags: ["1", "2"]}}
+      ] do
+    test label do
+      expected_changes = unquote(Macro.escape(expected_changes))
+
+      expect(Bot.DiscordApiMock, :modify_channel, fn
+        1_578_694_137_836_750_001, ^expected_changes -> {:ok, %{}}
+      end)
+
+      assert unquote(write) == :ok
+    end
+  end
+
   # A closed post of the forum, archived at `archive_timestamp`.
   defp closed_thread(id, archive_timestamp) do
     %{
