@@ -167,6 +167,51 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
                "#{event_id} (sequence #{sequence}): it exited: :linked_process_broke"
   end
 
+  test "emits a telemetry event for each handler failure", %{task_supervisor: task_supervisor} do
+    event_id = "0193f1a2-0000-7000-8000-000000000006"
+    event = roster_changed(event_id)
+    sequence = "12"
+    handlers = [Bot.DomainEventHandlerMock]
+    telemetry_event = DomainEventDispatcher.failure_telemetry_event()
+
+    expected_metadata = %{
+      handler: Bot.DomainEventHandlerMock,
+      event_type: "RosterChanged",
+      event_id: event_id,
+      sequence: sequence
+    }
+
+    attach_telemetry(telemetry_event)
+    expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event -> {:error, :card_gone} end)
+
+    capture_log(fn ->
+      DomainEventDispatcher.dispatch(event, sequence,
+        handlers: handlers,
+        task_supervisor: task_supervisor,
+        timeout: 1_000
+      )
+    end)
+
+    assert_received {:telemetry, ^telemetry_event, %{count: 1}, ^expected_metadata}
+  end
+
+  defp attach_telemetry(telemetry_event) do
+    handler_id = make_ref()
+    test_process = self()
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        telemetry_event,
+        fn name, measurements, metadata, _config ->
+          send(test_process, {:telemetry, name, measurements, metadata})
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+  end
+
   defp fail(:raise), do: raise("the handler broke")
   defp fail(:throw), do: throw(:the_handler_broke)
   defp fail(:exit), do: exit(:the_handler_broke)
