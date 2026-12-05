@@ -73,17 +73,17 @@ defmodule Server.DomainEvents.Bus do
   Starts the bus's `Task.Supervisor` and makes the bus available to
   `fetch/1`. The composition root starts the application's bus.
 
-  The supervisor is registered under a name derived from the bus's name
-  (`Server.DomainEvents.Bus.TaskSupervisor` for the application's bus),
-  and the bus refers to it by that name, so a bus fetched before the
-  supervisor restarted still reaches the new one.
+  The bus's only process is that supervisor, so it is registered under the
+  bus's name, and the bus refers to it by that name, not by its pid: a bus
+  fetched before the supervisor restarted still reaches the new one.
 
   Options:
 
     * `:handlers`: the `t:wiring/0`, required. Raises `ArgumentError` on
       a handler not classified `:best_effort`, or whose module is not
       loaded or does not export `handle/1`.
-    * `:name`: the atom `fetch/1` finds the bus by. Defaults to this module.
+    * `:name`: the atom `fetch/1` finds the bus by, and its supervisor's
+      registered name. Defaults to this module.
     * `:timeout`: as in `new/2`.
   """
   @spec start_link(keyword()) :: Supervisor.on_start()
@@ -91,12 +91,9 @@ defmodule Server.DomainEvents.Bus do
     name = Keyword.get(opts, :name, __MODULE__)
     handlers = opts |> Keyword.fetch!(:handlers) |> handler_entries()
 
-    supervisor_name = Module.concat(name, TaskSupervisor)
-
-    with {:ok, supervisor} <- Task.Supervisor.start_link(name: supervisor_name) do
+    with {:ok, supervisor} <- Task.Supervisor.start_link(name: name) do
       bus =
-        for {event_module, handler_name, handler} <- handlers,
-            reduce: new(supervisor_name, opts) do
+        for {event_module, handler_name, handler} <- handlers, reduce: new(name, opts) do
           bus -> on(bus, event_module, handler_name, handler)
         end
 
