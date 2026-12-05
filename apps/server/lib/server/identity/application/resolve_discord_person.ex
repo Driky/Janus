@@ -47,6 +47,9 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
       :ok ->
         {:ok, %{person: person, created?: true}}
 
+      # The winner cannot be gone by the time of this read: nothing deletes
+      # a Person or unlinks a Discord account. Should something ever do so,
+      # this match must handle :not_found instead of crashing.
       {:error, :discord_account_taken} ->
         {:ok, winner} = persons.find_by_discord_user_id(user_id)
         {:ok, %{person: winner, created?: false}}
