@@ -5,5 +5,8 @@ defmodule Bot.Discord.Domain do
   standard library; see `Bot.Discord`.
   """
 
-  use Boundary, type: :strict, deps: [], exports: [ButtonId, DiscordMember, ServerPing]
+  use Boundary,
+    type: :strict,
+    deps: [],
+    exports: [ButtonId, DiscordMember, Forum, ForumLock, PermissionOverwrite, ServerPing]
 end
