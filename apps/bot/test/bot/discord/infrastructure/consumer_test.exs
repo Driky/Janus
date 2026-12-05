@@ -308,6 +308,43 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       end
     end
 
+    # Discord Provided Link also keeps default install settings per
+    # installation context, under integration_types_config: "0" for a guild
+    # install and "1" for a user install. The line names every place that
+    # holds them, so "install link none" means none of them does.
+    for {label, overrides, expected_fragment} <- [
+          {"guild install",
+           %{
+             "integration_types_config" => %{
+               "0" => %{"oauth2_install_params" => %{"scopes" => ["bot"], "permissions" => "0"}}
+             }
+           }, "install link Discord provided (guild install)."},
+          {"user install",
+           %{
+             "integration_types_config" => %{
+               "1" => %{"oauth2_install_params" => %{"scopes" => ["applications.commands"]}}
+             }
+           }, "install link Discord provided (user install)."},
+          {"every place",
+           %{
+             "install_params" => %{"scopes" => ["bot"], "permissions" => "0"},
+             "integration_types_config" => %{
+               "0" => %{"oauth2_install_params" => %{"scopes" => ["bot"], "permissions" => "0"}},
+               "1" => %{"oauth2_install_params" => %{"scopes" => ["applications.commands"]}}
+             }
+           }, "install link Discord provided (install_params, guild install, user install)."}
+        ] do
+      test "say where the Discord provided link's install settings are: #{label}" do
+        overrides = unquote(Macro.escape(overrides))
+        expected_fragment = unquote(expected_fragment)
+        application = Map.merge(production_application(), overrides)
+
+        log = ready_log_with_application({:ok, application})
+
+        assert log =~ expected_fragment
+      end
+    end
+
     # Discord leaves out the key of a setting that is not chosen, but may
     # also answer it as null.
     for key <- ["install_params", "custom_install_url"] do
