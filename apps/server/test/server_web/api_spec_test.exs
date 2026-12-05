@@ -27,8 +27,9 @@ defmodule ServerWeb.ApiSpecTest do
     assert actual == expected
   end
 
-  # `accepts` in the /api pipeline refuses a request that takes no JSON
-  # before any controller runs, so every operation can answer 406.
+  # `accepts` in the /api pipelines refuses a request that takes none of the
+  # operation's formats before any controller runs, so every operation can
+  # answer 406.
   test "every operation documents its 406" do
     not_acceptable_status = 406
     error_schema_ref = "#/components/schemas/ErrorResponse"
@@ -44,6 +45,54 @@ defmodule ServerWeb.ApiSpecTest do
 
     assert operations != []
     assert actual == expected
+  end
+
+  # A client reading the contract must learn which Accept header the
+  # operation takes: the formats of its successful responses, no others.
+  test "every operation's 406 names, in code spans, the media types of its successful responses and no others" do
+    not_acceptable_status = 406
+    code_span = ~r/`([^`]+)`/
+
+    operations = operations(ApiSpec.spec())
+
+    actual =
+      for {name, operation} <- operations do
+        description = operation.responses[not_acceptable_status].description
+        named = code_span |> Regex.scan(description, capture: :all_but_first) |> List.flatten()
+        {name, Enum.sort(named)}
+      end
+
+    expected =
+      for {name, operation} <- operations do
+        media_types =
+          for {status, %Response{content: content}} <- operation.responses,
+              status in 200..299,
+              media_type <- Map.keys(content),
+              do: media_type
+
+        {name, media_types |> Enum.uniq() |> Enum.sort()}
+      end
+
+    assert operations != []
+    assert actual == expected
+  end
+
+  # No operation answers 204 yet, but `accepts` would still refuse a request
+  # to one: its 406 must read as a sentence, not end on an empty list.
+  test "the 406 of an operation whose successful responses have no body names no media type" do
+    not_acceptable_status = 406
+    no_content_status = 204
+
+    expected_description =
+      "The request's Accept header takes none of the formats this operation answers in"
+
+    operation = %Operation{
+      responses: %{no_content_status => %Response{description: "Done, nothing to return"}}
+    }
+
+    %Operation{responses: responses} = ApiSpec.add_pipeline_responses(operation)
+
+    assert responses[not_acceptable_status].description == expected_description
   end
 
   # Plug.Parsers in the /api pipeline refuses a body over its limit before

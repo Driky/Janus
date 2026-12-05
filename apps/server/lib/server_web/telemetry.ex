@@ -83,6 +83,10 @@ defmodule ServerWeb.Telemetry do
       counter("server.domain_events.dispatch.failure.count",
         description: "Dispatches of committed domain events that could not run their handlers"
       ),
+      counter("server.domain_events.wake.failure.count",
+        description:
+          "Wake-ups of outbox readers that failed after a command committed; readers poll instead"
+      ),
 
       # VM Metrics
       summary("vm.memory.total", unit: {:byte, :kilobyte}),

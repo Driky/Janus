@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+  "/api/domain-events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Stream the domain events the server publishes, as server-sent events
+     * @description Holds the connection open and sends every domain event recorded after the `Last-Event-ID` header, in order, then each new one as it is recorded. OpenAPI 3.0 cannot describe a stream of messages, so the `200` response gives the schema of one message's `data`.
+     */
+    get: operations["streamDomainEvents"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/persons/discord": {
     parameters: {
       query?: never;
@@ -78,7 +98,7 @@ export interface components {
      */
     ErrorResponse: {
       errors: {
-        /** @description The status's reason, such as Unauthorized. */
+        /** @description Why: the status's reason, such as Unauthorized, or what was wrong with the request. */
         detail: string;
       };
     };
@@ -196,6 +216,58 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  streamDomainEvents: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description The sequence number of the last event the client handled, as an SSE client sends it when it reconnects: the stream resumes after it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). Decimal digits only, at most 9223372036854775807; anything else gets `400`. */
+        "Last-Event-ID"?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is the event's sequence number in the server's outbox, the value to send back as `Last-Event-ID`, and its `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/event-stream": components["schemas"]["DomainEvent"];
+        };
+      };
+      /** @description The Last-Event-ID header is not one sequence number: the stream does not start, rather than start from a position the client did not ask for */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `text/event-stream` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   resolveDiscordPerson: {
     parameters: {
       query?: never;
@@ -257,7 +329,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The request's Accept header takes no JSON, the one format the API answers in */
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
       406: {
         headers: {
           [name: string]: unknown;
@@ -315,7 +387,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The request's Accept header takes no JSON, the one format the API answers in */
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
       406: {
         headers: {
           [name: string]: unknown;

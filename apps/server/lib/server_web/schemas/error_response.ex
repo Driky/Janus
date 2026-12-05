@@ -17,7 +17,8 @@ defmodule ServerWeb.Schemas.ErrorResponse do
           properties: %{
             detail: %Schema{
               type: :string,
-              description: "The status's reason, such as Unauthorized."
+              description:
+                "Why: the status's reason, such as Unauthorized, or what was wrong with the request."
             }
           },
           required: [:detail],

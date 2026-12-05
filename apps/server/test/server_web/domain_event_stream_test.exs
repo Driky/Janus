@@ -1,0 +1,457 @@
+defmodule ServerWeb.DomainEventStreamTest do
+  # Every test records events, which holds the outbox append lock until it
+  # ends, so they run one at a time (see Server.DomainEvents.Outbox).
+  use Server.DataCase, async: false
+
+  import ExUnit.CaptureLog
+  import OpenApiSpex.TestAssertions
+
+  alias Server.DomainEvents
+  alias Server.DomainEvents.{Announcer, Outbox}
+  alias Server.DomainEventsFixture.WireEvent
+  alias ServerWeb.{ChunkSpy, DomainEventStream, Sse}
+
+  @path "/api/domain-events"
+  # Long enough that a test never sees a poll or a keep-alive it did not ask for.
+  @quiet 60_000
+  @receive_wait 2_000
+
+  setup %{test: test} do
+    %{pubsub: start_pubsub(test), tasks: start_supervised!(Task.Supervisor)}
+  end
+
+  test "sends each event after the given sequence as a message with its sequence as id and its envelope as data",
+       %{pubsub: pubsub, tasks: tasks} do
+    events = [WireEvent.roster_changed(), WireEvent.roster_changed()]
+    spec = ServerWeb.ApiSpec.spec()
+
+    {:ok, _result, [first, second]} = record(events, pubsub)
+
+    expected =
+      for {published, event} <- [{first, hd(events)}, {second, List.last(events)}] do
+        %{
+          "id" => Integer.to_string(published.sequence),
+          "data" => %{
+            "type" => event.type,
+            "id" => published.event_id,
+            "occurred_at" => DateTime.to_iso8601(published.occurred_at),
+            "data" => event.payload
+          }
+        }
+      end
+
+    _stream = start_stream(tasks, first.sequence - 1, pubsub: pubsub)
+
+    [first_message, second_message] = messages = receive_events(2)
+
+    assert messages == expected
+    assert_schema(first_message["data"], "DomainEvent", spec)
+    assert_schema(second_message["data"], "DomainEvent", spec)
+  end
+
+  # Coolify's Traefik and any proxy in between must pass each message on at
+  # once: no caching, no buffering, no compression (which holds bytes back
+  # until a block fills).
+  test "answers 200 with the event stream's content type and headers that keep proxies from holding it back",
+       %{pubsub: pubsub, tasks: tasks} do
+    expected_status = 200
+
+    expected_headers = [
+      {"content-type", "text/event-stream"},
+      {"cache-control", "no-cache, no-transform"},
+      {"x-accel-buffering", "no"}
+    ]
+
+    _stream = start_stream(tasks, 0, pubsub: pubsub)
+
+    assert_receive {:chunk_spy, :headers, ^expected_status, headers}, @receive_wait
+    assert expected_headers -- headers == []
+  end
+
+  # A generic SSE client waits this long before it reconnects, instead of
+  # its own default.
+  test "starts with the retry field, before any event", %{pubsub: pubsub, tasks: tasks} do
+    retry = 3_000
+    expected_retry = "3000"
+    {:ok, _result, [published]} = record([WireEvent.roster_changed()], pubsub)
+
+    _stream = start_stream(tasks, published.sequence - 1, pubsub: pubsub, retry: retry)
+
+    assert [%{"retry" => ^expected_retry}, %{"id" => _id}] =
+             receive_messages(2, fn _message -> true end)
+  end
+
+  # A context can record an event before the API spec describes it; a client
+  # could not decode it, and the stream must not stall on it.
+  test "skips an event whose type has no DomainEvent variant, logging its type and sequence but not its payload",
+       %{pubsub: pubsub, tasks: tasks} do
+    unknown_type = "GuestTeleported"
+    secret = "the guest's home address"
+    unknown = WireEvent.new(unknown_type, %{"destination" => secret})
+    known = WireEvent.roster_changed()
+
+    {:ok, _result, [skipped, sent]} = record([unknown, known], pubsub)
+    expected_id = Integer.to_string(sent.sequence)
+
+    {[message], log} =
+      with_log(fn ->
+        _stream = start_stream(tasks, skipped.sequence - 1, pubsub: pubsub)
+        receive_events(1)
+      end)
+
+    assert %{"id" => ^expected_id} = message
+
+    assert log =~
+             "skipped domain event #{skipped.event_id} at sequence #{skipped.sequence}: " <>
+               "its type #{unknown_type} has no DomainEvent variant"
+
+    refute log =~ secret
+  end
+
+  # Without it, the client's Last-Event-ID stays behind the skipped events,
+  # and each reconnect reads them and warns about them again. A message with
+  # an id and no data moves the client's last event ID without dispatching
+  # an event.
+  test "sends an id with no data after events it skipped, so the client resumes past them",
+       %{pubsub: pubsub, tasks: tasks} do
+    unknown = WireEvent.new("GuestTeleported", %{"destination" => "the moon"})
+
+    {:ok, _result, [sent, skipped]} =
+      record([WireEvent.roster_changed(), unknown], pubsub)
+
+    expected_sent_id = Integer.to_string(sent.sequence)
+    expected_id_only = %{"id" => Integer.to_string(skipped.sequence)}
+
+    {messages, _log} =
+      with_log(fn ->
+        _stream = start_stream(tasks, sent.sequence - 1, pubsub: pubsub)
+        receive_messages(2, &Map.has_key?(&1, "id"))
+      end)
+
+    assert [%{"id" => ^expected_sent_id, "data" => _data}, ^expected_id_only] = messages
+  end
+
+  # After the database was restored from a backup, a client that kept its
+  # position hears nothing until the outbox passes it again. The stream
+  # still serves it (the outbox catches up), but the log must say why it is
+  # quiet.
+  test "still serves a client that resumes past the outbox's last sequence, warning with both numbers",
+       %{pubsub: pubsub, tasks: tasks} do
+    ahead_by = 1_000
+    {:ok, _result, [latest]} = record([WireEvent.roster_changed()], pubsub)
+    resume_after = latest.sequence + ahead_by
+
+    {[retry_message], log} =
+      with_log(fn ->
+        _stream = start_stream(tasks, resume_after, pubsub: pubsub)
+        receive_messages(1, &Map.has_key?(&1, "retry"))
+      end)
+
+    assert %{"retry" => _retry} = retry_message
+
+    assert log =~
+             "domain event stream resumes after sequence #{resume_after}, " <>
+               "past the outbox's last sequence #{latest.sequence}"
+  end
+
+  # A backlog is read a batch at a time, so it is never loaded whole.
+  test "sends a backlog larger than one batch, every event in sequence order",
+       %{pubsub: pubsub, tasks: tasks} do
+    batch_size = 2
+    events = for _event <- 1..5, do: WireEvent.roster_changed()
+
+    {:ok, _result, published} = record(events, pubsub)
+    expected_ids = Enum.map(published, &Integer.to_string(&1.sequence))
+
+    _stream =
+      start_stream(tasks, hd(published).sequence - 1, pubsub: pubsub, batch_size: batch_size)
+
+    assert Enum.map(receive_events(length(events)), & &1["id"]) == expected_ids
+  end
+
+  test "sends an event committed while the stream is open, once the command wakes it",
+       %{pubsub: pubsub, tasks: tasks} do
+    {:ok, _result, [before]} = record([WireEvent.roster_changed()], pubsub)
+    _stream = start_stream(tasks, before.sequence - 1, pubsub: pubsub)
+    [_before_message] = receive_events(1)
+
+    {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+    expected_id = Integer.to_string(later.sequence)
+
+    assert [%{"id" => ^expected_id}] = receive_events(1)
+  end
+
+  # A wake-up is best effort: the PubSub may be restarting when a command
+  # commits, or the command may run on another node. Polling is the durable
+  # fallback.
+  test "sends an event that never woke it, at its next poll", %{pubsub: pubsub, tasks: tasks} do
+    poll_interval = 50
+    {:ok, _result, [before]} = record([WireEvent.roster_changed()], pubsub)
+
+    _stream =
+      start_stream(tasks, before.sequence - 1, pubsub: pubsub, poll_interval: poll_interval)
+
+    [_before_message] = receive_events(1)
+
+    {:ok, [unannounced]} =
+      Repo.transact(fn -> {:ok, Outbox.append([WireEvent.roster_changed()])} end)
+
+    expected_id = Integer.to_string(unannounced.sequence)
+
+    assert [%{"id" => ^expected_id}] = receive_events(1)
+  end
+
+  # A proxy with an idle timeout would otherwise close a quiet stream, and
+  # only a write tells the stream that its client has gone.
+  test "sends a keep-alive comment when nothing was sent for the keep-alive interval",
+       %{pubsub: pubsub, tasks: tasks} do
+    keep_alive_interval = 50
+    expected_comment = "keep-alive"
+    {:ok, _result, [latest]} = record([WireEvent.roster_changed()], pubsub)
+
+    _stream =
+      start_stream(tasks, latest.sequence,
+        pubsub: pubsub,
+        keep_alive_interval: keep_alive_interval
+      )
+
+    assert [%{"comment" => ^expected_comment}] =
+             receive_messages(1, &Map.has_key?(&1, "comment"))
+  end
+
+  # Wake-ups that bring nothing to send (events of a type with no
+  # DomainEvent variant, or a command whose events an earlier read already
+  # sent) must not hold the keep-alive back: proxies only see writes. Here
+  # every read of the outbox queues the next wake-up, so one is always
+  # waiting when the stream looks for one.
+  test "sends a keep-alive when nothing was sent for the keep-alive interval, however often it is woken",
+       %{pubsub: pubsub, tasks: tasks, test: test} do
+    keep_alive_interval = 50
+    expected_comment = "keep-alive"
+    {:ok, _result, [latest]} = record([WireEvent.roster_changed()], pubsub)
+    :ok = wake_on_every_outbox_read(test, pubsub)
+
+    _stream =
+      start_stream(tasks, latest.sequence,
+        pubsub: pubsub,
+        keep_alive_interval: keep_alive_interval
+      )
+
+    assert [%{"comment" => ^expected_comment}] =
+             receive_messages(1, &Map.has_key?(&1, "comment"))
+  end
+
+  # Postgres restarting, or a pool checkout that times out, must not end the
+  # stream with a crash: it keeps the connection, and the events come once
+  # the outbox can be read again. Here another process holds the database
+  # connection, so the stream's read waits in the pool's queue until the
+  # pool drops it with a DBConnection.ConnectionError.
+  test "keeps the stream open through a read the database could not serve, and sends the events once a read succeeds",
+       %{pubsub: pubsub, tasks: tasks} do
+    keep_alive_interval = 50
+    expected_comment = "keep-alive"
+
+    {[%{"id" => id}], log} =
+      with_log(fn ->
+        release = hold_connection()
+        _stream = start_stream(tasks, 0, pubsub: pubsub, keep_alive_interval: keep_alive_interval)
+
+        [%{"comment" => ^expected_comment}] = receive_messages(1, &Map.has_key?(&1, "comment"))
+        :ok = release.()
+        {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+        send(self(), {:later, later})
+        receive_events(1)
+      end)
+
+    assert_received {:later, later}
+    assert id == Integer.to_string(later.sequence)
+
+    assert log =~ "domain event stream could not read the outbox after sequence 0"
+    assert log =~ "connection not available and request was dropped from queue"
+  end
+
+  # A migration that renamed the outbox, or a role that lost its grant,
+  # fails every read the same way. Keep-alives would make such a stream look
+  # healthy while it sends nothing, so it ends with the error, which the
+  # log shows, and the client reconnects. Here the outbox is renamed away,
+  # inside the test's transaction.
+  test "ends with the error when the outbox cannot be read for a reason reading again cannot fix",
+       %{pubsub: pubsub, tasks: tasks} do
+    end_wait = 2_000
+    expected_code = :undefined_table
+
+    {result, _log} =
+      with_log(fn ->
+        _renamed = Repo.query!("ALTER TABLE domain_events.outbox RENAME TO outbox_away")
+        %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+        Task.yield(task, end_wait)
+      end)
+
+    assert {:exit, {%Postgrex.Error{postgres: %{code: ^expected_code}}, _stacktrace}} = result
+  end
+
+  # Bandit's connection process traps exits and is linked to more than its
+  # supervisor: the PubSub registry partition its subscription registered
+  # with links it too, and that partition stops with :shutdown when the
+  # PubSub restarts. Only the parent's exit means the server stops.
+  test "keeps streaming after an exit from a linked process that is not its parent",
+       %{pubsub: pubsub, tasks: tasks} do
+    shutdown = :shutdown
+    %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+    [_retry] = receive_messages(1, &Map.has_key?(&1, "retry"))
+    linked = spawn(fn -> :ok end)
+
+    send(task.pid, {:EXIT, linked, shutdown})
+    {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+    expected_id = Integer.to_string(later.sequence)
+
+    assert [%{"id" => ^expected_id}] = receive_events(1)
+  end
+
+  # The socket's port exits :normal, a registry partition restarts: a
+  # connection that lives as long as the bot's would gather these exits in
+  # its mailbox for good if the stream left them there.
+  test "drops an exit from a linked process that is not its parent, so none piles up",
+       %{pubsub: pubsub, tasks: tasks} do
+    reason = :normal
+    %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+    [_retry] = receive_messages(1, &Map.has_key?(&1, "retry"))
+    linked = spawn(fn -> :ok end)
+
+    send(task.pid, {:EXIT, linked, reason})
+    # The wake-up queues behind the exit, so once its event arrives the
+    # stream has taken the exit out of its mailbox, if it ever will.
+    {:ok, _result, [_later]} = record([WireEvent.roster_changed()], pubsub)
+    [_later_message] = receive_events(1)
+    {:messages, messages} = Process.info(task.pid, :messages)
+
+    refute Enum.any?(messages, &match?({:EXIT, _pid, _reason}, &1))
+  end
+
+  # The parent can exit for another reason than :shutdown: the connection
+  # supervisor crashed, or was killed. The stream must still end, or it
+  # would run on with no supervisor for as long as its client stays.
+  test "ends the stream when its parent exits for a reason other than shutdown",
+       %{pubsub: pubsub, tasks: tasks} do
+    crash = :killed
+    end_wait = 2_000
+    %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+    [_retry] = receive_messages(1, &Map.has_key?(&1, "retry"))
+
+    send(task.pid, {:EXIT, tasks, crash})
+
+    assert {:ok, %Plug.Conn{}} = Task.yield(task, end_wait)
+  end
+
+  # A client that goes away is routine (the bot restarts, a deploy): the
+  # stream ends without a crash or an error in the log.
+  test "ends normally, logging nothing above info, once a write fails because the client has gone",
+       %{pubsub: pubsub, tasks: tasks} do
+    end_wait = 2_000
+    {:ok, _result, [before]} = record([WireEvent.roster_changed()], pubsub)
+
+    {result, log} =
+      with_log(fn ->
+        %{spy: spy, task: task} = start_stream(tasks, before.sequence - 1, pubsub: pubsub)
+        [_before_message] = receive_events(1)
+
+        ChunkSpy.close(spy)
+        {:ok, _result, _published} = record([WireEvent.roster_changed()], pubsub)
+
+        Task.yield(task, end_wait)
+      end)
+
+    assert {:ok, %Plug.Conn{}} = result
+    assert log == ""
+  end
+
+  # A PubSub of the test's own, named after the test, so no other command
+  # wakes its stream.
+  defp start_pubsub(test) do
+    _pid = start_supervised!({Phoenix.PubSub, name: test})
+    test
+  end
+
+  # Each query on the outbox announces new events, from the reading process,
+  # so the wake-up is queued before that read has even returned.
+  defp wake_on_every_outbox_read(test, pubsub) do
+    query_event = [:server, :repo, :query]
+
+    :ok =
+      :telemetry.attach(
+        test,
+        query_event,
+        fn _event, _measurements, metadata, _config ->
+          _woken = metadata.source == "outbox" and Announcer.announce(pubsub: pubsub)
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(test) end)
+  end
+
+  # Holds the test's database connection in a process of its own until the
+  # returned function releases it. Meanwhile a query from any other process
+  # waits in the pool's queue, which drops it after about a second.
+  defp hold_connection do
+    test = self()
+
+    holder =
+      spawn_link(fn ->
+        Repo.checkout(fn ->
+          send(test, {:holding, self()})
+
+          receive do
+            :release -> :ok
+          end
+        end)
+
+        send(test, {:released, self()})
+      end)
+
+    assert_receive {:holding, ^holder}, @receive_wait
+
+    fn ->
+      send(holder, :release)
+      assert_receive {:released, ^holder}, @receive_wait
+      :ok
+    end
+  end
+
+  defp record(events, pubsub),
+    do: DomainEvents.transact(fn -> {:ok, :recorded, events} end, pubsub: pubsub)
+
+  # Runs the stream in a task, on a connection that reports to the test, with
+  # no poll or keep-alive unless the test asks for one. The task shares the
+  # test's sandbox connection through its callers.
+  defp start_stream(tasks, after_sequence, opts) do
+    spy = ChunkSpy.new()
+    opts = Keyword.merge([poll_interval: @quiet, keep_alive_interval: @quiet], opts)
+
+    task =
+      Task.Supervisor.async_nolink(tasks, fn ->
+        spy |> ChunkSpy.conn(@path) |> DomainEventStream.serve(after_sequence, opts)
+      end)
+
+    %{spy: spy, task: task}
+  end
+
+  # The next `count` messages that carry an event, their data decoded.
+  defp receive_events(count) do
+    count
+    |> receive_messages(&Map.has_key?(&1, "data"))
+    |> Enum.map(&Map.update!(&1, "data", fn data -> JSON.decode!(data) end))
+  end
+
+  # The next `count` messages that satisfy `keep?`, in order.
+  defp receive_messages(count, keep?), do: receive_messages(count, keep?, "", [])
+
+  defp receive_messages(count, _keep?, _buffer, kept) when length(kept) >= count,
+    do: Enum.take(kept, count)
+
+  defp receive_messages(count, keep?, buffer, kept) do
+    assert_receive {:chunk_spy, :chunk, data}, @receive_wait
+    {messages, rest} = Sse.parse(buffer <> data)
+    receive_messages(count, keep?, rest, kept ++ Enum.filter(messages, keep?))
+  end
+end

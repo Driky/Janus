@@ -1,0 +1,374 @@
+defmodule ServerWeb.DomainEventStream do
+  @moduledoc """
+  Serves the outbox as server-sent events, on a connection held open until
+  the client goes.
+
+  Each domain event goes out as one message: its `id` is the event's
+  sequence number in the outbox, its `data` the `DomainEvent` envelope as
+  JSON (`ServerWeb.Schemas.DomainEvent`), and it has no `event` field, so
+  an SSE client sees the default `message` event and tells events apart by
+  the envelope's `type`. Events go out in sequence order, each once per
+  connection. The stream starts with a `retry` field, the time a generic SSE
+  client waits before it reconnects.
+
+  ## Reading the outbox
+
+  The stream reads the events after the last sequence number it sent (or
+  passed over), a batch at a time until a batch comes back short, so a
+  large backlog is never loaded whole and no database connection is held
+  between reads. It reads when it starts, whenever `Server.DomainEvents.Feed`
+  wakes it after a command committed, and every poll interval with no
+  wake-up: a wake-up is best effort, and the poll is what makes the stream
+  durable and covers anything else. A wake-up reaches only the nodes
+  connected to the one that committed, and after a restart of the PubSub
+  (its registry loses the subscriptions) an open stream stays unsubscribed
+  and relies on the poll alone until its client reconnects. It subscribes
+  before its first read, so an event committed in between still wakes it,
+  and handles all the wake-ups queued at once with one read.
+
+  A read that fails because the database is away for a moment (see
+  `Server.DomainEvents.Feed.retryable?/1`) logs a warning and leaves the
+  stream open: keep-alives go on, and the next poll reads again from the
+  same sequence. A read that fails for any other reason (a missing table, a
+  missing grant) raises, which ends the stream with the error in the log,
+  rather than keep a stream open that looks healthy and sends nothing. A
+  client that resumes past the outbox's last
+  sequence (the database was restored from a backup) is still served, and
+  a warning names both numbers.
+
+  An outbox row whose type has no `DomainEvent` variant is an event no
+  client could decode: it is never sent, a warning names its type, event ID
+  and sequence (never its payload), and the stream moves past it. When the
+  last rows of a batch were skipped, the stream then sends a message with
+  only an `id`, their last sequence number: it moves the client's
+  Last-Event-ID past them without dispatching an event, so a reconnect
+  does not read them again.
+
+  ## Keep-alive and the end of the stream
+
+  When nothing was sent for the keep-alive interval, the stream sends the
+  comment `: keep-alive`, which SSE clients ignore. It keeps proxies with
+  an idle timeout from closing a quiet stream, and it is the write that
+  finds out a client has gone: the stream only learns it from a write that
+  fails. It then ends normally, logging one line at info.
+
+  When the server shuts down (a deploy), the stream ends its response at
+  once, rather than hold the shutdown for Thousand Island's
+  `shutdown_timeout`, and the client reconnects with its Last-Event-ID. It
+  ends the same way when its connection's supervisor exits for any other
+  reason, and ignores the exits of the other processes linked to it.
+
+  ## Options
+
+    * `:batch_size`: the most events read at once, 100 by default.
+    * `:poll_interval`: how long the stream waits for a wake-up before it
+      reads anyway, in milliseconds, 5000 by default.
+    * `:keep_alive_interval`: how long the stream may stay quiet before it
+      sends a keep-alive, in milliseconds, 15000 by default. It counts from
+      the last write, however often the stream is woken in between.
+    * `:retry`: the `retry` field, in milliseconds, 3000 by default.
+    * `:pubsub`: the `Phoenix.PubSub` to be woken on, as in
+      `Server.DomainEvents.Feed.subscribe/1`.
+  """
+
+  require Logger
+
+  alias Server.DomainEvents.{Feed, StoredEvent}
+  alias ServerWeb.Schemas.DomainEvent
+
+  @default_batch_size 100
+  @default_poll_interval 5_000
+  @default_keep_alive_interval 15_000
+  @default_retry 3_000
+
+  @keep_alive ": keep-alive\n\n"
+
+  @typep state :: %{
+           conn: Plug.Conn.t(),
+           parent: pid() | :undefined,
+           wire_types: MapSet.t(String.t()),
+           after_sequence: non_neg_integer(),
+           client_sequence: non_neg_integer(),
+           batch_size: pos_integer(),
+           poll_interval: pos_integer(),
+           keep_alive_interval: pos_integer(),
+           next_poll_at: integer(),
+           last_sent_at: integer()
+         }
+
+  # Every step returns the new state, or {:closed, conn} once a write
+  # failed, which ends the stream.
+  @typep step :: {:ok, state()} | {:closed, Plug.Conn.t()}
+
+  @doc """
+  Streams the events recorded after `after_sequence` on `conn`, and returns
+  the conn once the client has gone.
+  """
+  @spec serve(Plug.Conn.t(), non_neg_integer(), keyword()) :: Plug.Conn.t()
+  def serve(conn, after_sequence, opts \\ []) do
+    retry = Keyword.get(opts, :retry, @default_retry)
+
+    # Before the first read, so an event committed between that read and
+    # the subscription still wakes the stream.
+    :ok = Feed.subscribe(Keyword.take(opts, [:pubsub]))
+
+    conn =
+      conn
+      |> Plug.Conn.put_resp_content_type("text/event-stream", nil)
+      # no-transform also keeps Bandit from compressing the stream, which
+      # would hold messages back until a compressed block fills.
+      |> Plug.Conn.put_resp_header("cache-control", "no-cache, no-transform")
+      # Asks a buffering proxy (nginx, and the proxies that honour it) to
+      # pass each chunk on at once.
+      |> Plug.Conn.put_resp_header("x-accel-buffering", "no")
+      |> Plug.Conn.send_chunked(200)
+
+    now = now()
+
+    state = %{
+      conn: conn,
+      parent: parent(),
+      # Once per stream, not once per event sent.
+      wire_types: MapSet.new(DomainEvent.types()),
+      after_sequence: after_sequence,
+      client_sequence: after_sequence,
+      batch_size: Keyword.get(opts, :batch_size, @default_batch_size),
+      poll_interval: Keyword.get(opts, :poll_interval, @default_poll_interval),
+      keep_alive_interval: Keyword.get(opts, :keep_alive_interval, @default_keep_alive_interval),
+      next_poll_at: now,
+      last_sent_at: now
+    }
+
+    :ok = warn_if_past_end(state)
+
+    result =
+      with {:ok, state} <- write(state, ["retry: ", Integer.to_string(retry), "\n\n"]),
+           {:ok, state} <- read(state),
+           do: loop(state)
+
+    {:closed, conn} = result
+    conn
+  end
+
+  # Reads on every wake-up and when the poll is due, and sends a keep-alive
+  # when nothing was sent for the keep-alive interval, until a write fails.
+  # The keep-alive depends only on the time since the last write: wake-ups
+  # whose reads send nothing (a row with no DomainEvent variant) do not
+  # hold it back, however often they come.
+  @spec loop(state()) :: {:closed, Plug.Conn.t()}
+  defp loop(state) do
+    receive do
+      {Feed, :appended} ->
+        :ok = drain_wake_ups()
+
+        with {:ok, state} <- read(state),
+             {:ok, state} <- keep_alive_if_due(state),
+             do: loop(state)
+
+      {:EXIT, parent, _reason} = exit when parent == state.parent ->
+        end_for_parent_exit(state, exit)
+
+      # Another linked process (the socket's port, a PubSub registry
+      # partition) says nothing about the server: dropped, so these never
+      # pile up for the life of the connection.
+      {:EXIT, _linked, _reason} ->
+        loop(state)
+    after
+      wait(state) ->
+        with {:ok, state} <- poll_if_due(state),
+             {:ok, state} <- keep_alive_if_due(state),
+             do: loop(state)
+    end
+  end
+
+  # Bandit runs an HTTP/1.1 request in Thousand Island's connection process,
+  # which traps exits, so a server shutting down (a deploy) reaches the
+  # stream as an exit from its parent, and would otherwise wait out Thousand
+  # Island's shutdown_timeout before killing the stream. A parent that
+  # crashed or was killed reaches it the same way, with another reason, and
+  # the stream would otherwise run on with no supervisor. Either way the
+  # stream ends its response and puts the message back, so the connection
+  # process, once the request has returned, stops as its parent's exit
+  # asks. The client reconnects with its Last-Event-ID, to whichever server
+  # serves it next.
+  defp end_for_parent_exit(state, {:EXIT, _parent, reason} = exit) do
+    Logger.info(
+      "domain event stream ended after sequence #{state.after_sequence}: " <>
+        "the connection's supervisor exited (#{inspect(reason)}), as when the server shuts down"
+    )
+
+    send(self(), exit)
+    {:closed, state.conn}
+  end
+
+  # The process that started the one running the request: under Bandit,
+  # Thousand Island's connection supervisor, the one whose exit stops it.
+  defp parent do
+    {:parent, parent} = Process.info(self(), :parent)
+    parent
+  end
+
+  # One read sends everything committed so far, so the wake-ups queued
+  # behind the one being handled have nothing left to announce.
+  defp drain_wake_ups do
+    receive do
+      {Feed, :appended} -> drain_wake_ups()
+    after
+      0 -> :ok
+    end
+  end
+
+  # Until the first of the next poll and the next keep-alive.
+  defp wait(state) do
+    keep_alive_at = state.last_sent_at + state.keep_alive_interval
+    max(min(state.next_poll_at, keep_alive_at) - now(), 0)
+  end
+
+  @spec poll_if_due(state()) :: step()
+  defp poll_if_due(state) do
+    if now() >= state.next_poll_at, do: read(state), else: {:ok, state}
+  end
+
+  @spec keep_alive_if_due(state()) :: step()
+  defp keep_alive_if_due(state) do
+    if now() >= state.last_sent_at + state.keep_alive_interval,
+      do: write(state, @keep_alive),
+      else: {:ok, state}
+  end
+
+  # Sends every event after the last one read, and schedules the next poll.
+  @spec read(state()) :: step()
+  defp read(state) do
+    with {:ok, state} <- catch_up(state),
+         do: {:ok, %{state | next_poll_at: now() + state.poll_interval}}
+  end
+
+  # A batch at a time, until a batch comes back short or a read fails.
+  @spec catch_up(state()) :: step()
+  defp catch_up(state) do
+    case list_after(state) do
+      {:ok, events} -> send_batch(state, events)
+      :error -> {:ok, state}
+    end
+  end
+
+  defp send_batch(state, events) do
+    sent =
+      Enum.reduce_while(events, {:ok, state}, fn event, {:ok, state} ->
+        case send_event(state, event) do
+          {:ok, state} -> {:cont, {:ok, %{state | after_sequence: event.sequence}}}
+          {:closed, conn} -> {:halt, {:closed, conn}}
+        end
+      end)
+
+    with {:ok, state} <- send_position(sent) do
+      if length(events) == state.batch_size, do: catch_up(state), else: {:ok, state}
+    end
+  end
+
+  # After a batch whose last events were skipped, the client's
+  # Last-Event-ID would stay behind them, and each reconnect would read
+  # them again: a message with an id and no data moves it past them without
+  # dispatching an event.
+  @spec send_position(step()) :: step()
+  defp send_position({:ok, %{after_sequence: sequence, client_sequence: sent} = state})
+       when sequence > sent do
+    with {:ok, state} <- write(state, ["id: ", Integer.to_string(sequence), "\n\n"]),
+         do: {:ok, %{state | client_sequence: sequence}}
+  end
+
+  defp send_position(step), do: step
+
+  defp list_after(state),
+    do: read_outbox(state, fn -> Feed.list_after(state.after_sequence, state.batch_size) end)
+
+  # A client resuming past the outbox's last event (the database was
+  # restored from a backup) hears nothing until the outbox passes its
+  # position again. It is still served, but the log says why it is quiet.
+  # Without a Last-Event-ID, the stream starts at 0, never past the end.
+  defp warn_if_past_end(%{after_sequence: 0}), do: :ok
+
+  defp warn_if_past_end(state) do
+    case read_outbox(state, &Feed.last_sequence/0) do
+      {:ok, last_sequence} when state.after_sequence > last_sequence ->
+        Logger.warning(
+          "domain event stream resumes after sequence #{state.after_sequence}, " <>
+            "past the outbox's last sequence #{last_sequence}: it sends nothing " <>
+            "until the outbox passes it (was the database restored?)"
+        )
+
+      _read ->
+        :ok
+    end
+  end
+
+  # The database can be away for a moment (Postgres restarting, a pool
+  # checkout timing out). The stream stays open, its keep-alives go on, and
+  # the next poll reads again from the same sequence, so the client sees a
+  # healthy connection and nothing is lost. Any other error (the outbox
+  # renamed by a migration, a missing grant) would fail every read the same
+  # way, while keep-alives made the stream look healthy: it raises, which
+  # ends the stream where the log shows it, and the client reconnects.
+  defp read_outbox(state, read) do
+    {:ok, read.()}
+  rescue
+    error ->
+      if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+
+      Logger.warning(
+        "domain event stream could not read the outbox after sequence " <>
+          "#{state.after_sequence}, it reads again at the next poll: " <>
+          Exception.message(error)
+      )
+
+      :error
+  end
+
+  # A row whose type has no DomainEvent variant is passed over, its payload
+  # kept out of the log.
+  @spec send_event(state(), StoredEvent.t()) :: step()
+  defp send_event(state, %StoredEvent{} = event) do
+    if MapSet.member?(state.wire_types, event.type) do
+      with {:ok, state} <- write(state, message(event)),
+           do: {:ok, %{state | client_sequence: event.sequence}}
+    else
+      Logger.warning(
+        "skipped domain event #{event.event_id} at sequence #{event.sequence}: " <>
+          "its type #{event.type} has no DomainEvent variant"
+      )
+
+      {:ok, state}
+    end
+  end
+
+  defp message(%StoredEvent{} = event) do
+    envelope = %{
+      type: event.type,
+      id: event.event_id,
+      occurred_at: DateTime.to_iso8601(event.occurred_at),
+      data: event.payload
+    }
+
+    ["id: ", Integer.to_string(event.sequence), "\ndata: ", JSON.encode!(envelope), "\n\n"]
+  end
+
+  # A write that fails means the client has gone (it closed the connection,
+  # or a proxy did). That is routine, so it is logged at info only.
+  @spec write(state(), iodata()) :: step()
+  defp write(state, data) do
+    case Plug.Conn.chunk(state.conn, data) do
+      {:ok, conn} ->
+        {:ok, %{state | conn: conn, last_sent_at: now()}}
+
+      {:error, reason} ->
+        Logger.info(
+          "domain event stream ended after sequence #{state.after_sequence}: " <>
+            "the client has gone (#{inspect(reason)})"
+        )
+
+        {:closed, state.conn}
+    end
+  end
+
+  defp now, do: System.monotonic_time(:millisecond)
+end

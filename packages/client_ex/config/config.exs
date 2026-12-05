@@ -14,6 +14,12 @@ if config_env() == :dev do
       # reach unreferenced schemas under a module of their own (see
       # generator/processor.ex and generator/generator.ex).
       processor: Janus.Client.Generator.Processor,
+      # The domain event stream is a text/event-stream that never ends: a
+      # request/response function for it would wait for a body until its
+      # timeout, then fail. The bot reads it with a hand-written SSE layer
+      # that decodes each message with Janus.Client.DomainEvents.decode/1,
+      # so the operation is left out; its schemas are generated all the same.
+      ignore: ["streamDomainEvents"],
       # The default renderer, which also writes each schema's __required__/1
       # and never writes the synthetic operations (see generator/renderer.ex).
       renderer: Janus.Client.Generator.Renderer,

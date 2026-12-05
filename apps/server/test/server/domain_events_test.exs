@@ -5,7 +5,7 @@ defmodule Server.DomainEventsTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.Bus
+  alias Server.DomainEvents.{Bus, Feed}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.{NoteWithoutContract, NoteWithUnencodablePayload, NoteWritten}
 
@@ -194,6 +194,74 @@ defmodule Server.DomainEventsTest do
       end
 
       refute_received :work_ran
+    end
+  end
+
+  describe "waking the Feed" do
+    test "wakes a subscriber once a command that recorded events has committed", %{test: test} do
+      notebook = Fixture.create_notebook!()
+      pubsub = start_pubsub(test)
+      :ok = Feed.subscribe(pubsub: pubsub)
+
+      {:ok, _note_ids, _published} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), pubsub: pubsub)
+
+      assert_receive {Feed, :appended}
+    end
+
+    # Nothing new is in the outbox, so a woken reader would read for nothing.
+    test "does not wake a subscriber for a command that recorded no events", %{test: test} do
+      result = :nothing_to_record
+      pubsub = start_pubsub(test)
+      :ok = Feed.subscribe(pubsub: pubsub)
+
+      {:ok, ^result, []} = DomainEvents.transact(fn -> {:ok, result, []} end, pubsub: pubsub)
+
+      refute_received {Feed, :appended}
+    end
+
+    # The PubSub can be down for a moment (restarting under its supervisor)
+    # when a command commits. Readers then find the events at their next poll.
+    @tag :capture_log
+    test "a wake-up that fails neither fails the committed command nor goes unlogged" do
+      notebook = Fixture.create_notebook!()
+      body = "Bring the tent"
+      stopped_pubsub = Server.DomainEventsTest.StoppedPubSub
+
+      {{:ok, _note_ids, [published]}, log} =
+        with_log(fn ->
+          DomainEvents.transact(Fixture.write_notes(notebook, [body]), pubsub: stopped_pubsub)
+        end)
+
+      assert Fixture.notes(notebook) == [body]
+
+      assert log =~
+               "domain events wake-up failed after NoteWritten #{published.event_id} " <>
+                 "at sequence #{published.sequence}"
+    end
+
+    @tag :capture_log
+    test "emits a telemetry event for a wake-up that fails" do
+      notebook = Fixture.create_notebook!()
+      failure_event = [:server, :domain_events, :wake, :failure]
+      expected_type = "NoteWritten"
+      stopped_pubsub = Server.DomainEventsTest.StoppedPubSub
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+
+      {:ok, _note_ids, [published]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]),
+          pubsub: stopped_pubsub
+        )
+
+      %{event_id: event_id, sequence: sequence} = published
+
+      assert_received {^failure_event, ^telemetry_ref, %{count: 1},
+                       %{
+                         events: [
+                           %{type: ^expected_type, event_id: ^event_id, sequence: ^sequence}
+                         ]
+                       }}
     end
   end
 
@@ -520,6 +588,13 @@ defmodule Server.DomainEventsTest do
          receive do: (:stop -> :ok)
        end}
     )
+  end
+
+  # A PubSub of the test's own, named after the test, so other tests'
+  # commands do not wake its subscribers.
+  defp start_pubsub(test) do
+    _pid = start_supervised!({Phoenix.PubSub, name: test})
+    test
   end
 
   defp receive_started(count, wait) do

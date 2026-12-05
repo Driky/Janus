@@ -9,17 +9,24 @@ defmodule Server.DomainEvents do
   for its events and write `Server.DomainEvents.Handler` modules.
 
   The outbox (`domain_events.outbox`) is the durable record of every event:
-  durable consumers, such as the SSE stream the bot reads, read it by
-  sequence number. The in-process handlers of `Server.DomainEvents.Bus`
-  are best effort: they run after the commit, the command's process waits
-  for them (so they add to its latency), and they are lost if the node dies
-  between the commit and the dispatch.
+  durable consumers, such as the event stream the bot reads
+  (`ServerWeb.DomainEventStream`), read it through
+  `Server.DomainEvents.Feed`, which `transact/2` wakes once a command has
+  committed new events. The in-process handlers of
+  `Server.DomainEvents.Bus` are best effort: they run after the commit, the
+  command's process waits for them (so they add to its latency), and they
+  are lost if the node dies between the commit and the dispatch.
   """
 
-  use Boundary, deps: [Server.Repo], exports: [Contract, Handler, Published]
+  use Boundary, deps: [Server.Repo], exports: [Contract, Feed, Handler, Published, StoredEvent]
 
-  alias Server.DomainEvents.{Bus, Outbox, Published}
+  require Logger
+
+  alias Server.DomainEvents.{Announcer, Bus, Outbox, Published}
   alias Server.Repo
+
+  # Emitted once per wake-up that failed; ServerWeb.Telemetry counts it.
+  @wake_failure_event [:server, :domain_events, :wake, :failure]
 
   @typedoc "A command's work: its result and the domain events it recorded, or a business error."
   @type work(result, reason) :: (-> {:ok, result, [struct()]} | {:error, reason})
@@ -52,6 +59,8 @@ defmodule Server.DomainEvents do
 
     * `:bus`: the `Server.DomainEvents.Bus` to dispatch to. Defaults to
       the application's bus, which `Server.Application` starts.
+    * `:pubsub`: the `Phoenix.PubSub` to wake the readers of
+      `Server.DomainEvents.Feed` on. Defaults to `Server.PubSub`.
   """
   @spec transact(work(result, reason), keyword()) ::
           {:ok, result, [Published.t()]} | {:error, reason}
@@ -64,15 +73,47 @@ defmodule Server.DomainEvents do
     end
 
     bus = Keyword.get_lazy(opts, :bus, &Bus.fetch/0)
+    feed_opts = Keyword.take(opts, [:pubsub])
 
     case Repo.transact(fn -> record(work) end) do
       {:ok, {result, published}} ->
+        :ok = wake(feed_opts, published)
         :ok = Bus.dispatch(bus, published)
         {:ok, result, published}
 
       {:error, reason} ->
         {:error, reason}
     end
+  end
+
+  # Best effort, after the commit: a reader also polls the outbox, so a
+  # lost wake-up only delays it. Whatever goes wrong here (the PubSub
+  # restarting, for example) is logged and never reaches the command, which
+  # has committed.
+  defp wake(_feed_opts, []), do: :ok
+
+  defp wake(feed_opts, published) do
+    case Announcer.announce(feed_opts) do
+      :ok -> :ok
+      {:error, reason} -> report_wake_failure(published, inspect(reason))
+    end
+  catch
+    kind, reason -> report_wake_failure(published, Exception.format_banner(kind, reason))
+  end
+
+  defp report_wake_failure(published, reason) do
+    events =
+      Enum.map_join(published, ", ", &"#{&1.type} #{&1.event_id} at sequence #{&1.sequence}")
+
+    Logger.warning(
+      "domain events wake-up failed after #{events}: #{reason}. " <>
+        "Readers of the outbox find them at their next poll."
+    )
+
+    :telemetry.execute(@wake_failure_event, %{count: 1}, %{
+      events: Enum.map(published, &Map.take(&1, [:type, :event_id, :sequence])),
+      reason: reason
+    })
   end
 
   # Repo.transact/1 rolls back when this returns {:error, reason}.

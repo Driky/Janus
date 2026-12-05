@@ -3,13 +3,14 @@ defmodule ServerWeb.Schemas.DomainEventTest do
 
   alias OpenApiSpex.{Cast, Discriminator, Reference, Schema}
   alias ServerWeb.ApiSpec
+  alias ServerWeb.Schemas.DomainEvent
 
   @schemas_ref "#/components/schemas/"
   @domain_event_ref %Reference{"$ref": @schemas_ref <> "DomainEvent"}
 
-  # No operation references the envelope yet (the event stream comes later),
-  # so the spec must register it by itself for the clients to be generated
-  # from it.
+  # The domain event stream's operation references the envelope, which
+  # brings it and its variants into the spec's components for the clients to
+  # be generated from.
   test "the spec holds the DomainEvent envelope, a oneOf of its variants keyed by type" do
     envelope_name = "DomainEvent"
     roster_changed_ref = "#/components/schemas/RosterChanged"
@@ -48,6 +49,14 @@ defmodule ServerWeb.Schemas.DomainEventTest do
 
     assert variants != []
     assert undescribed == []
+  end
+
+  # The event stream sends only the types a client can decode, so it needs
+  # the variants' types from the one list that defines them.
+  test "types/0 lists every variant's type, the values the discriminator maps" do
+    mapping = ApiSpec.spec().components.schemas["DomainEvent"].discriminator.mapping
+
+    assert Enum.sort(DomainEvent.types()) == mapping |> Map.keys() |> Enum.sort()
   end
 
   # open_api_spex follows the discriminator: it reads `type`, casts the value

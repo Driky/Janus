@@ -62,6 +62,11 @@ config :logger, :default_formatter,
   # api_client is set by ServerWeb.RequireApiToken: which client called.
   metadata: [:request_id, :api_client]
 
+# The domain event stream's media type, so the router's `accepts` can
+# negotiate it like JSON. MIME reads this when it compiles, and Mix recompiles
+# it when the setting changes.
+config :mime, :types, %{"text/event-stream" => ["event-stream"]}
+
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 

@@ -1,0 +1,139 @@
+defmodule ServerWeb.DomainEventStreamHttpTest do
+  # Each test serves the endpoint on a real port, and the request runs in a
+  # process of the server's own, which shares the test's sandbox connection
+  # (shared mode, so async: false). The tests record events, which holds the
+  # outbox append lock until they end, another reason to run them alone.
+  use Server.DataCase, async: false
+
+  import ExUnit.CaptureLog
+
+  alias Server.DomainEvents
+  alias Server.DomainEventsFixture.WireEvent
+  alias ServerWeb.SseClient
+
+  @path "/api/domain-events"
+  @wait 2_000
+
+  # Thousand Island's default: how long a stopping server waits for its
+  # open connections to finish before it kills them.
+  @shutdown_timeout 15_000
+
+  setup do
+    server =
+      start_supervised!(
+        Supervisor.child_spec(
+          {Bandit,
+           plug: ServerWeb.Endpoint,
+           ip: :loopback,
+           port: 0,
+           startup_log: false,
+           thousand_island_options: [shutdown_timeout: @shutdown_timeout]},
+          id: :server
+        )
+      )
+
+    {:ok, {_ip, port}} = ThousandIsland.listener_info(server)
+    %{port: port}
+  end
+
+  # Some SSE libraries send the header empty on their first connect: in the
+  # SSE model, an empty last event ID is no position at all.
+  for {label, position_headers} <- [
+        {"sends no Last-Event-ID", []},
+        {"sends an empty Last-Event-ID", [{"last-event-id", ""}]}
+      ] do
+    test "streams every event from the start of the outbox to a client that #{label}",
+         %{port: port} do
+      position_headers = unquote(position_headers)
+      expected_status = 200
+      # Rolled back with the test: only this test's events are left.
+      _deleted = Repo.query!("DELETE FROM domain_events.outbox")
+      {:ok, _result, published} = record([WireEvent.roster_changed(), WireEvent.roster_changed()])
+      expected_ids = Enum.map(published, &Integer.to_string(&1.sequence))
+
+      client = SseClient.get(port, @path, request_headers(position_headers), @wait)
+      {messages, client} = SseClient.receive_messages(client, 2, &Map.has_key?(&1, "id"), @wait)
+      :ok = SseClient.close(client)
+
+      assert client.status == expected_status
+      assert Enum.map(messages, & &1["id"]) == expected_ids
+    end
+  end
+
+  # An SSE client sends the id of the last message it handled when it
+  # reconnects, and must not see that message or any before it again.
+  test "resumes after the sequence number the client sends as Last-Event-ID", %{port: port} do
+    {:ok, _result, [handled, missed]} =
+      record([WireEvent.roster_changed(), WireEvent.roster_changed()])
+
+    last_event_id = Integer.to_string(handled.sequence)
+    expected_id = Integer.to_string(missed.sequence)
+
+    client =
+      SseClient.get(port, @path, request_headers([{"last-event-id", last_event_id}]), @wait)
+
+    {[message], client} = SseClient.receive_messages(client, 1, &Map.has_key?(&1, "id"), @wait)
+    :ok = SseClient.close(client)
+
+    assert message["id"] == expected_id
+  end
+
+  # The bot restarting, or a deploy, closes the connection: routine. The
+  # next keep-alive fails to write, and the request ends without a crash
+  # or an error in the log.
+  test "ends the request quietly once the client closes the connection", %{port: port} do
+    request_stop = [:bandit, :request, :stop]
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [request_stop])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+
+    {_result, log} =
+      with_log(fn ->
+        client = SseClient.get(port, @path, request_headers(), @wait)
+
+        {[_retry], client} =
+          SseClient.receive_messages(client, 1, &Map.has_key?(&1, "retry"), @wait)
+
+        :ok = SseClient.close(client)
+
+        assert_receive {^request_stop, ^telemetry_ref, _measurements, _metadata}, @wait
+      end)
+
+    assert log == ""
+  end
+
+  # Bandit compresses a chunked response for a client that prefers deflate,
+  # which would hold messages back until a compressed block fills.
+  test "sends the stream uncompressed to a client that accepts deflate", %{port: port} do
+    accept_encoding = "deflate"
+
+    client =
+      SseClient.get(port, @path, request_headers([{"accept-encoding", accept_encoding}]), @wait)
+
+    :ok = SseClient.close(client)
+
+    refute List.keymember?(client.headers, "content-encoding", 0)
+  end
+
+  # A deploy stops the old container while the bot is connected: the stream
+  # must end at once, rather than hold the shutdown for the whole timeout,
+  # and the bot reconnects to the new container with its Last-Event-ID.
+  test "ends the stream at once when the server shuts down", %{port: port} do
+    # Well under the shutdown timeout, which a stream that did not end
+    # would hold the shutdown for.
+    prompt_ms = 2_000
+
+    client = SseClient.get(port, @path, request_headers(), @wait)
+    {[_retry], _client} = SseClient.receive_messages(client, 1, &Map.has_key?(&1, "retry"), @wait)
+
+    {stop_us, :ok} = :timer.tc(fn -> stop_supervised(:server) end)
+
+    assert div(stop_us, 1_000) < prompt_ms
+  end
+
+  defp record(events), do: DomainEvents.transact(fn -> {:ok, :recorded, events} end)
+
+  defp request_headers(extra \\ []) do
+    token = :janus_server |> Application.fetch_env!(:api_tokens) |> Keyword.fetch!(:bot)
+    [{"authorization", "Bearer " <> token}, {"accept", "text/event-stream"} | extra]
+  end
+end

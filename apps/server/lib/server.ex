@@ -13,5 +13,7 @@ defmodule Server do
   See the "Boundaries" section of `apps/server/README.md`.
   """
 
-  use Boundary, deps: [], exports: [Health, {Identity, :all}]
+  use Boundary,
+    deps: [],
+    exports: [Health, {Identity, :all}, DomainEvents.Feed, DomainEvents.StoredEvent]
 end
