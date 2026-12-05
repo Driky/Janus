@@ -97,16 +97,28 @@ if config_env() != :test do
   # development default for BOT_API_TOKEN, so the two work together with
   # nothing set; anywhere else a missing value is a deployment mistake. It
   # must be at least 32 visible ASCII characters (0x21 to 0x7E), the rule the
-  # server applies, so it cannot break the Authorization header. No message
-  # here shows the value.
+  # server applies, so it cannot break the Authorization header. Outside
+  # development it must not be the development default either, which the
+  # server refuses in production: a bot started with it would answer Down to
+  # every ping. No message here shows the value.
+  dev_server_api_token = "dev-only-bot-api-token-not-for-production"
+
   server_api_token =
     case {System.get_env("SERVER_API_TOKEN"), config_env()} do
       {unset, :dev} when unset in [nil, ""] ->
-        "dev-only-bot-api-token-not-for-production"
+        dev_server_api_token
 
       {unset, _env} when unset in [nil, ""] ->
         raise """
         environment variable SERVER_API_TOKEN is missing.
+        Set it to the bot's API token, the server's BOT_API_TOKEN
+        (see apps/bot/README.md).
+        """
+
+      {^dev_server_api_token, env} when env != :dev ->
+        raise """
+        environment variable SERVER_API_TOKEN must not be the development default,
+        which the server refuses in production.
         Set it to the bot's API token, the server's BOT_API_TOKEN
         (see apps/bot/README.md).
         """
