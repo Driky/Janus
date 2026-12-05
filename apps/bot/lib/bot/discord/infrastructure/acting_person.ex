@@ -17,6 +17,7 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
 
   alias Bot.Discord.Application.ResolveActingPerson
   alias Bot.Discord.Infrastructure.ActingMember
+  alias Bot.Discord.Infrastructure.Crash
   alias Nostrum.Struct.Interaction
 
   require Logger
@@ -48,27 +49,11 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
     end
   catch
     kind, reason ->
-      crash = format_without_arguments(kind, reason, __STACKTRACE__)
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
 
       Logger.error(
         "Resolving the acting Person of interaction #{interaction.id} crashed: #{crash}"
       )
-  end
-
-  # Exception.format/3 prints the arguments a stack frame carries, as the top
-  # frame of a FunctionClauseError does, and the interaction holds the
-  # member's names: each frame shows its function's arity instead.
-  defp format_without_arguments(kind, reason, stacktrace) do
-    frames =
-      Enum.map(stacktrace, fn
-        {module, function, args, location} when is_list(args) ->
-          {module, function, length(args), location}
-
-        frame ->
-          frame
-      end)
-
-    Exception.format_banner(kind, reason, frames) <> "\n" <> Exception.format_stacktrace(frames)
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
