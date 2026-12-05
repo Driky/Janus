@@ -92,15 +92,30 @@ bounded() {
   timeout --kill-after=1 "$bound" "$@" 3>&- 9>&-
 }
 
-manual_steps="Start them by hand: dockerd > $dockerd_log 2>&1 & then, from the repository root, docker compose up -d --wait db"
+# The commands to run by hand, the same the hook runs and README.md names.
+# Once a daemon is known to run, the hint names the compose step alone:
+# starting another dockerd would only fail on the pidfile or the socket and
+# hide the real cause.
+start_dockerd="dockerd >> $dockerd_log 2>&1 &"
+start_db="docker compose up -d --wait --no-recreate db"
+daemon_runs=false
+
+manual_steps() {
+  if [ "$daemon_runs" = true ]; then
+    echo "Start the db service by hand from the repository root: $start_db"
+  else
+    echo "Start them by hand: $start_dockerd then, from the repository root, $start_db"
+  fi
+}
 
 warn() {
-  local message=$1
+  local message=$1 steps
   if [ "$(remaining)" -le 0 ]; then
     message="$message The hook used up its ${budget}s budget."
   fi
+  steps=$(manual_steps)
   log "WARNING: $message"
-  echo "WARNING: $message The server tests and the pre-push gate need them. $manual_steps (log: $log_file, dockerd log: $dockerd_log)." >&3
+  echo "WARNING: $message The server tests and the pre-push gate need them. $steps (log: $log_file, dockerd log: $dockerd_log)." >&3
   exit 0
 }
 
@@ -140,6 +155,7 @@ socket_denied=false
 docker_ready() {
   local error
   if error=$(bounded 5 docker info 2>&1 >/dev/null); then
+    daemon_runs=true
     return 0
   fi
   log "docker info failed: $error"
@@ -174,6 +190,9 @@ dockerd_running() {
 }
 
 socket_unreachable() {
+  if dockerd_running; then
+    daemon_runs=true
+  fi
   warn "The Docker socket refuses this user (uid $(id -u)): permission denied, so Docker and the compose db service could not be checked. Run the commands as root or as a member of the docker group."
 }
 
@@ -199,7 +218,7 @@ if docker_ready && compose_db_healthy; then
   success "$ready_message"
 fi
 
-if ! docker_ready; then
+if [ "$daemon_runs" = false ]; then
   if [ "$socket_denied" = true ]; then
     socket_unreachable
   fi

@@ -514,8 +514,8 @@ CLAUDE_CODE_REMOTE=true .claude/hooks/session-start.sh
 Or start both yourself, from the repository root:
 
 ```bash
-dockerd > /tmp/dockerd.log 2>&1 &
-docker compose up -d --wait db
+dockerd >> /tmp/dockerd.log 2>&1 &
+docker compose up -d --wait --no-recreate db
 ```
 
 ## Property-based tests
