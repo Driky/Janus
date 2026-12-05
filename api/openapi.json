@@ -87,6 +87,53 @@
         ],
         "title": "ResolveDiscordPersonRequest",
         "type": "object"
+      },
+      "ValidationErrorResponse": {
+        "additionalProperties": false,
+        "description": "Why the server refused the request's body or parameters, field by field.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "The status's reason.",
+                "type": "string"
+              },
+              "fields": {
+                "description": "One entry per refused field.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "message": {
+                      "description": "Why the field was refused.",
+                      "type": "string"
+                    },
+                    "pointer": {
+                      "description": "The JSON pointer to the field in the body, such as /display_name; / for the request as a whole.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "pointer",
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "detail",
+              "fields"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "ValidationErrorResponse",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -158,6 +205,16 @@
                 "style": "simple"
               }
             }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not the request described here"
           }
         },
         "summary": "Resolve the Person behind a Discord account, creating it on first sight",

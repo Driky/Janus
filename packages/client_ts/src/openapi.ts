@@ -86,6 +86,23 @@ export interface components {
       /** @description The name the member goes by on Discord, used only to register a new Person. Whitespace around it is dropped, and what is left must not be empty. */
       display_name: string;
     };
+    /**
+     * ValidationErrorResponse
+     * @description Why the server refused the request's body or parameters, field by field.
+     */
+    ValidationErrorResponse: {
+      errors: {
+        /** @description The status's reason. */
+        detail: string;
+        /** @description One entry per refused field. */
+        fields: {
+          /** @description Why the field was refused. */
+          message: string;
+          /** @description The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. */
+          pointer: string;
+        }[];
+      };
+    };
   };
   responses: never;
   parameters: never;
@@ -136,6 +153,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The body is not the request described here */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
     };

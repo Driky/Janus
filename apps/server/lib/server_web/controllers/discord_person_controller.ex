@@ -4,6 +4,7 @@ defmodule ServerWeb.DiscordPersonController do
 
   alias ServerWeb.Schemas.DiscordPersonResponse
   alias ServerWeb.Schemas.ResolveDiscordPersonRequest
+  alias ServerWeb.Schemas.ValidationErrorResponse
 
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
@@ -19,7 +20,10 @@ defmodule ServerWeb.DiscordPersonController do
          "application/json", DiscordPersonResponse},
       ok:
         {"A Person was already linked to the account, unchanged", "application/json",
-         DiscordPersonResponse}
+         DiscordPersonResponse},
+      unprocessable_entity:
+        {"The body is not the request described here", "application/json",
+         ValidationErrorResponse}
     ]
 
   # CastAndValidate leaves the body, cast by the spec, in body_params.

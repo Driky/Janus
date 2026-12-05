@@ -49,7 +49,8 @@ defmodule Janus.Client.Operations do
       response: [
         {200, {Janus.Client.DiscordPersonResponse, :t}},
         {201, {Janus.Client.DiscordPersonResponse, :t}},
-        {401, {Janus.Client.ErrorResponse, :t}}
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
     })
