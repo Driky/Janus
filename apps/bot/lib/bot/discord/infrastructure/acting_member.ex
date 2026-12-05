@@ -16,11 +16,12 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   `Bot.Discord.Infrastructure.DiscordApi`. The REST fetch runs under
   `Bot.Discord.Infrastructure.GuildFetchSupervisor` and gets the time in
   the `:bot` application's `:guild_fetch_timeout_ms` (2 seconds), after
-  which it counts as failed. A fetch that raises, exits, throws or is killed counts as failed
-  too. When neither gives the guild, or the interaction carries no member,
-  the member counts as no server admin, a warning names the guild and the
-  user by ID, and their Person is resolved all the same. In a DM there is
-  no server and no admin rights.
+  which it counts as failed, though Nostrum still sends the request it
+  queued. A fetch that raises, exits, throws or is killed counts as
+  failed too. When neither gives the guild, or the interaction carries no
+  member, the member counts as no server admin, a warning names the guild
+  and the user by ID, and their Person is resolved all the same. In a DM
+  there is no server and no admin rights.
   """
 
   require Logger
@@ -116,7 +117,9 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
 
   # Nostrum queues the request behind Discord's rate limits and waits for
   # it with no time limit, so it runs in a task given up after the
-  # configured time. Whatever the fetch raises, exits
+  # configured time. Giving up stops only the wait: the request stays
+  # queued in Nostrum's ratelimiter and is still sent, so a timeout does
+  # not lighten the load on that bucket. Whatever the fetch raises, exits
   # or throws is a failed fetch like any other, named by its kind and its
   # tag only (see crash_tag/1). The task is not linked to this process, so
   # a task killed from outside is one more failed fetch, not a crash here.
