@@ -308,6 +308,8 @@ defmodule Server.DomainEventsTest do
       handler_name = :send_reminder
       handler_timeout = 100
       report_wait = handler_timeout * 10
+      # The command may first wait for the append lock a concurrent test holds.
+      start_wait = 5_000
       test_pid = self()
       telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
       on_exit(fn -> :telemetry.detach(telemetry_ref) end)
@@ -326,7 +328,7 @@ defmodule Server.DomainEventsTest do
           DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
         end)
 
-      assert_receive :handler_started
+      assert_receive :handler_started, start_wait
       Process.exit(command_process, :kill)
 
       assert_receive {^failure_event, ^telemetry_ref, %{count: 1},
@@ -337,24 +339,36 @@ defmodule Server.DomainEventsTest do
 
   describe "dispatch latency" do
     # The command waits for its dispatch, so more deliveries than schedulers
-    # must not queue up behind each other.
-    test "runs every delivery of a command at once, so slow handlers take about one handler's time" do
+    # must not queue up behind each other. Each handler blocks until the test
+    # releases it, so only deliveries that run at once can all report.
+    test "runs every delivery of a command at once" do
       notebook = Fixture.create_notebook!()
-      handler_time = 200
-      deliveries = System.schedulers_online() * 2 + 1
+      deliveries = System.schedulers_online() + 1
       bodies = Enum.map(1..deliveries, &"Note #{&1}")
+      # Far beyond start_wait, so no handler is killed to free its slot.
+      handler_timeout = 60_000
+      # The command may first wait for the append lock a concurrent test holds.
+      start_wait = 5_000
+      test_pid = self()
+      tasks = start_supervised!(Task.Supervisor)
 
       bus =
-        start_supervised!(Task.Supervisor)
-        |> Bus.new()
-        |> Bus.on(NoteWritten, :slow, fn _published -> Process.sleep(handler_time) end)
+        tasks
+        |> Bus.new(timeout: handler_timeout)
+        |> Bus.on(NoteWritten, :blocking, fn _published ->
+          send(test_pid, {:started, self()})
+          receive do: (:release -> :ok)
+        end)
 
-      {elapsed_us, {:ok, _note_ids, _published}} =
-        :timer.tc(fn ->
+      command =
+        Task.Supervisor.async(tasks, fn ->
           DomainEvents.transact(Fixture.write_notes(notebook, bodies), bus: bus)
         end)
 
-      assert div(elapsed_us, 1000) < handler_time * 2
+      handlers = receive_started(deliveries, start_wait)
+      Enum.each(handlers, &send(&1, :release))
+
+      assert {:ok, _note_ids, _published} = Task.await(command)
     end
   end
 
@@ -368,6 +382,13 @@ defmodule Server.DomainEventsTest do
       receive do
         :never_sent -> :ok
       end
+    end
+  end
+
+  defp receive_started(count, wait) do
+    for _handler <- 1..count//1 do
+      assert_receive {:started, handler}, wait
+      handler
     end
   end
 
