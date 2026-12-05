@@ -184,7 +184,7 @@ jobs:
       # All of the client's dependencies, the dev-only generator included: the
       # gate's client-ex-lockfile check reads them from deps/ to tell which
       # mix.lock entries are still used, its client-ex-compile-dev check
-      # builds the renderer in generator/ against the generator, and its
+      # builds generator/ against the generator, and its
       # Credo, Dialyzer and test checks need the test ones.
       - name: Fetch the Elixir client's dependencies
         working-directory: packages/client_ex

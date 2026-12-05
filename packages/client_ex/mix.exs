@@ -15,8 +15,9 @@ defmodule ClientEx.MixProject do
   end
 
   # test/support holds code the tests share, such as the schema modules that
-  # stand in for generated ones. generator/ holds the renderer `mix generate`
-  # uses, which needs oapi_generator, a dev-only dependency.
+  # stand in for generated ones. generator/ holds the generation step, the
+  # processor and the renderer `mix generate` uses, which need oapi_generator,
+  # a dev-only dependency.
   defp elixirc_paths(:test), do: ["lib", "test/support"]
   defp elixirc_paths(:dev), do: ["lib", "generator"]
   defp elixirc_paths(_env), do: ["lib"]
@@ -46,9 +47,9 @@ defmodule ClientEx.MixProject do
 
   defp deps do
     [
-      # Only `mix generate` uses it, through oapi_generator's own Mix task
-      # (`api.gen`). Being dev-only, it will not reach the bot once the bot
-      # takes this package as a path dependency.
+      # Only `mix generate` uses it, through `mix client.gen` (generator/).
+      # Being dev-only, it does not reach the bot, which takes this package
+      # as a path dependency.
       {:oapi_generator, "0.4.0", only: :dev, runtime: false},
       # The HTTP transport of Janus.Client.Client. A runtime dependency, so the
       # bot gets it through this package.

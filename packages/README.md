@@ -11,9 +11,15 @@ Clients generated from `api/openapi.json` and committed, so that a change to the
 
 A Mix project (OTP application `client_ex`) that the bot takes as a path dependency. Regenerate it with `mix generate` (or `mix api.gen` from `apps/server`, which runs it). oapi_generator is a dev-only dependency of this package, so the bot does not pull it in; it is not a dependency of the server either, because oapi_generator's own Mix task is named `api.gen`, like the server's alias. Its settings are in `config/config.exs`.
 
-The generated code lives in `lib/generated`, which `mix generate` empties before regenerating, so a schema or operation removed from the spec leaves no stale module behind. It then runs `mix format`. Keep hand-written code out of that folder: it lives in `lib/janus/client`, and the renderer the generator uses in `generator/`.
+The generated code lives in `lib/generated`, which `mix generate` empties before regenerating, so a schema or operation removed from the spec leaves no stale module behind. It then runs `mix format`. Keep hand-written code out of that folder: it lives in `lib/janus/client`, and the code that runs the generator in `generator/`.
 
-oapi_generator renders the code with `Janus.Client.Generator.Renderer` (`generator/renderer.ex`, set as `renderer` in `config/config.exs`): its default renderer, plus a `__required__/1` function beside each schema's `__fields__/1` that lists the fields the schema requires, since `__fields__/1` does not say. The renderer uses oapi_generator, so it compiles in dev only and stays out of the bot.
+`mix generate` runs `mix client.gen default` (`generator/mix/tasks/client.gen.ex`) rather than oapi_generator's own `mix api.gen`, because oapi_generator 0.4.0 works "operation first": it only generates the schemas an operation reaches, and the domain events are reached by none yet. `Janus.Client.Generator` (`generator/generator.ex`) runs `OpenAPI.run/2`, oapi_generator's public entry point, with the spec and a supplemental description it writes into `_build` for the run: one synthetic operation per component schema, each answering that schema, so every component gets its module. Supplemental descriptions are oapi_generator's documented way to fill gaps in a description. The synthetic operations live under a reserved path (`/janus-client-generator/components/`, while every real path is under `/api`); `Janus.Client.Generator.Processor` (`generator/processor.ex`, set as `processor` in `config/config.exs`) files them under a module of their own, which the renderer never writes, so none of them appears in the generated code. The supplement carries an empty `components`, because oapi_generator 0.4.0 fails to merge a root document that has none.
+
+oapi_generator renders the code with `Janus.Client.Generator.Renderer` (`generator/renderer.ex`, set as `renderer` in `config/config.exs`): its default renderer, plus a `__required__/1` function beside each schema's `__fields__/1` that lists the fields the schema requires, since `__fields__/1` does not say, and minus the synthetic operations' module.
+
+oapi_generator writes no module for a `oneOf` schema: where one is used, it types it as the union of its variants. For each component schema with a `oneOf` and a `discriminator`, `Janus.Client.Generator` then writes a module of its own beside the others, named after the schema, such as `Janus.Client.DomainEvent`: `@type t`, the union of the variants' types, `__discriminator__/0`, the property that tells them apart, and `__variants__/0`, the map from each discriminator value to its variant's module, read from the discriminator's `mapping`. Generation fails, naming the schema, when a discriminator has no mapping, maps to something other than a component schema, or maps a value its variant does not fix its discriminator property to. Everything in `generator/` uses oapi_generator, so it compiles in dev only and stays out of the bot.
+
+Generation is deterministic: two runs on the same spec write the same files.
 
 Each operation is a function of `Janus.Client.Operations` (for example `ping/1`), and each response schema a struct (for example `Janus.Client.PingResponse`). An operation does not send the HTTP request itself: it calls `request/1` on the module given as its `:client` option, by default `Janus.Client.Client`, the hand-written transport. It sends the request with [Req](https://hex.pm/packages/req) 0.7.5, a runtime dependency that the bot gets through this package, and takes its settings from the operation's options, so the caller owns the configuration:
 
@@ -28,7 +34,8 @@ An operation returns `{:ok, response}` for a status from 200 to 299, the JSON bo
 - `:missing_base_url`, `:unreachable`, `:timeout`, or `:request_crashed` (the request process raised or exited; `details` holds the formatted exception or exit);
 - `{:error_response, status}`: a status outside 200 to 299 that the operation declares a response for. `details` is the body decoded into that response's type when it matches, and the raw body otherwise, such as a proxy's HTML page;
 - `{:unexpected_status, status}`: a status the operation declares no response for, with the raw body in `details`;
-- `:invalid_body` or `:unsupported_type`.
+- `:invalid_body` or `:unsupported_type`;
+- `:unknown_event_type`, from `Janus.Client.DomainEvents.decode/1` only (see [Domain events](#domain-events)).
 
 A status the operation does not list falls back to its `default` response, when the spec gives one, under the same rule: a success only from 200 to 299. An empty body, as with a 204, is read as null and decoded against the declared type, which oapi_generator writes as `:null` for a response without content. `config/config.exs` tells the generator to write the error type into every operation's spec.
 
@@ -38,8 +45,21 @@ The transport sends a method, a URL and the Authorization header, the only thing
 
 Its tests, in `test/`, run against a real HTTP server on a local port started by [Bypass](https://hex.pm/packages/bypass), a test-only dependency, so they go through real sockets: a refused connection, a slow answer, real status codes and bodies. The bot gate runs them with Credo (`.credo.exs` leaves `lib/generated` out and checks `generator/`) and Dialyzer (PLTs in `_plts/`, `.dialyzer_ignore.exs` skipping the warning the specs of the generated `__fields__/1` and `__required__/1` cause); see [Continuous integration](../README.md#continuous-integration).
 
+### Domain events
+
+The server's domain events are described in the spec (see [Domain events](../api/README.md#domain-events)), and the generator writes a struct for each one and its payload, such as `Janus.Client.RosterChanged` and `Janus.Client.RosterChangedData`, and `Janus.Client.DomainEvent`, whose `t()` is the union of them. No operation returns them yet: the stream that will carry them comes later, and its transport will call `Janus.Client.DomainEvents.decode/1` on each one it receives.
+
+`Janus.Client.DomainEvents.decode/1` takes one envelope as `JSON.decode/1` returns it, reads its `type`, finds the struct in `Janus.Client.DomainEvent.__variants__/0` and decodes it with `Janus.Client.Decoder`: `id` stays a string, `occurred_at` becomes a `DateTime`, `data` the payload's struct. It returns `{:ok, struct}` or `{:error, %Janus.Client.Error{}}`:
+
+- `:unknown_event_type`, with `details` `%{type: type}`: the type names no domain event this client knows. The server deploys before the bot, so it can publish one the bot does not know yet; skip it and go on.
+- `:invalid_body`: the envelope is not a JSON object, its `type` is missing or not a string, or it does not match its variant's schema; `details` holds the path to what does not match.
+
+Adding a domain event on the server and running `mix api.gen` regenerates the new structs and `Janus.Client.DomainEvent` with no hand edit; the bot's handlers are its own to add. The tests in `test/janus/client/domain_events_test.exs` run against the generated modules themselves.
+
 ## client_ts
 
 A pnpm workspace package named `client_ts` that exports the types in `src/openapi.ts` (`paths`, `components`, `operations`). `vp run generate` writes them with openapi-typescript, then formats them with Oxfmt, so `vp check` passes on them; the task is never cached, because its input lives outside the package. The web app passes `paths` to `openapi-fetch`'s `createClient` in `apps/web/src/lib/api/client.ts`. Only `apps/web/src/lib/api` may import this package, which dependency-cruiser and Oxlint enforce in `apps/web`.
+
+Domain events (see [Domain events](../api/README.md#domain-events)) are in `components["schemas"]`: `DomainEvent` is the union of the domain event schemas, each with its `type` as a string literal, so checking `type` narrows a `DomainEvent` to one of them. `src/domain_event.test-d.ts` holds type-level tests of that, which `vp check` type-checks (there is nothing to run): narrowing on `type`, and a wrong type, a missing field or a wrong payload failing to type-check. They name only the domain events they need, so adding one to the spec needs no change there.
 
 See [Stack](../docs/design.md#stack).
