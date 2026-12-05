@@ -21,6 +21,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Domain.ForumSetup
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.Error
   alias Janus.Client.ForumChannelResponse
@@ -102,7 +103,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   `client_options` as for `ping/2`.
   """
   @spec set_forum_channel(String.t(), String.t(), pos_integer(), keyword()) ::
-          :ok | {:error, Server.save_failure()}
+          :ok | {:error, ForumSetup.server_failure()}
   def set_forum_channel(guild_id, forum_id, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
     request = %SetForumChannelRequest{forum_channel_id: forum_id}
