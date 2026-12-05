@@ -128,6 +128,24 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     end
   end
 
+  # The acting Person step logs its own crash and gives no member to set
+  # up the forum for; the deferred response is still edited. Nothing on
+  # the forum or the server's save is expected, so touching either fails
+  # the test.
+  test "edits the reply into the crash reply, touching nothing, when resolving the acting Person crashes" do
+    interaction = setup_interaction(@forum_channel)
+    expected_edit = %{content: ForumSetup.reply(:crashed)}
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+    stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+      ^interaction, ^expected_edit -> {:ok, %{}}
+    end)
+
+    capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+  end
+
   # The admin's reply says what to do; the log keeps what Discord said, for
   # a refusal the reply does not detail.
   test "logs a setup Discord refused as a warning with Discord's error" do
