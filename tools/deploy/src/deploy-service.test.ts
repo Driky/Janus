@@ -355,6 +355,22 @@ describe("deployService", () => {
     }).toEqual(expected);
   });
 
+  it("fails a service without a health check whose window does not end within the health timeout", async () => {
+    const bot: Service = { ...server, name: "janus-bot", healthChecked: false };
+    const running = { ...healthy, status: "running:unknown" };
+    const healthTimeoutMs = 60_000;
+    const { coolify } = fakeCoolify({ applications: [healthy, running] });
+    const expected = {
+      ok: false,
+      error:
+        "janus-bot did not keep running for 2 minutes within 1 minute of its deploy; its last status was running:unknown.",
+    };
+
+    const result = await deployService(bot, { ...options(coolify).options, healthTimeoutMs });
+
+    expect(result).toEqual(expected);
+  });
+
   it("fails when the service does not report healthy within its timeout", async () => {
     const unhealthy = { ...healthy, status: "running:unhealthy" };
     const { coolify } = fakeCoolify({ applications: [healthy, unhealthy] });
