@@ -69,6 +69,18 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     assert items == expected
   end
 
+  # The SSE spec lets a stream start with a UTF-8 byte order mark, which is
+  # not part of the first field's name.
+  test "skips a byte order mark at the start of the stream" do
+    byte_order_mark = <<0xEF, 0xBB, 0xBF>>
+    stream = byte_order_mark <> "id: 1\ndata: {}\n\n"
+    expected = [{:message, "1", "{}"}]
+
+    {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
+
+    assert items == expected
+  end
+
   test "reads the retry field as the reconnection time in milliseconds" do
     stream = "retry: 3000\n\n"
     expected = [{:retry, 3000}]
