@@ -68,7 +68,9 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
   # looked up or stored, with the admin rights Discord states there.
   defp acting_in(nil), do: {:ok, nil}
 
-  defp acting_in(%{discord_server_id: server_id} = server) do
+  defp acting_in(%{} = server) do
+    server_id = Map.get(server, :discord_server_id)
+
     with {:ok, discord_server_id} <-
            valid([:server, :discord_server_id], DiscordServerId.new(server_id)),
          {:ok, administrator?} <- administrator(Map.get(server, :administrator)),
