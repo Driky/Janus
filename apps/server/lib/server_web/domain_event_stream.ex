@@ -160,6 +160,12 @@ defmodule ServerWeb.DomainEventStream do
 
       {:EXIT, parent, _reason} = exit when parent == state.parent ->
         end_for_parent_exit(state, exit)
+
+      # Another linked process (the socket's port, a PubSub registry
+      # partition) says nothing about the server: dropped, so these never
+      # pile up for the life of the connection.
+      {:EXIT, _linked, _reason} ->
+        loop(state)
     after
       wait(state) ->
         with {:ok, state} <- poll_if_due(state),
