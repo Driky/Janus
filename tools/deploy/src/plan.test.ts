@@ -268,6 +268,11 @@ describe("planMarkdown", () => {
       reason: "1 changed file matches its paths: apps/web/a|b.ts",
       cell: "1 changed file matches its paths: apps/web/a\\|b.ts",
     },
+    {
+      label: "a line break",
+      reason: "1 changed file matches its paths: apps/web/a\nb.ts",
+      cell: "1 changed file matches its paths: apps/web/a\\nb.ts",
+    },
   ])("escapes $label in a reason so the row keeps its cells", ({ reason, cell }) => {
     const plan: Plan = {
       head,
