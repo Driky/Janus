@@ -10,6 +10,8 @@ import { headSha, localGit } from "./git.ts";
 // A throwaway repository with SHA-256 object IDs, like this one. Variables a
 // git hook may have set would point the commands at the outer repository.
 let repository: string;
+// A folder outside any repository.
+let outside: string;
 const gitEnv = Object.fromEntries(
   Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
 );
@@ -37,10 +39,12 @@ function commit(message: string): string {
 beforeEach(() => {
   repository = mkdtempSync(join(tmpdir(), "deploy-git-"));
   git("init", "--quiet", "--object-format=sha256", "--initial-branch=main");
+  outside = mkdtempSync(join(tmpdir(), "deploy-outside-"));
 });
 
 afterEach(() => {
   rmSync(repository, { recursive: true, force: true });
+  rmSync(outside, { recursive: true, force: true });
 });
 
 describe("localGit", () => {
@@ -88,6 +92,17 @@ describe("localGit", () => {
     commit("first");
 
     expect(await localGit(repository).commitExists(missing)).toBe(false);
+  });
+
+  // Read as a missing commit, such a failure would plan every recorded
+  // service as "main was rewritten".
+  it.each([
+    { label: "outside a repository", folder: () => outside },
+    { label: "in a folder that does not exist", folder: () => join(outside, "missing") },
+  ])("fails, rather than call a commit missing, when git fails $label", async ({ folder }) => {
+    const commitId = "c".repeat(64);
+
+    await expect(localGit(folder()).commitExists(commitId)).rejects.toThrow();
   });
 });
 
