@@ -332,11 +332,30 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   end
 
   describe "set_forum_channel" do
-    test "saves the forum channel with a PUT to the server's Discord server", %{bypass: bypass} do
+    # The server saves the forum only for a server admin of the Discord
+    # server, so the request carries the member who picked it, as
+    # resolve_person sends them.
+    test "saves the forum channel with a PUT to the member's Discord server, sending the member",
+         %{bypass: bypass} do
       guild_id = "1100000000000000001"
       forum_id = "1578694137836732426"
+
+      member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: guild_id,
+        server_admin?: true
+      }
+
       path = "/api/discord-servers/#{guild_id}/forum-channel"
-      expected_request = %{"forum_channel_id" => forum_id}
+
+      expected_request = %{
+        "forum_channel_id" => forum_id,
+        "discord_user_id" => "80351110224678912",
+        "display_name" => "Ada",
+        "server" => %{"discord_server_id" => guild_id, "administrator" => true}
+      }
+
       body = JSON.encode!(%{"discord_server_id" => guild_id, "forum_channel_id" => forum_id})
       test_pid = self()
 
@@ -349,7 +368,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         |> Plug.Conn.resp(200, body)
       end)
 
-      result = ServerClient.set_forum_channel(guild_id, forum_id)
+      result = ServerClient.set_forum_channel(member, forum_id)
 
       assert_received {:request, ^expected_request}
       assert result == :ok
