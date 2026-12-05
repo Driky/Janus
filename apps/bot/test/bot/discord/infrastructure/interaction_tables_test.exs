@@ -26,13 +26,19 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
   @forum_id 1_578_694_137_836_732_426
 
+  # An ID no other test's interaction has: the test runs async, and a log
+  # captured here may hold other tests' lines, so only the lines naming
+  # this ID are its own.
+  @interaction_id 1_300_000_000_000_000_010
+
   # Discord's option type for a channel, and its channel type for a forum.
   @channel_option 7
   @forum_channel 15
 
   # Whatever a handler does after the resolution, its Discord and server
   # calls answer, and a command carries the options it requires, so it
-  # runs to its end, logging no error; what it does is its own tests'.
+  # runs to its end, logging no error about its interaction; what it does
+  # is its own tests'.
   setup do
     stub_guild_without_admin_rights()
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
@@ -60,7 +66,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
     test "a #{action} click is acknowledged, then resolves the acting Person, then reaches its handler" do
       handler = unquote(handler)
-      interaction = button_interaction(unquote(custom_id))
+      interaction = %{button_interaction(unquote(custom_id)) | id: @interaction_id}
 
       expected_calls = [
         {Bot.DiscordApiMock, :create_interaction_response},
@@ -88,7 +94,9 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
     test "a /#{name} command is acknowledged, then resolves the acting Person, then reaches its handler" do
       handler = unquote(handler)
-      interaction = unquote(name) |> command_interaction() |> with_required_options()
+
+      interaction =
+        %{command_interaction(unquote(name)) | id: @interaction_id} |> with_required_options()
 
       expected_calls = [
         {Bot.DiscordApiMock, :create_interaction_response},
@@ -165,7 +173,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       assert :trace.process(session, self(), false, [:call]) == 1,
              "Could not stop tracing the test process's calls"
 
-      refute log =~ "[error]",
+      refute log =~ ~r/\[error\][^\n]*#{@interaction_id}/,
              "The handler did not run to its end, so the test's stubs or interaction " <>
                "no longer fit it:\n#{log}"
 
