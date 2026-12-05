@@ -23,7 +23,7 @@ defmodule Bot.Discord.Domain.ForumLock do
   The permissions the bot needs in the forum: View Channel, Send Messages,
   Embed Links, Manage Threads and Send Messages in Threads.
   """
-  @spec bot_permissions() :: pos_integer()
+  @spec bot_permissions() :: 292_057_795_584
   def bot_permissions, do: @bot_permissions
 
   # The status tags of event posts, and the pinned post's own, since a
@@ -45,11 +45,11 @@ defmodule Bot.Discord.Domain.ForumLock do
   @max_tags 20
 
   @doc "The channel flag that makes a forum require a tag on every post."
-  @spec require_tag() :: pos_integer()
+  @spec require_tag() :: 16
   def require_tag, do: @require_tag
 
   @doc "The Send Messages permission bit, which in a forum lets one create a post."
-  @spec send_messages() :: pos_integer()
+  @spec send_messages() :: 2048
   def send_messages, do: @send_messages
 
   @doc """

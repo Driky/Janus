@@ -38,11 +38,14 @@ defmodule ServerWeb.ForumChannelController do
          "application/json", ValidationErrorResponse}
     ]
 
-  # CastAndValidate leaves the path parameter, cast by the spec, in params
-  # under an atom key, and the body in body_params. The domain refuses what
-  # the spec's pattern lets through, an ID with a final newline; that comes
-  # back as a 422 of the same shape.
-  def update(%{params: %{discord_server_id: discord_server_id}, body_params: request} = conn, _) do
+  # CastAndValidate leaves the parameters, cast by the spec, in
+  # conn.private.open_api_spex.params under atom keys (and in params, which
+  # Plug types with string keys, so Dialyzer refuses an atom key there),
+  # and the body in body_params. The domain refuses what the spec's pattern
+  # lets through, an ID with a final newline; that comes back as a 422 of
+  # the same shape.
+  def update(%{body_params: request} = conn, _params) do
+    %{discord_server_id: discord_server_id} = conn.private.open_api_spex.params
     input = %{discord_server_id: discord_server_id, forum_channel_id: request.forum_channel_id}
 
     case Server.DiscordIntegration.set_forum_channel(input) do
