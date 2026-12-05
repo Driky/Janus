@@ -49,7 +49,9 @@ export async function release(options: ReleaseOptions): Promise<number> {
       );
       return 0;
     }
-    const results = await Promise.all(stage.services.map((service) => options.deploy(service)));
+    const results = await Promise.all(
+      stage.services.map((service) => deployRecorded(service, options)),
+    );
     let failed = false;
     for (const result of results) {
       if (!result.ok) {
@@ -71,4 +73,20 @@ export async function release(options: ReleaseOptions): Promise<number> {
 
 function stageNames(stage: Stage): string {
   return stage.services.map((service) => service.name).join(", ");
+}
+
+// Deploys the service inside a GitHub deployment of `head`: in progress
+// before Coolify starts, then success or failure. The newest successful one
+// is the service's record, which the next release diffs against.
+async function deployRecorded(service: Service, options: ReleaseOptions): Promise<DeployResult> {
+  const { github, logUrl } = options;
+  const id = await github.createDeployment({
+    ref: options.head,
+    task: deployTask(service),
+    description: `Deploy ${service.name} to production`,
+  });
+  await github.setDeploymentStatus(id, "in_progress", logUrl);
+  const result = await options.deploy(service);
+  await github.setDeploymentStatus(id, result.ok ? "success" : "failure", logUrl);
+  return result;
 }
