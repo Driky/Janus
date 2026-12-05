@@ -16,6 +16,14 @@ defmodule Janus.Client.Decoder do
   def decode(value, {:const, _constant} = type), do: mismatch(type, value)
 
   def decode(value, :string) when is_binary(value), do: {:ok, value}
+
+  def decode(value, {:string, "date-time"}) when is_binary(value) do
+    {:ok, date_time, _utc_offset} = DateTime.from_iso8601(value)
+    {:ok, date_time}
+  end
+
+  def decode(value, {:string, "date"}) when is_binary(value), do: Date.from_iso8601(value)
+  def decode(value, {:string, "time"}) when is_binary(value), do: Time.from_iso8601(value)
   def decode(value, {:string, _format}) when is_binary(value), do: {:ok, value}
   def decode(value, :integer) when is_integer(value), do: {:ok, value}
   def decode(value, {:integer, _format}) when is_integer(value), do: {:ok, value}
