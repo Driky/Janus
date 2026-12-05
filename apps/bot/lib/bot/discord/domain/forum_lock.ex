@@ -38,8 +38,15 @@ defmodule Bot.Discord.Domain.ForumLock do
     "Start here"
   ]
 
+  # REQUIRE_TAG, a channel flag of forums.
+  @require_tag 1 <<< 4
+
   # Discord allows a forum at most this many tags.
   @max_tags 20
+
+  @doc "The channel flag that makes a forum require a tag on every post."
+  @spec require_tag() :: pos_integer()
+  def require_tag, do: @require_tag
 
   @doc "The Send Messages permission bit, which in a forum lets one create a post."
   @spec send_messages() :: pos_integer()
@@ -101,6 +108,14 @@ defmodule Bot.Discord.Domain.ForumLock do
       {:error, {:too_many_tags, length(tags)}}
     end
   end
+
+  @doc """
+  The forum's flags once locked: its own, plus Require tag. With every tag
+  moderated, that locks post creation a second time, should someone allow
+  Send Messages again.
+  """
+  @spec flags(Forum.t()) :: non_neg_integer()
+  def flags(%Forum{flags: flags}), do: flags ||| @require_tag
 
   defp overwrite(%Forum{permission_overwrites: overwrites}, id, type) do
     Enum.find(overwrites, %PermissionOverwrite{id: id, type: type, allow: 0, deny: 0}, fn
