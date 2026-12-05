@@ -14,12 +14,13 @@ defmodule Janus.Client.DomainEvents do
   """
 
   alias Janus.Client.Decoder
+  alias Janus.Client.DomainEvent
   alias Janus.Client.Error
 
-  # The generated union module, passed to decode/2 as an argument: `mix
-  # generate` empties lib/generated and compiles this module before writing
-  # that one again, and a call written to the module itself would warn then.
-  @union Janus.Client.DomainEvent
+  # `mix generate` empties lib/generated and compiles this module before it
+  # writes the generated DomainEvent again, so the calls to it would warn
+  # then.
+  @compile {:no_warn_undefined, DomainEvent}
 
   @doc """
   Decodes `envelope`, as `JSON.decode/1` returns it, into the struct of the
@@ -36,21 +37,19 @@ defmodule Janus.Client.DomainEvents do
   everywhere in `Janus.Client.Decoder`: the server deploys first and may
   add one before this client knows it.
   """
-  @spec decode(term()) :: {:ok, Janus.Client.DomainEvent.t()} | {:error, Error.t()}
-  def decode(envelope), do: decode(envelope, @union)
-
-  defp decode(envelope, union) when is_map(envelope) do
-    property = union.__discriminator__()
+  @spec decode(term()) :: {:ok, DomainEvent.t()} | {:error, Error.t()}
+  def decode(envelope) when is_map(envelope) do
+    property = DomainEvent.__discriminator__()
 
     with {:ok, type} <- fetch_type(envelope, property) do
-      case Map.fetch(union.__variants__(), type) do
+      case Map.fetch(DomainEvent.__variants__(), type) do
         {:ok, variant} -> Decoder.decode(envelope, {variant, :t})
         :error -> {:error, %Error{reason: :unknown_event_type, details: %{type: type}}}
       end
     end
   end
 
-  defp decode(envelope, _union), do: invalid_body([], :map, envelope)
+  def decode(envelope), do: invalid_body([], :map, envelope)
 
   defp fetch_type(envelope, property) do
     case Map.get(envelope, property) do
