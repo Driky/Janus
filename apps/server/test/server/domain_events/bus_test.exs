@@ -55,6 +55,18 @@ defmodule Server.DomainEvents.BusTest do
       assert_receive {:handled, ^published}
     end
 
+    # A supervisor left running would make every later start under the name
+    # fail as already started.
+    test "refuses to start with an infinite timeout, leaving nothing registered under its name" do
+      bus_name = :unbounded_bus
+      wiring = %{NoteWritten => [{:spy, :best_effort, SpyHandler}]}
+
+      assert {:error, {{:EXIT, {%ArgumentError{}, _stacktrace}}, _start}} =
+               start_supervised({Bus, name: bus_name, handlers: wiring, timeout: :infinity})
+
+      assert Process.whereis(bus_name) == nil
+    end
+
     # A typo in the wiring would otherwise start fine and then fail on every
     # event.
     for {label, handler_module} <- [
