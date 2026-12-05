@@ -31,6 +31,19 @@ defmodule Bot.DiscordSetup.EnvFileTest do
     assert EnvFile.merge(content, [{"DISCORD_BOT_TOKEN", "new-token"}]) == expected
   end
 
+  test "removes a setting whose value is nil, as a skipped test guild is" do
+    content = """
+    DISCORD_BOT_TOKEN='a-token'
+    DISCORD_TEST_GUILD_ID='1100000000000000001'
+    """
+
+    expected = """
+    DISCORD_BOT_TOKEN='a-token'
+    """
+
+    assert EnvFile.merge(content, [{"DISCORD_TEST_GUILD_ID", nil}]) == expected
+  end
+
   # Quotes, dollar signs, backslashes and spaces must reach the shell as
   # they are. A value never spans lines: a token or a guild id has none.
   @tag :tmp_dir
