@@ -28,6 +28,8 @@ defmodule Bot.DiscordSetup.EnvFile do
     end
   end
 
+  defp set({name, nil}, lines), do: Enum.reject(lines, &assigns?(&1, name))
+
   # Replaces the lines that assign the variable, or adds one at the end.
   defp set({name, value}, lines) do
     assignment = "#{name}=#{quote_value(value)}"
