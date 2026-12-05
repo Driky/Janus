@@ -24,6 +24,10 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
         {"the bot cannot see the forum",
          {:discord_refused, "1578694137836732426", :read, :missing_access},
          "I cannot see <#1578694137836732426>. Give me View Channel there, then run /setup again."},
+        {"the bot may not read the forum",
+         {:discord_refused, "1578694137836732426", :read, :missing_permissions},
+         "Discord would not let me read <#1578694137836732426>. Give my role View Channel " <>
+           "there, then run /setup again."},
         {"the bot may not change the forum's permissions",
          {:discord_refused, "1578694137836732426", :permissions, :missing_permissions},
          "Discord would not let me change who may post in <#1578694137836732426>. Give my role " <>
