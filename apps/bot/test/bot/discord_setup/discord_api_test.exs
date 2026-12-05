@@ -74,4 +74,18 @@ defmodule Bot.DiscordSetup.DiscordApiTest do
     assert {:error, message} = DiscordApi.current_bot(get, token)
     assert message =~ expected
   end
+
+  test "reads the application id from the bot's application" do
+    token = "a-bot-token"
+    application_id = "1100000000000000007"
+    application_url = "https://discord.com/api/v10/oauth2/applications/@me"
+    body = ~s({"id": "#{application_id}", "name": "Janus", "bot_public": false})
+
+    get = fn
+      ^application_url, _headers -> {:ok, 200, body}
+      _other_url, _headers -> {:ok, 404, ~s({"message": "404: Not Found", "code": 0})}
+    end
+
+    assert DiscordApi.current_application_id(get, token) == {:ok, application_id}
+  end
 end
