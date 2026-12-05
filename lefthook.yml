@@ -183,9 +183,14 @@ pre-push:
                     MIX_ENV: prod
                   script: run-in.sh
                   args: apps/bot mise exec -- mix compile --warnings-as-errors
+                # --force-check: packages/client_ex is a path dependency, so
+                # its modules sit in the bot's PLT, yet neither the CI cache
+                # key nor Dialyxir's own PLT hash covers it (both hash only
+                # the bot's mix.lock and mix.exs). Without the flag a change
+                # to the client alone leaves its old types in the PLT.
                 - name: bot-dialyzer
                   script: run-in.sh
-                  args: apps/bot mise exec -- mix dialyzer
+                  args: apps/bot mise exec -- mix dialyzer --force-check
                 - name: bot-test
                   script: run-in.sh
                   args: apps/bot mise exec -- mix test --warnings-as-errors

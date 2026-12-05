@@ -32,7 +32,9 @@ runs:
     # reused as they are, and Dialyxir only adds or removes the changed
     # dependencies in project/. No key falls back across toolchains, since
     # the PLT file names carry the OTP and Elixir versions and an older
-    # toolchain's files would never be read.
+    # toolchain's files would never be read. The key misses path
+    # dependencies, such as packages/client_ex for the bot, so the bot's gate
+    # runs `mix dialyzer --force-check` (see lefthook.yml).
     - name: Restore the Dialyzer PLTs
       id: restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
