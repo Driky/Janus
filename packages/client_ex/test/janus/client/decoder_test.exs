@@ -125,4 +125,14 @@ defmodule Janus.Client.DecoderTest do
       end
     end
   end
+
+  describe "a list" do
+    test "decodes each element into the element type" do
+      type = [{:string, "date"}]
+      value = ["2026-12-05", "2026-12-06"]
+      expected = [~D[2026-12-05], ~D[2026-12-06]]
+
+      assert Decoder.decode(value, type) == {:ok, expected}
+    end
+  end
 end
