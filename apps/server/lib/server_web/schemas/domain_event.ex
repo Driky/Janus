@@ -88,8 +88,18 @@ defmodule ServerWeb.Schemas.DomainEvent do
     }
   end
 
+  @doc """
+  The `type` of every variant, the values a client can decode: a domain
+  event of any other type has no place on the wire.
+  """
+  @spec types() :: [String.t()]
+  def types, do: Enum.map(@variants, &type/1)
+
   defp mapping_entry(variant) do
-    title = variant.schema().title
+    title = type(variant)
     {title, "#/components/schemas/#{title}"}
   end
+
+  # A variant's type equals its schema's title.
+  defp type(variant), do: variant.schema().title
 end
