@@ -47,4 +47,14 @@ defmodule Bot.DiscordSetup.TokenPromptTest do
     assert {:error, message} = TokenPrompt.read(nil, terminal)
     assert message =~ "No bot token"
   end
+
+  # Copying a token from the portal or a password manager can catch a space
+  # or a Windows line ending.
+  test "drops the spaces and line ending copied around a token" do
+    pasted = "  pasted-token \r"
+    expected = "pasted-token"
+    terminal = FakeTerminal.new([pasted], interactive?: false)
+
+    assert TokenPrompt.read(nil, terminal) == {:ok, expected}
+  end
 end
