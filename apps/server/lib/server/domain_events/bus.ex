@@ -154,15 +154,29 @@ defmodule Server.DomainEvents.Bus do
 
   A handler's timeout starts when it gets its slot, so a dispatch of `n`
   deliveries keeps the command waiting at most
-  `ceil(n / max_concurrency) * timeout`.
+  `ceil(n / max_concurrency) * timeout`. Both options must be positive
+  integers (`:infinity` would leave that wait unbounded): anything else
+  raises `ArgumentError`.
   """
   @spec new(GenServer.server(), keyword()) :: t()
   def new(supervisor, opts \\ []) do
     %__MODULE__{
       supervisor: supervisor,
-      timeout: Keyword.get(opts, :timeout, @default_timeout),
-      max_concurrency: Keyword.get_lazy(opts, :max_concurrency, &default_max_concurrency/0)
+      timeout: positive_integer!(opts, :timeout, fn -> @default_timeout end),
+      max_concurrency: positive_integer!(opts, :max_concurrency, &default_max_concurrency/0)
     }
+  end
+
+  defp positive_integer!(opts, option, default) do
+    case Keyword.get_lazy(opts, option, default) do
+      value when is_integer(value) and value > 0 ->
+        value
+
+      value ->
+        raise ArgumentError,
+              "the bus's #{option} must be a positive integer, so that it bounds how long " <>
+                "a committed command waits for its dispatch, got: #{inspect(value)}"
+    end
   end
 
   defp default_max_concurrency do
