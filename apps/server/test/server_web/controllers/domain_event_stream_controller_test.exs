@@ -14,6 +14,25 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
     assert json_response(conn, expected_status) == expected_body
   end
 
+  # The stream answers in one format only, so a client that cannot read an
+  # event stream gets 406 before anything is streamed.
+  test "answers a request that takes no event stream with the 406 the API spec describes", %{
+    conn: conn
+  } do
+    json_only = "application/json"
+    expected_status = 406
+
+    {_status, _headers, body} =
+      assert_error_sent(expected_status, fn ->
+        conn
+        |> put_api_token(:bot)
+        |> put_req_header("accept", json_only)
+        |> get(~p"/api/domain-events")
+      end)
+
+    assert_error_body_described(body, :get, "/api/domain-events", expected_status)
+  end
+
   # OpenAPI 3.0 cannot describe a stream of messages, so the 200 names the
   # schema of each message's data, and the header that resumes the stream
   # is a documented parameter.
