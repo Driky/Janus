@@ -135,13 +135,14 @@ defmodule Bot.Discord.Domain.ForumLockTest do
     end
 
     # An admin who already made a tag for one of the bot's, written their
-    # own way, keeps it, with its name and ID, so posts keep it.
-    test "count an admin's tag named like one of the bot's, whatever its case and surrounding spaces" do
+    # own way, keeps it, with its ID and emoji, so posts keep it. It takes
+    # the bot's spelling, so later code finds it by the bot's name.
+    test "count an admin's tag named like one of the bot's, whatever its case and surrounding spaces, under the bot's spelling" do
       done = %ForumTag{
         id: "1578694137836730003",
         name: " done ",
         moderated: false,
-        emoji_id: nil,
+        emoji_id: "1578694137836730099",
         emoji_name: nil
       }
 
@@ -158,7 +159,7 @@ defmodule Bot.Discord.Domain.ForumLockTest do
             ],
             do: %ForumTag{id: nil, name: name, moderated: true, emoji_id: nil, emoji_name: nil}
 
-      expected_tags = [%{done | moderated: true} | added]
+      expected_tags = [%{done | name: "Done", moderated: true} | added]
 
       assert ForumLock.tags(forum) == {:ok, expected_tags}
     end
