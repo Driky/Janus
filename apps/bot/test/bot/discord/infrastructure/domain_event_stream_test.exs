@@ -418,6 +418,44 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     |> Enum.map(fn [delay] -> String.to_integer(delay) end)
   end
 
+  test "goes on with the next event after a handler fails", context do
+    first = roster_changed("0193f1a2-0000-7000-8000-000000000701")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000000702")
+    test_process = self()
+
+    last_response =
+      {:last,
+       [message("1", roster_changed_json(first.id)), message("2", roster_changed_json(second.id))]}
+
+    serve_script(context, [last_response])
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> raise "the handler broke" end)
+    stub(Bot.OtherDomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+    log =
+      capture_log(fn ->
+        stream =
+          start_stream(context,
+            handlers: [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
+          )
+
+        assert_receive {:handled, ^second}
+        finish(context)
+        # Returns once the stream finished the dispatch it is in, logging
+        # included.
+        _state = :sys.get_state(stream)
+      end)
+
+    assert_received {:handled, ^first}
+
+    assert log =~
+             "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
+               "#{first.id} (sequence 1)"
+
+    assert log =~
+             "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
+               "#{second.id} (sequence 2)"
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
