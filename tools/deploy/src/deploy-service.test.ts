@@ -404,3 +404,9 @@ describe("deployService", () => {
     );
   });
 });
+
+describe("UNCHECKED_RUNNING_WINDOW_MS", () => {
+  it("is 2 minutes, longer than Coolify's refresh of an application's status", () => {
+    expect(UNCHECKED_RUNNING_WINDOW_MS).toBe(120_000);
+  });
+});
