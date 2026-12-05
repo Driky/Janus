@@ -33,6 +33,16 @@ defmodule Bot.DiscordSetupTest do
     assert File.read!(env_path) == content
   end
 
+  @tag :tmp_dir
+  test "writes no test guild when the developer skips it", %{tmp_dir: tmp_dir} do
+    env_path = Path.join(tmp_dir, ".env")
+    terminal = FakeTerminal.new(["n"], secrets: [@token])
+    expected = "DISCORD_BOT_TOKEN='#{@token}'\n"
+
+    assert Bot.DiscordSetup.run(setup(env_path, terminal, &discord/2)) == :ok
+    assert File.read!(env_path) == expected
+  end
+
   defp setup(env_path, terminal, get) do
     %{env_path: env_path, terminal: terminal, get: get, ignored?: fn _path -> true end}
   end
