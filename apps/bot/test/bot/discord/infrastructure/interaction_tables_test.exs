@@ -120,12 +120,20 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
             {Bot.ServerMock, :resolve_person, 1},
             {handler, :handle, :_}
           ] do
-        1 = :trace.function(session, mfa, true, [])
+        traced = :trace.function(session, mfa, true, [])
+
+        assert traced == 1,
+               "Expected to trace exactly one function matching #{inspect(mfa)}, " <>
+                 "but #{traced} matched: the test traces a handler's one handle callback"
       end
 
-      1 = :trace.process(session, self(), true, [:call])
+      assert :trace.process(session, self(), true, [:call]) == 1,
+             "Could not start tracing the test process's calls"
+
       capture_log(fun)
-      1 = :trace.process(session, self(), false, [:call])
+
+      assert :trace.process(session, self(), false, [:call]) == 1,
+             "Could not stop tracing the test process's calls"
 
       ref = :trace.delivered(session, self())
 
