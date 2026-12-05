@@ -296,6 +296,33 @@ describe("release", () => {
     }).toEqual(expected);
   });
 
+  // The one green outcome where production may run a commit whose checks
+  // have not passed, and a warning alone is easy to miss in a green run.
+  it.each([
+    {
+      label: "main moved on during its deploy",
+      mainShas: [head, "b".repeat(64)],
+      expectedLine:
+        "- **janus-server**: main moved on to bbbbbbbbbbbb during its deploy, so production may run that commit, whose checks have not passed; the run of the newer push deploys it again.",
+    },
+    {
+      label: "main could not be read after its deploy",
+      mainShas: [head, new Error("GET /git/ref/heads/main answered 502: Bad Gateway")],
+      expectedLine:
+        "- **janus-server**: main could not be read after its deploy, so production may run a newer commit whose checks have not passed; the next release deploys it again.",
+    },
+  ])(
+    "lists a deploy recorded as an error because $label in the job summary",
+    async ({ mainShas, expectedLine }) => {
+      const { github } = fakeGitHub({ deployedAtHead: [bot, web], mainShas });
+      const { options, summaries } = releaseOptions(github);
+
+      await release(options);
+
+      expect(summaries.join("").split("\n")).toContain(expectedLine);
+    },
+  );
+
   // An environment limited to the main branch refuses a deployment whose
   // ref is a bare commit.
   it("records a service's deployment on GitHub as in progress, then as its outcome", async () => {
