@@ -14,4 +14,10 @@ defmodule Server.DiscordIntegration.Domain.DiscordServerIdTest do
       assert {:ok, %DiscordServerId{value: ^decimal}} = DiscordServerId.new(decimal)
     end
   end
+
+  # Clients read it in the 422 for a refused Discord server ID.
+  test "states its rule in words" do
+    assert DiscordServerId.rule() ==
+             "a Discord server ID is the decimal string of a 64-bit snowflake"
+  end
 end
