@@ -33,6 +33,13 @@ test("sends the browser nothing that holds the API token", async ({ page }) => {
   const expectedResourceTypes = ["document", "script"];
   const received: Promise<{ url: string; resourceType: string; body: string }>[] = [];
   page.on("response", (response) => {
+    // A redirect has no body to hold the token, and Playwright rejects
+    // text() on one, which would fail the test for no leak. The response it
+    // leads to is received and checked on its own.
+    const status = response.status();
+    if (status >= 300 && status < 400) {
+      return;
+    }
     received.push(
       response.text().then((body) => ({
         url: response.url(),
