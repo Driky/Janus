@@ -337,6 +337,48 @@ defmodule Server.DomainEventsTest do
     end
   end
 
+  describe "a command process that dies before its dispatch fails" do
+    # A request process can be killed while its dispatch waits on the bus's
+    # Task.Supervisor, which can then stop (crash, shutdown) before it
+    # answers. Nobody is left to hear about the dispatch but the dispatcher.
+    @tag :capture_log
+    test "lets the dispatcher report the failure itself" do
+      notebook = Fixture.create_notebook!()
+      failure_event = [:server, :domain_events, :dispatch, :failure]
+      expected_type = "NoteWritten"
+      start_wait = 5_000
+      report_wait = 5_000
+      test_pid = self()
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      tasks = start_supervised!(Task.Supervisor)
+      supervisor = start_unanswering_supervisor(test_pid)
+      bus = supervisor |> Bus.new() |> Bus.on(NoteWritten, :quiet, fn _published -> :ok end)
+
+      {:ok, command_process} =
+        Task.Supervisor.start_child(tasks, fn ->
+          DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
+        end)
+
+      command_ref = Process.monitor(command_process)
+      assert_receive :task_start_requested, start_wait
+      Process.exit(command_process, :kill)
+      assert_receive {:DOWN, ^command_ref, :process, ^command_process, :killed}
+      [%{event_id: event_id}] = Fixture.outbox(notebook)
+
+      {_result, log} =
+        with_log(fn ->
+          send(supervisor, :stop)
+
+          assert_receive {^failure_event, ^telemetry_ref, %{count: 1},
+                          %{events: [%{type: ^expected_type, event_id: ^event_id}]}},
+                         report_wait
+        end)
+
+      assert log =~ "domain event dispatch failed for #{expected_type} #{event_id}"
+    end
+  end
+
   describe "dispatch latency" do
     # The command waits for its dispatch, so more deliveries than schedulers,
     # within the bus's max_concurrency, must not queue up behind each other. Each handler blocks until the test
@@ -419,6 +461,18 @@ defmodule Server.DomainEventsTest do
         :never_sent -> :ok
       end
     end
+  end
+
+  # Stands in for the bus's Task.Supervisor: it tells the test when a task
+  # start reaches it, never answers, and stops when the test says so.
+  defp start_unanswering_supervisor(test_pid) do
+    start_supervised!(
+      {Task,
+       fn ->
+         receive do: ({:"$gen_call", _from, _request} -> send(test_pid, :task_start_requested))
+         receive do: (:stop -> :ok)
+       end}
+    )
   end
 
   defp receive_started(count, wait) do

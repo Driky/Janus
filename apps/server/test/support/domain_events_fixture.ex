@@ -84,14 +84,17 @@ defmodule Server.DomainEventsFixture do
   end
 
   @doc "The outbox rows of the notebook's events, in sequence order."
-  @spec outbox(String.t()) :: [%{type: String.t(), payload: map()}]
+  @spec outbox(String.t()) :: [%{event_id: String.t(), type: String.t(), payload: map()}]
   def outbox(notebook) do
     %{rows: rows} =
       Repo.query!(
-        "SELECT type, payload FROM domain_events.outbox WHERE payload->>'notebook' = $1 ORDER BY sequence",
+        "SELECT event_id::text, type, payload FROM domain_events.outbox " <>
+          "WHERE payload->>'notebook' = $1 ORDER BY sequence",
         [notebook]
       )
 
-    Enum.map(rows, fn [type, payload] -> %{type: type, payload: payload} end)
+    Enum.map(rows, fn [event_id, type, payload] ->
+      %{event_id: event_id, type: type, payload: payload}
+    end)
   end
 end
