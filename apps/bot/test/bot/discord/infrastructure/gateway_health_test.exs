@@ -143,6 +143,25 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
     refute GatewayHealth.connected?([{:connected, ws_state}], previous_connections, now)
   end
 
+  # The first check after the bot starts, or after Nostrum's shard
+  # supervisor restarted the sessions, has nothing to compare with: the
+  # connection has not lived a check interval yet as far as it can tell.
+  test "does not count a connected session the previous check did not see" do
+    now = ~U[2026-12-05 12:00:00.000Z]
+    connection = :c.pid(0, 250, 0)
+    sent_at = DateTime.add(now, -100, :millisecond)
+
+    ws_state = %WSState{
+      shard_num: 0,
+      conn: connection,
+      heartbeat_interval: @heartbeat_interval,
+      last_heartbeat_send: sent_at,
+      last_heartbeat_ack: now
+    }
+
+    refute GatewayHealth.connected?([{:connected, ws_state}], %{}, now)
+  end
+
   # Between a heartbeat and its acknowledgement, one round trip to Discord,
   # nothing shows yet that Discord still answers, so the session counts as
   # not connected. A check rarely falls in that window, and when it does the
