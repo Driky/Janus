@@ -348,11 +348,11 @@ Coolify, self-hosted on our server, deploys every service from the monorepo as i
 | --- | --- | --- | --- |
 | Server | Multi-stage `apps/server/Dockerfile` building the `server` release, with `apps/server` as Coolify's base directory | HTTPS via Coolify's proxy | The image's start command migrates (`bin/server eval "Server.Release.migrate()"`), then starts the server, so migrations run in the new container; Coolify's pre-deploy command stays empty, since it runs in the old one; health check on `/health`; listens on IPv4 only, all it needs since Traefik reaches it over the Docker network's IPv4 (the IPv6 wildcard fails with `eafnosupport` on hosts without IPv6 support); never publishes its port, since a request without `X-Forwarded-Proto` counts as internal and is not redirected to HTTPS (Traefik 2.11.9, 3.1.3 or later; see `apps/server/README.md`) |
 | Bot | Multi-stage Dockerfile building a `mix release` | Nothing public | Config: server base URL, API token, Discord token |
-| Web app | Dockerfile with SvelteKit `adapter-node` | HTTPS via Coolify's proxy | Server base URL as an env var |
+| Web app | Dockerfile with SvelteKit `adapter-node` | HTTPS via Coolify's proxy | Server base URL and API token as env vars |
 | Postgres | Coolify database resource, `postgres:19` | Internal network only | Scheduled dumps kept on the server, copied off-site (see Backups) |
 
 - **Releases:** a push to `main` that passes CI triggers Coolify's deploy webhook for the services whose paths changed; each Dockerfile builds only its own app and the generated client it uses.
-- **Secrets:** Discord token, API token, database URL and mail-provider key live in Coolify's environment variables, never in the repo.
+- **Secrets:** Discord token, API tokens, database URL and mail-provider key live in Coolify's environment variables, never in the repo. Each client of the server has its own API token (`BOT_API_TOKEN` and `WEB_API_TOKEN` on the server, `SERVER_API_TOKEN` on the bot and the web app), so one can be rotated or revoked without the other.
 - **Order:** server first, then bot and web app, so a new API is live before any client uses it.
 - **Platform:** the Coolify dashboard is at `https://coolify.driky.lol`. Coolify's Traefik owns ports 80 and 443 and gets Let's Encrypt certificates through the Cloudflare DNS challenge, which can also issue the wildcard certificate preview hostnames need. How the server itself is set up (proxy, certificates, the other services sharing it) is documented in the `Driky/homelab` repo, not here.
 

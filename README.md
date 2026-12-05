@@ -184,13 +184,19 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
 
    It should answer `200 OK` with `{"status":"ok"}`. It answers `503 Service Unavailable` with `{"status":"unavailable"}` when the database does not respond.
 
-   Then call the API:
+   Then call the API. Every route under `/api` needs a client's API token; in development the server accepts the bot's and the web app's development tokens, so send one of them:
+
+   ```bash
+   curl -i -H "Authorization: Bearer dev-only-web-api-token-not-for-production" http://localhost:4000/api/ping
+   ```
+
+   It should answer `200 OK` with `{"message":"pong"}`. Without the token it answers `401 Unauthorized` with `{"errors":{"detail":"Unauthorized"}}`:
 
    ```bash
    curl -i http://localhost:4000/api/ping
    ```
 
-   It should answer `200 OK` with `{"message":"pong"}`.
+   `/health` stays open: Coolify's health check sends no token. The server's [API tokens](apps/server/README.md#api-tokens) section explains `BOT_API_TOKEN` and `WEB_API_TOKEN`.
 
 To build and run the production image, and for the settings Coolify deploys it with, see [Deployment](apps/server/README.md#deployment) in the server's README.
 
@@ -236,6 +242,8 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    export SERVER_BASE_URL=http://localhost:4123
    ```
 
+   The web app sends the server its API token, `SERVER_API_TOKEN`, on the web app's server only. In development it defaults to `dev-only-web-api-token-not-for-production`, the token the development server accepts for the web app.
+
 6. Run the tests, unit and property-based:
 
    ```bash
@@ -266,16 +274,16 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp run depcruise
     ```
 
-11. Build the production server into `build/`. The build needs no `SERVER_BASE_URL`:
+11. Build the production server into `build/`. The build needs no `SERVER_BASE_URL` and no `SERVER_API_TOKEN`:
 
     ```bash
     vp build
     ```
 
-12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` is required, read when the app starts, and the app refuses to start without it:
+12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` and `SERVER_API_TOKEN` are required, read when the app starts, and the app refuses to start without them. Against the development server, pass its development token for the web app:
 
     ```bash
-    SERVER_BASE_URL=http://localhost:4000 node build
+    SERVER_BASE_URL=http://localhost:4000 SERVER_API_TOKEN=dev-only-web-api-token-not-for-production node build
     ```
 
 13. Install the Chromium build that Playwright 1.65.2 drives, once and again whenever the Playwright version changes. On Linux, add `--with-deps` to also install the system libraries Chromium needs (it runs `apt-get` through `sudo`):
@@ -284,7 +292,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp exec playwright install chromium
     ```
 
-14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up and runs without browser errors. A `test.only` left in a spec fails it. Both ports must be free; to run it in two checkouts at once, give one of them other ports with `E2E_WEB_PORT` and `E2E_SERVER_STUB_PORT`, for example `E2E_WEB_PORT=4310 E2E_SERVER_STUB_PORT=4311 vp run e2e` (the pre-push hook passes them on too). On a `git push`, the pre-push hook runs the same command when the pushed commits change `apps/web` or the branch is pushed for the first time, and skips it otherwise:
+14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301 that answers only the web app's test API token, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up, runs without browser errors, and that nothing the browser receives holds the API token. A `test.only` left in a spec fails it. Both ports must be free; to run it in two checkouts at once, give one of them other ports with `E2E_WEB_PORT` and `E2E_SERVER_STUB_PORT`, for example `E2E_WEB_PORT=4310 E2E_SERVER_STUB_PORT=4311 vp run e2e` (the pre-push hook passes them on too). On a `git push`, the pre-push hook runs the same command when the pushed commits change `apps/web` or the branch is pushed for the first time, and skips it otherwise:
 
     ```bash
     vp run e2e
@@ -440,7 +448,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix run --no-halt
    ```
 
-   It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Registered the /ping command in test guild ...` and `Connected to test guild ...`. In development it pings the server at `http://localhost:4000`, so start the server first ([Server](#server), step 11) and run `/ping` in your test guild: only you see the answer, `Up: the server answered "pong" to a ping.`, or `Down: the ping to the server failed.` when the server is not running. Set `SERVER_BASE_URL` to ping a server elsewhere; outside development it is required (see the bot's [Configuration](apps/bot/README.md#configuration)).
+   It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Registered the /ping command in test guild ...` and `Connected to test guild ...`. In development it pings the server at `http://localhost:4000`, so start the server first ([Server](#server), step 11) and run `/ping` in your test guild: only you see the answer, `Up: the server answered "pong" to a ping.`, or `Down: the ping to the server failed.` when the server is not running. Set `SERVER_BASE_URL` to ping a server elsewhere. The bot sends the server its API token, `SERVER_API_TOKEN`, which in development defaults to `dev-only-bot-api-token-not-for-production`, the token the development server accepts for the bot. Outside development both are required (see the bot's [Configuration](apps/bot/README.md#configuration)).
 
 ### Git hooks
 

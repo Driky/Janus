@@ -12,7 +12,23 @@ It is an HTTP API only: the web UI is the SvelteKit app in `apps/web`, so there 
 
 ## Health
 
-`GET /health` runs `SELECT 1` against the database. It answers `200` with `{"status":"ok"}` when the query succeeds, and `503` with `{"status":"unavailable"}` when it fails, so the container health check marks an instance that cannot reach Postgres as unhealthy. Production reads `DATABASE_URL`, `SECRET_KEY_BASE` and `PHX_HOST` from the environment (see [Deployment](#deployment)). The endpoint leaves healthy `/health` requests out of the log, since Coolify calls it every few seconds. A failing one keeps only its response line ("Sent 503 in ..."), which explains why Coolify restarts the server; the "GET /health" request line is always dropped, because Phoenix asks for the log level when the request starts, before any status is set (`ServerWeb.Endpoint.log_level/1`).
+`GET /health` runs `SELECT 1` against the database. It answers `200` with `{"status":"ok"}` when the query succeeds, and `503` with `{"status":"unavailable"}` when it fails, so the container health check marks an instance that cannot reach Postgres as unhealthy. Production reads `DATABASE_URL`, `SECRET_KEY_BASE`, `PHX_HOST`, `BOT_API_TOKEN` and `WEB_API_TOKEN` from the environment (see [Deployment](#deployment)). `/health` takes no API token (see [API tokens](#api-tokens)). The endpoint leaves healthy `/health` requests out of the log, since Coolify calls it every few seconds. A failing one keeps only its response line ("Sent 503 in ..."), which explains why Coolify restarts the server; the "GET /health" request line is always dropped, because Phoenix asks for the log level when the request starts, before any status is set (`ServerWeb.Endpoint.log_level/1`).
+
+## API tokens
+
+Every route under `/api` requires a client's API token, sent as `Authorization: Bearer <token>`; `/health` stays open, since Coolify's health check sends none. Each client has its own token, so one can be rotated or revoked without breaking the other: the bot's is `BOT_API_TOKEN`, the web app's `WEB_API_TOKEN`. On the client side both are named `SERVER_API_TOKEN`, next to `SERVER_BASE_URL`.
+
+`ServerWeb.RequireApiToken`, a plug in the router's `/api` pipeline, reads the header (the scheme in any letter case, as RFC 7235 allows) and compares the token with every client's using `Plug.Crypto.secure_compare`, checking them all without stopping at a match. A missing header, a malformed one (another scheme, no token, extra parts) or an unknown token gets `401` with `{"errors":{"detail":"Unauthorized"}}`, the `ErrorResponse` of the API spec, and a `www-authenticate: Bearer` header, and no controller runs. It logs each refusal once as a warning with its reason (no Authorization header, a malformed one or an unknown token), never the header or the token. A request it lets through gets the client that called, `:bot` or `:web`, in `conn.assigns.api_client` and in the Logger metadata (`api_client=bot` on its log lines). Phoenix's own request lines do not print headers.
+
+A token must be at least 32 characters, all visible ASCII (`0x21` to `0x7E`: no spaces, control characters or newlines, which would break the header). Generate one with:
+
+```sh
+openssl rand -hex 32
+```
+
+Production refuses to start when either variable is missing or empty, breaks that rule, equals its development default, or equals the other one (revoking one client would revoke both), and the message names the variable and the rule, never the value. Development uses the variables when set, checked by the same shape rule, and otherwise the defaults `dev-only-bot-api-token-not-for-production` and `dev-only-web-api-token-not-for-production`, which the bot and the web app send when their own `SERVER_API_TOKEN` is unset, so the three apps work together with nothing set. The tests set fixed tokens in `config/test.exs`.
+
+To rotate one client's token, generate a new one, set it as that client's variable on the server (`BOT_API_TOKEN` or `WEB_API_TOKEN`) and as `SERVER_API_TOKEN` on that client, then redeploy both, the server first. Requests from that client fail with `401` between the two deploys; the other client is not affected.
 
 ## HTTPS in production
 
@@ -38,6 +54,8 @@ The release reads its configuration when it starts (`config/runtime.exs`), so no
 | `DATABASE_URL` | Yes | `ecto://USER:PASS@HOST/DATABASE` |
 | `SECRET_KEY_BASE` | Yes | At least 64 bytes; generate one with `openssl rand -base64 48` or `mix phx.gen.secret` |
 | `PHX_HOST` | Yes | The public hostname, which the HTTPS redirect goes to |
+| `BOT_API_TOKEN` | Yes | The bot's API token, the bot's `SERVER_API_TOKEN`; at least 32 visible ASCII characters (see [API tokens](#api-tokens)) |
+| `WEB_API_TOKEN` | Yes | The web app's API token, the web app's `SERVER_API_TOKEN`; same rule, and different from `BOT_API_TOKEN` |
 | `PORT` | No | The HTTP port, 4000 by default |
 | `POOL_SIZE` | No | Database connections, 10 by default |
 | `ECTO_IPV6` | No | `true` or `1` to reach the database over IPv6 |
@@ -144,7 +162,9 @@ Finally, check that the server's port is not reachable from outside: on the Cool
 
 Routes under `/api` form the HTTP API that the bot and the web app use. Each one declares its OpenAPI operation in its controller with `OpenApiSpex.ControllerSpecs`, and its request and response schemas live under `lib/server_web/schemas`. `ServerWeb.ApiSpec` collects the operations from the router, and `mix api.spec` writes the spec to [`api/openapi.json`](../../api/openapi.json) with sorted keys, so regenerating an unchanged spec produces no diff. `mix api.gen`, an alias in `mix.exs`, runs `compile --force`, `mix api.spec` and then `mix api.gen.clients` (`Mix.Tasks.Api.Gen.Clients`), which regenerates both clients in `packages/` from the spec; run it after any change to the API. `mix api.check`, another alias, runs `mix api.gen` and then `mix api.drift`, which fails if the spec or a generated client differs from the last commit; CI runs it to catch contract drift. The forced compile keeps an edit that Mix's change detection misses (same second, same file size) from producing a stale spec. Controller tests check responses against the spec with `OpenApiSpex.TestAssertions.assert_operation_response/2`. Schemas set `additionalProperties: false`, so a field the spec does not describe fails those tests.
 
-`GET /api/ping` answers `200` with `{"message":"pong"}`. `/health` is an operations endpoint for the container health check, not part of the contract.
+`ServerWeb.ApiSpec` declares the `bearerAuth` security scheme and requires it at the top level of the document, and adds a `401` response with the shared `ErrorResponse` schema (`lib/server_web/schemas/error_response.ex`, the body `ServerWeb.ErrorJSON` renders) to every operation, so a new controller cannot leave either out; `test/server_web/api_spec_test.exs` checks every operation for both. The server serves no OpenAPI document over HTTP: the spec is only written to `api/openapi.json`.
+
+`GET /api/ping` answers `200` with `{"message":"pong"}`, or `401` without a valid API token. `/health` is an operations endpoint for the container health check, not part of the contract, and takes no token.
 
 ## Boundaries
 
@@ -158,7 +178,7 @@ The dependency direction is checked at compile time by [boundary](https://hex.pm
 | `Server.<Context>.Domain` | Entities, value objects, domain events | Nothing outside itself, not even a library |
 | `Server.<Context>.Application` | Use cases | `Domain` only |
 | `Server.<Context>.Infrastructure` | Repositories, gateways, other adapters | `Domain`, `Application` and the context's `deps` |
-| `ServerWeb` | Router, controllers, JSON schemas, `ApiSpec`, and the `api.spec`, `api.gen.clients` and `api.drift` Mix tasks | `Server` and what it exports: each context's public API |
+| `ServerWeb` | Router, plugs such as `RequireApiToken`, controllers, JSON schemas, `ApiSpec`, and the `api.spec`, `api.gen.clients` and `api.drift` Mix tasks | `Server` and what it exports: each context's public API |
 | `Server.Application` | The composition root that starts everything | `Server`, `ServerWeb`; it also names unexported modules to supervise (see below) |
 
 boundary checks calls, not module names used as values: its `aliases` check is off. That lets the composition roots, `Server.Application` here and `Bot.Application` in the bot, name the processes they supervise (`Server.Repo`, `ServerWeb.Telemetry`, a context's infrastructure processes) without the boundaries that own them exporting them, since wiring the system is their job. Only a composition root may do this; everywhere else, use a module only through its boundary's exports, even as a value.
