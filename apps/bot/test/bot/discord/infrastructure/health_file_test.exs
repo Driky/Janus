@@ -4,6 +4,7 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
   # global.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Infrastructure.HealthFile
@@ -73,6 +74,28 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
 
     assert_receive :checked
     assert_receive :checked
+  end
+
+  # A health file path that the bot's user cannot write, for example one
+  # whose directory is missing or one that names a directory, must not take
+  # the bot down with it. check_now/1 waits on the same process, so it
+  # fails if the process crashed.
+  for {action, sessions, relative_path} <- [
+        {"write", quote(do: [connected_session()]), "missing/healthy"},
+        {"remove", quote(do: []), ""}
+      ] do
+    test "logs a failure to #{action} the health file and keeps running", %{tmp_dir: tmp_dir} do
+      sessions = unquote(sessions)
+      path = Path.join(tmp_dir, unquote(relative_path))
+      expected_line = "[warning] Could not #{unquote(action)} the health file #{path}: "
+
+      stub(Bot.GatewaySessionsMock, :list, fn -> {:ok, sessions} end)
+      pid = start_health_file(path)
+
+      log = capture_log(fn -> check_now(pid) end)
+
+      assert log =~ expected_line
+    end
   end
 
   defp start_health_file(path) do
