@@ -1,0 +1,37 @@
+defmodule Server.Identity.Domain.Actor do
+  @moduledoc """
+  Who acts, and where: a Person, acting either outside any Discord server
+  (in a direct message) or in one Discord server, with or without admin
+  rights there.
+
+  Admin rights are a fact Discord states for one interaction, which the bot
+  reads and sends with its request; an actor is built for that request and
+  never stored, so a member who loses them in Discord loses them here on
+  their next interaction. Outside any server there are none.
+  """
+
+  alias Server.Identity.Domain.DiscordServerId
+  alias Server.Identity.Domain.PersonId
+
+  @enforce_keys [:person_id, :discord_server_id, :administrator?]
+  defstruct [:person_id, :discord_server_id, :administrator?]
+
+  @type t :: %__MODULE__{
+          person_id: PersonId.t(),
+          discord_server_id: DiscordServerId.t() | nil,
+          administrator?: boolean()
+        }
+
+  @doc """
+  A Person acting in the Discord server `discord_server_id`, holding admin
+  rights there when `administrator?` is true.
+  """
+  @spec in_server(PersonId.t(), DiscordServerId.t(), boolean()) :: t()
+  def in_server(%PersonId{} = person_id, %DiscordServerId{} = discord_server_id, administrator?)
+      when is_boolean(administrator?),
+      do: %__MODULE__{
+        person_id: person_id,
+        discord_server_id: discord_server_id,
+        administrator?: administrator?
+      }
+end
