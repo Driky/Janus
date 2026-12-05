@@ -78,15 +78,37 @@ function stageNames(stage: Stage): string {
 // Deploys the service inside a GitHub deployment of `head`: in progress
 // before Coolify starts, then success or failure. The newest successful one
 // is the service's record, which the next release diffs against.
+//
+// A failed record write does not stop the deploy: the service's record
+// then stays on its previous commit, so the next release deploys it again,
+// which is the safe way to err. The write is reported as a warning.
 async function deployRecorded(service: Service, options: ReleaseOptions): Promise<DeployResult> {
-  const { github, logUrl } = options;
-  const id = await github.createDeployment({
-    ref: options.head,
-    task: deployTask(service),
-    description: `Deploy ${service.name} to production`,
-  });
-  await github.setDeploymentStatus(id, "in_progress", logUrl);
+  const { github, logUrl, log } = options;
+  const recording = async <T>(write: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await write();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log.warning(
+        `Could not record ${service.name}'s deployment on GitHub, so its record lags and the next release deploys it again: ${message}`,
+      );
+      return null;
+    }
+  };
+  const id = await recording(() =>
+    github.createDeployment({
+      ref: options.head,
+      task: deployTask(service),
+      description: `Deploy ${service.name} to production`,
+    }),
+  );
+  if (id !== null) {
+    await recording(() => github.setDeploymentStatus(id, "in_progress", logUrl));
+  }
   const result = await options.deploy(service);
-  await github.setDeploymentStatus(id, result.ok ? "success" : "failure", logUrl);
+  if (id !== null) {
+    const state = result.ok ? "success" : "failure";
+    await recording(() => github.setDeploymentStatus(id, state, logUrl));
+  }
   return result;
 }
