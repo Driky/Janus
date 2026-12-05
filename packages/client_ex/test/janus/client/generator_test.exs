@@ -69,6 +69,20 @@ defmodule Janus.Client.GeneratorTest do
       assert leaks == []
     end
 
+    test "generates the operations of a spec without component schemas", context do
+      expected_files = ["operations.ex"]
+
+      spec =
+        %{spec() | "components" => %{}}
+        |> put_in(["paths", "/api/ping", "get", "responses"], %{
+          "204" => %{"description" => "Pong"}
+        })
+
+      files = generate!(context, spec)
+
+      assert Map.keys(files) == expected_files
+    end
+
     test "writes the same files on every run of the same spec", context do
       first_run = generate!(context, spec(), "first")
       second_run = generate!(context, spec(), "second")
