@@ -27,6 +27,25 @@ defmodule ServerWeb.ApiSpecTest do
     assert actual == expected
   end
 
+  # `accepts` in the /api pipeline refuses a request that takes no JSON
+  # before any controller runs, so every operation can answer 406.
+  test "every operation documents its 406" do
+    not_acceptable_status = 406
+    error_schema_ref = "#/components/schemas/ErrorResponse"
+
+    operations = operations(ApiSpec.spec())
+
+    actual =
+      for {name, operation} <- operations do
+        {name, json_schema_ref(operation.responses[not_acceptable_status])}
+      end
+
+    expected = for {name, _operation} <- operations, do: {name, error_schema_ref}
+
+    assert operations != []
+    assert actual == expected
+  end
+
   # RequireApiToken answers every refusal with `www-authenticate: Bearer`
   # (RFC 6750), so the contract describes the header too.
   test "every operation's 401 documents the WWW-Authenticate header" do
