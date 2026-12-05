@@ -20,7 +20,7 @@ defmodule ServerWeb.RequireApiToken do
   def call(conn, _opts) do
     with [header] <- get_req_header(conn, "authorization"),
          {:ok, token} <- bearer_token(header),
-         true <- known_token?(token) do
+         {:ok, _client} <- client_for(token) do
       conn
     else
       _refused -> refuse(conn)
@@ -39,9 +39,16 @@ defmodule ServerWeb.RequireApiToken do
     end
   end
 
-  defp known_token?(token) do
-    bot_token = :janus_server |> Application.fetch_env!(:api_tokens) |> Keyword.fetch!(:bot)
-    Plug.Crypto.secure_compare(token, bot_token)
+  # Compares the token with every client's, without stopping at a match, so
+  # the time taken does not tell which client's token it is close to.
+  defp client_for(token) do
+    :janus_server
+    |> Application.fetch_env!(:api_tokens)
+    |> Enum.reduce(:error, fn {client, client_token}, found ->
+      if Plug.Crypto.secure_compare(token, client_token) and found == :error,
+        do: {:ok, client},
+        else: found
+    end)
   end
 
   defp refuse(conn) do
