@@ -6,7 +6,19 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   Discord sends the user under `member` in a guild and on its own in a DM;
   Nostrum 0.10.4 copies the guild one to the interaction's `user` too (its
   `Guild.Member` keeps only the user's ID), so `user` holds it either way.
+
+  In a guild, the member acts in that Discord server, and it reads whether
+  they hold admin rights there, read again on every interaction so a
+  revoked right counts at once: the Administrator permission, which the
+  guild's owner always holds. It works them out from the member's roles in
+  the interaction and the guild's roles and owner, from Nostrum's guild
+  cache or, when the cache misses it, Discord's REST API, both through
+  `Bot.Discord.Infrastructure.DiscordApi`. When neither gives the guild, the
+  member counts as no server admin and a warning names the guild and the
+  user by ID. In a DM there is no server and no admin rights.
   """
+
+  require Logger
 
   alias Bot.Discord.Domain.DiscordMember
   alias Nostrum.Struct.Guild.Member
@@ -41,9 +53,22 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   # grant or take Administrator, so the guild's permissions are the answer.
   defp server_admin?(%Interaction{guild_id: nil}), do: false
 
+  # Not knowing the rights never grants them: the member counts as no
+  # server admin, and their Person is resolved all the same.
   defp server_admin?(%Interaction{guild_id: guild_id, member: %Member{} = member}) do
-    {:ok, guild} = guild(guild_id)
-    :administrator in Member.guild_permissions(member, guild)
+    case guild(guild_id) do
+      {:ok, guild} ->
+        :administrator in Member.guild_permissions(member, guild)
+
+      {:error, reason} ->
+        Logger.warning(
+          "Could not read the admin rights of Discord user #{member.user_id} in guild " <>
+            "#{guild_id}, so they count as no server admin: the guild cache does not hold " <>
+            "the guild and fetching it failed (#{inspect(reason)})."
+        )
+
+        false
+    end
   end
 
   # The cache answers without a request; it misses a guild whose
