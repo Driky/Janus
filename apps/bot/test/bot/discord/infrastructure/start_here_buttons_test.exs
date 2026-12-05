@@ -46,4 +46,37 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
       assert_received {:answered, ^interaction, ^expected_response}
     end
   end
+
+  # A click may be the member's first interaction with the bot, so it
+  # registers their Person, once Discord's 3 seconds no longer run.
+  test "resolves the clicking member's Person after answering" do
+    interaction = button_interaction("new_event")
+    expected_calls = [:answered, :resolved]
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response ->
+      send(test_pid, :answered)
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :resolve_person, fn _member ->
+      send(test_pid, :resolved)
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    capture_click_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert received_in_order(length(expected_calls)) == expected_calls
+  end
+
+  # The messages already in the test process's mailbox, oldest first.
+  defp received_in_order(count) do
+    for _message <- 1..count//1 do
+      receive do
+        message -> message
+      after
+        0 -> :nothing
+      end
+    end
+  end
 end
