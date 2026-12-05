@@ -26,13 +26,32 @@ export function deployTask(service: Service): string {
   return `deploy:${service.name}`;
 }
 
+// The commit each service was last deployed from, null when none is
+// recorded.
+export async function readRecords(
+  services: readonly Service[],
+  github: GitHub,
+): Promise<Map<Service, string | null>> {
+  const records = new Map<Service, string | null>();
+  for (const service of services) {
+    records.set(service, await github.lastDeployedSha(deployTask(service)));
+  }
+  return records;
+}
+
 // Deploys the services whose paths changed since their last recorded
 // deploy, stage by stage, and returns the exit code.
 export async function release(options: ReleaseOptions): Promise<number> {
   const { services, head, git, github, log } = options;
-  const records = new Map<Service, string | null>();
-  for (const service of services) {
-    records.set(service, await github.lastDeployedSha(deployTask(service)));
+  let records: Map<Service, string | null>;
+  try {
+    records = await readRecords(services, github);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    log.error(
+      `Could not read the deployment records on GitHub, so nothing was deployed: ${message}`,
+    );
+    return 1;
   }
   const plan = await buildPlan(services, head, (service) => records.get(service) ?? null, git);
   log.info(formatPlan(plan));
