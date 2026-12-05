@@ -96,6 +96,22 @@ defmodule Janus.Client.GeneratorTest do
       assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
     end
 
+    test "fails naming the union when its mapping names a schema that does not exist", context do
+      misspelled = "Whispr"
+
+      expected_message =
+        "Utterance: its discriminator maps to #{misspelled}, which does not exist"
+
+      spec =
+        put_in(
+          spec(),
+          union_path(["discriminator", "mapping", "Whisper"]),
+          @schemas_ref <> misspelled
+        )
+
+      assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
+    end
+
     test "fails naming the union when a variant is not an object schema", context do
       expected_message =
         "Utterance: its discriminator maps to Name, which is not an object schema"
