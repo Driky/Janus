@@ -18,10 +18,25 @@ defmodule Bot.Discord.Domain.ForumLock do
   def send_messages, do: @send_messages
 
   @doc """
-  The `@everyone` overwrite that keeps members from creating posts: it
-  denies Send Messages.
+  The `@everyone` overwrite that keeps members from creating posts: the
+  forum's own, or an empty one, with Send Messages denied and not allowed.
+  Every other bit stays as the server set it, so a server that hides the
+  forum keeps hiding it. `@everyone` is the role whose ID is the guild's.
   """
   @spec everyone_overwrite(Forum.t()) :: PermissionOverwrite.t()
-  def everyone_overwrite(%Forum{guild_id: guild_id}),
-    do: %PermissionOverwrite{id: guild_id, type: :role, allow: 0, deny: @send_messages}
+  def everyone_overwrite(%Forum{guild_id: guild_id} = forum) do
+    forum
+    |> overwrite(guild_id, :role)
+    |> denying(@send_messages)
+  end
+
+  defp overwrite(%Forum{permission_overwrites: overwrites}, id, type) do
+    Enum.find(overwrites, %PermissionOverwrite{id: id, type: type, allow: 0, deny: 0}, fn
+      %PermissionOverwrite{id: ^id, type: ^type} -> true
+      _other -> false
+    end)
+  end
+
+  defp denying(%PermissionOverwrite{} = overwrite, bits),
+    do: %{overwrite | allow: overwrite.allow &&& ~~~bits, deny: overwrite.deny ||| bits}
 end
