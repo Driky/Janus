@@ -82,19 +82,32 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
     # The log line of a failed ping holds the client's error, whose details
     # may come from the request that carried the token.
-    for {label, server_behavior} <- [
-          {"rejects the token", :answers_401},
-          {"cannot be reached because the request crashes", :crashes}
-        ] do
-      test "without the API token when the server #{label}", %{bypass: bypass} do
-        api_token = Application.fetch_env!(:bot, :server_api_token)
+    test "without the API token when the server rejects the token", %{bypass: bypass} do
+      api_token = Application.fetch_env!(:bot, :server_api_token)
 
-        arrange(unquote(server_behavior), bypass)
+      arrange(:answers_401, bypass)
 
-        log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
 
-        refute log =~ api_token
-      end
+      refute log =~ api_token
+    end
+
+    # A guard, not the proof of the redaction: the crash report in the log
+    # line may inspect the request that carries the token, but Req's inspect
+    # already redacts the Authorization header today, so this passes with or
+    # without the client's own redaction. It guards against Req changing
+    # that. The client's test where Mint refuses the header proves the
+    # redaction.
+    test "without the API token should a crashed request's error ever hold it", %{
+      bypass: bypass
+    } do
+      api_token = Application.fetch_env!(:bot, :server_api_token)
+
+      arrange(:crashes, bypass)
+
+      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+      refute log =~ api_token
     end
 
     # A proxy in front of the server may answer with a whole error page, on

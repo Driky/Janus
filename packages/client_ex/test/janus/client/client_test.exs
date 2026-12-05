@@ -80,9 +80,13 @@ defmodule Janus.Client.ClientTest do
     refute inspect(error, limit: :infinity, printable_limit: :infinity) =~ sentinel
   end
 
-  # A crash report is formatted from the exception and its stack, which may
-  # inspect the request that carries the token.
-  test "keeps the API token out of the error when the request crashes" do
+  # A guard, not the proof of the redaction: a crash report is formatted from
+  # the exception and its stack, which may inspect the request that carries
+  # the token, but Req's inspect already redacts the Authorization header
+  # today, so this passes with or without the client's own redaction. It
+  # guards against Req changing that. The test above, where Mint refuses the
+  # header, is the one that proves the redaction.
+  test "keeps the API token out of a crashed request's error should Req stop redacting it" do
     sentinel = "sentinel-api-token-0123456789abcdef"
     unparsable_base_url = "not a url"
 
