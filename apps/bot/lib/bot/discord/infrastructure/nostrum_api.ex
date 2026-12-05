@@ -10,6 +10,7 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   alias Nostrum.Api.Channel
   alias Nostrum.Api.Guild
   alias Nostrum.Api.Interaction
+  alias Nostrum.Api.Message
   alias Nostrum.Cache.GuildCache
   alias Nostrum.Cache.Me
   alias Nostrum.Struct.User
@@ -53,6 +54,40 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
       {:error, _reason} = error -> error
     end
   end
+
+  # Nostrum.Api.Thread.list/1 and public_archived_threads/2 decode into
+  # Nostrum's channel struct, which has no flags or applied_tags fields and
+  # drops them; these decode the answers as they are.
+  @impl true
+  def list_active_guild_threads(guild_id),
+    do: decoded(Nostrum.Api.request(:get, "/guilds/#{guild_id}/threads/active"))
+
+  @impl true
+  def list_public_archived_threads(channel_id, before) do
+    params = if before, do: [limit: 100, before: before], else: [limit: 100]
+
+    :get
+    |> Nostrum.Api.request("/channels/#{channel_id}/threads/archived/public", "", params)
+    |> decoded()
+  end
+
+  # Nostrum.Api.Thread.create_in_forum/3 decodes into Nostrum's channel
+  # struct too; the post's ID is all that is read, but the answer is kept as
+  # Discord sends it, like the listings.
+  @impl true
+  def create_forum_thread(forum_id, thread),
+    do: decoded(Nostrum.Api.request(:post, "/channels/#{forum_id}/threads", thread))
+
+  @impl true
+  def edit_message(channel_id, message_id, changes),
+    do: Message.edit(channel_id, message_id, changes)
+
+  @impl true
+  def delete_channel(channel_id), do: Channel.delete(channel_id)
+
+  defp decoded({:ok, body}) when is_binary(body), do: JSON.decode(body)
+  defp decoded({:ok}), do: {:error, :empty_response}
+  defp decoded({:error, _reason} = error), do: error
 
   @impl true
   def bot_user_id do

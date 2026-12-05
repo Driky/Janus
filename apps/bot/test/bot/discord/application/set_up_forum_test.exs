@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Application.SetUpForumTest do
   use ExUnit.Case, async: true
 
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Application.SetUpForum
@@ -23,6 +24,8 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   }
 
   @bot_user_id "1578564390074974320"
+  @start_here_tag_id "1578694137836731007"
+  @post_id "1578694137836750001"
 
   # Discord's channel types for a text channel and a forum.
   @text_channel 0
@@ -36,7 +39,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
     member = %DiscordMember{@member | server_admin?: false}
     request = %{member: member, channel_id: @forum_id, channel_type: @forum_channel}
 
-    assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) ==
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
              {:not_server_admin, @forum_id}
   end
 
@@ -46,7 +49,8 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   test "refuses a picked channel that is not a forum, touching nothing" do
     request = %{member: @member, channel_id: @forum_id, channel_type: @text_channel}
 
-    assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == {:not_a_forum, @forum_id}
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
+             {:not_a_forum, @forum_id}
   end
 
   # The server saves the forum only once it is locked, so the bot never
@@ -97,10 +101,12 @@ defmodule Bot.Discord.Application.SetUpForumTest do
       :ok
     end)
 
-    outcome = SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request)
+    expect_start_here_posted(tagged_forum)
+
+    outcome = SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request)
 
     assert {outcome, received_in_order(length(expected_calls))} ==
-             {{:locked, @forum_id}, expected_calls}
+             {{:locked, @forum_id, @post_id}, expected_calls}
   end
 
   # A rerun of /setup: set_flags expects no call, so writing the flags
@@ -121,11 +127,79 @@ defmodule Bot.Discord.Application.SetUpForumTest do
     end)
 
     expect(Bot.ServerMock, :set_forum_channel, fn @member, @forum_id -> :ok end)
+    expect_start_here_posted(locked_forum())
 
-    outcome = SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request)
+    outcome = SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request)
 
     assert {outcome, received_in_order(1)} ==
-             {{:locked, @forum_id}, [{:tags, expected_tags}]}
+             {{:locked, @forum_id, @post_id}, [{:tags, expected_tags}]}
+  end
+
+  # The server keeps only the forum; the post is the bot's, found again in
+  # Discord on every run. It comes after the save: a forum the server did
+  # not save is not the server's forum.
+  test "posts and pins the Start here post once the server saved the forum" do
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
+    forum = locked_forum()
+    expected_calls = [:saved, {:created, @forum_id, [@start_here_tag_id]}, {:pinned, @post_id}]
+    test_pid = self()
+
+    stub_forums(%{fetch_forum: {:ok, forum}})
+
+    expect(Bot.ServerMock, :set_forum_channel, fn @member, @forum_id ->
+      send(test_pid, :saved)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn forum_id, _title, tag_ids, _message ->
+      send(test_pid, {:created, forum_id, tag_ids})
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :set_post_flags, fn post_id, _flags ->
+      send(test_pid, {:pinned, post_id})
+      :ok
+    end)
+
+    outcome = SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request)
+
+    assert {outcome, received_in_order(length(expected_calls))} ==
+             {{:locked, @forum_id, @post_id}, expected_calls}
+  end
+
+  # The forum is locked and saved by then, so the outcome says so, with
+  # the step of the post Discord refused, which the reply turns into the
+  # permission to grant.
+  test "says the forum is saved but the Start here post failed, and where, when Discord refuses it" do
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
+    refusal = :missing_permissions
+    expected = {:start_here_failed, @forum_id, :list_closed_posts, refusal}
+
+    stub_forums(%{fetch_forum: {:ok, locked_forum()}})
+    expect(Bot.ServerMock, :set_forum_channel, fn @member, @forum_id -> :ok end)
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_closed_posts, fn @forum_id -> {:error, refusal} end)
+
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
+             expected
+  end
+
+  # An admin can rename or delete the Start here tag between the lock and
+  # posting. That is no refusal of Discord's, so it has an outcome of its
+  # own. No listing is expected, so listing the posts fails the test.
+  test "says the forum is saved but lost its Start here tag when the forum read again lacks it" do
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
+    forum_without_tag = %Forum{locked_forum() | available_tags: []}
+    expected = {:start_here_tag_missing, @forum_id}
+
+    stub_forums(%{fetch_forum: {:ok, forum_without_tag}})
+    expect(Bot.ServerMock, :set_forum_channel, fn @member, @forum_id -> :ok end)
+
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
+             expected
   end
 
   # No write is expected, so changing the forum or saving it fails the
@@ -138,7 +212,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
 
-    assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) ==
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
              {:too_many_tags, @forum_id, expected_count}
   end
 
@@ -164,7 +238,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
 
     expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, crowded_forum} end)
 
-    assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) ==
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
              {:too_many_tags_partly_locked, @forum_id, expected_count}
   end
 
@@ -205,7 +279,8 @@ defmodule Bot.Discord.Application.SetUpForumTest do
       Enum.each(unquote(succeeding_calls), &expect_success/1)
       expect_refusal(unquote(failing_call), refusal)
 
-      assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == expected
+      assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
+               expected
     end
   end
 
@@ -219,7 +294,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
     expect_success(:fetch_forum)
     expect_refusal(:bot_user_id, :bot_user_unknown)
 
-    assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == expected
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) == expected
   end
 
   # The server client has already logged why; the reason it gives says
@@ -235,19 +310,23 @@ defmodule Bot.Discord.Application.SetUpForumTest do
         {:error, unquote(reason)}
       end)
 
-      assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == expected
+      assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
+               expected
     end
   end
 
-  # The messages already in the test process's mailbox, oldest first.
-  defp received_in_order(count) do
-    for _message <- 1..count//1 do
-      receive do
-        message -> message
-      after
-        0 -> :nothing
-      end
-    end
+  # The Start here post put in place once the forum is saved, in `forum`,
+  # read again, which holds none of the bot's posts yet.
+  defp expect_start_here_posted(forum) do
+    expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :set_post_flags, fn @post_id, _flags -> :ok end)
   end
 
   # One call of the forums port that succeeds, on a forum that requires no
@@ -319,6 +398,24 @@ defmodule Bot.Discord.Application.SetUpForumTest do
           emoji_id: nil,
           emoji_name: nil
         }
+  end
+
+  # The forum as a rerun of /setup finds it: locked, requiring a tag, with
+  # the bot's Start here tag, every tag moderated.
+  defp locked_forum do
+    %Forum{
+      forum()
+      | flags: ForumLock.require_tag(),
+        available_tags: [
+          %ForumTag{
+            id: @start_here_tag_id,
+            name: ForumLock.start_here_tag(),
+            moderated: true,
+            emoji_id: nil,
+            emoji_name: nil
+          }
+        ]
+    }
   end
 
   defp forum do

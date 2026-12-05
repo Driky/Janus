@@ -13,9 +13,11 @@ defmodule Bot.Discord.Domain do
       DiscordMember,
       Forum,
       ForumLock,
+      ForumPost,
       ForumSetup,
       ForumTag,
       PermissionOverwrite,
-      ServerPing
+      ServerPing,
+      StartHere
     ]
 end

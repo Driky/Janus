@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   import Bitwise
   import ExUnit.CaptureLog
   import Bot.Test.Interactions
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Domain.DiscordMember
@@ -586,7 +587,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # cost the member the answer to their ping.
     for {label, failing_resolution, expected_crash} <- [
           {"raises", quote(do: fn _member -> raise ArgumentError, "bad member" end),
-           "** (ArgumentError) bad member"},
+           "** (ArgumentError)\n"},
           {"exits", quote(do: fn _member -> exit(:bad_member) end), "** (exit) :bad_member"},
           {"throws", quote(do: fn _member -> throw(:bad_member) end), "** (throw) an atom"}
         ] do
@@ -627,9 +628,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       nickname = "SecretNick"
       global_name = "SecretGlobal"
 
-      expected_crash =
-        "** (FunctionClauseError) no function clause matching in " <>
-          "Bot.Discord.Infrastructure.ActingMember.from_interaction/1"
+      expected_crash = "** (FunctionClauseError)\n"
 
       interaction = %Interaction{
         ping_interaction()
@@ -759,7 +758,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expected_line =
         "[error] The ping for the /ping interaction 1300000000000000001 crashed: " <>
-          "** (ArgumentError) #{crash_message}"
+          "** (ArgumentError)\n"
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
       expect(Bot.ServerMock, :ping, fn -> raise ArgumentError, crash_message end)
@@ -771,6 +770,26 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         end)
 
       assert log =~ expected_line
+    end
+
+    # An exit reason can hold whatever the crashed process held, such as a
+    # member's names, so the log says only what kind of term it was.
+    test "logs a ping that exits without the terms its exit reason holds" do
+      interaction = ping_interaction()
+      member_name = "SecretMemberName"
+      expected_crash = "** (exit) a tuple of 2 elements"
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :ping, fn -> exit({:bad_member, %{display_name: member_name}}) end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_crash
+      refute log =~ member_name
     end
 
     # Discord refuses a response that comes too late (10062 Unknown
@@ -990,7 +1009,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expected_line =
         "[error] The ping for the Ping again interaction 1300000000000000002 crashed: " <>
-          "** (ArgumentError) #{crash_message}"
+          "** (ArgumentError)\n"
 
       test_pid = self()
 
@@ -1145,17 +1164,6 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         log = capture_log(fn -> Consumer.handle_event({@event_name, guild, %WSState{}}) end)
 
         assert log =~ expected_log
-      end
-    end
-  end
-
-  # The messages already in the test process's mailbox, oldest first.
-  defp received_in_order(count) do
-    for _message <- 1..count//1 do
-      receive do
-        message -> message
-      after
-        0 -> :nothing
       end
     end
   end

@@ -1,0 +1,54 @@
+defmodule Bot.Discord.Application.ForumPosts do
+  @moduledoc """
+  The port through which the use cases find and write the posts of a
+  Discord forum, such as its pinned Start here post. The infrastructure
+  layer implements it over Discord's REST API. Each call returns, on
+  failure, why Discord refused it (see
+  `Bot.Discord.Domain.ForumSetup.refusal/0`).
+  """
+
+  alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.ForumSetup
+  alias Bot.Discord.Domain.StartHere
+
+  @doc "The forum's open (active) posts, in the guild given."
+  @callback list_open_posts(guild_id :: String.t(), forum_id :: String.t()) ::
+              {:ok, [ForumPost.t()]} | {:error, ForumSetup.refusal()}
+
+  @doc "Every one of the forum's closed (archived) posts."
+  @callback list_closed_posts(forum_id :: String.t()) ::
+              {:ok, [ForumPost.t()]} | {:error, ForumSetup.refusal()}
+
+  @doc """
+  Creates a post in the forum with the title, the tags and the first
+  message given, and returns its ID.
+  """
+  @callback create_post(
+              forum_id :: String.t(),
+              title :: String.t(),
+              tag_ids :: [String.t()],
+              StartHere.message()
+            ) :: {:ok, post_id :: String.t()} | {:error, ForumSetup.refusal()}
+
+  @doc "Deletes the post, with its messages."
+  @callback delete_post(post_id :: String.t()) :: :ok | {:error, ForumSetup.refusal()}
+
+  @doc "Reopens a closed or locked post."
+  @callback reopen_post(post_id :: String.t()) :: :ok | {:error, ForumSetup.refusal()}
+
+  @doc "Replaces the post's title and tags."
+  @callback edit_post(post_id :: String.t(), title :: String.t(), tag_ids :: [String.t()]) ::
+              :ok | {:error, ForumSetup.refusal()}
+
+  @doc """
+  Replaces the text and buttons of the post's first message, or answers
+  `:unknown_message` when a moderator deleted that message and kept the
+  post.
+  """
+  @callback edit_first_message(post_id :: String.t(), StartHere.message()) ::
+              :ok | {:error, ForumSetup.refusal()}
+
+  @doc "Replaces the post's channel flags, which say whether it is pinned."
+  @callback set_post_flags(post_id :: String.t(), flags :: non_neg_integer()) ::
+              :ok | {:error, ForumSetup.refusal()}
+end

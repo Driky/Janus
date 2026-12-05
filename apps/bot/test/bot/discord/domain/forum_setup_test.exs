@@ -4,13 +4,16 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
   alias Bot.Discord.Domain.ForumSetup
 
   @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
 
-  test "replies that the picked forum is where the bot posts events, locked" do
+  test "replies that the picked forum is where the bot posts events, locked, with the Start here post pinned" do
     expected_reply =
       "<#1578694137836732426> is now the forum where I post events. It is locked: only I " <>
-        "create posts and set tags; members can still reply, react and follow posts."
+        "create posts and set tags; members can still reply, react and follow posts. " <>
+        "<#1578694137836750001> is pinned there, with the New event and My to-do list " <>
+        "buttons."
 
-    assert ForumSetup.reply({:locked, @forum_id}) == expected_reply
+    assert ForumSetup.reply({:locked, @forum_id, @post_id}) == expected_reply
   end
 
   # Each failure says what went wrong and what the admin can do about it.
@@ -83,5 +86,59 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
     test "replies what to do when #{label}" do
       assert ForumSetup.reply(unquote(Macro.escape(outcome))) == unquote(expected_reply)
     end
+  end
+
+  # The forum is locked and saved by then; the reply says which permission
+  # the post needs where Discord said one is missing, and that a rerun,
+  # which finds the post again, finishes it.
+  for {label, step, refusal, fix} <- [
+        {"the bot cannot see the forum", :list_open_posts, :missing_access,
+         "Give me View Channel there."},
+        {"the bot may not read the forum again", :read, :missing_permissions,
+         "Give my role View Channel there."},
+        {"the bot may not list the closed posts", :list_closed_posts, :missing_permissions,
+         "Give my role Read Message History there, which I need to find its closed posts."},
+        {"Discord answers Missing Access to listing the closed posts", :list_closed_posts,
+         :missing_access,
+         "Give my role Read Message History there, which I need to find its closed posts."},
+        {"the bot may not create the post", :create, :missing_permissions,
+         "Give my role Send Messages there, which I need to create the post."},
+        {"the bot may not pin the post", :pin, :missing_permissions,
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"the bot may not unpin another post", :unpin, :missing_permissions,
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"the bot may not reopen the post", :reopen, :missing_permissions,
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"the bot may not delete another post of its own", :delete, :missing_permissions,
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"the bot may not retitle the post", :edit_post, :missing_permissions,
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"another post got pinned meanwhile", :pin, :another_post_pinned,
+         "Another post got pinned there while I set it up, so Discord would not pin mine."},
+        {"Discord refuses for another reason", :edit_message, {:status, 500},
+         "Discord refused, and the bot's log says why."}
+      ] do
+    test "replies that the forum is saved but its Start here post failed when #{label}" do
+      outcome = {:start_here_failed, @forum_id, unquote(step), unquote(Macro.escape(refusal))}
+
+      expected_reply =
+        "<#1578694137836732426> is locked and saved as this server's forum, but I could not " <>
+          "post or pin its Start here post. #{unquote(fix)} Running /setup again is safe and " <>
+          "finishes it."
+
+      assert ForumSetup.reply(outcome) == expected_reply
+    end
+  end
+
+  # An admin can rename or delete the Start here tag between the lock and
+  # posting; the forum is locked and saved by then, and a rerun puts the
+  # tag back.
+  test "replies that the forum is saved but lost its Start here tag, which a rerun puts back" do
+    expected_reply =
+      "<#1578694137836732426> is locked and saved as this server's forum, but I could not " <>
+        "post or pin its Start here post. Someone renamed or deleted its Start here tag, " <>
+        "which /setup puts back. Running /setup again is safe and finishes it."
+
+    assert ForumSetup.reply({:start_here_tag_missing, @forum_id}) == expected_reply
   end
 end

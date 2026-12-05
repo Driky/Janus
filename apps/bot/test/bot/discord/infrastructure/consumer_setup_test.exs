@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   import Bot.Test.Interactions,
     only: [member: 0, stub_guild_owned_by_member: 0, stub_guild_without_admin_rights: 0]
 
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Domain.DiscordMember
@@ -35,6 +36,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   @forum_id 1_578_694_137_836_732_426
   @bot_user_id 1_578_564_390_074_974_320
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @post_id "1578694137836750001"
 
   # Discord's channel types for a text channel and a forum.
   @text_channel 0
@@ -63,7 +65,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
         server_admin?: true
       }
 
-      expected_edit = %{content: ForumSetup.reply({:locked, Integer.to_string(@forum_id)})}
+      expected_edit = %{
+        content: ForumSetup.reply({:locked, Integer.to_string(@forum_id), @post_id})
+      }
 
       expected_calls = [
         {:deferred, %{type: 5, data: %{flags: 64}}},
@@ -193,6 +197,29 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     assert log =~ expected_line
   end
 
+  # The forum is saved by then; the reply names the permission to grant,
+  # and the log keeps what Discord said.
+  test "logs a Start here post Discord refused as a warning with Discord's error" do
+    interaction = setup_interaction(@forum_channel)
+    refusal = %ApiError{status_code: 500, response: "upstream connect error"}
+
+    expected_line =
+      "[warning] Setting up forum 1578694137836732426 for the /setup interaction " <>
+        "1300000000000000003 failed: {:start_here_failed, \"1578694137836732426\", " <>
+        ":create, " <> inspect(refusal)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+    stub_forum_lock()
+    stub(Bot.ServerMock, :set_forum_channel, fn _member, _forum -> :ok end)
+    stub(Bot.DiscordApiMock, :create_forum_thread, fn _forum, _thread -> {:error, refusal} end)
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+    log =
+      capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+
+    assert log =~ expected_line
+  end
+
   # The channel type comes from the interaction's resolved channel, which
   # Discord fills in for the option. Nothing on the forum or the server is
   # expected, so touching either fails the test.
@@ -214,7 +241,10 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   test "goes on to set up the forum when the acknowledgement comes back with a body" do
     interaction = setup_interaction(@forum_channel)
     acknowledgement_body = %{"type" => 5}
-    expected_edit = %{content: ForumSetup.reply({:locked, Integer.to_string(@forum_id)})}
+
+    expected_edit = %{
+      content: ForumSetup.reply({:locked, Integer.to_string(@forum_id), @post_id})
+    }
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
       {:ok, acknowledgement_body}
@@ -280,32 +310,44 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     assert log =~ expected_line
   end
 
-  # Discord's answers to the lock's calls, for a forum with nothing set.
+  # Discord's answers to the lock's calls, and to those that post the
+  # Start here post, for a forum with nothing set but the Start here tag,
+  # and no post.
   defp stub_forum_lock do
+    start_here_tag = %{
+      "id" => "1578694137836731007",
+      "name" => "Start here",
+      "moderated" => false,
+      "emoji_id" => nil,
+      "emoji_name" => nil
+    }
+
     channel = %{
       "id" => Integer.to_string(@forum_id),
       "type" => @forum_channel,
       "guild_id" => Integer.to_string(@guild_id),
       "flags" => 0,
       "permission_overwrites" => [],
-      "available_tags" => []
+      "available_tags" => [start_here_tag]
     }
+
+    stub(Bot.DiscordApiMock, :list_active_guild_threads, fn @guild_id ->
+      {:ok, %{"threads" => [], "members" => []}}
+    end)
+
+    stub(Bot.DiscordApiMock, :list_public_archived_threads, fn @forum_id, nil ->
+      {:ok, %{"threads" => [], "members" => [], "has_more" => false}}
+    end)
+
+    stub(Bot.DiscordApiMock, :create_forum_thread, fn @forum_id, _thread ->
+      {:ok, %{"id" => @post_id}}
+    end)
+
+    stub(Bot.DiscordApiMock, :modify_channel, fn _channel, _changes -> {:ok, %Channel{}} end)
 
     stub(Bot.DiscordApiMock, :fetch_channel, fn @forum_id -> {:ok, channel} end)
     stub(Bot.DiscordApiMock, :bot_user_id, fn -> @bot_user_id end)
     stub(Bot.DiscordApiMock, :edit_channel_permissions, fn @forum_id, _id, _info -> {:ok} end)
-    stub(Bot.DiscordApiMock, :modify_channel, fn @forum_id, _changes -> {:ok, %Channel{}} end)
-  end
-
-  # The messages already in the test process's mailbox, oldest first.
-  defp received_in_order(count) do
-    for _message <- 1..count//1 do
-      receive do
-        message -> message
-      after
-        0 -> :nothing
-      end
-    end
   end
 
   # A /setup as Nostrum hands it to consumers: an application command

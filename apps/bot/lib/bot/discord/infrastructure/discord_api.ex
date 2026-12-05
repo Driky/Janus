@@ -76,8 +76,57 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
               permission_info :: map()
             ) :: {:ok} | api_error()
 
-  @doc "Changes a channel's settings (`PATCH /channels/{id}`) to those in `changes`."
+  @doc """
+  Changes a channel's settings (`PATCH /channels/{id}`), a forum post's
+  included, to those in `changes`, sent as they are. The answer is
+  Nostrum's channel struct, which drops a thread's flags and tags, so
+  only whether it succeeded is read.
+  """
   @callback modify_channel(channel_id :: pos_integer(), changes :: map()) ::
+              {:ok, Nostrum.Struct.Channel.t()} | api_error()
+
+  @doc """
+  The guild's active threads (`GET /guilds/{id}/threads/active`), a forum's
+  open posts among them, the JSON object decoded with string keys:
+  `threads`, each a channel with its `parent_id`, `owner_id`, `flags`,
+  `applied_tags` and `thread_metadata`, which Nostrum's channel struct
+  drops.
+  """
+  @callback list_active_guild_threads(guild_id :: pos_integer()) :: {:ok, map()} | api_error()
+
+  @doc """
+  One page, of at most 100, of a channel's public archived threads, a
+  forum's closed posts, newest archived first (`GET
+  /channels/{id}/threads/archived/public`), archived before `before`, an
+  ISO 8601 timestamp, or the newest page for nil. The JSON object, decoded
+  with string keys, holds the `threads` and `has_more`. Discord answers it
+  only with Read Message History.
+  """
+  @callback list_public_archived_threads(channel_id :: pos_integer(), before :: String.t() | nil) ::
+              {:ok, map()} | api_error()
+
+  @doc """
+  Creates a post in a forum (`POST /channels/{id}/threads`), with its
+  `name`, its `applied_tags` and its first `message`, and answers the post,
+  a thread channel decoded with string keys. The first message has the
+  post's ID.
+  """
+  @callback create_forum_thread(forum_id :: pos_integer(), thread :: map()) ::
+              {:ok, map()} | api_error()
+
+  @doc """
+  Changes a message (`PATCH /channels/{channel id}/messages/{message id}`)
+  to the `content` and `components` in `changes`.
+  """
+  @callback edit_message(
+              channel_id :: pos_integer(),
+              message_id :: pos_integer(),
+              changes :: map()
+            ) ::
+              {:ok, Message.t()} | api_error()
+
+  @doc "Deletes a channel, such as a forum post (`DELETE /channels/{id}`)."
+  @callback delete_channel(channel_id :: pos_integer()) ::
               {:ok, Nostrum.Struct.Channel.t()} | api_error()
 
   @doc """

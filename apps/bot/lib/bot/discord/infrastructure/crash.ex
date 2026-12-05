@@ -1,7 +1,9 @@
 defmodule Bot.Discord.Infrastructure.Crash do
   @moduledoc """
   Formats a crash caught while handling an interaction, or a domain event,
-  for the log, without the arguments its stack frames carry.
+  for the log, without the arguments its stack frames carry or the terms its
+  reason holds, which can include a member's names, the interaction's data or
+  an event's payload.
   """
 
   @doc """
@@ -11,7 +13,12 @@ defmodule Bot.Discord.Infrastructure.Crash do
   member's names. For the same reason an exit from a call, such as
   `GenServer.call/3`'s, names the call by its arity, an exit keeps its
   reason only when it is an atom, such as `:timeout`, and otherwise says
-  only its type, and a throw says only the type of the value thrown.
+  only its type, and a throw says only the type of the value thrown. An
+  error says only its exception's module, such as `** (MatchError)`, once
+  normalized, so an Erlang `:badarg` shows as `ArgumentError`: an
+  exception's message can carry runtime terms, such as the value a match
+  failed on or the map a key was missing from. The stack frames' file and
+  line say where it happened.
   """
   @spec format_without_arguments(Exception.kind(), term(), Exception.stacktrace()) :: String.t()
   def format_without_arguments(kind, reason, stacktrace) do
@@ -30,7 +37,10 @@ defmodule Bot.Discord.Infrastructure.Crash do
   defp banner(:exit, reason, _frames), do: "** (exit) " <> exit_shape(reason)
   defp banner(:throw, value, _frames), do: "** (throw) " <> type_of(value)
 
-  defp banner(kind, reason, frames), do: Exception.format_banner(kind, reason, frames)
+  defp banner(:error, reason, frames) do
+    %module{} = Exception.normalize(:error, reason, frames)
+    "** (" <> inspect(module) <> ")"
+  end
 
   # An exit from a call names the call by its arity, and its own reason
   # the same way as any exit's; an atom, such as :timeout, is kept, and
