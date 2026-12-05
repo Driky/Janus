@@ -18,7 +18,8 @@ defmodule Bot.Discord.Application.PostStartHere do
   2. creates the post with the Start here tag, which the locked forum
      requires, or reopens the one kept if it is closed or locked, retitles
      it if its title changed, and edits its first message to the current
-     text and buttons;
+     text and buttons; should a moderator have deleted that message, which
+     then can never be edited, it deletes the post and creates a new one;
   3. unpins any other pinned post, its other flags kept, since a forum pins
      one post and Discord refuses a second, then pins the post unless it
      already is.
@@ -54,6 +55,9 @@ defmodule Bot.Discord.Application.PostStartHere do
          {:ok, closed_posts} <- step(:list_closed_posts, posts.list_closed_posts(forum_id)) do
       reconciliation = StartHere.reconcile(open_posts ++ closed_posts, bot_user_id, tag_id)
 
+      # Discord clears the pin when a post is closed (archived), as measured,
+      # so the flags read in the listing, before the kept post is reopened,
+      # say rightly which posts to unpin and whether the kept one is pinned.
       with :ok <- each(reconciliation.delete, :delete, &posts.delete_post(&1.id)),
            {:ok, post} <- put_in_place(posts, forum_id, bot_user_id, tag_id, reconciliation.keep),
            :ok <- each(reconciliation.unpin, :unpin, &unpin(posts, &1)),

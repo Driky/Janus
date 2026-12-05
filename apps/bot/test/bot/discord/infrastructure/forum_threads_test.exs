@@ -229,10 +229,10 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     end
   end
 
-  # Listing closed posts takes Read Message History, pinning, unpinning,
-  # reopening and deleting take Manage Threads: Discord refuses each with
-  # Missing Permissions (50013) without them, which becomes a refusal an
-  # admin can act on, as the forums port's do.
+  # Pinning, unpinning, reopening and deleting take Manage Threads, and
+  # creating takes Send Messages: Discord refuses each with Missing
+  # Permissions (50013) without them, which becomes a refusal an admin can
+  # act on, as the forums port's do. Every call gets the same mapping.
   for {label, call} <- [
         {"list_open_posts", quote(do: ForumThreads.list_open_posts(@guild_id, @forum_id))},
         {"list_closed_posts", quote(do: ForumThreads.list_closed_posts(@forum_id))},

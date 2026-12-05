@@ -68,7 +68,10 @@ defmodule Bot.Discord.Domain.StartHere do
   Two setups of one forum at the same moment can each create a post, since
   each lists the forum before the other creates; the next `/setup` deletes
   the extra one. A forum pins one post, and Discord refuses to pin a
-  second, so every pinned post but the one kept is unpinned. A post the bot does not own is never deleted, only unpinned.
+  second, so every pinned post but the one kept is unpinned. Discord
+  clears the pin when a post is closed (archived), as measured, so a
+  closed post never counts as pinned here, and the flags `posts` were read
+  with, before any is reopened, are the ones to go by. A post the bot does not own is never deleted, only unpinned.
   """
   @spec reconcile([ForumPost.t()], String.t(), String.t()) :: reconciliation()
   def reconcile(posts, bot_user_id, start_here_tag_id) do

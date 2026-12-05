@@ -40,7 +40,11 @@ defmodule Bot.Discord.Application.ForumPosts do
   @callback edit_post(post_id :: String.t(), title :: String.t(), tag_ids :: [String.t()]) ::
               :ok | {:error, ForumSetup.refusal()}
 
-  @doc "Replaces the text and buttons of the post's first message."
+  @doc """
+  Replaces the text and buttons of the post's first message, or answers
+  `:unknown_message` when a moderator deleted that message and kept the
+  post.
+  """
   @callback edit_first_message(post_id :: String.t(), StartHere.message()) ::
               :ok | {:error, ForumSetup.refusal()}
 
