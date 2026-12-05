@@ -231,4 +231,15 @@ defmodule Janus.Client.DecoderTest do
       assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
     end
   end
+
+  # A newer oapi_generator may write a type form this decoder does not know.
+  describe "an unsupported type" do
+    test "is reported as unsupported instead of decoded" do
+      type = {:tuple, [:string, :integer]}
+      value = ["pong", 4]
+      expected_reason = :unsupported_type
+
+      assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
+    end
+  end
 end
