@@ -777,6 +777,28 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
+  # The bot posts no select menu yet, but the design plans some, and only a
+  # button's custom ID is a button ID. No mock expects a call, so any call
+  # to Discord or the server fails the test.
+  describe "a message component other than a button" do
+    test "is ignored: a choice in a string select menu" do
+      custom_id = "event_dates"
+      string_select = 3
+      chosen_values = ["2026-12-12"]
+
+      interaction = %{
+        button_interaction(custom_id)
+        | data: %ApplicationCommandInteractionData{
+            custom_id: custom_id,
+            component_type: string_select,
+            values: chosen_values
+          }
+      }
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
+  end
+
   # Nostrum sends GUILD_AVAILABLE for the guilds READY listed and GUILD_CREATE
   # for a guild the bot joins while running.
   for event_name <- [:GUILD_AVAILABLE, :GUILD_CREATE] do
