@@ -102,6 +102,24 @@ defmodule Server.RuntimeConfigTest do
     end
   end
 
+  # The development defaults are in the repository, so anyone could call a
+  # production server that kept one.
+  for {variable, dev_default} <- [
+        {"BOT_API_TOKEN", "dev-only-bot-api-token-not-for-production"},
+        {"WEB_API_TOKEN", "dev-only-web-api-token-not-for-production"}
+      ] do
+    test "refuses a #{variable} that is its development default" do
+      variable = unquote(variable)
+      expected_message = "#{variable} must not be its development default"
+      set_env({variable, unquote(dev_default)})
+
+      error =
+        assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_config, env: :prod) end
+
+      assert error.message =~ expected_message
+    end
+  end
+
   defp set_env({name, nil}), do: System.delete_env(name)
   defp set_env({name, value}), do: System.put_env(name, value)
 end
