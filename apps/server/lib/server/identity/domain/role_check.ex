@@ -13,7 +13,11 @@ defmodule Server.Identity.Domain.RoleCheck do
 
   @doc "The roles `actor` holds in the Discord server they act in."
   @spec roles(Actor.t()) :: [server_role()]
-  def roles(%Actor{}), do: [:server_admin]
+  def roles(%Actor{discord_server_id: nil}), do: []
+
+  def roles(%Actor{discord_server_id: discord_server_id} = actor) do
+    if server_admin?(actor, discord_server_id), do: [:server_admin], else: []
+  end
 
   @doc "Whether `actor` is server admin of the Discord server `discord_server_id`."
   @spec server_admin?(Actor.t(), DiscordServerId.t()) :: boolean()
