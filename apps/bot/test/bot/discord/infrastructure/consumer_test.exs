@@ -524,6 +524,39 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert log =~ expected_line
     end
 
+    # A bug in the translation, the use case or the server port must not
+    # cost the member the answer to their ping.
+    for {label, failing_resolution, expected_crash} <- [
+          {"raises", quote(do: fn _member -> raise ArgumentError, "bad member" end),
+           "** (ArgumentError) bad member"},
+          {"exits", quote(do: fn _member -> exit(:bad_member) end), "** (exit) :bad_member"},
+          {"throws", quote(do: fn _member -> throw(:bad_member) end), "** (throw) :bad_member"}
+        ] do
+      test "answers the ping as usual and logs the crash when resolving the Person #{label}" do
+        interaction = ping_interaction()
+        expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+        expected_line =
+          "[error] Resolving the acting Person of interaction 1300000000000000001 crashed: " <>
+            unquote(expected_crash)
+
+        stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+        expect(Bot.ServerMock, :resolve_person, unquote(failing_resolution))
+        expect(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+        expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+          ^interaction, ^expected_edit -> {:ok, %{}}
+        end)
+
+        log =
+          capture_log(fn ->
+            Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+          end)
+
+        assert log =~ expected_line
+      end
+    end
+
     test "then pings the server and edits the response into the server's answer" do
       interaction = ping_interaction()
       expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
