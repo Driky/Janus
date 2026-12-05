@@ -41,7 +41,11 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
         {"a negative number", ["-1"]},
         {"a fraction", ["12.5"]},
         {"spaces around the digits", [" 12"]},
-        {"a number past the largest sequence number", ["9223372036854775808"]},
+        {"a bare sequence past the largest sequence", ["9223372036854775808"]},
+        {"a transaction ID past the largest transaction ID", ["18446744073709551616-1"]},
+        {"a sequence past the largest sequence", ["1-9223372036854775808"]},
+        {"a third part", ["1-2-3"]},
+        {"a missing sequence", ["742-"]},
         {"the header twice", ["12", "13"]}
       ] do
     test "refuses a Last-Event-ID with #{label} with the 400 the API spec describes", %{
@@ -51,8 +55,10 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
       expected_status = 400
 
       expected_detail =
-        "Last-Event-ID must be one position the stream sent: " <>
-          "<transaction>-<sequence>, in decimal digits"
+        "Last-Event-ID must be one position the stream sent, <transaction>-<sequence> " <>
+          "(a transaction ID of at most 18446744073709551615 and a sequence of at most " <>
+          "9223372036854775807, in decimal digits), or a bare sequence of at most " <>
+          "9223372036854775807 that an earlier server sent"
 
       # put_req_header/3 would keep one value; a client can send several.
       conn = put_api_token(conn, :bot)
