@@ -43,6 +43,27 @@ defmodule Bot.DiscordSetupTest do
     assert File.read!(env_path) == expected
   end
 
+  @tag :tmp_dir
+  test "offers the test guild already in .env as the default on a rerun", %{tmp_dir: tmp_dir} do
+    env_path = Path.join(tmp_dir, ".env")
+    other_guild_id = "1100000000000000002"
+    File.write!(env_path, "DISCORD_TEST_GUILD_ID='#{other_guild_id}'\n")
+    terminal = FakeTerminal.new([""], secrets: [@token])
+    expected = "DISCORD_TEST_GUILD_ID='#{other_guild_id}'\nDISCORD_BOT_TOKEN='#{@token}'\n"
+
+    in_two_guilds = fn
+      "https://discord.com/api/v10/users/@me/guilds", _headers ->
+        {:ok, 200,
+         ~s([{"id": "#{@guild_id}", "name": "Janus test"}, {"id": "#{other_guild_id}", "name": "Raid night"}])}
+
+      url, headers ->
+        discord(url, headers)
+    end
+
+    assert Bot.DiscordSetup.run(setup(env_path, terminal, in_two_guilds)) == :ok
+    assert File.read!(env_path) == expected
+  end
+
   defp setup(env_path, terminal, get) do
     %{env_path: env_path, terminal: terminal, get: get, ignored?: fn _path -> true end}
   end
