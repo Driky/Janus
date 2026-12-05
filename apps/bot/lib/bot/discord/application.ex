@@ -8,5 +8,5 @@ defmodule Bot.Discord.Application do
   use Boundary,
     type: :strict,
     deps: [Bot.Discord.Domain],
-    exports: [Forums, PingServer, ResolveActingPerson, Server, SetUpForum]
+    exports: [ForumPosts, Forums, PingServer, ResolveActingPerson, Server, SetUpForum]
 end
