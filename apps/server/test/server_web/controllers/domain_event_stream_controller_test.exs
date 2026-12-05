@@ -21,7 +21,7 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
     path = "/api/domain-events"
     event_stream = "text/event-stream"
     expected_schema = %Reference{"$ref": "#/components/schemas/DomainEvent"}
-    header_name = "Last-Event-ID"
+    header_name = :"Last-Event-ID"
 
     operation = ServerWeb.ApiSpec.spec().paths[path].get
     ok = operation.responses[200]
