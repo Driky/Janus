@@ -124,6 +124,17 @@ defmodule Bot.DiscordSetup.EnvFileTest do
     assert Bitwise.band(File.stat!(path).mode, 0o777) == owner_only
   end
 
+  @tag :tmp_dir
+  test "replaces the file and leaves no temporary file beside it", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, ".env")
+    content = "DISCORD_BOT_TOKEN='new-token'\n"
+    File.write!(path, "DISCORD_BOT_TOKEN='old-token'\n")
+
+    assert EnvFile.write(path, content, fn _path -> true end) == :ok
+    assert File.read!(path) == content
+    assert File.ls!(tmp_dir) == [".env"]
+  end
+
   # Letters, digits and every character the shell treats specially.
   defp value_chars do
     shell_special = ~c"'\"$`\\ !*?[]{}()<>|&;#~=%"
