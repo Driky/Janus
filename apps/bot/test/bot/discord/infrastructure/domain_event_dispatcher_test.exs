@@ -63,6 +63,41 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     end
   end
 
+  # A handler returns :ok once it did its work; anything else is a failure.
+  for returned <- [{:error, :card_gone}, :done] do
+    test "logs a handler that returns #{inspect(returned)} and still runs the others", %{
+      task_supervisor: task_supervisor
+    } do
+      event_id = "0193f1a2-0000-7000-8000-000000000003"
+      event = roster_changed(event_id)
+      sequence = "9"
+      returned = unquote(Macro.escape(returned))
+      test_process = self()
+      handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
+      expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event -> returned end)
+
+      expect(Bot.OtherDomainEventHandlerMock, :handle_event, fn ^event ->
+        send(test_process, :other_handler_ran)
+        :ok
+      end)
+
+      log =
+        capture_log(fn ->
+          DomainEventDispatcher.dispatch(event, sequence,
+            handlers: handlers,
+            task_supervisor: task_supervisor,
+            timeout: 1_000
+          )
+        end)
+
+      assert_received :other_handler_ran
+
+      assert log =~
+               "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
+                 "#{event_id} (sequence #{sequence}): it returned #{inspect(returned)}"
+    end
+  end
+
   defp fail(:raise), do: raise("the handler broke")
   defp fail(:throw), do: throw(:the_handler_broke)
   defp fail(:exit), do: exit(:the_handler_broke)
