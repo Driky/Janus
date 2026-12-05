@@ -10,6 +10,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   use Nostrum.Consumer
 
+  alias Bot.Discord.Application.PingServer
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
@@ -50,10 +51,14 @@ defmodule Bot.Discord.Infrastructure.Consumer do
          %Interaction{type: @application_command, data: %{name: "ping"}} =
            interaction, _ws_state}
       ) do
-    discord_api().create_interaction_response(interaction, @deferred_private_response)
+    {:ok} = discord_api().create_interaction_response(interaction, @deferred_private_response)
+    reply = PingServer.run(server())
+    discord_api().edit_interaction_response(interaction, %{content: reply})
   end
 
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
+
+  defp server, do: Application.fetch_env!(:bot, :server)
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 
