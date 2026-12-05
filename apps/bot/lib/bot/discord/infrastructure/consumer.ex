@@ -1,29 +1,31 @@
 defmodule Bot.Discord.Infrastructure.Consumer do
   @moduledoc """
   Receives the Discord gateway events Nostrum dispatches: logs the bot's
-  connection state, registers the `/ping` and `/setup` slash commands,
-  and answers them.
+  connection state, registers the slash commands, and hands each
+  interaction to its handler.
 
-  On READY it also logs the settings of the bot's Discord application (see
-  `Bot.Discord.Infrastructure.ApplicationFacts`), after registering the
-  command, so a failed fetch only logs a warning.
+  On READY it registers the commands of its command table, exactly those,
+  in one bulk overwrite, then logs the settings of the bot's Discord
+  application (see `Bot.Discord.Infrastructure.ApplicationFacts`), after
+  registering the commands, so a failed fetch only logs a warning.
 
   When `:test_guild_id` is set in the `:bot` application environment, the
   logs say whether the bot reached that guild, so a developer can check the
-  bot is connected to their test guild, and `/ping` is registered there,
-  where it shows up at once; otherwise it is registered globally.
+  bot is connected to their test guild, and the commands are registered
+  there, where they show up at once; otherwise they are registered
+  globally.
 
-  `/ping` is answered privately through
-  `Bot.Discord.Infrastructure.PingReply`: first with a deferred response,
-  then by editing it into the reply, with a Ping again button. Between the
-  two it resolves the Person behind the member who acts, through
-  `Bot.Discord.Infrastructure.ActingPerson`. `/setup` is answered the
-  same way through `Bot.Discord.Infrastructure.SetupReply`, which locks
-  the forum the admin picked and saves it on the server. A button click
-  goes to
-  `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its custom
-  ID alone. Any other interaction, a select menu's included, is ignored. A
-  refused Discord call is logged, never raised.
+  The command table holds one `Bot.Discord.Infrastructure.CommandHandler`
+  per command, `Bot.Discord.Infrastructure.PingCommand` for `/ping` and
+  `Bot.Discord.Infrastructure.SetupCommand` for `/setup`, checked once the
+  consumer is compiled. A slash command is run through its handler, looked up
+  by the command's name, by `Bot.Discord.Infrastructure.InteractionHandling`,
+  which acknowledges it, resolves the acting Person and then calls the
+  handler. A command with no handler, such as one an older version left
+  registered, is logged as a warning and otherwise ignored. A button click
+  goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its
+  custom ID alone. Any other interaction, a select menu's included, is
+  ignored. A refused Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see
@@ -34,8 +36,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Bot.Discord.Infrastructure.ButtonRouter
-  alias Bot.Discord.Infrastructure.PingReply
-  alias Bot.Discord.Infrastructure.SetupReply
+  alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.PingCommand
+  alias Bot.Discord.Infrastructure.SetupCommand
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
@@ -49,41 +53,33 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   @message_component 3
   @button 2
 
-  # "Thinking...", seen only by the member who ran the command (interaction
-  # response type 5, message flag EPHEMERAL), replaced once the answer is in.
-  @deferred_private_response %{type: 5, data: %{flags: 64}}
+  # Each slash command's handler. The bot registers exactly these commands,
+  # and answers each through its handler, a CommandHandler, which it runs
+  # through InteractionHandling, which acknowledges the command and
+  # resolves the acting Person before it calls the handler. A module that
+  # is no CommandHandler, or two handlers of one command name, fail the
+  # build: __after_verify__/1 checks the table once every module is
+  # compiled, which, unlike a check in the module body, does not make the
+  # consumer recompile whenever a handler or what it calls changes. The
+  # definitions are read at runtime for the same reason.
+  @command_handlers [PingCommand, SetupCommand]
 
-  @ping_command %{
-    name: "ping",
-    description: "Check that the bot reaches the server",
-    type: 1
-  }
+  @after_verify __MODULE__
 
-  # By default only members with Administrator see /setup
-  # (default_member_permissions "8"), and only in a server (context 0). That
-  # is a default: a server admin can give it to others under Server
-  # Settings > Integrations, so the setup checks the member's admin rights
-  # itself, and the server checks them again. Its one option is a channel (option type 7)
-  # among the server's forums (channel type 15).
-  @setup_command %{
-    name: "setup",
-    description: "Pick the forum channel where the bot posts events",
-    type: 1,
-    default_member_permissions: "8",
-    contexts: [0],
-    options: [
-      %{
-        type: 7,
-        name: "forum",
-        description:
-          "The forum where the bot posts events; it gets locked so only the bot creates posts",
-        required: true,
-        channel_types: [15]
-      }
-    ]
-  }
+  @doc false
+  @spec __after_verify__(module()) :: :ok
+  def __after_verify__(_module) do
+    Enum.each(@command_handlers, &InteractionHandling.ensure_handler!(&1, CommandHandler))
+    _handlers = CommandHandler.ensure_distinct_names!(@command_handlers)
+    :ok
+  end
 
-  @commands [@ping_command, @setup_command]
+  @doc "The slash commands' handlers, each a `Bot.Discord.Infrastructure.CommandHandler`."
+  # Dialyzer infers the table's own modules and reports the spec below as
+  # wider than the code. The spec states what the table holds.
+  @dialyzer {:no_underspecs, commands: 0}
+  @spec commands() :: [module(), ...]
+  def commands, do: @command_handlers
 
   @impl Nostrum.Consumer
   def handle_event({:READY, %Ready{} = ready, _ws_state}) do
@@ -105,17 +101,14 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   def handle_event(
         {:INTERACTION_CREATE,
-         %Interaction{type: @application_command, data: %{name: "ping"}} =
+         %Interaction{type: @application_command, data: %{name: name}} =
            interaction, _ws_state}
-      ),
-      do: answer_ping(interaction)
-
-  def handle_event(
-        {:INTERACTION_CREATE,
-         %Interaction{type: @application_command, data: %{name: "setup"}} = interaction,
-         _ws_state}
-      ),
-      do: SetupReply.answer(interaction, @deferred_private_response, "/setup interaction")
+      ) do
+    case Enum.find(@command_handlers, &(&1.definition().name == name)) do
+      nil -> log_unhandled_command(interaction, name)
+      handler -> InteractionHandling.run_command(handler, interaction, name)
+    end
+  end
 
   def handle_event(
         {:INTERACTION_CREATE,
@@ -124,10 +117,19 @@ defmodule Bot.Discord.Infrastructure.Consumer do
       ),
       do: ButtonRouter.route(interaction)
 
-  defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
+  # A command the bot no longer registers, such as one an older version
+  # left registered, still reaches it. Discord caps a command's name at 32
+  # characters; the gateway's word is not taken for it.
+  defp log_unhandled_command(interaction, name) do
+    command = inspect(name, printable_limit: 32, limit: 10)
 
-  defp answer_ping(interaction),
-    do: PingReply.answer(interaction, @deferred_private_response, "/ping interaction")
+    Logger.warning(
+      "The command interaction #{interaction.id} is ignored: the bot has no handler for " <>
+        "the command #{command}."
+    )
+  end
+
+  defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 
@@ -135,24 +137,37 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # there; without one, as in production, they are global.
   defp register_commands(application_id, nil = _test_guild_id) do
     application_id
-    |> discord_api().bulk_overwrite_global_commands(@commands)
+    |> discord_api().bulk_overwrite_global_commands(command_definitions())
     |> log_registration("globally")
   end
 
   defp register_commands(application_id, test_guild_id) do
     application_id
-    |> discord_api().bulk_overwrite_guild_commands(test_guild_id, @commands)
+    |> discord_api().bulk_overwrite_guild_commands(test_guild_id, command_definitions())
     |> log_registration("in test guild #{test_guild_id}")
   end
 
   defp log_registration({:ok, _commands}, target),
-    do: Logger.info("Registered the /ping and /setup commands #{target}.")
+    do: Logger.info("Registered the #{command_list()} commands #{target}.")
 
   defp log_registration({:error, reason}, target),
     do:
       Logger.error(
-        "Could not register the /ping and /setup commands #{target}: #{inspect(reason)}"
+        "Could not register the #{command_list()} commands #{target}: #{inspect(reason)}"
       )
+
+  # The registered commands by name, such as "/ping and /setup".
+  defp command_list do
+    names = Enum.map(command_definitions(), &"/#{&1.name}")
+    {first_names, [last_name]} = Enum.split(names, -1)
+
+    case first_names do
+      [] -> last_name
+      _more -> Enum.join(first_names, ", ") <> " and " <> last_name
+    end
+  end
+
+  defp command_definitions, do: Enum.map(@command_handlers, & &1.definition())
 
   # After the command registration, so that a failed fetch never delays it.
   defp log_application do

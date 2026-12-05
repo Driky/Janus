@@ -1,0 +1,175 @@
+defmodule Bot.Discord.Infrastructure.InteractionHandling do
+  @moduledoc """
+  Runs an interaction through its handler, in the one order every
+  interaction follows: it acknowledges the interaction with the response
+  the handler gives, then resolves the Person behind the member who acts
+  (`Bot.Discord.Infrastructure.ActingPerson`), then hands the handler that
+  resolution to do its work. Discord drops an interaction not acknowledged
+  within 3 seconds, and resolving the Person can take up to the server's
+  timeout, so the acknowledgement comes first; a handler that needs the
+  member, as `/setup` does, gets it as an argument, so its work comes last.
+
+  The button router (`run_button/3`) and the consumer (`run_command/3`)
+  call it, each with a handler from its table: a
+  `Bot.Discord.Infrastructure.ButtonHandler` or a
+  `Bot.Discord.Infrastructure.CommandHandler`, which gives only its
+  acknowledgement and its work. Three guards keep every interaction on
+  this path, each catching its own mistake:
+
+    * the build checks each table once it is compiled
+      (`ensure_handler!/2`, and for commands
+      `Bot.Discord.Infrastructure.CommandHandler.ensure_distinct_names!/1`),
+      so a table naming a module without its behaviour, or two handlers
+      of one command, fails `mix compile`;
+    * the table walk test feeds the consumer a click or a command for
+      every handler of both tables and traces that it is acknowledged,
+      then resolves the Person, then reaches the handler, so a consumer
+      or router change that takes an interaction off this path fails it;
+    * the caller test reads the bot's compiled code, `apply/3` of a
+      literal function name included, and fails when any module but
+      this one calls `ActingPerson.resolve/1`, any but `ActingPerson`
+      runs the use case behind it, any but that use case calls the
+      server port's `resolve_person`, any but this one and the button
+      router (its "no longer works" answer) sends an interaction
+      response, Nostrum's own call being made by the Discord API's
+      adapter alone, or any module calls a table handler's callbacks by
+      name. A call to `resolve/1`, `resolve_person` or
+      `create_interaction_response` through a module held in a variable
+      is matched by its function's name alone, and one to a handler's
+      callback that way is not seen.
+
+  An acknowledgement Discord refuses, or whose call raises, exits or
+  throws, is logged as an error, and the interaction goes no further: no
+  Person is resolved and the handler is not called. A handler whose
+  acknowledgement callback crashes is logged as a crashed handler, and the
+  interaction goes no further either: nothing is sent to Discord. A
+  failed resolution is logged by `ActingPerson`, and the handler gets it
+  all the same. A handler that crashes is logged as an error, without
+  the arguments its stack frames carry (see
+  `Bot.Discord.Infrastructure.Crash`), and nothing more is answered,
+  since the handler may have edited its response before it crashed. The
+  lines name the interaction, and a click's action:
+  `The handler of the button interaction ... (action ping) crashed: ...`,
+  `Could not acknowledge the /ping interaction ...: ...`.
+  """
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Infrastructure.ActingPerson
+  alias Bot.Discord.Infrastructure.Crash
+  alias Nostrum.Struct.Interaction
+
+  require Logger
+
+  @doc "Runs the button click `interaction`, on `button_id`, through its `handler`."
+  @spec run_button(module(), Interaction.t(), ButtonId.t()) :: :ok
+  def run_button(handler, interaction, button_id) do
+    action = ButtonId.action(button_id)
+
+    run(
+      interaction,
+      "button interaction #{interaction.id} (action #{action})",
+      fn -> handler.acknowledgement(interaction, button_id) end,
+      fn resolution -> handler.handle(interaction, button_id, resolution) end
+    )
+  end
+
+  @doc """
+  Runs the slash command `interaction`, of the command `name`, through its
+  `handler`. The consumer finds the handler by the command it declares,
+  reading each table handler's `definition/0` before anything is sent to
+  Discord, and passes the name it matched, so the runner itself calls
+  nothing of the handler but its acknowledgement callback before the
+  acknowledgement is sent.
+  """
+  @spec run_command(module(), Interaction.t(), String.t()) :: :ok
+  def run_command(handler, interaction, name) do
+    run(
+      interaction,
+      "/#{name} interaction #{interaction.id}",
+      fn -> handler.acknowledgement(interaction) end,
+      fn resolution -> handler.handle(interaction, resolution) end
+    )
+  end
+
+  @doc """
+  Returns `handler` when it implements `behaviour`, and raises an
+  `ArgumentError` naming it otherwise. The button router and the consumer
+  call it on each handler of their tables once they are compiled (in
+  `@after_verify`), so a table that names a module built on no handler
+  behaviour fails the build.
+  """
+  @spec ensure_handler!(module(), module()) :: module()
+  def ensure_handler!(handler, behaviour) do
+    behaviours =
+      handler
+      |> Code.ensure_compiled!()
+      |> then(& &1.module_info(:attributes))
+      |> Keyword.get_values(:behaviour)
+      |> List.flatten()
+
+    if behaviour in behaviours do
+      handler
+    else
+      raise ArgumentError,
+            "#{inspect(handler)} does not implement #{inspect(behaviour)}, " <>
+              "so it cannot be in its table"
+    end
+  end
+
+  # The handler's acknowledgement is built before Discord is called, so a
+  # crash of the handler's own code is told apart from Discord refusing.
+  # Each step logs its own failure.
+  defp run(interaction, subject, acknowledgement, handle) do
+    with {:ok, response} <- call_handler(subject, acknowledgement),
+         :ok <- acknowledge(interaction, subject, response),
+         {:ok, _handled} <-
+           call_handler(subject, fn -> handle.(ActingPerson.resolve(interaction)) end) do
+      :ok
+    else
+      _logged -> :ok
+    end
+  end
+
+  # Discord may refuse the acknowledgement, and the call may also exit, as
+  # one to Nostrum's rate limiter timing out does.
+  defp acknowledge(interaction, subject, response) do
+    case send_acknowledgement(interaction, response) do
+      :ok ->
+        :ok
+
+      {:not_acknowledged, why} ->
+        Logger.error("Could not acknowledge the #{subject}: #{why}")
+        :not_acknowledged
+    end
+  end
+
+  defp send_acknowledgement(interaction, response) do
+    case discord_api().create_interaction_response(interaction, response) do
+      {:ok} -> :ok
+      # Nostrum returns the body of a 200, which Discord sends instead of its
+      # usual 204 when asked for the created response.
+      {:ok, _body} -> :ok
+      {:error, reason} -> {:not_acknowledged, inspect(reason)}
+    end
+  catch
+    kind, reason ->
+      {:not_acknowledged, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
+  end
+
+  # Calls the handler's acknowledgement, or its work once the Person is
+  # resolved. A crash of its work may come after it edited its response,
+  # and an interaction's response is not known to be unedited, so nothing
+  # more is answered; a crash of its acknowledgement leaves nothing to
+  # send. Either is logged, without the arguments its stack frames carry
+  # (see `Crash`), and the consumer's task goes on.
+  defp call_handler(subject, callback) do
+    {:ok, callback.()}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+      Logger.error("The handler of the #{subject} crashed: #{crash}")
+      :crashed
+  end
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+end

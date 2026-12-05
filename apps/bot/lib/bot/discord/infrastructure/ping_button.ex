@@ -41,6 +41,11 @@ defmodule Bot.Discord.Infrastructure.PingButton do
   end
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
-  def handle(interaction, _button_id),
-    do: PingReply.answer(interaction, @deferred_update_response, "Ping again interaction")
+  def acknowledgement(_interaction, _button_id), do: @deferred_update_response
+
+  # The ping works without the member's Person, so the reply does not
+  # depend on how resolving it went.
+  @impl Bot.Discord.Infrastructure.ButtonHandler
+  def handle(interaction, _button_id, _resolution),
+    do: PingReply.ping_and_edit(interaction, "Ping again interaction")
 end
