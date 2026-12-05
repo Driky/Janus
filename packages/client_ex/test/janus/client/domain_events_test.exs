@@ -2,6 +2,7 @@ defmodule Janus.Client.DomainEventsTest do
   use ExUnit.Case, async: true
 
   alias Janus.Client.Decoder
+  alias Janus.Client.DomainEvents
   alias Janus.Client.EventCancelled
   alias Janus.Client.EventCancelledData
   alias Janus.Client.RosterChanged
@@ -23,6 +24,17 @@ defmodule Janus.Client.DomainEventsTest do
 
       assert Decoder.decode(envelope(variant), {variant, :t}) ==
                {:ok, decoded_envelope(variant, data)}
+    end
+  end
+
+  describe "decode/1" do
+    for {variant, data} <- @variants do
+      test "decodes a #{inspect(variant)} envelope into the variant its type names" do
+        variant = unquote(variant)
+        data = unquote(data)
+
+        assert DomainEvents.decode(envelope(variant)) == {:ok, decoded_envelope(variant, data)}
+      end
     end
   end
 
