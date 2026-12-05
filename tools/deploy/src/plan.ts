@@ -27,5 +27,8 @@ export async function planService(
   if (previous === null) {
     return { service, deploy: true, reason: "no previous deploy recorded" };
   }
-  return { service, deploy: false, reason: head };
+  if (previous === head) {
+    return { service, deploy: false, reason: "already deployed from this commit" };
+  }
+  return { service, deploy: false, reason: "" };
 }
