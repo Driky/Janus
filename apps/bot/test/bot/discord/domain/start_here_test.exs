@@ -126,6 +126,20 @@ defmodule Bot.Discord.Domain.StartHereTest do
         assert pinned_after == [start_here_post]
       end
     end
+
+    # A post can be handed over twice with one ID, as two copies read at
+    # different moments, say open then closed: they are one post, so the
+    # kept post's other copies are neither deleted nor unpinned.
+    property "never deletes or unpins a copy of the post it keeps" do
+      check all posts <- forum_posts_with_closed_copies() do
+        %{keep: keep, delete: delete, unpin: unpin} =
+          StartHere.reconcile(posts, @bot_user_id, @start_here_tag_id)
+
+        kept_id = keep && keep.id
+
+        assert for(post <- delete ++ unpin, post.id == kept_id, do: post) == []
+      end
+    end
   end
 
   # A Start here post owned by `owner_id`, open, with `flags`.
@@ -162,6 +176,19 @@ defmodule Bot.Discord.Domain.StartHereTest do
           locked?: false
         }
       end
+    end
+  end
+
+  # The posts of a forum as above, plus a closed copy, with the same ID
+  # and its pin cleared, of some of them.
+  defp forum_posts_with_closed_copies do
+    gen all posts <- forum_posts(),
+            copied <- list_of(boolean(), length: length(posts)) do
+      closed_copies =
+        for {post, true} <- Enum.zip(posts, copied),
+            do: %ForumPost{post | flags: 0, archived?: true}
+
+      posts ++ closed_copies
     end
   end
 
