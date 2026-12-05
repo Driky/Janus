@@ -88,6 +88,16 @@ defmodule Bot.DiscordSetup.GuildChoiceTest do
     assert GuildChoice.choose(source, terminal) == {:ok, nil}
   end
 
+  # With the token piped in, standard input can close before the bot joins
+  # a guild; waiting for an Enter that cannot come would loop for ever.
+  test "skips the test guild when standard input closes while waiting for the bot to join" do
+    terminal = FakeTerminal.new([])
+    send(self(), {:guilds, []})
+    source = source(&next_guilds/0)
+
+    assert GuildChoice.choose(source, terminal) == {:ok, nil}
+  end
+
   defp source(fetch_guilds, current_guild_id \\ nil) do
     %{fetch_guilds: fetch_guilds, invite_url: @invite_url, current_guild_id: current_guild_id}
   end
