@@ -46,14 +46,16 @@ const git: Git = {
 // main points at the commits of `mainShas` (one per read, the last one
 // repeating; an Error entry is thrown), whose new deployments resolve main
 // to `createdSha`, and that keeps every write, or refuses the creation of a
-// deployment with `writeError` and its statuses with `statusError`.
-// `readError` makes every record read fail.
+// deployment with `writeError` and its statuses with `statusError` (only
+// those of `refusedStates` when given). `readError` makes every record read
+// fail.
 function fakeGitHub({
   deployedAtHead = [] as Service[],
   mainShas = [head],
   createdSha = head,
   writeError = null as Error | null,
   statusError = null as Error | null,
+  refusedStates = null as DeploymentState[] | null,
   readError = null as Error | null,
 }: {
   deployedAtHead?: Service[];
@@ -61,6 +63,7 @@ function fakeGitHub({
   createdSha?: string;
   writeError?: Error | null;
   statusError?: Error | null;
+  refusedStates?: DeploymentState[] | null;
   readError?: Error | null;
 }): { github: GitHub; writes: string[] } {
   const writes: string[] = [];
@@ -86,7 +89,7 @@ function fakeGitHub({
       url: string,
       description?: string,
     ) => {
-      if (statusError !== null) {
+      if (statusError !== null && (refusedStates?.includes(state) ?? true)) {
         throw statusError;
       }
       writes.push([`status ${id} ${state} ${url}`, description].filter(Boolean).join(" "));
@@ -469,6 +472,33 @@ describe("release", () => {
       exitCode,
       events,
       warnings: lines.filter((line) => line.startsWith("warning:")),
+    }).toEqual(expected);
+  });
+
+  // One request that timed out: the outcome written after the deploy is
+  // the record, so it does not lag.
+  it("only warns when GitHub refuses the in progress status but records the outcome", async () => {
+    const refused = new HttpError("POST /deployments/1/statuses failed: fetch failed", null);
+    const { github, writes } = fakeGitHub({
+      deployedAtHead: [bot, web],
+      statusError: refused,
+      refusedStates: ["in_progress"],
+    });
+    const { options, lines, summaries } = releaseOptions(github);
+    const expected = {
+      writes: ["create 1 deploy:janus-server main", `status 1 success ${logUrl}`],
+      warnings: [
+        "warning: Could not mark janus-server's deployment as in progress on GitHub; its outcome is recorded after the deploy: POST /deployments/1/statuses failed: fetch failed",
+      ],
+      serviceLines: [],
+    };
+
+    await release(options);
+
+    expect({
+      writes,
+      warnings: lines.filter((line) => line.startsWith("warning:")),
+      serviceLines: summaries.filter((summary) => summary.includes("**janus-server**")),
     }).toEqual(expected);
   });
 
