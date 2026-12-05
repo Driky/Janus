@@ -31,6 +31,13 @@ defmodule Bot.DiscordSetup.EnvFileTest do
     assert EnvFile.merge(content, [{"DISCORD_BOT_TOKEN", "new-token"}]) == expected
   end
 
+  test "replaces a setting written by hand with export" do
+    content = "export DISCORD_BOT_TOKEN=old-token\n"
+    expected = "DISCORD_BOT_TOKEN='new-token'\n"
+
+    assert EnvFile.merge(content, [{"DISCORD_BOT_TOKEN", "new-token"}]) == expected
+  end
+
   test "removes a setting whose value is nil, as a skipped test guild is" do
     content = """
     DISCORD_BOT_TOKEN='a-token'
