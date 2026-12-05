@@ -80,6 +80,18 @@ defmodule Janus.Client.ClientTest do
     refute inspect(error, limit: :infinity, printable_limit: :infinity) =~ sentinel
   end
 
+  # A crash report is formatted from the exception and its stack, which may
+  # inspect the request that carries the token.
+  test "keeps the API token out of the error when the request crashes" do
+    sentinel = "sentinel-api-token-0123456789abcdef"
+    unparsable_base_url = "not a url"
+
+    {:error, %Error{reason: :request_crashed} = error} =
+      Operations.ping(base_url: unparsable_base_url, api_token: sentinel)
+
+    refute inspect(error, limit: :infinity, printable_limit: :infinity) =~ sentinel
+  end
+
   test "refuses to send a request without a base URL" do
     expected_reason = :missing_base_url
 
