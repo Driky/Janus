@@ -121,6 +121,26 @@ defmodule Janus.Client.ClientTest do
     end
   end
 
+  # A spec may describe the body of an error status, such as Phoenix's
+  # {"errors": ...}; the status is still a failure.
+  test "reports a listed error status as an error response, with its decoded body", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    status = 503
+    error_body = ~s({"errors":{"detail":"Service Unavailable"}})
+    request = request_to(base_url, [{200, {PingResponse, :t}}, {status, :map}])
+    expected_reason = {:error_response, status}
+    expected_details = %{"errors" => %{"detail" => "Service Unavailable"}}
+
+    Bypass.expect_once(bypass, "GET", @path, fn conn ->
+      Plug.Conn.resp(conn, status, error_body)
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason, details: ^expected_details}} =
+             Client.request(request)
+  end
+
   # oapi_generator declares a response without content, such as a 204, as
   # :null.
   test "decodes an empty body as null against the type the operation declares", %{
