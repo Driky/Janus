@@ -3,6 +3,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   Receives the Discord gateway events Nostrum dispatches: logs the bot's
   connection state, registers the `/ping` slash command, and answers it.
 
+  On READY it also logs the settings of the bot's Discord application (see
+  `Bot.Discord.Infrastructure.ApplicationFacts`), after registering the
+  command, so a failed fetch only logs a warning.
+
   When `:test_guild_id` is set in the `:bot` application environment, the
   logs say whether the bot reached that guild, so a developer can check the
   bot is connected to their test guild, and `/ping` is registered there,
@@ -25,6 +29,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   alias Bot.Discord.Application.PingServer
   alias Bot.Discord.Domain.ServerPing
+  alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
@@ -52,6 +57,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
     log_ready(ready_line, test_guild_id(), guild_ids)
     register_commands(ready.application.id, test_guild_id())
+    log_application()
   end
 
   def handle_event({event_name, %Guild{} = guild, _ws_state})
@@ -139,6 +145,27 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   defp log_registration({:error, reason}, target),
     do: Logger.error("Could not register the /ping command #{target}: #{inspect(reason)}")
+
+  # After the command registration, so that a failed fetch never delays it.
+  defp log_application do
+    case discord_api().fetch_application() do
+      {:ok, application} ->
+        application |> ApplicationFacts.describe() |> log_application_facts()
+
+      {:error, reason} ->
+        Logger.warning("Could not fetch the Discord application's settings: #{inspect(reason)}")
+    end
+  end
+
+  defp log_application_facts({:ok, line}), do: Logger.info(line)
+
+  # Never the answer itself, which holds more than these facts.
+  defp log_application_facts({:error, :missing_settings}) do
+    Logger.warning(
+      "Could not read the Discord application's settings: the answer lacks one of " <>
+        "id, name, bot_public, bot_require_code_grant, flags and team."
+    )
+  end
 
   defp guild_kind(test_guild_id, test_guild_id), do: "test guild"
   defp guild_kind(_guild_id, _test_guild_id), do: "guild"

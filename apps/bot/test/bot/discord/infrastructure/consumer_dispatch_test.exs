@@ -33,6 +33,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerDispatchTest do
       {:ok, []}
     end)
 
+    stub(Bot.DiscordApiMock, :fetch_application, fn -> {:error, :not_under_test} end)
+
     :ok = :logger.add_handler(@handler_id, ForwardingLogHandler, %{config: %{test_pid: self()}})
 
     on_exit(fn ->

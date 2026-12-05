@@ -1,0 +1,20 @@
+#!/bin/sh
+# The bot's container health check, installed in the image as
+# /usr/local/bin/janus-bot-healthcheck. Both the image's HEALTHCHECK and
+# Coolify's command health check run it by this one word: Coolify's command
+# field refuses quotes, pipes, `&&`, `;` and `$(...)`, so the logic lives
+# here, in one place.
+#
+# While the bot is connected to Discord's gateway, its HealthFile process
+# touches the file every 10 seconds, and removes it once it is not (see
+# "Health check" in apps/bot/README.md). The check succeeds only when the
+# file exists and was modified less than a minute ago, so it fails once the
+# bot loses the gateway and also once the bot stops refreshing the file at
+# all, for example a hung VM.
+
+health_file=/tmp/janus-bot-healthy
+
+# find prints the file only when it was modified less than a minute ago,
+# and prints nothing, with an error kept quiet, when it is missing.
+fresh=$(find "$health_file" -mmin -1 2>/dev/null)
+[ -n "$fresh" ]
