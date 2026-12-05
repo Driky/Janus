@@ -30,8 +30,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     test_process = self()
 
     Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
+      conn = Plug.Conn.send_resp(conn, 200, "")
       send(test_process, {:request, conn.req_headers})
-      Plug.Conn.resp(conn, 200, "")
+      conn
     end)
 
     start_stream(context, retry: @never)
@@ -47,23 +48,34 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     expected_event = roster_changed(event_id)
     body = "retry: #{@never}\n\nid: 1\ndata: #{roster_changed_json(event_id)}\n\n"
 
-    Bypass.expect_once(bypass, "GET", @stream_path, fn conn -> stream(conn, [body]) end)
+    Bypass.expect_once(bypass, "GET", @stream_path, serve([body]))
     expect_handled(Bot.DomainEventHandlerMock)
 
     start_stream(context, handlers: [Bot.DomainEventHandlerMock])
 
     assert_receive {:handled, Bot.DomainEventHandlerMock, ^expected_event}
+    assert_receive :served
   end
 
   # Answers like the server: a chunked 200 that writes each chunk, then
-  # ends, as the server's stream does when it shuts down.
-  defp stream(conn, chunks) do
-    conn = Plug.Conn.send_chunked(conn, 200)
+  # ends, as the server's stream does when it shuts down. It tells the test
+  # process once it wrote them all: a test waits for it before it ends, so
+  # that stopping the stream does not cut a response Bypass still serves.
+  defp serve(chunks) do
+    test_process = self()
 
-    Enum.reduce(chunks, conn, fn chunk, conn ->
-      {:ok, conn} = Plug.Conn.chunk(conn, chunk)
+    fn conn ->
+      conn = Plug.Conn.send_chunked(conn, 200)
+
+      conn =
+        Enum.reduce(chunks, conn, fn chunk, conn ->
+          {:ok, conn} = Plug.Conn.chunk(conn, chunk)
+          conn
+        end)
+
+      send(test_process, :served)
       conn
-    end)
+    end
   end
 
   # The handler tells the test process about every event it gets.

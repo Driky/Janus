@@ -5,6 +5,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   use GenServer
 
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
+  alias Bot.Discord.Infrastructure.ServerSentEvents
+  alias Janus.Client.DomainEvents
+
   @stream_path "/api/domain-events"
 
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -17,7 +21,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     state = %{
       base_url: Keyword.fetch!(options, :base_url),
       api_token: Keyword.fetch!(options, :api_token),
-      connection: nil
+      dispatch_options: [
+        handlers: Keyword.fetch!(options, :handlers),
+        task_supervisor: Keyword.fetch!(options, :task_supervisor),
+        timeout: Keyword.fetch!(options, :handler_timeout)
+      ],
+      connection: nil,
+      parser: ServerSentEvents.new()
     }
 
     {:ok, state, {:continue, :connect}}
@@ -26,12 +36,28 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   @impl GenServer
   def handle_continue(:connect, state) do
     request = request(state)
-    connection = spawn_link(fn -> read(request) end)
-    {:noreply, %{state | connection: connection}}
+    owner = self()
+    connection = spawn_link(fn -> read(request, owner) end)
+    {:noreply, %{state | connection: connection, parser: ServerSentEvents.new()}}
   end
 
   @impl GenServer
+  def handle_info({:data, connection, chunk}, %{connection: connection} = state) do
+    {items, parser} = ServerSentEvents.parse(state.parser, chunk)
+    state = Enum.reduce(items, %{state | parser: parser}, &handle_item/2)
+    {:noreply, state}
+  end
+
   def handle_info({:EXIT, _connection, _reason}, state), do: {:noreply, state}
+
+  defp handle_item({:message, sequence, data}, state) when is_binary(data) do
+    {:ok, envelope} = JSON.decode(data)
+    {:ok, event} = DomainEvents.decode(envelope)
+    :ok = DomainEventDispatcher.dispatch(event, sequence, state.dispatch_options)
+    state
+  end
+
+  defp handle_item(_item, state), do: state
 
   defp request(state) do
     Req.new(
@@ -45,8 +71,26 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
-  defp read(request) do
-    _response = Req.get!(request)
-    :ok
+  # The connection process: it sends the request, then hands every chunk of
+  # the body to the stream process.
+  defp read(request, owner) do
+    response = Req.get!(request)
+    forward(response, owner)
   end
+
+  defp forward(response, owner) do
+    message = receive do: (message -> message)
+
+    case Req.parse_message(response, message) do
+      {:ok, parts} ->
+        Enum.each(parts, &forward_part(&1, owner))
+        forward(response, owner)
+
+      _other ->
+        :ok
+    end
+  end
+
+  defp forward_part({:data, chunk}, owner), do: send(owner, {:data, self(), chunk})
+  defp forward_part(_part, _owner), do: :ok
 end
