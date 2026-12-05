@@ -8,7 +8,11 @@ defmodule Server.Repo.Migrations.CreateDomainEventsOutbox do
   # insert, not now(), the start of its transaction: rows are inserted one
   # by one after the append lock, so it rises with sequence.
   # Server.DomainEvents.Outbox explains why sequence numbers become visible
-  # in commit order and why gaps are expected.
+  # in commit order and why gaps are expected. That order holds only while
+  # every insert goes through Server.DomainEvents.Outbox.append/1, which
+  # takes the append lock first; nothing here enforces it, so never insert
+  # into this table any other way (raw SQL or a later data migration
+  # included), or a reader can skip an event for good.
   def up do
     execute "CREATE SCHEMA domain_events"
 
