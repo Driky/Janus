@@ -4,6 +4,11 @@ defmodule Janus.Client.Redaction do
   transport hands back in an error's `details`, which go to the caller's
   logs. It walks strings, lists, tuples and maps, structs such as an
   exception included.
+
+  A copy is the secret as it is, or as `inspect/2` writes it inside a
+  string, escaped: a crash report is text built by inspecting the terms it
+  prints, and the token shape rule allows the `"` and `\\` that inspect
+  escapes.
   """
 
   @replacement "[REDACTED]"
@@ -12,17 +17,25 @@ defmodule Janus.Client.Redaction do
   Returns `term` with every copy of `secret` in it replaced by `"[REDACTED]"`.
   """
   @spec redact(term(), String.t()) :: term()
-  def redact(binary, secret) when is_binary(binary),
-    do: String.replace(binary, secret, @replacement)
+  def redact(term, secret), do: replace(term, copies(secret))
 
-  def redact([head | tail], secret), do: [redact(head, secret) | redact(tail, secret)]
+  # The inspected string without its surrounding quotes.
+  defp copies(secret) do
+    escaped = secret |> inspect(printable_limit: :infinity) |> String.slice(1..-2//1)
+    Enum.uniq([secret, escaped])
+  end
 
-  def redact(tuple, secret) when is_tuple(tuple),
-    do: tuple |> Tuple.to_list() |> redact(secret) |> List.to_tuple()
+  defp replace(binary, copies) when is_binary(binary),
+    do: String.replace(binary, copies, @replacement)
+
+  defp replace([head | tail], copies), do: [replace(head, copies) | replace(tail, copies)]
+
+  defp replace(tuple, copies) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> replace(copies) |> List.to_tuple()
 
   # Structs included, such as an exception: their keys stay as they are.
-  def redact(map, secret) when is_map(map),
-    do: :maps.map(fn _key, value -> redact(value, secret) end, map)
+  defp replace(map, copies) when is_map(map),
+    do: :maps.map(fn _key, value -> replace(value, copies) end, map)
 
-  def redact(other, _secret), do: other
+  defp replace(other, _copies), do: other
 end
