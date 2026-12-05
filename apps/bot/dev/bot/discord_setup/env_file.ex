@@ -11,9 +11,35 @@ defmodule Bot.DiscordSetup.EnvFile do
   `content` with each of `settings` set.
   """
   @spec merge(String.t(), [setting()]) :: String.t()
-  def merge(_content, settings) do
-    Enum.map_join(settings, fn {name, value} -> "#{name}=#{quote_value(value)}\n" end)
+  def merge(content, settings) do
+    settings
+    |> Enum.reduce(lines(content), &set/2)
+    |> Enum.map_join(&(&1 <> "\n"))
   end
+
+  # The lines of the file, without the empty string that splitting leaves
+  # after its final line ending.
+  defp lines(content) do
+    lines = String.split(content, "\n")
+
+    case List.last(lines) do
+      "" -> Enum.drop(lines, -1)
+      _not_empty -> lines
+    end
+  end
+
+  # Replaces the lines that assign the variable, or adds one at the end.
+  defp set({name, value}, lines) do
+    assignment = "#{name}=#{quote_value(value)}"
+
+    if Enum.any?(lines, &assigns?(&1, name)) do
+      Enum.map(lines, &if(assigns?(&1, name), do: assignment, else: &1))
+    else
+      lines ++ [assignment]
+    end
+  end
+
+  defp assigns?(line, name), do: String.starts_with?(line, name <> "=")
 
   # Inside single quotes the shell takes every character as it is, except
   # the closing quote. A quote in the value closes the quoted part, adds an
