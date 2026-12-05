@@ -38,6 +38,9 @@ defmodule Bot.Discord.Domain.ForumLock do
     "Start here"
   ]
 
+  # Discord allows a forum at most this many tags.
+  @max_tags 20
+
   @doc "The Send Messages permission bit, which in a forum lets one create a post."
   @spec send_messages() :: pos_integer()
   def send_messages, do: @send_messages
@@ -74,8 +77,14 @@ defmodule Bot.Discord.Domain.ForumLock do
   Every one is moderated, an admin's own included, so only the bot and
   moderators set them: with a tag required on every post, one tag members
   could set would let them create posts again.
+
+  Discord allows at most 20 tags. When the forum's own tags leave no room
+  for the bot's, the lock is refused with how many tags it would take,
+  rather than deleting an admin's tags, which would take them off their
+  posts.
   """
-  @spec tags(Forum.t()) :: {:ok, [ForumTag.t()]}
+  @spec tags(Forum.t()) ::
+          {:ok, [ForumTag.t()]} | {:error, {:too_many_tags, pos_integer()}}
   def tags(%Forum{available_tags: existing}) do
     existing_names = MapSet.new(existing, & &1.name)
 
@@ -84,7 +93,13 @@ defmodule Bot.Discord.Domain.ForumLock do
           name not in existing_names,
           do: %ForumTag{id: nil, name: name, moderated: false, emoji_id: nil, emoji_name: nil}
 
-    {:ok, Enum.map(existing ++ missing, &%{&1 | moderated: true})}
+    tags = existing ++ missing
+
+    if length(tags) <= @max_tags do
+      {:ok, Enum.map(tags, &%{&1 | moderated: true})}
+    else
+      {:error, {:too_many_tags, length(tags)}}
+    end
   end
 
   defp overwrite(%Forum{permission_overwrites: overwrites}, id, type) do
