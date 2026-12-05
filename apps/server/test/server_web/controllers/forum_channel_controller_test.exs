@@ -189,6 +189,22 @@ defmodule ServerWeb.ForumChannelControllerTest do
     end
   end
 
+  # The member is resolved as POST /api/persons/discord resolves them, so
+  # the Identity context's rules the spec cannot say come back as its 422.
+  test "PUT /api/discord-servers/:id/forum-channel answers 422 naming the display name of a new member that is only whitespace, saving nothing",
+       %{conn: conn} do
+    discord_server_id = "1100000000000000001"
+    request = %{"forum_channel_id" => "1578694137836732426", "display_name" => "   "}
+    expected_status = 422
+    expected_pointers = ["/display_name"]
+
+    conn = put_json(conn, discord_server_id, request)
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    refute Server.Repo.exists?(ServerSettingsRecord)
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "PUT /api/discord-servers/:id/forum-channel answers a malformed JSON body with the 400 the API spec describes",
