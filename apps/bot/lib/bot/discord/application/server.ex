@@ -25,4 +25,12 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback resolve_person(DiscordMember.t()) ::
               {:ok, resolved_person()} | {:error, reason :: term()}
+
+  @doc """
+  Saves the forum channel of a Discord server, both IDs as decimal strings,
+  replacing the one it had. Returns `:ok`, or an error whose reason the
+  implementation has already logged.
+  """
+  @callback set_forum_channel(guild_id :: String.t(), forum_id :: String.t()) ::
+              :ok | {:error, reason :: term()}
 end

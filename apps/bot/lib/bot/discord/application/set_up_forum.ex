@@ -5,6 +5,7 @@ defmodule Bot.Discord.Application.SetUpForum do
   save it as the Discord server's forum channel.
   """
 
+  alias Bot.Discord.Domain.ForumLock
   alias Bot.Discord.Domain.ForumSetup
 
   # Discord's channel type for a forum.
@@ -25,4 +26,16 @@ defmodule Bot.Discord.Application.SetUpForum do
   def run(_forums, _server, %{channel_id: channel_id, channel_type: channel_type})
       when channel_type != @forum,
       do: {:not_a_forum, channel_id}
+
+  def run(forums, server, %{guild_id: guild_id, channel_id: forum_id}) do
+    {:ok, forum} = forums.fetch_forum(forum_id)
+    {:ok, bot_user_id} = forums.bot_user_id()
+    {:ok, tags} = ForumLock.tags(forum)
+    :ok = forums.put_overwrite(forum_id, ForumLock.everyone_overwrite(forum))
+    :ok = forums.put_overwrite(forum_id, ForumLock.bot_overwrite(forum, bot_user_id))
+    :ok = forums.set_tags(forum_id, tags)
+    :ok = forums.set_flags(forum_id, ForumLock.flags(forum))
+    :ok = server.set_forum_channel(guild_id, forum_id)
+    {:locked, forum_id}
+  end
 end
