@@ -53,10 +53,28 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
     end
   end
 
-  # Lowercase snake case of 1 to 63 characters.
-  defp action do
+  # Discord refuses a custom ID over 100 characters, so a button ID that
+  # would not fit is never built. Actions run past the limit here so that
+  # the property sees the IDs that would not fit.
+  property "encodes every button ID it builds in at most 100 characters" do
+    max_custom_id_length = 100
+
+    check all action <- action(max_length: 100),
+              event_id <- event_id(),
+              match?({:ok, _button_id}, ButtonId.new(action, event_id)) do
+      {:ok, button_id} = ButtonId.new(action, event_id)
+
+      assert String.length(ButtonId.encode(button_id)) <= max_custom_id_length
+    end
+  end
+
+  # Lowercase snake case of 1 to `max_length` characters, by default the
+  # longest an action may be.
+  defp action(opts \\ []) do
+    max_length = Keyword.get(opts, :max_length, 63)
+
     gen all first <- string(?a..?z, length: 1),
-            rest <- string([?a..?z, ?0..?9, ?_], max_length: 62) do
+            rest <- string([?a..?z, ?0..?9, ?_], max_length: max_length - 1) do
       first <> rest
     end
   end
