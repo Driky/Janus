@@ -7,8 +7,9 @@ defmodule Janus.Client.Encoder do
 
   A schema struct becomes an object with its fields' names as keys, each
   value encoded with its field's type, and an optional field left nil out
-  (`__required__/1` says which are required); a list is encoded element by
-  element; anything else, such as a string, is written as it is.
+  (`__required__/1` says which are required), while false and a required nil
+  are sent; a list is encoded element by element; anything else, such as a
+  string, is written as it is.
   """
 
   @doc "Encodes `value` as the type the operation declares for its body."
@@ -16,12 +17,17 @@ defmodule Janus.Client.Encoder do
   def encode(%module{} = value, {module, type}) when is_atom(type) do
     required_names = module.__required__(type)
 
-    for {name, field_type} <- module.__fields__(type),
-        field_value = Map.fetch!(value, name),
-        field_value != nil or name in required_names,
-        into: %{} do
-      {Atom.to_string(name), encode(field_value, field_type)}
-    end
+    # A reduce, not a `for` with the value bound in a filter: such a filter
+    # also drops every false or nil value, required ones included.
+    Enum.reduce(module.__fields__(type), %{}, fn {name, field_type}, encoded ->
+      field_value = Map.fetch!(value, name)
+
+      if field_value == nil and name not in required_names do
+        encoded
+      else
+        Map.put(encoded, Atom.to_string(name), encode(field_value, field_type))
+      end
+    end)
   end
 
   def encode(values, [element_type]) when is_list(values),
