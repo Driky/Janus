@@ -96,6 +96,30 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     assert occurrences(log, warning) == 1
   end
 
+  # For example a session that stops waiting in the queue while the shard
+  # supervisor restarts: the new reason is news.
+  test "warns again when the gateway sessions cannot be read for another reason", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "healthy")
+    other_warning = "[warning] Could not read the Discord gateway sessions: :noproc"
+    results = start_supervised!({Agent, fn -> [{:error, :timeout}, {:error, :noproc}] end})
+
+    stub(Bot.GatewaySessionsMock, :list, fn ->
+      Agent.get_and_update(results, fn [result | rest] -> {result, rest} end)
+    end)
+
+    pid = start_health_file(path)
+
+    log =
+      capture_log(fn ->
+        check_now(pid)
+        check_now(pid)
+      end)
+
+    assert occurrences(log, other_warning) == 1
+  end
+
   # A new episode, for example the next reconnect after hours of working
   # reads, is news again.
   test "warns again when the same read error returns after the sessions were read", %{
