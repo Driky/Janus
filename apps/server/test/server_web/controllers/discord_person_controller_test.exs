@@ -122,6 +122,28 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     assert_operation_response(conn, operation_id)
   end
 
+  # A refused request must store nothing: the account is still unseen when
+  # the bot resolves it next.
+  test "POST /api/persons/discord registers no Person for a request it answers 403",
+       %{conn: conn} do
+    server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+    discord_user_id = "80351110224678912"
+
+    refused_request = %{
+      "discord_user_id" => discord_user_id,
+      "display_name" => "Ada",
+      "server" => server
+    }
+
+    bot_request = %{"discord_user_id" => discord_user_id, "display_name" => "Ada"}
+    expected_status = 201
+
+    conn |> put_api_token(:web) |> post_json(refused_request) |> json_response(403)
+    conn = post_json(conn, bot_request)
+
+    assert %{"created" => true} = json_response(conn, expected_status)
+  end
+
   # The bot-only rule comes before the spec's: a client other than the bot
   # learns nothing from how the spec would read a Discord server it may
   # not state at all.
