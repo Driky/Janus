@@ -57,14 +57,26 @@ defmodule Bot.DiscordSetup.EnvFileTest do
   property "the shell reads back every value it is given", %{tmp_dir: tmp_dir} do
     path = Path.join(tmp_dir, ".env")
     name = "DISCORD_BOT_TOKEN"
-    shell_special = ~c"'\"$`\\ !*?[]{}()<>|&;#~=%"
-    value_chars = Enum.concat([?a..?z, ?A..?Z, ?0..?9, ~c"._-", shell_special, ~c"é€"])
 
-    check all value <- StreamData.string(value_chars), max_runs: 50 do
+    check all value <- StreamData.string(value_chars()), max_runs: 50 do
       File.write!(path, EnvFile.merge("", [{name, value}]))
 
       assert sourced(path, name) == value
     end
+  end
+
+  property "reads back every value it writes" do
+    name = "DISCORD_BOT_TOKEN"
+
+    check all value <- StreamData.string(value_chars()) do
+      assert EnvFile.value(EnvFile.merge("", [{name, value}]), name) == value
+    end
+  end
+
+  # Letters, digits and every character the shell treats specially.
+  defp value_chars do
+    shell_special = ~c"'\"$`\\ !*?[]{}()<>|&;#~=%"
+    Enum.concat([?a..?z, ?A..?Z, ?0..?9, ~c"._-", shell_special, ~c"é€"])
   end
 
   defp sourced(path, name) do
