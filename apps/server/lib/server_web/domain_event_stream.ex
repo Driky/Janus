@@ -119,12 +119,18 @@ defmodule ServerWeb.DomainEventStream do
 
   # Reads on every wake-up and when the poll is due, and sends a keep-alive
   # when nothing was sent for the keep-alive interval, until a write fails.
+  # The keep-alive depends only on the time since the last write: wake-ups
+  # whose reads send nothing (a row with no DomainEvent variant) do not
+  # hold it back, however often they come.
   @spec loop(state()) :: {:closed, Plug.Conn.t()}
   defp loop(state) do
     receive do
       {Feed, :appended} ->
         :ok = drain_wake_ups()
-        with {:ok, state} <- read(state), do: loop(state)
+
+        with {:ok, state} <- read(state),
+             {:ok, state} <- keep_alive_if_due(state),
+             do: loop(state)
     after
       wait(state) ->
         with {:ok, state} <- poll_if_due(state),
