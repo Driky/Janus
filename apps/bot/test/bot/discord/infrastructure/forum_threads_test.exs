@@ -124,6 +124,20 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
       assert Enum.map(posts, & &1.id) == expected_ids
     end
 
+    # Listing a forum's closed posts takes Read Message History, and
+    # without it Discord answers Missing Access (50001), as measured, not
+    # Missing Permissions.
+    test "reports Discord's Missing Access as a refusal an admin can act on" do
+      error = %ApiError{status_code: 403, response: %{code: 50_001, message: "Missing Access"}}
+      expected = {:error, :missing_access}
+
+      expect(Bot.DiscordApiMock, :list_public_archived_threads, fn _forum_id, nil ->
+        {:error, error}
+      end)
+
+      assert ForumThreads.list_closed_posts(@forum_id) == expected
+    end
+
     # A page with no thread gives no timestamp to ask for the next one
     # from, so the listing ends there even when Discord says more remain.
     # Only one call is expected, so asking again fails the test.
