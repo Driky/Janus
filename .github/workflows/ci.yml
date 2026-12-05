@@ -6,8 +6,8 @@
 # hooks can be skipped with --no-verify. Outside a `git push`, every check
 # of the group runs whatever the commit changed; --force also tells lefthook
 # to ignore the changed files. The steps around the gate install the
-# toolchain, restore and save caches, start services and, in the web job,
-# build the production image. lefthook prints each check's output under its
+# toolchain, restore and save caches, start services and, in the bot and
+# web jobs, build and run the production image. lefthook prints each check's output under its
 # name and ends with a summary that marks the failing check, so the gate
 # step's log names what failed.
 #
@@ -191,6 +191,42 @@ jobs:
       # packages/client_ex: the `bot` group in lefthook.yml.
       - name: Gate (lefthook pre-push, bot)
         run: vp exec lefthook run pre-push --force --job bot
+
+      # Builds the production image the way Coolify does, from the repository
+      # root, and pushes it nowhere. apps/bot/Dockerfile.dockerignore lets
+      # only listed paths into the context and the Dockerfile copies each one
+      # by name, so a new build input (a file the bot or packages/client_ex
+      # compiles from) passes every check above on the full checkout and
+      # would otherwise first fail in Coolify's build. Docker on this runner
+      # builds with BuildKit, which the image needs. It runs after the gate,
+      # which fails sooner on most mistakes.
+      - name: Build the production image
+        run: docker build -t janus-bot -f apps/bot/Dockerfile .
+
+      # Starts the image without a Discord token, which CI has none of, and
+      # checks that the release refuses to start for that reason: it must
+      # exit non-zero and name DISCORD_BOT_TOKEN. That proves the release
+      # boots and reads its configuration at runtime (config/runtime.exs),
+      # with SERVER_BASE_URL accepted, without connecting to Discord.
+      # SERVER_BASE_URL points at port 9 on the container's own loopback,
+      # where nothing listens; nothing calls it before the token check. The
+      # run is cut off after 2 minutes should the release ever start instead,
+      # and its output is printed when a check fails.
+      - name: Run the production image
+        run: |
+          status=0
+          timeout 120 docker run --rm -e SERVER_BASE_URL=http://127.0.0.1:9 janus-bot > bot.log 2>&1 || status=$?
+          if [ "$status" = 0 ]; then
+            cat bot.log
+            echo "::error::The bot image started without DISCORD_BOT_TOKEN instead of refusing to."
+            exit 1
+          fi
+          if ! grep -q 'environment variable DISCORD_BOT_TOKEN is missing' bot.log; then
+            cat bot.log
+            echo "::error::The bot image exited with status $status without naming the missing DISCORD_BOT_TOKEN."
+            exit 1
+          fi
+          echo "The bot image exited with status $status and named the missing DISCORD_BOT_TOKEN."
 
       - name: Save the Dialyzer PLTs
         if: ${{ !cancelled() }}
