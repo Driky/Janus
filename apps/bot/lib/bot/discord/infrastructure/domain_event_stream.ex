@@ -444,12 +444,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # The stall watchdog killed it, and logged why.
   defp log_end(:killed, _state), do: :ok
 
-  # Req raises on some requests it cannot make, such as a port out of range,
-  # and takes the connection process down, which makes the request.
+  # The connection process catches what its request raises, so only an
+  # exit signal from another process, such as one sent from a remote
+  # console, ends it with any other reason. The reason can hold anything,
+  # so only its shape is logged.
   defp log_end(reason, state) do
+    shape = Crash.format_without_arguments(:exit, reason, [])
+
     Logger.error(
       "The domain event stream request to #{state.base_url} crashed: " <>
-        Exception.format_exit(reason)
+        String.trim_trailing(shape)
     )
   end
 
