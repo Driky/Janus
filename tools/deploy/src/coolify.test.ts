@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { coolifyApi } from "./coolify.ts";
+
+const baseUrl = "https://coolify.example.com";
+const token = "coolify-token";
+const applicationUuid = "server-uuid";
+const deploymentUuid = "deployment-uuid";
+
+type Call = { url: string; method: string; authorization: string | null };
+
+// A fetch that records each request and answers every one with `status` and
+// `body` (a string is sent as it is, anything else as JSON).
+function fakeFetch(status: number, body: unknown): { fetch: typeof fetch; calls: Call[] } {
+  const calls: Call[] = [];
+  const fetchFn: typeof fetch = async (input, init) => {
+    const headers = new Headers(init?.headers);
+    calls.push({
+      url: String(input),
+      method: init?.method ?? "GET",
+      authorization: headers.get("authorization"),
+    });
+    const text = typeof body === "string" ? body : JSON.stringify(body);
+    return new Response(text, { status });
+  };
+  return { fetch: fetchFn, calls };
+}
+
+describe("coolifyApi", () => {
+  it("starts a forced deploy with a POST and returns the deployment's UUID", async () => {
+    const answer = {
+      deployments: [
+        {
+          message: "Application deployment queued.",
+          resource_uuid: applicationUuid,
+          deployment_uuid: deploymentUuid,
+        },
+      ],
+    };
+    const { fetch, calls } = fakeFetch(200, answer);
+    const expectedCall = {
+      url: "https://coolify.example.com/api/v1/deploy?uuid=server-uuid&force=true",
+      method: "POST",
+      authorization: "Bearer coolify-token",
+    };
+
+    const started = await coolifyApi({ baseUrl, token, fetch }).deploy(applicationUuid);
+
+    expect({ started, calls }).toEqual({ started: deploymentUuid, calls: [expectedCall] });
+  });
+});
