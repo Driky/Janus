@@ -109,13 +109,16 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
 
   # The handler's acknowledgement is built before Discord is called, so a
   # crash of the handler's own code is told apart from Discord refusing.
+  # Each step logs its own failure.
   defp run(interaction, subject, acknowledgement, handle) do
     with {:ok, response} <- call_handler(subject, acknowledgement),
-         :ok <- acknowledge(interaction, subject, response) do
-      call_handler(subject, fn -> handle.(ActingPerson.resolve(interaction)) end)
+         :ok <- acknowledge(interaction, subject, response),
+         {:ok, _handled} <-
+           call_handler(subject, fn -> handle.(ActingPerson.resolve(interaction)) end) do
+      :ok
+    else
+      _logged -> :ok
     end
-
-    :ok
   end
 
   # Discord may refuse the acknowledgement, and the call may also exit, as

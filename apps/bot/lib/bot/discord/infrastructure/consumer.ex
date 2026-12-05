@@ -69,10 +69,8 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   @doc false
   @spec __after_verify__(module()) :: :ok
   def __after_verify__(_module) do
-    @command_handlers
-    |> Enum.map(&InteractionHandling.ensure_handler!(&1, CommandHandler))
-    |> CommandHandler.ensure_distinct_names!()
-
+    Enum.each(@command_handlers, &InteractionHandling.ensure_handler!(&1, CommandHandler))
+    _handlers = CommandHandler.ensure_distinct_names!(@command_handlers)
     :ok
   end
 
