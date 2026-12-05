@@ -68,12 +68,12 @@ function fakeGitHub({
       }
       return deployedAtHead.some((service) => task === `deploy:${service.name}`) ? head : null;
     },
-    createDeployment: async ({ task }) => {
+    createDeployment: async ({ ref, task }) => {
       if (writeError !== null) {
         throw writeError;
       }
       const id = nextId++;
-      writes.push(`create ${id} ${task}`);
+      writes.push(`create ${id} ${task} ${ref}`);
       return { id, sha: head };
     },
     setDeploymentStatus: async (
@@ -244,7 +244,7 @@ describe("release", () => {
     const expected = {
       exitCode: 0,
       writes: [
-        "create 1 deploy:janus-server",
+        "create 1 deploy:janus-server main",
         `status 1 in_progress ${logUrl}`,
         `status 1 error ${logUrl} main moved on to bbbbbbbbbbbb during the deploy, so it may have shipped unchecked commits`,
       ],
@@ -292,11 +292,13 @@ describe("release", () => {
     }).toEqual(expected);
   });
 
+  // An environment limited to the main branch refuses a deployment whose
+  // ref is a bare commit.
   it("records a service's deployment on GitHub as in progress, then as its outcome", async () => {
     const { github, writes } = fakeGitHub({ deployedAtHead: [bot, web] });
     const { options } = releaseOptions(github);
     const expected = [
-      "create 1 deploy:janus-server",
+      "create 1 deploy:janus-server main",
       `status 1 in_progress ${logUrl}`,
       `status 1 success ${logUrl}`,
     ];
