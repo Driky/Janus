@@ -23,4 +23,20 @@ defmodule Janus.Client.DecoderTest do
       end
     end
   end
+
+  describe "a schema" do
+    for {label, body} <- [
+          {"a string", "pong"},
+          {"a list", [%{"message" => "pong"}]},
+          {"null", nil}
+        ] do
+      test "is rejected when the body is #{label} instead of an object" do
+        body = unquote(Macro.escape(body))
+        expected_reason = :invalid_body
+
+        assert {:error, %Error{reason: ^expected_reason}} =
+                 Decoder.decode(body, @ping_response_type)
+      end
+    end
+  end
 end
