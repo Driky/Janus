@@ -1,4 +1,5 @@
-import type { Coolify } from "./coolify.ts";
+import type { Coolify, Deployment } from "./coolify.ts";
+import { HttpError } from "./http.ts";
 import type { Log } from "./log.ts";
 import type { Service } from "./services.ts";
 
@@ -15,6 +16,9 @@ export type DeployOptions = {
   // How long the application may take to report healthy once deployed.
   readonly healthTimeoutMs: number;
 };
+
+// Deployment statuses that are not final yet.
+const WAITING = new Set(["queued", "in_progress"]);
 
 export type DeployResult = { readonly ok: true } | { readonly ok: false; readonly error: string };
 
@@ -45,17 +49,26 @@ export async function deployService(
   }
   const deploymentUuid = await coolify.deploy(service.coolifyUuid);
   const started = options.now();
-  let deployment = await coolify.deployment(deploymentUuid);
-  while (deployment.status === "queued" || deployment.status === "in_progress") {
+  let deployment: Deployment | null = null;
+  for (;;) {
+    deployment =
+      (await retrying(
+        () => coolify.deployment(deploymentUuid),
+        `Reading ${service.name}'s Coolify deployment`,
+        options.log,
+      )) ?? deployment;
+    if (deployment !== null && !WAITING.has(deployment.status)) {
+      break;
+    }
     if (options.now() - started >= options.deploymentTimeoutMs) {
       const limit = minutes(options.deploymentTimeoutMs);
+      const status = deployment?.status ?? "unknown";
       return {
         ok: false,
-        error: `${service.name}'s Coolify deployment ${deploymentUuid} did not finish within ${limit}; its last status was ${deployment.status}.`,
+        error: `${service.name}'s Coolify deployment ${deploymentUuid} did not finish within ${limit}; its last status was ${status}.`,
       };
     }
     await options.sleep(options.pollIntervalMs);
-    deployment = await coolify.deployment(deploymentUuid);
   }
   // "failed", "cancelled-by-user" and "skipped" end it too, and so does any
   // status this tool does not know.
@@ -78,4 +91,19 @@ function samePatterns(first: readonly string[], second: readonly string[]): bool
 function minutes(ms: number): string {
   const count = ms / 60_000;
   return count === 1 ? "1 minute" : `${count} minutes`;
+}
+
+// Runs one read of a poll. A read that got no answer or a server error
+// (5xx) is worth another try: it logs a warning and gives null. Any other
+// error ends the poll.
+async function retrying<T>(read: () => Promise<T>, what: string, log: Log): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof HttpError && (error.status === null || error.status >= 500)) {
+      log.warning(`${what} failed, retrying: ${error.message}`);
+      return null;
+    }
+    throw error;
+  }
 }
