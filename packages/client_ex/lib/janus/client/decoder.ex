@@ -15,8 +15,8 @@ defmodule Janus.Client.Decoder do
 
   def decode(value, {:const, _constant} = type), do: mismatch(type, value)
 
-  def decode(value, {:union, types}) when is_list(types) do
-    Enum.find_value(types, fn type ->
+  def decode(value, {:union, types} = union) when is_list(types) do
+    Enum.find_value(types, mismatch(union, value), fn type ->
       case decode(value, type) do
         {:ok, _decoded} = decoded -> decoded
         {:error, _error} -> nil
