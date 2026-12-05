@@ -78,4 +78,17 @@ describe("planService", () => {
 
     expect(await planService(server, recorded, head, git)).toEqual(expected);
   });
+
+  // main was rewritten, but the clone still has the old commit, for example
+  // through a branch that contains it.
+  it("deploys a service whose last deployed commit is not an ancestor of this one", async () => {
+    const expected = {
+      service: server,
+      deploy: true,
+      reason:
+        "last deployed from bbbbbbbbbbbb, which is not an ancestor of this commit (main was rewritten)",
+    };
+
+    expect(await planService(server, recorded, head, fakeGit({}))).toEqual(expected);
+  });
 });
