@@ -114,18 +114,18 @@ From the repository root, with Postgres up (`docker compose up -d db`):
 
 ### Coolify settings
 
-| Setting               | Value                                                                        |
-| --------------------- | ---------------------------------------------------------------------------- |
-| Build pack            | Dockerfile                                                                   |
-| Base directory        | `/`                                                                          |
-| Dockerfile location   | `/apps/web/Dockerfile`                                                       |
-| Ports exposes         | `3000`                                                                       |
-| Port mappings         | None: Traefik reaches the container over the Docker network                  |
-| Health check          | Path `/health`, port 3000, over HTTP                                         |
-| Domain                | `https://janus.driky.lol`                                                    |
-| Destination           | The server's: both resources must be on the same Docker network              |
-| Environment variables | `SERVER_BASE_URL=http://janus-server:4000`, `ORIGIN=https://janus.driky.lol` |
-| Auto deploy           | Off for now                                                                  |
+| Setting               | Value                                                                                                                                                                                                                                                                            |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Build pack            | Dockerfile                                                                                                                                                                                                                                                                       |
+| Base directory        | `/`                                                                                                                                                                                                                                                                              |
+| Dockerfile location   | `/apps/web/Dockerfile`                                                                                                                                                                                                                                                           |
+| Ports exposes         | `3000`                                                                                                                                                                                                                                                                           |
+| Port mappings         | None: Traefik reaches the container over the Docker network                                                                                                                                                                                                                      |
+| Health check          | Path `/health`, port 3000, over HTTP                                                                                                                                                                                                                                             |
+| Domain                | `https://janus.driky.lol`                                                                                                                                                                                                                                                        |
+| Destination           | The server's: both resources must be on the same Docker network                                                                                                                                                                                                                  |
+| Environment variables | `SERVER_BASE_URL=http://janus-server:4000`, `ORIGIN=https://janus.driky.lol`                                                                                                                                                                                                     |
+| Auto deploy           | Off: Coolify's own auto deploy builds every push to the branch, before CI has passed. Releases go through the deploy webhook that CI calls once it passes (see [Deployment](../../docs/design.md#deployment)), which is not wired yet, so deploys are started by hand until then |
 
 `SERVER_BASE_URL` points at the server on the Docker network that Coolify's resources share, not at its public URL, `https://janus-api.driky.lol`. The ping then stays on that network: it does not leave the host to go through Cloudflare and back through Traefik, and it does not depend on Cloudflare being up. The server treats a request without `X-Forwarded-Proto` as internal and answers it over plain HTTP instead of redirecting it to HTTPS (see the server's [Deployment](../server/README.md#deployment)), so `http://` is right here.
 
