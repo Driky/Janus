@@ -129,4 +129,16 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
       assert ForumSetup.reply(outcome) == expected_reply
     end
   end
+
+  # An admin can rename or delete the Start here tag between the lock and
+  # posting; the forum is locked and saved by then, and a rerun puts the
+  # tag back.
+  test "replies that the forum is saved but lost its Start here tag, which a rerun puts back" do
+    expected_reply =
+      "<#1578694137836732426> is locked and saved as this server's forum, but I could not " <>
+        "post or pin its Start here post. Someone renamed or deleted its Start here tag, " <>
+        "which /setup puts back. Running /setup again is safe and finishes it."
+
+    assert ForumSetup.reply({:start_here_tag_missing, @forum_id}) == expected_reply
+  end
 end
