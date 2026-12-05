@@ -10,7 +10,7 @@ export const TRANSIENT_RETRY_BUDGET_MS = 60_000;
 // A request that got no answer (a network error, or none within the request
 // timeout) or a server error (5xx) is worth another try; any other error is
 // final.
-export function isTransient(error: unknown): boolean {
+export function isTransient(error: unknown): error is HttpError {
   return error instanceof HttpError && (error.status === null || error.status >= 500);
 }
 
@@ -40,8 +40,7 @@ export async function readRetrying<T>(
       if (!isTransient(error) || options.now() - started >= TRANSIENT_RETRY_BUDGET_MS) {
         throw error;
       }
-      const message = error instanceof Error ? error.message : String(error);
-      options.log.warning(`${what} failed, retrying: ${message}`);
+      options.log.warning(`${what} failed, retrying: ${error.message}`);
       await options.sleep(options.intervalMs);
     }
   }

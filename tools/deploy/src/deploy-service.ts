@@ -1,7 +1,6 @@
 import type { Coolify, Deployment } from "./coolify.ts";
-import { HttpError } from "./http.ts";
 import type { Log } from "./log.ts";
-import { readRetrying } from "./retry.ts";
+import { isTransient, readRetrying } from "./retry.ts";
 import type { Service } from "./services.ts";
 
 export type DeployOptions = {
@@ -188,14 +187,14 @@ async function pollUntil<T>(
   }
 }
 
-// Runs one read of a poll. A read that got no answer or a server error
-// (5xx) is worth another try: it logs a warning and gives null. Any other
-// error ends the poll.
+// Runs one read of a poll. A transient error (see isTransient) is worth
+// another try: it logs a warning and gives null. Any other error ends the
+// poll.
 async function retrying<T>(read: () => Promise<T>, what: string, log: Log): Promise<T | null> {
   try {
     return await read();
   } catch (error) {
-    if (error instanceof HttpError && (error.status === null || error.status >= 500)) {
+    if (isTransient(error)) {
       log.warning(`${what} failed, retrying: ${error.message}`);
       return null;
     }
