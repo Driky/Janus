@@ -73,8 +73,8 @@ defmodule ServerWeb.Schemas.DomainEvent do
 
   @doc """
   The schema of a variant's `data`, as `OpenApiSpex.schema/2` takes it,
-  with every property required and no other allowed. Payloads carry IDs and plain facts only: a
-  consumer reloads what it needs.
+  with every property required and no other allowed. Payloads carry IDs and
+  plain facts only: a consumer reloads what it needs.
   """
   @spec data_schema(String.t(), String.t(), %{atom() => Schema.t()}) :: map()
   def data_schema(title, description, properties) do
