@@ -26,6 +26,7 @@ defmodule Bot.DiscordSetup.GuildChoice do
       {:ok, []} -> invite(source, terminal)
       {:ok, [guild]} -> confirm(guild, terminal)
       {:ok, guilds} -> pick(guilds, source.current_guild_id, terminal)
+      {:error, message} -> {:error, message}
     end
   end
 
