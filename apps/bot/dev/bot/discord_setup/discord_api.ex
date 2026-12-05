@@ -17,11 +17,26 @@ defmodule Bot.DiscordSetup.DiscordApi do
              {:ok, status :: pos_integer(), body :: binary()} | {:error, reason :: term()})
 
   @doc "The bot user the token belongs to."
-  @spec current_bot(get(), String.t()) :: {:ok, %{username: String.t()}}
+  @spec current_bot(get(), String.t()) :: {:ok, %{username: String.t()}} | {:error, String.t()}
   def current_bot(get, token) do
-    {:ok, 200, body} = get.(@base_url <> "/users/@me", headers(token))
-    %{"username" => username} = JSON.decode!(body)
-    {:ok, %{username: username}}
+    with {:ok, %{"username" => username}} <- fetch(get, token, "/users/@me") do
+      {:ok, %{username: username}}
+    end
+  end
+
+  defp fetch(get, token, path) do
+    get.(@base_url <> path, headers(token)) |> answer()
+  end
+
+  defp answer({:ok, 200, body}), do: {:ok, JSON.decode!(body)}
+
+  defp answer({:ok, 401, _body}) do
+    {:error,
+     """
+     Discord rejected the bot token (401 Unauthorized). It is mistyped, or it \
+     was reset after you copied it. Reset it on the Bot tab of the application \
+     in the Discord Developer Portal, then run mix discord.setup again.\
+     """}
   end
 
   defp headers(token) do
