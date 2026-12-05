@@ -69,4 +69,29 @@ defmodule Server.DomainEvents.FeedTest do
       assert Feed.last_sequence() == expected
     end
   end
+
+  describe "retryable?/1" do
+    # The database restarting, a connection dropped, a pool checkout that
+    # timed out: the next read can succeed, so a reader retries.
+    for {label, error} <- [
+          {"a pool that could not hand out a connection",
+           Macro.escape(DBConnection.ConnectionError.exception("connection not available"))},
+          {"a connection failure",
+           Macro.escape(%Postgrex.Error{postgres: %{code: :connection_failure, pg_code: "08006"}})},
+          {"a protocol violation",
+           Macro.escape(%Postgrex.Error{postgres: %{code: :protocol_violation, pg_code: "08P01"}})},
+          {"an administrator shutting the database down",
+           Macro.escape(%Postgrex.Error{postgres: %{code: :admin_shutdown, pg_code: "57P01"}})},
+          {"a database that crashed",
+           Macro.escape(%Postgrex.Error{postgres: %{code: :crash_shutdown, pg_code: "57P02"}})},
+          {"a database still starting",
+           Macro.escape(%Postgrex.Error{postgres: %{code: :cannot_connect_now, pg_code: "57P03"}})}
+        ] do
+      test "retries a read that failed on #{label}" do
+        error = unquote(error)
+
+        assert Feed.retryable?(error)
+      end
+    end
+  end
 end
