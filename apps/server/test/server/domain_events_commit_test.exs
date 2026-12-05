@@ -272,11 +272,7 @@ defmodule Server.DomainEventsCommitTest do
     start = Position.start()
 
     first =
-      hold_open_after(tasks, fn ->
-        _note_id = Fixture.write_note(notebook, "Bring the tent")
-        %{rows: [[transaction_id]]} = Repo.query!("SELECT pg_current_xact_id()")
-        transaction_id
-      end)
+      hold_open_after(tasks, fn -> write_note_and_transaction_id(notebook) end)
 
     assert_receive {:held_open, first_pid, first_transaction_id}
 
@@ -315,11 +311,7 @@ defmodule Server.DomainEventsCommitTest do
     expected_position = StreamPosition.event_id(after_position)
 
     first =
-      hold_open_after(tasks, fn ->
-        _note_id = Fixture.write_note(notebook, "Bring the tent")
-        %{rows: [[transaction_id]]} = Repo.query!("SELECT pg_current_xact_id()")
-        transaction_id
-      end)
+      hold_open_after(tasks, fn -> write_note_and_transaction_id(notebook) end)
 
     assert_receive {:held_open, first_pid, first_transaction_id}
 
@@ -333,18 +325,12 @@ defmodule Server.DomainEventsCommitTest do
     {warned, log} =
       with_log(fn ->
         _stream =
-          Task.Supervisor.async_nolink(tasks, fn ->
-            Sandbox.unboxed_run(Repo, fn ->
-              ChunkSpy.new()
-              |> ChunkSpy.conn("/api/domain-events")
-              |> DomainEventStream.serve(after_position,
-                pubsub: test,
-                poll_interval: poll_interval,
-                keep_alive_interval: 60_000,
-                held_back_warning_after: held_back_warning_after
-              )
-            end)
-          end)
+          start_stream(tasks, after_position,
+            pubsub: test,
+            poll_interval: poll_interval,
+            keep_alive_interval: 60_000,
+            held_back_warning_after: held_back_warning_after
+          )
 
         assert_receive {^held_back_event, ^telemetry_ref, measurements, metadata}, @horizon_wait
 
@@ -397,18 +383,13 @@ defmodule Server.DomainEventsCommitTest do
     log =
       capture_log([level: :info], fn ->
         stream =
-          Task.Supervisor.async_nolink(tasks, fn ->
-            Sandbox.unboxed_run(Repo, fn ->
-              spy
-              |> ChunkSpy.conn("/api/domain-events")
-              |> DomainEventStream.serve(after_position,
-                pubsub: test,
-                poll_interval: poll_interval,
-                keep_alive_interval: poll_interval * 5,
-                held_back_warning_after: held_back_warning_after
-              )
-            end)
-          end)
+          start_stream(tasks, after_position,
+            spy: spy,
+            pubsub: test,
+            poll_interval: poll_interval,
+            keep_alive_interval: poll_interval * 5,
+            held_back_warning_after: held_back_warning_after
+          )
 
         assert_receive {^held_back_event, ^telemetry_ref, _measurements, _metadata}, @horizon_wait
         send(first_pid, :commit)
@@ -439,17 +420,12 @@ defmodule Server.DomainEventsCommitTest do
     spy = ChunkSpy.new()
 
     _stream =
-      Task.Supervisor.async_nolink(tasks, fn ->
-        Sandbox.unboxed_run(Repo, fn ->
-          spy
-          |> ChunkSpy.conn("/api/domain-events")
-          |> DomainEventStream.serve(Position.start(),
-            pubsub: test,
-            poll_interval: poll_interval,
-            keep_alive_interval: 60_000
-          )
-        end)
-      end)
+      start_stream(tasks, Position.start(),
+        spy: spy,
+        pubsub: test,
+        poll_interval: poll_interval,
+        keep_alive_interval: 60_000
+      )
 
     first = hold_open_after(tasks, fn -> Outbox.append([first_event]) end)
     assert_receive {:held_open, first_pid, [first_published]}
@@ -471,6 +447,28 @@ defmodule Server.DomainEventsCommitTest do
              {StreamPosition.event_id(Position.of(first_published)), first_published.event_id},
              {StreamPosition.event_id(Position.of(second_published)), second_published.event_id}
            ]
+  end
+
+  # Serves the stream outside the sandbox, in a task, on a conn whose
+  # ChunkSpy (`:spy`, a new one by default, reporting to the caller) gets its
+  # chunks; the other options go to DomainEventStream.serve/3.
+  defp start_stream(tasks, after_position, opts) do
+    {spy, serve_opts} = Keyword.pop_lazy(opts, :spy, &ChunkSpy.new/0)
+
+    Task.Supervisor.async_nolink(tasks, fn ->
+      Sandbox.unboxed_run(Repo, fn ->
+        spy
+        |> ChunkSpy.conn("/api/domain-events")
+        |> DomainEventStream.serve(after_position, serve_opts)
+      end)
+    end)
+  end
+
+  # Writes a note, so the transaction holds an ID, and returns that ID.
+  defp write_note_and_transaction_id(notebook) do
+    _note_id = Fixture.write_note(notebook, "Bring the tent")
+    %{rows: [[transaction_id]]} = Repo.query!("SELECT pg_current_xact_id()")
+    transaction_id
   end
 
   defp wire_event(notebook),
