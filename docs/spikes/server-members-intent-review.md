@@ -9,13 +9,14 @@ documentation, was 100 servers. Separately, App Verification (identity check
 of the owner) is still required to grow past **100 servers**, but it no longer
 includes the intent review.
 
-**Consequence for Janus.** Leave-the-post detection does not need the Server
-Members intent. Without it, the gateway does not tell the bot when someone
-else leaves a post, but the REST call Get Thread Member answers "is this person
-still following this post?" for one person at a time, and it works without the
-intent (observed below). The recommended plan is to detect leaves by checking
-each participant's post membership on demand, at every scale, and to keep the
-production application's privileged intents off.
+**Consequence for Janus.** Janus detects people leaving a post in real time,
+with the Server Members intent and `THREAD_MEMBERS_UPDATE` gateway events: the
+project owner chose this after the spike, accepting the review past 10,000
+users and the yearly reapplication. The spike showed the intent is not
+strictly required: without it, the REST call Get Thread Member still answers
+"is this person still following this post?" for one person at a time (observed
+below). That check is the known fallback if Discord ever denies or removes the
+intent.
 
 Observed on 2026-12-05 against the dev application "Janus dev" and the test
 guild; documentation read on 2026-12-05.
@@ -151,22 +152,67 @@ owner.
 
 ## Consequence for Janus
 
+### Decision
+
+Real-time detection with the intent (option B below), chosen by the project
+owner after reading this finding. The spike had recommended option A, which
+needs no intent; it stays documented as the fallback.
+
 ### Options
 
 | Option | How | Intent | Under 10,000 users | Past 10,000 users |
 | --- | --- | --- | --- | --- |
-| A. Check on demand (recommended) | For each roster participant of an active event, `GET /channels/{post}/thread-members/{user}`; a 404 for someone Janus made follow the post is `PostLeft` | None | Works | Works unchanged; no review, no annual reapplication |
-| B. Gateway events | Identify with `GUILD_MEMBERS`, handle `THREAD_MEMBERS_UPDATE.removed_member_ids` | Toggle in the portal | Works, in real time | Needs review within 90 days of the notice, then every year; a denial is likely to cite option A as the alternative ("can be accomplished through ... other means"), and Janus would fall back to A |
+| A. Check on demand (fallback) | For each roster participant of an active event, `GET /channels/{post}/thread-members/{user}`; a 404 for someone Janus made follow the post is `PostLeft` | None | Works, delayed until the next check | Works unchanged; no review, no annual reapplication |
+| B. Gateway events (chosen) | Identify with `GUILD_MEMBERS`, handle `THREAD_MEMBERS_UPDATE.removed_member_ids` | Toggle in the portal | Works, in real time | Needs review within 90 days of the notice, then every year; a denial may cite option A as the alternative ("can be accomplished through ... other means"), and Janus would fall back to A |
 | C. Both | B for real time, A as reconciliation after gateway downtime or if access is lost | Toggle | Works | As B |
 | Rejected: thread `member_count` | Compare the post's approximate member count with the expected one | None | Approximate, capped at 50, counts the bot and non-participant followers, says nothing about who left | Same |
 | Rejected: List Thread Members | One call per post | Needs the intent | Observed 403 without it | As B |
 
-Option B also brings, on every server, `GUILD_MEMBER_ADD`, `_UPDATE` and
-`_REMOVE` events Janus has no use for, and Discord asks apps to enable only
-what they need. Option A keeps the production application's privileged
-intents off, as the deployment already configures it.
+### What the decision implies
 
-### Checking on demand, in practice
+- **Enable the intent when the leave-the-post story is built, not before.**
+  Toggle Server Members on the Bot page of both the dev and the production
+  applications, and add `GUILD_MEMBERS` to the intents the bot identifies
+  with. Both are needed: the toggle alone delivers nothing, and the intent in
+  code without the toggle closes the gateway with `4014`. The production
+  application's settings in the deployment ("privileged intents off") change
+  then. Nothing was enabled during this spike.
+- **Under 10,000 unique users:** nothing to apply for; Discord still expects
+  the intent to be enabled only because a feature needs it.
+- **At 10,000 unique users:** the owner gets an email and/or a system DM and
+  a portal alert. From that notice, **90 days** to apply; past that, the
+  intent is removed until an application succeeds. The app keeps the intent
+  and keeps joining servers while the application is under review. Janus
+  cannot see its user count in advance.
+- **Every year after approval:** a reapplication, again with 90 days from
+  the notice.
+- **The data-use justification Discord will ask for** (questionnaire in the
+  portal): the intents requested (only Server Members), the use case for it,
+  and data security and privacy answers; screenshots or a video help. For
+  Janus: the bot reacts to `THREAD_MEMBERS_UPDATE` on its own event posts to
+  ask a participant who unfollowed whether they withdraw; it stores only that
+  a known participant left a given post, and ignores every other member
+  event. The application should also say why on-demand checks were not
+  enough (real-time reaction), since Discord denies requests that "can be
+  accomplished through interactions or other means".
+- **More events than Janus needs:** the intent also delivers
+  `GUILD_MEMBER_ADD`, `_UPDATE` and `_REMOVE` on every server. The bot should
+  drop them at the anti-corruption layer and not store them.
+- **The per-server switch can only stop reacting.** The intent is
+  application-wide, so a server that switches the feature off still sends
+  the events; Janus ignores them for that server.
+- **Leaves while the bot is disconnected can be missed.** A resumed gateway
+  session receives the events it missed, but a new session (after a restart
+  or a failed resume) does not ([Gateway, Resuming][gw-resume]). Option C
+  covers this with an on-demand check of active events after a new session;
+  whether to add it is open.
+- **App Verification past 100 servers** is still needed to keep joining
+  servers, independently of the intent.
+
+### The fallback: checking on demand
+
+If the intent is denied, lapses, or the project changes its mind, option A
+works without any privileged intent:
 
 - Check before Janus mentions a participant in the post: a mention may add
   them back to the post and erase the leave (read for user messages, not
@@ -180,19 +226,8 @@ intents off, as the deployment already configures it.
 - A person who leaves the server also stops being a thread member and gets a
   404; the direct message then fails and the existing "if blocked" path
   applies.
-- Detection is delayed until the next check, not real time. For a "withdraw or
-  stay in" question that defaults to staying in, this is acceptable.
-- The per-server switch becomes "stop checking". With option B it could only
-  stop reacting, since the intent is application-wide.
-
-### At scale
-
-- Up to 100 servers: nothing to apply for.
-- Past 100 servers: App Verification (owner identity through Stripe) is
-  needed to keep joining servers, whatever the intents.
-- Past 10,000 unique users (possible well before 100 servers if one large
-  community installs Janus): option A is unaffected; option B needs the
-  review described above.
+- Detection is delayed until the next check, not real time.
+- The per-server switch becomes "stop checking".
 
 [announce]: https://support-dev.discord.com/hc/en-us/articles/40281523410967-Changes-to-Privileged-Intent-Access-for-Discord-Apps
 [howto]: https://support-dev.discord.com/hc/en-us/articles/6205754771351-How-do-I-get-Privileged-Intents-for-my-bot
@@ -201,6 +236,7 @@ intents off, as the deployment already configures it.
 [alt]: https://docs.discord.com/developers/gateway/you-might-not-need-a-privileged-intent
 [changelog]: https://docs.discord.com/developers/change-log
 [blog]: https://discord.com/blog/updated-requirements-to-how-apps-access-data-in-servers
+[gw-resume]: https://docs.discord.com/developers/events/gateway#resuming
 [gw-review]: https://docs.discord.com/developers/events/gateway#privileged-intent-access-review
 [gw-privileged]: https://docs.discord.com/developers/events/gateway#privileged-intents
 [gw-intents]: https://docs.discord.com/developers/events/gateway#gateway-intents
