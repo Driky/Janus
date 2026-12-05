@@ -219,7 +219,7 @@ Cancelled is reachable from any state before Took place. Other state sets: parti
 - **Scheduler:** poll and commitment deadlines, digests, "event took place".
 - **Storage:** one relational database, one schema per module. Ledger and roster changes are append-only for the audit trail.
 - **Email:** a transactional mail provider for sign-in links and web-only notifications.
-- **Button IDs:** each carries the action and the event ID, so buttons on old messages keep working after a restart.
+- **Button IDs:** each carries the action and the event ID, so buttons on old messages keep working after a restart. The custom ID is `<action>`, or `<action>:<event_id>` for a button tied to an event; buttons not tied to one, such as the pinned post's, carry no event ID. The action is lowercase snake case of at most 63 characters, so that with the colon and the 36-character UUID it fits Discord's 100-character limit. An action, once posted, is never renamed, removed or given another meaning: a changed behaviour gets a new action, and the old one keeps a handler or is retired. A click whose action is unknown or whose custom ID is malformed is answered privately that the button no longer works.
 - **Status card edits:** coalesced per card, latest state wins: the first change after a quiet spell is published at once, later ones at most every 2 seconds, rendered from the current state when sent, one edit in flight per card, and at most 10 card edits per second for the whole bot. Discord lets a channel, so each forum post, take a burst of 5 edits, then 1 per second, and Nostrum answers a 429 by pausing all the bot's requests, interaction replies included, for up to 5 seconds ([finding](spikes/status-card-edit-rate.md)).
 
 ## Tech stack and quality
