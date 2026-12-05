@@ -47,6 +47,18 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     assert first_items ++ second_items == expected
   end
 
+  # Mint can hand over a chunk with no bytes; it must not forget the
+  # carriage return that ended the chunk before it.
+  test "keeps a pending carriage return across an empty chunk" do
+    chunks = ["id: 5\r", "", "\ndata: {}\n\n"]
+    expected = [{:message, "5", "{}"}]
+
+    {items, _parser} =
+      Enum.flat_map_reduce(chunks, ServerSentEvents.new(), &ServerSentEvents.parse(&2, &1))
+
+    assert items == expected
+  end
+
   # Bytes reach the bot in whatever chunks TCP and the server's writes make,
   # so a line, a field name or a multibyte character can be cut anywhere.
   @split_stream "id: 41\ndata: {\"name\":\"Café\"}\n\nid: 42\ndata: {}\n\n"
