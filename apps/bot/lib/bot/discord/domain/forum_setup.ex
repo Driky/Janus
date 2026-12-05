@@ -103,7 +103,13 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "whoever runs the bot to check its API token."
   end
 
-  def reply({:server_failed, forum_id, _reason}) do
+  def reply({:server_failed, forum_id, :rejected}) do
+    "#{mention(forum_id)} is locked, but I could not save it as this server's forum: " <>
+      "the Janus server refused the request or answered it in a way I did not expect. " <>
+      "Running /setup again will not help; ask whoever runs the bot, whose log says why."
+  end
+
+  def reply({:server_failed, forum_id, :unreachable}) do
     "#{mention(forum_id)} is locked, but I could not save it as this server's forum: " <>
       "the Janus server could not be reached. Run /setup again."
   end
