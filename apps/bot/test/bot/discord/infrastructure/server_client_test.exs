@@ -387,6 +387,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       server_id: "1100000000000000001",
       server_admin?: true
     }
+    @forbidden_body ~s({"errors":{"detail":"Forbidden"}})
     @forum_validation_body ~s({"errors":{"detail":"Unprocessable Content","fields":[{"pointer":"/forum_channel_id","message":"must be a snowflake"}]}})
 
     for {label, server_behavior, expected_reason, expected_cause} <- [
@@ -396,6 +397,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
            "it did not answer within 200 ms"},
           {"rejects the bot's API token", :forum_answers_401, :unauthorized,
            "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
+          {"counts the member as no server admin", :forum_answers_403, :not_server_admin,
+           "it answered with status 403: "},
           {"refuses the request with 422", :forum_answers_422, :rejected,
            "it answered with status 422: "}
         ] do
@@ -467,6 +470,14 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       conn
       |> Plug.Conn.put_resp_content_type("application/json")
       |> Plug.Conn.resp(422, @forum_validation_body)
+    end)
+  end
+
+  defp arrange(:forum_answers_403, bypass) do
+    Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(403, @forbidden_body)
     end)
   end
 
