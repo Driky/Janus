@@ -24,7 +24,14 @@ defmodule Server.DomainEvents do
   Runs `work` in one transaction and appends one outbox row per event it
   returns, in list order, before the transaction commits. When `work`
   returns `{:error, reason}`, the transaction rolls back, nothing is
-  dispatched and `transact/2` returns `{:error, reason}`. Once it has
+  dispatched and `transact/2` returns `{:error, reason}`. When it raises,
+  throws or exits, the transaction rolls back, nothing is dispatched and the
+  failure goes on to the caller: that is a bug, not a business error.
+
+  It raises `ArgumentError` when called inside a transaction: the outer
+  transaction could still roll back after the handlers ran, so "after
+  commit" would not hold. (The SQL sandbox of the tests wraps each test in a
+  transaction of its own that `Repo.in_transaction?/0` does not report.) Once it has
   committed, dispatches the published events to the in-process handlers,
   and returns them too, so the command can use their identity (the event
   IDs, for example).
@@ -37,6 +44,12 @@ defmodule Server.DomainEvents do
           {:ok, result, [Published.t()]} | {:error, reason}
         when result: term(), reason: term()
   def transact(work, opts \\ []) when is_function(work, 0) do
+    if Repo.in_transaction?() do
+      raise ArgumentError,
+            "Server.DomainEvents.transact/2 cannot run inside a transaction: the outer " <>
+              "transaction could still roll back after the events were dispatched"
+    end
+
     bus = Keyword.get_lazy(opts, :bus, fn -> Bus.new(@task_supervisor) end)
 
     case Repo.transact(fn -> record(work) end) do
