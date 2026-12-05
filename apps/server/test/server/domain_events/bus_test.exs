@@ -75,6 +75,27 @@ defmodule Server.DomainEvents.BusTest do
     end
   end
 
+  describe "new/2" do
+    # Without a finite timeout and a bounded concurrency, nothing bounds how
+    # long a committed command waits for its dispatch.
+    for {option, value} <- [
+          timeout: :infinity,
+          timeout: 0,
+          max_concurrency: :infinity,
+          max_concurrency: 0
+        ] do
+      test "refuses a #{option} of #{inspect(value)}" do
+        option = unquote(option)
+        value = unquote(value)
+        supervisor = start_supervised!(Task.Supervisor)
+
+        assert_raise ArgumentError, ~r/#{option}.*positive integer/, fn ->
+          Bus.new(supervisor, [{option, value}])
+        end
+      end
+    end
+  end
+
   describe "a dispatch that cannot run" do
     # The bus's Task.Supervisor can be down (crashed and restarting, or
     # stopped during shutdown) while a command commits.
