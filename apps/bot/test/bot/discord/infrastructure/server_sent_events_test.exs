@@ -33,6 +33,20 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     end
   end
 
+  # A carriage return at the end of a chunk may be the first half of a
+  # carriage return and line feed pair: the line feed that starts the next
+  # chunk ends no second line.
+  test "reads a carriage return and line feed split between two chunks as one line end" do
+    first_chunk = "id: 5\r"
+    second_chunk = "\ndata: {}\r\n\r\n"
+    expected = [{:message, "5", "{}"}]
+
+    {first_items, parser} = ServerSentEvents.parse(ServerSentEvents.new(), first_chunk)
+    {second_items, _parser} = ServerSentEvents.parse(parser, second_chunk)
+
+    assert first_items ++ second_items == expected
+  end
+
   # Bytes reach the bot in whatever chunks TCP and the server's writes make,
   # so a line, a field name or a multibyte character can be cut anywhere.
   @split_stream "id: 41\ndata: {\"name\":\"Café\"}\n\nid: 42\ndata: {}\n\n"
