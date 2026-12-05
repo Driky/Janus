@@ -615,7 +615,6 @@ defmodule Server.DomainEventsTest do
     # IDs of the old one, which the new cluster has not reached: those rows
     # would sit behind the visibility horizon for possibly millions of
     # transactions, and new rows would sort before them.
-    @tag :capture_log
     test "folds every row into transaction 0, in sequence order, when a row comes from another database" do
       notebook = Fixture.create_notebook!()
       expected_transaction_ids = [0, 0]
@@ -627,10 +626,12 @@ defmodule Server.DomainEventsTest do
 
       restored_sequence = insert_restored_row!(notebook)
 
-      moved = DomainEvents.adopt_restored_rows()
+      {moved, log} = with_log(&DomainEvents.adopt_restored_rows/0)
 
       assert {moved, transaction_ids_by_sequence(notebook)} ==
                {2, Enum.zip([recorded.sequence, restored_sequence], expected_transaction_ids)}
+
+      assert log =~ "[warning] moved 2 outbox rows into transaction 0"
     end
   end
 

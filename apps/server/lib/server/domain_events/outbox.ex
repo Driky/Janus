@@ -12,6 +12,8 @@ defmodule Server.DomainEvents.Outbox do
   wait for a missing number.
   """
 
+  require Logger
+
   alias Server.DomainEvents.{Contract, OutboxRow, Published}
   alias Server.Repo
 
@@ -28,6 +30,25 @@ defmodule Server.DomainEvents.Outbox do
     # One insert per event, in list order, so each row is paired with its
     # own event without relying on the order a multi-row RETURNING gives.
     Enum.zip_with(rows, events, &published(Repo.insert!(&1), &2))
+  end
+
+  @doc """
+  Folds the outbox into transaction 0 after a restore, and returns how
+  many rows it moved. See `Server.DomainEvents.adopt_restored_rows/0`.
+  """
+  @spec adopt_restored_rows() :: non_neg_integer()
+  def adopt_restored_rows do
+    %{num_rows: moved} =
+      Repo.query!(
+        "UPDATE domain_events.outbox SET transaction_id = '0' WHERE transaction_id <> '0'"
+      )
+
+    Logger.warning(
+      "moved #{moved} outbox rows into transaction 0: the outbox holds rows of another " <>
+        "database (was it restored into a new Postgres cluster?)"
+    )
+
+    moved
   end
 
   defp published(%OutboxRow{} = row, event) do
