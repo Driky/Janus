@@ -69,5 +69,28 @@ defmodule Janus.Client.DecoderTest do
         assert Decoder.decode(value, type) == {:ok, value}
       end
     end
+
+    for {type, value} <- [
+          {:string, 1},
+          {:string, nil},
+          {{:string, "uuid"}, 1},
+          {:integer, 4.2},
+          {:integer, "42"},
+          {{:integer, "int64"}, 4.2},
+          {:number, "4.2"},
+          {{:number, "double"}, nil},
+          {:boolean, "true"},
+          {{:boolean, "flag"}, 1},
+          {:null, 0},
+          {:null, false}
+        ] do
+      test "rejects #{inspect(value)} for #{inspect(type)}" do
+        type = unquote(Macro.escape(type))
+        value = unquote(Macro.escape(value))
+        expected_reason = :invalid_body
+
+        assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
+      end
+    end
   end
 end
