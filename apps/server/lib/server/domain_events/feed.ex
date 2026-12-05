@@ -88,10 +88,24 @@ defmodule Server.DomainEvents.Feed do
   @doc """
   Whether a read that raised `exception` failed because the database was
   away for a moment, so the same read can succeed later and a reader
-  retries it.
+  retries it: the pool could not hand out a connection
+  (`DBConnection.ConnectionError`), or Postgres answered with a connection
+  exception (SQLSTATE class 08) or as it shut down, crashed or started
+  (`admin_shutdown`, `crash_shutdown`, `cannot_connect_now`).
+
+  Any other error (a missing table, a missing privilege, a bug) is not
+  retried: reading again would fail the same way, so a reader lets it
+  raise where it shows.
   """
   @spec retryable?(Exception.t()) :: boolean()
-  def retryable?(_exception), do: true
+  def retryable?(%DBConnection.ConnectionError{}), do: true
+
+  def retryable?(%Postgrex.Error{postgres: %{pg_code: "08" <> _subclass}}), do: true
+
+  def retryable?(%Postgrex.Error{postgres: %{code: code}}),
+    do: code in [:admin_shutdown, :crash_shutdown, :cannot_connect_now]
+
+  def retryable?(_exception), do: false
 
   defp stored_event(%OutboxRow{} = row) do
     %StoredEvent{
