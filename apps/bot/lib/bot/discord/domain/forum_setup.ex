@@ -108,9 +108,10 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "whoever runs the bot to check its API token."
   end
 
-  # The bot read the member's admin rights before locking the forum; the
-  # server reads them again from the same interaction, so this answer
-  # means the two disagreed, which a server admin's own run settles.
+  # The bot checks the member's admin rights before locking the forum and
+  # sends the same rights, so the server's role check refusing them is not
+  # expected; the server gives the same answer to an API token other than
+  # the bot's, which the bot's log tells apart.
   def reply({:server_failed, forum_id, :not_server_admin}) do
     "#{mention(forum_id)} is locked, but I could not save it as this server's forum: " <>
       "the Janus server says only server admins can run /setup, and it does not count " <>
