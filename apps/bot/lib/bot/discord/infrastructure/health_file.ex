@@ -7,7 +7,7 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
   Every interval it reads the shard sessions through the module given as
   `:gateway_sessions` (see `Bot.Discord.Infrastructure.GatewaySessions`)
   and, when `Bot.Discord.Infrastructure.GatewayHealth` counts the bot as
-  connected, touches the file at `:path`.
+  connected, touches the file at `:path`; otherwise it removes it.
   """
 
   use GenServer
@@ -42,6 +42,8 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
 
     if GatewayHealth.connected?(sessions, DateTime.utc_now()) do
       :ok = File.touch(state.path)
+    else
+      _result = File.rm(state.path)
     end
 
     {:noreply, state}
