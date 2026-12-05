@@ -29,7 +29,9 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   end
 
   # The server saves the forum only once it is locked, so the bot never
-  # posts in a forum that members can post in too. Discord refuses Require
+  # posts in a forum that members can post in too. The bot's overwrite
+  # comes before the @everyone deny, so a failure in between never leaves
+  # the bot unable to post. Discord refuses Require
   # tag while every tag is moderated, so the tags go first with Start here
   # open, then the flag, then the tags again, read back with the IDs
   # Discord gave them, every one moderated.
@@ -41,8 +43,8 @@ defmodule Bot.Discord.Application.SetUpForumTest do
     {:ok, expected_tags} = ForumLock.tags(tagged_forum)
 
     expected_calls = [
-      {:overwrite, ForumLock.everyone_overwrite(forum)},
       {:overwrite, ForumLock.bot_overwrite(forum, @bot_user_id)},
+      {:overwrite, ForumLock.everyone_overwrite(forum)},
       {:tags, opening_tags},
       {:flags, expected_flags},
       {:tags, expected_tags},
