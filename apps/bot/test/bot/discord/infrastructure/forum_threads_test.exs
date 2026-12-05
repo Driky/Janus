@@ -281,6 +281,24 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     }
   end
 
+  # A forum pins one post: Discord refuses to pin a second (30047), as when
+  # another setup pinned its post between this one's listing and pinning.
+  test "set_post_flags reports Discord's refusal to pin a second post as another post pinned" do
+    error = %ApiError{
+      status_code: 400,
+      response: %{
+        code: 30_047,
+        message: "Maximum number pinned threads in this channel reached (1)."
+      }
+    }
+
+    expected = {:error, :another_post_pinned}
+
+    expect(Bot.DiscordApiMock, :modify_channel, fn _post_id, _changes -> {:error, error} end)
+
+    assert ForumThreads.set_post_flags(@post_id, 2) == expected
+  end
+
   # A closed post of the forum, archived at `archive_timestamp`.
   defp closed_thread(id, archive_timestamp) do
     %{
