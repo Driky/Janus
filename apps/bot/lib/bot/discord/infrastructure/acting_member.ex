@@ -14,13 +14,20 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
 
   @doc """
   The acting member: their user ID as a decimal string, and their global
-  display name on Discord, or their username when they set none. A guild
-  nickname is left out: it belongs to one guild, the Person to all.
+  display name on Discord, or their username when they set none or one
+  that is only whitespace. A guild nickname is left out: it belongs to one
+  guild, the Person to all.
   """
   @spec from_interaction(Interaction.t()) :: DiscordMember.t()
   def from_interaction(%Interaction{user: %User{} = user}),
     do: %DiscordMember{user_id: Integer.to_string(user.id), display_name: display_name(user)}
 
+  # A global name that is only whitespace (String.trim/1 trims Unicode
+  # whitespace, as the server does) would be refused as blank, so it counts
+  # as none.
   defp display_name(%User{global_name: nil, username: username}), do: username
-  defp display_name(%User{global_name: global_name}), do: global_name
+
+  defp display_name(%User{global_name: global_name, username: username}) do
+    if String.trim(global_name) == "", do: username, else: global_name
+  end
 end
