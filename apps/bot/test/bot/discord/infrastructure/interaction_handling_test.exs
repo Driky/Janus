@@ -126,4 +126,38 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
     assert log =~ expected_line
   end
+
+  # A bug in a handler, or a Discord call in it that exits, such as a call
+  # to Nostrum's rate limiter timing out. The handler may have edited its
+  # response before it crashed, so nothing more is answered, but the crash
+  # must reach the log and must not take the consumer's task down.
+  for {label, crash, expected_crash} <- [
+        {"raises", quote(do: raise("handler bug")), "** (RuntimeError)\n"},
+        {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
+        {"throws", quote(do: throw(:handler_bug)), "** (throw) an atom"}
+      ] do
+    test "logs a command handler that #{label} as an error and returns" do
+      interaction = command_interaction("ping")
+
+      expected_line =
+        "[error] The handler of the /ping interaction 1300000000000000004 crashed: " <>
+          unquote(expected_crash)
+
+      stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction -> %{type: 5} end)
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+      stub(Bot.ServerMock, :resolve_person, fn _member ->
+        {:ok, %{person_id: @person_id, created?: false, roles: []}}
+      end)
+
+      expect(Bot.CommandHandlerMock, :handle, fn _interaction, _resolution -> unquote(crash) end)
+
+      log =
+        capture_log(fn ->
+          assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction) == :ok
+        end)
+
+      assert log =~ expected_line
+    end
+  end
 end
