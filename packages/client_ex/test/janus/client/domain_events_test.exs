@@ -48,6 +48,16 @@ defmodule Janus.Client.DomainEventsTest do
       assert DomainEvents.decode(envelope) == {:error, expected_error}
     end
 
+    test "says where a known event does not match its variant's schema" do
+      malformed_occurred_at = "2026-12-05 at ten"
+      envelope = Map.put(envelope(RosterChanged), "occurred_at", malformed_occurred_at)
+      expected_reason = :invalid_body
+      expected_path = ["occurred_at"]
+
+      assert {:error, %Error{reason: ^expected_reason, details: %{path: ^expected_path}}} =
+               DomainEvents.decode(envelope)
+    end
+
     # Unlike an unknown type, these are not events at all: the same reason
     # as any body that does not match its schema.
     for {label, envelope} <- [
