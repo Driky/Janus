@@ -19,13 +19,16 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
 
   @moduletag :tmp_dir
 
-  test "touches the health file when the gateway is connected", %{tmp_dir: tmp_dir} do
+  # The file is backdated after the process starts, since starting removes
+  # it: the check must refresh an existing file, not only create a missing
+  # one.
+  test "refreshes the health file when the gateway is connected", %{tmp_dir: tmp_dir} do
     path = Path.join(tmp_dir, "healthy")
     an_hour_ago = System.os_time(:second) - 3600
 
-    File.touch!(path, an_hour_ago)
     stub(Bot.GatewaySessionsMock, :list, fn -> {:ok, [connected_session()]} end)
     pid = start_health_file(path)
+    File.touch!(path, an_hour_ago)
     checked_at = System.os_time(:second)
 
     check_now(pid)
