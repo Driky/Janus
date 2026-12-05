@@ -10,9 +10,12 @@ defmodule Server.Identity do
   `Server.Layer`). Its tables live in the Postgres schema `identity`.
 
   The actor `server_admin?/2` takes comes from `resolve_discord_person/1`,
-  which takes admin rights only from the request the bot made, the one
-  client that may state them. Other contexts must not build an actor from
-  their own input. `Server.Identity.Domain.Actor` is exported so the web
+  which trusts the Discord server and admin rights it is given: it does
+  not know which client stated them. The web layer passes them only from
+  the bot's API token, the one client that reads Discord interactions,
+  through the plug `ServerWeb.RequireBotForDiscordServer`; any controller
+  whose request body carries a Discord server must plug it. Other contexts
+  must not build an actor from their own input. `Server.Identity.Domain.Actor` is exported so the web
   layer can read the actor this API returns, which exposes its
   constructors too; they are not a way to grant admin rights.
   """
