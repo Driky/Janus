@@ -5,7 +5,7 @@ defmodule Server.DomainEventsTest do
   alias Server.DomainEvents
   alias Server.DomainEvents.Bus
   alias Server.DomainEventsFixture, as: Fixture
-  alias Server.DomainEventsFixture.NoteWritten
+  alias Server.DomainEventsFixture.{NoteWithoutContract, NoteWithUnencodablePayload, NoteWritten}
 
   describe "transact/2" do
     test "commits the state change with one outbox row per recorded event" do
@@ -117,6 +117,26 @@ defmodule Server.DomainEventsTest do
         assert Fixture.notes(notebook) == []
         assert Fixture.outbox(notebook) == []
         refute_received {:handled, _published}
+      end
+    end
+
+    for {label, event_module} <- [
+          {"no contract", NoteWithoutContract},
+          {"a payload that cannot be encoded", NoteWithUnencodablePayload}
+        ] do
+      test "rolls back the state change of a command whose event has #{label}" do
+        notebook = Fixture.create_notebook!()
+        event_module = unquote(event_module)
+
+        work = fn ->
+          note_id = Fixture.write_note(notebook, "Bring the tent")
+          {:ok, note_id, [event_module.new(notebook, note_id)]}
+        end
+
+        assert {:error, _exception} = caught(fn -> DomainEvents.transact(work) end)
+
+        assert Fixture.notes(notebook) == []
+        assert Fixture.outbox(notebook) == []
       end
     end
   end
