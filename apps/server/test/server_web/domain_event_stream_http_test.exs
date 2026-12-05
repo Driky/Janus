@@ -14,10 +14,22 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
   @path "/api/domain-events"
   @wait 2_000
 
+  # Thousand Island's default: how long a stopping server waits for its
+  # open connections to finish before it kills them.
+  @shutdown_timeout 15_000
+
   setup do
     server =
       start_supervised!(
-        {Bandit, plug: ServerWeb.Endpoint, ip: :loopback, port: 0, startup_log: false}
+        Supervisor.child_spec(
+          {Bandit,
+           plug: ServerWeb.Endpoint,
+           ip: :loopback,
+           port: 0,
+           startup_log: false,
+           thousand_island_options: [shutdown_timeout: @shutdown_timeout]},
+          id: :server
+        )
       )
 
     {:ok, {_ip, port}} = ThousandIsland.listener_info(server)
@@ -92,6 +104,22 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
     :ok = SseClient.close(client)
 
     refute List.keymember?(client.headers, "content-encoding", 0)
+  end
+
+  # A deploy stops the old container while the bot is connected: the stream
+  # must end at once, rather than hold the shutdown for the whole timeout,
+  # and the bot reconnects to the new container with its Last-Event-ID.
+  test "ends the stream at once when the server shuts down", %{port: port} do
+    # Well under the shutdown timeout, which a stream that did not end
+    # would hold the shutdown for.
+    prompt_ms = 2_000
+
+    client = SseClient.get(port, @path, request_headers(), @wait)
+    {[_retry], _client} = SseClient.receive_messages(client, 1, &Map.has_key?(&1, "retry"), @wait)
+
+    {stop_us, :ok} = :timer.tc(fn -> stop_supervised(:server) end)
+
+    assert div(stop_us, 1_000) < prompt_ms
   end
 
   defp record(events), do: DomainEvents.transact(fn -> {:ok, :recorded, events} end)
