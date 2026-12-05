@@ -56,8 +56,8 @@ export function gitHubApi({ apiUrl, repository, token, fetch }: GitHubOptions): 
     // latest one, which GitHub may later set to inactive.
     lastDeployedSha: async (task) => {
       const query = new URLSearchParams({ environment: ENVIRONMENT, task, per_page: "100" });
-      const deployments = await get(`/deployments?${query}`);
-      for (const deployment of Array.isArray(deployments) ? deployments : []) {
+      const deployments = listOf(await get(`/deployments?${query}`), `the deployments of ${task}`);
+      for (const deployment of deployments) {
         const id = field(deployment, "id");
         const sha = field(deployment, "sha");
         const statuses = await get(`/deployments/${String(id)}/statuses?per_page=100`);
@@ -105,4 +105,13 @@ export function gitHubApi({ apiUrl, repository, token, fetch }: GitHubOptions): 
       await request("POST", `/deployments/${id}/statuses`, { state, log_url: logUrl });
     },
   };
+}
+
+// The answer as a list, or an error naming `what` GitHub answered with
+// something else: read as an empty list, it would say "never deployed".
+function listOf(answer: unknown, what: string): unknown[] {
+  if (!Array.isArray(answer)) {
+    throw new Error(`GitHub answered ${what} with no list: ${JSON.stringify(answer)}`);
+  }
+  return answer;
 }
