@@ -367,16 +367,18 @@ defmodule Server.DomainEventsCommitTest do
     test_pid = self()
 
     Task.Supervisor.async(tasks, fn ->
-      Sandbox.unboxed_run(Repo, fn ->
-        Repo.transact(fn ->
-          result = work.()
-          send(test_pid, {:held_open, self(), result})
+      Sandbox.unboxed_run(Repo, fn -> transact_held_open(work, test_pid) end)
+    end)
+  end
 
-          receive do
-            :commit -> {:ok, result}
-          end
-        end)
-      end)
+  defp transact_held_open(work, test_pid) do
+    Repo.transact(fn ->
+      result = work.()
+      send(test_pid, {:held_open, self(), result})
+
+      receive do
+        :commit -> {:ok, result}
+      end
     end)
   end
 end
