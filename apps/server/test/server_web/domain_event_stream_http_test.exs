@@ -1,0 +1,47 @@
+defmodule ServerWeb.DomainEventStreamHttpTest do
+  # Each test serves the endpoint on a real port, and the request runs in a
+  # process of the server's own, which shares the test's sandbox connection
+  # (shared mode, so async: false). The tests record events, which holds the
+  # outbox append lock until they end, another reason to run them alone.
+  use Server.DataCase, async: false
+
+  alias Server.DomainEvents
+  alias Server.DomainEventsFixture.WireEvent
+  alias ServerWeb.SseClient
+
+  @path "/api/domain-events"
+  @wait 2_000
+
+  setup do
+    server =
+      start_supervised!(
+        {Bandit, plug: ServerWeb.Endpoint, ip: :loopback, port: 0, startup_log: false}
+      )
+
+    {:ok, {_ip, port}} = ThousandIsland.listener_info(server)
+    %{port: port}
+  end
+
+  test "streams every event from the start of the outbox to a client that sends no Last-Event-ID",
+       %{port: port} do
+    expected_status = 200
+    # Rolled back with the test: only this test's events are left.
+    _deleted = Repo.query!("DELETE FROM domain_events.outbox")
+    {:ok, _result, published} = record([WireEvent.roster_changed(), WireEvent.roster_changed()])
+    expected_ids = Enum.map(published, &Integer.to_string(&1.sequence))
+
+    client = SseClient.get(port, @path, request_headers(), @wait)
+    {messages, client} = SseClient.receive_messages(client, 2, &Map.has_key?(&1, "id"), @wait)
+    :ok = SseClient.close(client)
+
+    assert client.status == expected_status
+    assert Enum.map(messages, & &1["id"]) == expected_ids
+  end
+
+  defp record(events), do: DomainEvents.transact(fn -> {:ok, :recorded, events} end)
+
+  defp request_headers(extra \\ []) do
+    token = :janus_server |> Application.fetch_env!(:api_tokens) |> Keyword.fetch!(:bot)
+    [{"authorization", "Bearer " <> token}, {"accept", "text/event-stream"} | extra]
+  end
+end

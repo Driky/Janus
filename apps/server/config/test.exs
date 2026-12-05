@@ -16,6 +16,10 @@ config :janus_server, ServerWeb.Endpoint,
   secret_key_base: "feKt4q6PoDh8DPx6odoba695PQ8358zNgzJl+BWEtsIskid0qWBG7tLRyDUSuk6i",
   server: false
 
+# Short poll and keep-alive intervals, so the tests that hold a real
+# connection to the domain event stream see both quickly.
+config :janus_server, ServerWeb.DomainEventStream, poll_interval: 200, keep_alive_interval: 100
+
 # The API tokens of the two clients, fixed so tests never read them from the
 # environment.
 config :janus_server, :api_tokens,
