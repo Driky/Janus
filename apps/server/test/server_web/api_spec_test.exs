@@ -47,6 +47,36 @@ defmodule ServerWeb.ApiSpecTest do
     assert actual == expected
   end
 
+  # A client reading the contract must learn which Accept header the
+  # operation takes: the formats of its successful responses, no others.
+  test "every operation's 406 names, in code spans, the media types of its successful responses and no others" do
+    not_acceptable_status = 406
+    code_span = ~r/`([^`]+)`/
+
+    operations = operations(ApiSpec.spec())
+
+    actual =
+      for {name, operation} <- operations do
+        description = operation.responses[not_acceptable_status].description
+        named = code_span |> Regex.scan(description, capture: :all_but_first) |> List.flatten()
+        {name, Enum.sort(named)}
+      end
+
+    expected =
+      for {name, operation} <- operations do
+        media_types =
+          for {status, %Response{content: content}} <- operation.responses,
+              status in 200..299,
+              media_type <- Map.keys(content),
+              do: media_type
+
+        {name, media_types |> Enum.uniq() |> Enum.sort()}
+      end
+
+    assert operations != []
+    assert actual == expected
+  end
+
   # Plug.Parsers in the /api pipeline refuses a body over its limit before
   # any controller runs, so an operation that takes a body can answer 413;
   # one that takes none cannot.
