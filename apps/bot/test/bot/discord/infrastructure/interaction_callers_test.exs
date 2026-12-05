@@ -14,6 +14,7 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   # so a callback called through a variable is not seen.
   use ExUnit.Case, async: true
 
+  alias Bot.Discord.Application.ResolveActingPerson
   alias Bot.Discord.Infrastructure.ActingPerson
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.Consumer
@@ -30,6 +31,15 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
     expected_callers = [InteractionHandling]
 
     assert callers(calls, &acting_person_resolution?/1) == expected_callers
+  end
+
+  # Below ActingPerson, the Person is resolved by the use case it runs,
+  # which calls the server port, so a module that skips ActingPerson for
+  # either is caught too.
+  test "only ActingPerson runs the use case that resolves the acting Person", %{calls: calls} do
+    expected_callers = [ActingPerson]
+
+    assert callers(calls, &resolution_use_case?/1) == expected_callers
   end
 
   # The interaction handling sends every handler's acknowledgement, and
@@ -56,6 +66,9 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
     do: module in [ActingPerson, :dynamic] and arity in [1, :unknown]
 
   defp acting_person_resolution?(_call), do: false
+
+  defp resolution_use_case?({ResolveActingPerson, :run, arity}), do: arity in [2, :unknown]
+  defp resolution_use_case?(_call), do: false
 
   defp interaction_response?({_module, function, _arity})
        when function in [:create_interaction_response, :create_interaction_response!],
