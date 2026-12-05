@@ -38,8 +38,8 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
   # at most about two intervals old. An older one means the session is stuck,
   # for example in a process that no longer runs its heartbeat timer.
   for {age_label, ack_age_ms, expected, verdict} <- [
-        {"exactly two heartbeat intervals", 2 * 41_250, true, "connected"},
-        {"just over two heartbeat intervals", 2 * 41_250 + 1, false, "not connected"}
+        {"exactly two heartbeat intervals", 2 * @heartbeat_interval, true, "connected"},
+        {"just over two heartbeat intervals", 2 * @heartbeat_interval + 1, false, "not connected"}
       ] do
     test "counts a connected session last acknowledged #{age_label} ago as #{verdict}" do
       ack_age_ms = unquote(ack_age_ms)
