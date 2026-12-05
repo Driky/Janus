@@ -12,6 +12,7 @@ defmodule Bot.RuntimeConfigTest do
     saved = Map.new(@variables, &{&1, System.get_env(&1)})
     Enum.each(@variables, &System.delete_env/1)
     System.put_env("DISCORD_BOT_TOKEN", "not-a-real-token")
+    System.put_env("SERVER_API_TOKEN", "not-a-real-api-token-0123456789abcdef")
 
     on_exit(fn ->
       Enum.each(saved, fn
@@ -140,9 +141,25 @@ defmodule Bot.RuntimeConfigTest do
     test "falls back to the development token in development when unset" do
       expected_token = "dev-only-bot-api-token-not-for-production"
 
+      System.delete_env("SERVER_API_TOKEN")
       config = Config.Reader.read!(@runtime_file, env: :dev)
 
       assert get_in(config, [:bot, :server_api_token]) == expected_token
+    end
+
+    for {label, variables} <- [{"unset", %{}}, {"empty", %{"SERVER_API_TOKEN" => ""}}] do
+      test "refuses to start in production when it is #{label}" do
+        variables = unquote(Macro.escape(variables))
+        expected_message = ~r/environment variable SERVER_API_TOKEN is missing/
+
+        System.put_env("SERVER_BASE_URL", "https://janus.example.com")
+        System.delete_env("SERVER_API_TOKEN")
+        System.put_env(variables)
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
     end
 
     test "sets the token the bot sends to the server" do
