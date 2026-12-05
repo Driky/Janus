@@ -95,8 +95,17 @@ async function deploySteps(service: Service, options: DeployOptions): Promise<De
       error: `${service.name}'s Coolify deployment ${deploymentUuid} ended as ${deployment.status}.`,
     };
   }
+  const deployed = options.now();
   let status = (await coolify.application(service.coolifyUuid)).status;
   while (!isUp(service, status)) {
+    if (options.now() - deployed >= options.healthTimeoutMs) {
+      const limit = minutes(options.healthTimeoutMs);
+      const wanted = service.healthChecked ? "running:healthy" : "running";
+      return {
+        ok: false,
+        error: `${service.name} did not report ${wanted} within ${limit} of its deploy; its last status was ${status}.`,
+      };
+    }
     await options.sleep(options.pollIntervalMs);
     status = (await coolify.application(service.coolifyUuid)).status;
   }
