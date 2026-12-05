@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Domain.ButtonId
@@ -16,6 +17,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
   @bot_user_id "1578564390074974320"
   @start_here_tag_id "1578694137836731007"
   @post_id "1578694137836750001"
+  @other_post_id "1578694137836750002"
 
   describe "list_open_posts" do
     # GET /guilds/{id}/threads/active lists the active threads of the
@@ -156,6 +158,27 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
       {:ok, posts} = ForumThreads.list_closed_posts(@forum_id)
 
       assert Enum.map(posts, & &1.id) == [@post_id]
+    end
+
+    # Discord marks thread metadata optional, though it sends it on every
+    # closed post today: a last post without it gives no timestamp to ask
+    # for older ones from, and asking without one would get the newest page
+    # again, without end. The listing ends there, and says so in the log.
+    # Only one call is expected, so asking again fails the test.
+    test "stops at a page whose last post has no archive timestamp, and logs it" do
+      closed_post = closed_thread(@post_id, "2026-12-04T10:00:00.000000+00:00")
+      post_without_metadata = Map.delete(closed_thread(@other_post_id, nil), "thread_metadata")
+      expected_ids = [@post_id, @other_post_id]
+      expected_log = "Stopped listing the closed posts of forum #{@forum_id}"
+
+      expect(Bot.DiscordApiMock, :list_public_archived_threads, fn _forum_id, nil ->
+        {:ok, %{"threads" => [closed_post, post_without_metadata], "has_more" => true}}
+      end)
+
+      {result, log} = with_log(fn -> ForumThreads.list_closed_posts(@forum_id) end)
+      {:ok, posts} = result
+
+      assert {Enum.map(posts, & &1.id), log =~ expected_log} == {expected_ids, true}
     end
   end
 
