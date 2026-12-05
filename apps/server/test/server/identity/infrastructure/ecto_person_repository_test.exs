@@ -7,6 +7,7 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepositoryTest do
   alias Server.Identity.Domain.Person
   alias Server.Identity.Domain.PersonId
   alias Server.Identity.Infrastructure.EctoPersonRepository
+  alias Server.Identity.Infrastructure.PersonRecord
 
   test "finds a stored Person by their Discord account, equal to the one stored" do
     discord_user_id = DiscordUserId.new!("18446744073709551615")
@@ -15,6 +16,20 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepositoryTest do
     :ok = EctoPersonRepository.add(person)
 
     assert EctoPersonRepository.find_by_discord_user_id(discord_user_id) == {:ok, person}
+  end
+
+  # The second of two first interactions that raced: its Person must not
+  # stay behind without an identity.
+  test "refuses a Person whose Discord account is already linked, storing nothing of them" do
+    discord_user_id = DiscordUserId.new!("80351110224678912")
+    first = person("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", "Ada", discord_user_id)
+    second = person("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "Ada", discord_user_id)
+    :ok = EctoPersonRepository.add(first)
+
+    result = EctoPersonRepository.add(second)
+
+    assert {result, Repo.get(PersonRecord, second.id.value)} ==
+             {{:error, :discord_account_taken}, nil}
   end
 
   # The version nibble is the first character of the third group, and the
