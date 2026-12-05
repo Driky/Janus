@@ -139,12 +139,32 @@ defmodule ServerWeb.DomainEventStream do
         with {:ok, state} <- read(state),
              {:ok, state} <- keep_alive_if_due(state),
              do: loop(state)
+
+      {:EXIT, _supervisor, :shutdown} = shutdown ->
+        end_for_shutdown(state, shutdown)
     after
       wait(state) ->
         with {:ok, state} <- poll_if_due(state),
              {:ok, state} <- keep_alive_if_due(state),
              do: loop(state)
     end
+  end
+
+  # Bandit runs an HTTP/1.1 request in Thousand Island's connection process,
+  # which traps exits, so a server shutting down (a deploy) reaches the
+  # stream as this message, and would otherwise wait out Thousand Island's
+  # shutdown_timeout before killing the stream. The stream ends its response
+  # and puts the message back, so the connection process, once the request
+  # has returned, stops as its supervisor asked. The client reconnects with
+  # its Last-Event-ID, to the server that replaces this one.
+  defp end_for_shutdown(state, shutdown) do
+    Logger.info(
+      "domain event stream ended after sequence #{state.after_sequence}: " <>
+        "the server is shutting down"
+    )
+
+    send(self(), shutdown)
+    {:closed, state.conn}
   end
 
   # One read sends everything committed so far, so the wake-ups queued
