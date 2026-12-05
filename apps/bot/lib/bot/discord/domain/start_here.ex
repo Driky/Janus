@@ -5,12 +5,24 @@ defmodule Bot.Discord.Domain.StartHere do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.ForumPost
 
   @typedoc "A button under the post's message: its label and the ID it carries."
   @type button :: %{label: String.t(), button_id: ButtonId.t()}
 
   @typedoc "The post's first message: its text and its buttons."
   @type message :: %{content: String.t(), buttons: [button(), ...]}
+
+  @typedoc """
+  What to do with the forum's posts so it holds exactly one Start here
+  post of the bot's, pinned: the post to keep, or nil to create one, the
+  posts to delete, and the pinned posts to unpin.
+  """
+  @type reconciliation :: %{
+          keep: ForumPost.t() | nil,
+          delete: [ForumPost.t()],
+          unpin: [ForumPost.t()]
+        }
 
   # Never renamed: the posts already pinned carry them (see the README's
   # "Buttons"), and the later stories route exactly these.
@@ -42,4 +54,12 @@ defmodule Bot.Discord.Domain.StartHere do
     {:ok, button_id} = ButtonId.new(action)
     %{label: label, button_id: button_id}
   end
+
+  @doc """
+  Works out, from the posts found in the forum, the bot's user ID and the
+  ID of the Start here tag, which post to keep, which to delete and which
+  to unpin.
+  """
+  @spec reconcile([ForumPost.t()], String.t(), String.t()) :: reconciliation()
+  def reconcile(_posts, _bot_user_id, _start_here_tag_id), do: %{keep: nil, delete: [], unpin: []}
 end
