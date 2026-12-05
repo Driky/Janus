@@ -36,6 +36,23 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     assert File.stat!(path, time: :posix).mtime >= checked_at
   end
 
+  # A connection counts from the second check that sees it, so one that
+  # lives less than a check interval, as in a loop of reconnects Discord
+  # closes, never does.
+  test "does not refresh the health file on the first check that sees a connection", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "healthy")
+    connection = :c.pid(0, 250, 0)
+
+    stub(Bot.GatewaySessionsMock, :list, fn -> {:ok, [connected_session(connection)]} end)
+    pid = start_health_file(path)
+
+    check_now(pid)
+
+    refute File.exists?(path)
+  end
+
   # The bot lost the gateway, or has not reached it yet.
   test "removes the health file when the gateway is not connected", %{tmp_dir: tmp_dir} do
     path = Path.join(tmp_dir, "healthy")
@@ -230,10 +247,12 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     :ok
   end
 
-  defp connected_session do
+  defp connected_session(connection \\ self()) do
     now = DateTime.utc_now()
 
     ws_state = %WSState{
+      shard_num: 0,
+      conn: connection,
       heartbeat_interval: 41_250,
       last_heartbeat_send: now,
       last_heartbeat_ack: now
