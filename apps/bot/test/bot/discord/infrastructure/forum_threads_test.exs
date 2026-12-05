@@ -69,6 +69,26 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
 
       assert ForumThreads.list_open_posts(@guild_id, @forum_id) == {:ok, expected}
     end
+
+    # Discord marks a channel's thread_metadata optional and sends it on
+    # every thread today; a post without it is neither closed nor locked,
+    # so ForumPost holds booleans either way.
+    test "reads a thread without thread metadata as open and unlocked" do
+      thread = %{
+        "id" => @post_id,
+        "parent_id" => @forum_id,
+        "owner_id" => @bot_user_id,
+        "name" => "Start here"
+      }
+
+      expect(Bot.DiscordApiMock, :list_active_guild_threads, fn _guild_id ->
+        {:ok, %{"threads" => [thread], "members" => []}}
+      end)
+
+      {:ok, [post]} = ForumThreads.list_open_posts(@guild_id, @forum_id)
+
+      assert {post.archived?, post.locked?} == {false, false}
+    end
   end
 
   describe "list_closed_posts" do
