@@ -15,4 +15,14 @@ defmodule Bot.Discord.Infrastructure.PingButton do
     {:ok, button_id} = ButtonId.new(@action)
     button_id
   end
+
+  @doc """
+  The message components that put the button under a reply: one action row
+  (type 1) holding one secondary (style 2) button (type 2).
+  """
+  @spec components() :: [map()]
+  def components do
+    button = %{type: 2, style: 2, label: "Ping again", custom_id: ButtonId.encode(button_id())}
+    [%{type: 1, components: [button]}]
+  end
 end
