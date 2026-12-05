@@ -14,6 +14,8 @@ defmodule ServerWeb.DomainEventStream do
   alias ServerWeb.Schemas.DomainEvent
 
   @default_batch_size 100
+  # How often the stream reads the outbox when no wake-up came, in ms.
+  @default_poll_interval 5_000
   # How long a generic SSE client waits before it reconnects, in ms.
   @default_retry 3_000
 
@@ -42,15 +44,22 @@ defmodule ServerWeb.DomainEventStream do
 
     {:ok, conn} = Plug.Conn.chunk(conn, ["retry: ", Integer.to_string(retry), "\n\n"])
 
+    poll_interval = Keyword.get(opts, :poll_interval, @default_poll_interval)
     {:ok, conn, last_sequence} = catch_up(conn, after_sequence, batch_size)
-    loop(conn, last_sequence, batch_size)
+    loop(conn, last_sequence, batch_size, poll_interval)
   end
 
-  defp loop(conn, after_sequence, batch_size) do
+  # Reads on every wake-up, and polls when none came for a poll interval:
+  # a wake-up is best effort, the poll is what makes the stream durable.
+  defp loop(conn, after_sequence, batch_size, poll_interval) do
     receive do
       {DomainEvents, :appended} ->
         {:ok, conn, last_sequence} = catch_up(conn, after_sequence, batch_size)
-        loop(conn, last_sequence, batch_size)
+        loop(conn, last_sequence, batch_size, poll_interval)
+    after
+      poll_interval ->
+        {:ok, conn, last_sequence} = catch_up(conn, after_sequence, batch_size)
+        loop(conn, last_sequence, batch_size, poll_interval)
     end
   end
 
