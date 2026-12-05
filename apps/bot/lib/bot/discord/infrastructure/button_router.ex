@@ -90,7 +90,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     custom_id = inspect(interaction.data.custom_id, printable_limit: 100, limit: 10)
 
     Logger.warning(
-      "The button interaction #{interaction.id} has no route, so it is answered that the " <>
+      "The button interaction #{interaction.id} cannot be routed, so it is answered that the " <>
         "button no longer works: custom ID #{custom_id} (#{reason})."
     )
 
