@@ -170,7 +170,11 @@ Routes under `/api` form the HTTP API that the bot and the web app use. Each one
 
 `ServerWeb.ApiSpec` declares the `bearerAuth` security scheme and requires it at the top level of the document, and adds a `401` response with the shared `ErrorResponse` schema (`lib/server_web/schemas/error_response.ex`, the body `ServerWeb.ErrorJSON` renders) to every operation, so a new controller cannot leave either out; `test/server_web/api_spec_test.exs` checks every operation for both. The server serves no OpenAPI document over HTTP: the spec is only written to `api/openapi.json`.
 
-`GET /api/ping` answers `200` with `{"message":"pong"}`, or `401` without a valid API token. `/health` is an operations endpoint for the container health check, not part of the contract, and takes no token.
+`GET /api/ping` answers `200` with `{"message":"pong"}`, or `401` without a valid API token.
+
+`POST /api/persons/discord` (`resolveDiscordPerson`) resolves the Person behind a Discord account, registering one on first sight. Its JSON body holds `discord_user_id`, the account's snowflake as its decimal string (digits only, no leading zero, at most 2^64 - 1, the pattern `Server.Identity.Domain.DiscordUserId.pattern/0` spells), and `display_name`, 1 to 100 characters, used only to register a new Person. It answers `201` with `{"person_id": ..., "created": true}` when it registered the Person, and `200` with the same Person and `"created": false` once the account is linked; a Person's display name is not updated. `created` repeats the status for clients that do not see it, such as the generated Elixir client. A body the spec refuses, or a display name that is only whitespace, gets `422` with a `ValidationErrorResponse`, one entry per refused field with its JSON pointer (`/display_name`), and a body that is not JSON gets `400` with the `ErrorResponse`. `open_api_spex`'s `CastAndValidate` checks the body against the spec, so the spec is the one description of the request.
+
+The body of an API request is parsed in the router, by `Plug.Parsers` in the `/api` scope's `:parse_body` pipeline, after the token check, not in the endpoint: a request without a valid token gets `401` whatever its body, even a malformed one, and the server never decodes the body of an anonymous request. `/health` parses nothing. `/health` is an operations endpoint for the container health check, not part of the contract, and takes no token.
 
 ## Boundaries
 
@@ -220,5 +224,9 @@ Then add `{Planning, :all}` to the `exports` of `Server`, so `ServerWeb` may use
 - **Calling another context:** list it in the context root's `deps`. Only the Infrastructure layer inherits it, and only the other context's root module and exports are reachable.
 - **A library in Domain or Application:** these layers are strict, so they reach no library outside Elixir's standard library, and `Logger` counts as one. To allow one, list it in the layer's `deps` (`use Server.Layer, layer: :application, deps: [Logger]`), in the context root's `deps` and in `Server`'s `deps`.
 - **A new Mix task:** tasks live in `Mix.Tasks`, outside every boundary, so classify each with `use Boundary, classify_to: ServerWeb` (or the boundary whose modules it calls).
+
+### Identity
+
+`Server.Identity` is the Identity and Access context, the first one: the Person aggregate (`Domain.Person`, with its `PersonId`, `DisplayName` and linked identities, a `DiscordAccount` for now) and the use case that resolves the Person behind a Discord account (`Application.ResolveDiscordPerson`). Its root module's `resolve_discord_person/1` is what the web layer calls. Its tables live in the Postgres schema `identity`, which its migration creates: `identity.persons`, and `identity.discord_accounts`, keyed by the Discord user ID, with a check constraint that holds the same rule as the domain and the API spec. A Person and their Discord account are written in one transaction. New PersonIds are UUIDv7s from the `uniq` library, made by the repository (`EctoPersonRepository.next_id/0`) before the Person is stored, never by Postgres. When two first interactions of the same member race, the Discord account's key decides: the second insert skips its row, its transaction rolls back, and it returns the Person the first one stored (`test/server/identity/concurrent_first_interactions_test.exs` runs that race against real Postgres).
 
 Setup steps are in the root [README](../../README.md#server).
