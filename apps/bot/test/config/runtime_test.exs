@@ -201,6 +201,23 @@ defmodule Bot.RuntimeConfigTest do
       end
     end
 
+    # The server refuses this token in production, so a bot deployed with it
+    # would start and then answer Down to every ping; failing the deploy says
+    # what is wrong at once.
+    test "refuses the development token in production" do
+      dev_token = "dev-only-bot-api-token-not-for-production"
+      expected_message = ~r/SERVER_API_TOKEN must not be the development default/
+
+      System.put_env(%{
+        "SERVER_BASE_URL" => "https://janus.example.com",
+        "SERVER_API_TOKEN" => dev_token
+      })
+
+      assert_raise RuntimeError, expected_message, fn ->
+        Config.Reader.read!(@runtime_file, env: :prod)
+      end
+    end
+
     # The same shape rule as in production, so a token that works in
     # development works once deployed.
     test "refuses a token that breaks the shape rule in development too" do
