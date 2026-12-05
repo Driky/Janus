@@ -109,6 +109,24 @@ defmodule Janus.Client.GeneratorTest do
       assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
     end
 
+    # A variant left out of the mapping would be unknown to the client,
+    # which skips an unknown type: the event would be lost without a word.
+    for {label, change, expected_message} <- [
+          {"leaves out a member of its oneOf", :drop_from_mapping,
+           "Utterance: its oneOf and its discriminator mapping name different schemas " <>
+             "(only in the oneOf: Whisper; only in the mapping: none)"},
+          {"names a schema its oneOf does not", :add_to_mapping,
+           "Utterance: its oneOf and its discriminator mapping name different schemas " <>
+             "(only in the oneOf: none; only in the mapping: Murmur)"}
+        ] do
+      test "fails naming the union when its mapping #{label}", context do
+        expected_message = unquote(expected_message)
+        spec = mapping_change(spec(), unquote(change))
+
+        assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
+      end
+    end
+
     test "fails naming the union when a variant does not fix the discriminator to its value",
          context do
       expected_message = ~s(Utterance: the variant mapped from "Whisper" does not fix kind to it)
@@ -224,6 +242,15 @@ defmodule Janus.Client.GeneratorTest do
         "words" => %{"type" => "string"}
       }
     }
+  end
+
+  defp mapping_change(spec, :drop_from_mapping),
+    do: update_in(spec, union_path(["discriminator", "mapping"]), &Map.delete(&1, "Whisper"))
+
+  defp mapping_change(spec, :add_to_mapping) do
+    spec
+    |> put_in(["components", "schemas", "Murmur"], variant("Murmur"))
+    |> put_in(union_path(["discriminator", "mapping", "Murmur"]), @schemas_ref <> "Murmur")
   end
 
   defp ref(name), do: %{"$ref" => @schemas_ref <> name}
