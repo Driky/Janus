@@ -48,7 +48,7 @@ defmodule Bot.DiscordSetup do
              %{
                fetch_guilds: fn -> DiscordApi.current_guilds(get, token) end,
                invite_url: DiscordApi.invite_url(application_id),
-               current_guild_id: nil
+               current_guild_id: EnvFile.value(content, @guild_variable)
              },
              terminal
            ) do
