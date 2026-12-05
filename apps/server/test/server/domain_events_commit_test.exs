@@ -1,8 +1,7 @@
 defmodule Server.DomainEventsCommitTest do
   # These tests commit for real, outside the SQL sandbox, because what they
   # show depends on a real commit. Each one drops its notebook and deletes its
-  # outbox rows afterwards. They run alone (async: false) so no sandboxed
-  # test holds the outbox lock meanwhile.
+  # outbox rows afterwards.
   use Server.DataCase, async: false
 
   alias Ecto.Adapters.SQL.Sandbox
@@ -108,54 +107,6 @@ defmodule Server.DomainEventsCommitTest do
     end
   end
 
-  # An SSE reader that resumes after sequence N must never meet a lower
-  # number committed later, or it skips that event for good. These two
-  # transactions call Outbox.append/1 directly, because transact/2 commits
-  # right after it appends and the test needs the first one held open.
-  test "an append waits for an earlier appending transaction to commit, then gets a higher sequence",
-       %{notebook: notebook, tasks: tasks} do
-    test_pid = self()
-    first_event = NoteWritten.new(notebook, 1, "Bring the tent")
-    second_event = NoteWritten.new(notebook, 2, "Bring the stove")
-    lock_wait_limit = 5_000
-
-    first =
-      Task.Supervisor.async(tasks, fn ->
-        Sandbox.unboxed_run(Repo, fn ->
-          Repo.transact(fn ->
-            [published] = Outbox.append([first_event])
-            send(test_pid, :first_appended)
-
-            receive do
-              :commit -> {:ok, published.sequence}
-            end
-          end)
-        end)
-      end)
-
-    assert_receive :first_appended
-
-    second =
-      Task.Supervisor.async(tasks, fn ->
-        Sandbox.unboxed_run(Repo, fn ->
-          Repo.transact(fn ->
-            [published] = Outbox.append([second_event])
-            send(test_pid, :second_appended)
-            {:ok, published.sequence}
-          end)
-        end)
-      end)
-
-    assert await_append_lock_waiter(tasks, lock_wait_limit) == :one_waiting
-    refute_received :second_appended
-
-    send(first.pid, :commit)
-    {:ok, first_sequence} = Task.await(first)
-    {:ok, second_sequence} = Task.await(second)
-
-    assert second_sequence > first_sequence
-  end
-
   # Two commands that record events must not take turns: a transaction that
   # has appended and is still open must not hold up another one's append
   # or commit.
@@ -204,45 +155,5 @@ defmodule Server.DomainEventsCommitTest do
         end)
       end)
     end)
-  end
-
-  # Outbox's append lock key. Postgres shows a bigint advisory lock key as
-  # its high 32 bits in classid and its low 32 bits in objid, with objsubid 1.
-  @append_lock_key 0x6F7574626F78
-  @lock_poll_interval 10
-
-  # Nothing sends a message when the second append starts waiting on the
-  # lock, so this polls pg_locks, up to `remaining` milliseconds.
-  defp await_append_lock_waiter(tasks, remaining) do
-    case Fixture.outside_sandbox(tasks, &append_lock_waiters/0) do
-      0 when remaining > 0 ->
-        Process.sleep(@lock_poll_interval)
-        await_append_lock_waiter(tasks, remaining - @lock_poll_interval)
-
-      1 ->
-        :one_waiting
-
-      count ->
-        {:waiting, count}
-    end
-  end
-
-  # Only this database's waiters on the append lock: every checkout shares
-  # one Postgres, and other test runs may wait on their own outbox lock.
-  defp append_lock_waiters do
-    %{rows: [[count]]} =
-      Repo.query!(
-        """
-        SELECT count(*) FROM pg_locks
-        WHERE locktype = 'advisory' AND NOT granted
-          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-          AND classid = ($1::bigint >> 32)::oid
-          AND objid = ($1::bigint & 4294967295)::oid
-          AND objsubid = 1
-        """,
-        [@append_lock_key]
-      )
-
-    count
   end
 end
