@@ -12,6 +12,13 @@ defmodule Bot.DiscordSetup.EnvFile do
   """
   @spec merge(String.t(), [setting()]) :: String.t()
   def merge(_content, settings) do
-    Enum.map_join(settings, fn {name, value} -> "#{name}='#{value}'\n" end)
+    Enum.map_join(settings, fn {name, value} -> "#{name}=#{quote_value(value)}\n" end)
+  end
+
+  # Inside single quotes the shell takes every character as it is, except
+  # the closing quote. A quote in the value closes the quoted part, adds an
+  # escaped quote and opens a new quoted part: ' becomes '\''.
+  defp quote_value(value) do
+    "'" <> String.replace(value, "'", ~S('\'')) <> "'"
   end
 end
