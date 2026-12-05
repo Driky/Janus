@@ -41,9 +41,12 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 
-  defp register_commands(application_id, test_guild_id) do
-    discord_api().bulk_overwrite_guild_commands(application_id, test_guild_id, [@ping_command])
-  end
+  defp register_commands(application_id, nil = _test_guild_id),
+    do: discord_api().bulk_overwrite_global_commands(application_id, [@ping_command])
+
+  defp register_commands(application_id, test_guild_id),
+    do:
+      discord_api().bulk_overwrite_guild_commands(application_id, test_guild_id, [@ping_command])
 
   defp guild_kind(test_guild_id, test_guild_id), do: "test guild"
   defp guild_kind(_guild_id, _test_guild_id), do: "guild"
