@@ -6,9 +6,13 @@ defmodule Server.DomainEventsCommitTest do
 
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Bus, Outbox, Published}
+  alias Server.DomainEvents.{Bus, Feed, Outbox, Published}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.NoteWritten
+
+  @read_limit 100
+  @horizon_wait 5_000
+  @horizon_poll 20
 
   setup do
     tasks = start_supervised!(Task.Supervisor)
@@ -135,6 +139,59 @@ defmodule Server.DomainEventsCommitTest do
     _second_result = second_result || Task.await(second)
 
     assert {:ok, {:ok, [%Published{}]}} = second_result
+  end
+
+  # With a plain sequence, a transaction that took the lower number but
+  # commits later becomes visible after a reader has already moved past the
+  # higher one, and that reader skips it for good.
+  test "a reader that resumes from its position gets an event whose transaction commits after a later one",
+       %{notebook: notebook, tasks: tasks} do
+    first_event = NoteWritten.new(notebook, 1, "Bring the tent")
+    second_event = NoteWritten.new(notebook, 2, "Bring the stove")
+    start = 0
+
+    first = hold_open_after(tasks, fn -> Outbox.append([first_event]) end)
+    assert_receive {:held_open, first_pid, [first_published]}
+
+    {:ok, [second_published]} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn -> {:ok, Outbox.append([second_event])} end)
+      end)
+
+    read_while_first_open = read_notebook(tasks, notebook, start)
+
+    send(first_pid, :commit)
+    {:ok, _first_published} = Task.await(first)
+    read_after_commit = await_notebook_events(tasks, notebook, start, 2)
+
+    assert read_while_first_open == []
+
+    assert Enum.map(read_after_commit, & &1.event_id) == [
+             first_published.event_id,
+             second_published.event_id
+           ]
+  end
+
+  # The notebook's events a reader outside the sandbox gets after `position`.
+  defp read_notebook(tasks, notebook, position) do
+    tasks
+    |> Fixture.outside_sandbox(fn -> Feed.list_after(position, @read_limit) end)
+    |> Enum.filter(&(&1.payload["notebook"] == notebook))
+  end
+
+  # Every transaction still open on the Postgres cluster, from any database
+  # (another checkout's test run, a psql session), holds the reader back.
+  # So once the test's own transactions have committed, it reads until the
+  # expected events show up, within a deadline.
+  defp await_notebook_events(tasks, notebook, position, count, waited \\ 0) do
+    case read_notebook(tasks, notebook, position) do
+      events when length(events) >= count or waited >= @horizon_wait ->
+        events
+
+      _fewer ->
+        Process.sleep(@horizon_poll)
+        await_notebook_events(tasks, notebook, position, count, waited + @horizon_poll)
+    end
   end
 
   # Runs `work` in a transaction of its own, outside the sandbox, reports
