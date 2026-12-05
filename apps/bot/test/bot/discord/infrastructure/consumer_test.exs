@@ -574,6 +574,38 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       end
     end
 
+    # Nostrum always hands over the user as a %User{}, so this takes a shape
+    # the translation does not expect, as a change in Nostrum's structs
+    # would: a FunctionClauseError, whose stack frame carries the whole
+    # interaction as its argument.
+    test "logs a crash while resolving the Person without the member's names" do
+      nickname = "SecretNick"
+      global_name = "SecretGlobal"
+
+      expected_crash =
+        "** (FunctionClauseError) no function clause matching in " <>
+          "Bot.Discord.Infrastructure.ActingMember.from_interaction/1"
+
+      interaction = %Interaction{
+        ping_interaction()
+        | member: %Guild.Member{user_id: 80_351_110_224_678_912, nick: nickname},
+          user: %{id: 80_351_110_224_678_912, username: "ada", global_name: global_name}
+      }
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_crash
+      refute log =~ nickname
+      refute log =~ global_name
+    end
+
     test "then pings the server and edits the response into the server's answer" do
       interaction = ping_interaction()
       expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
