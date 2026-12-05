@@ -1,0 +1,34 @@
+defmodule Bot.RuntimeConfigTest do
+  # Not async: the tests set the operating system's environment variables,
+  # which every process shares.
+  use ExUnit.Case, async: false
+
+  @runtime_file "config/runtime.exs"
+  @variables ["DISCORD_BOT_TOKEN", "DISCORD_TEST_GUILD_ID", "SERVER_BASE_URL"]
+
+  # Each test starts from a known environment and puts the developer's own
+  # values back afterwards, without ever reading them into an assertion.
+  setup do
+    saved = Map.new(@variables, &{&1, System.get_env(&1)})
+    Enum.each(@variables, &System.delete_env/1)
+    System.put_env("DISCORD_BOT_TOKEN", "not-a-real-token")
+
+    on_exit(fn ->
+      Enum.each(saved, fn
+        {name, nil} -> System.delete_env(name)
+        {name, value} -> System.put_env(name, value)
+      end)
+    end)
+  end
+
+  describe "SERVER_BASE_URL" do
+    test "sets the server's base URL" do
+      server_base_url = "https://janus.example.com"
+
+      System.put_env("SERVER_BASE_URL", server_base_url)
+      config = Config.Reader.read!(@runtime_file, env: :prod)
+
+      assert get_in(config, [:bot, :server_base_url]) == server_base_url
+    end
+  end
+end
