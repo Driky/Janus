@@ -18,6 +18,10 @@
 # manual commands. It is synchronous on purpose, so the first test run does
 # not race it; when everything already runs it only checks and prints.
 #
+# A failed run is remembered for ten minutes in /tmp/janus-session-start.failed.
+# Until then a run that does not find everything ready repeats the warning
+# at once instead of trying again; deleting the file makes the next run try.
+#
 # It relies on bash, docker and dockerd, coreutils (cat, date, dirname, id,
 # nohup, rm, sleep, timeout, touch) and util-linux (flock, setsid) only, and
 # on pgrep from procps when it is installed: no mise, vp or profile scripts,
@@ -32,6 +36,7 @@ log_file=/tmp/janus-session-start.log
 dockerd_log=/tmp/dockerd.log
 lock_file=/tmp/janus-session-start.lock
 docker_pidfile=/var/run/docker.pid
+failure_marker=/tmp/janus-session-start.failed
 
 # The whole run stays inside this many seconds, below the timeout the hook is
 # registered with in .claude/settings.json, so Claude Code never kills it
@@ -47,6 +52,12 @@ kill_grace=5
 # fast path, and the compose run leaves room for the health check after it.
 fast_path=20
 final_check=15
+
+# For this many seconds after a failed run, the hook only checks whether
+# everything runs by now and otherwise repeats the warning at once. A db
+# that keeps failing would otherwise hold every resume, /clear and
+# compaction for the whole budget again.
+backoff=600
 
 # The repository root: Claude Code names it, and the script sits two folders
 # below it when run by hand.
@@ -119,6 +130,28 @@ warn() {
   exit 0
 }
 
+# A warning about Docker or the db service, as opposed to one about the hook
+# itself: the time is recorded, so the runs in the next minutes skip the slow
+# steps (see backoff).
+fail() {
+  if ! date -u +%s >"$failure_marker"; then
+    log "could not record the failure in $failure_marker"
+  fi
+  warn "$1"
+}
+
+# Prints the time of the last failed run while it is younger than the
+# backoff, and fails otherwise. A marker that does not hold a time is ignored.
+recent_failure() {
+  local failed_at
+  { read -r failed_at <"$failure_marker"; } 2>/dev/null || return 1
+  case $failed_at in
+    "" | *[!0-9]*) return 1 ;;
+  esac
+  [ $(($(date -u +%s) - failed_at)) -lt "$backoff" ] || return 1
+  date -u -d "@$failed_at" +%H:%M:%S
+}
+
 log "session start hook: begin (repository root $root)"
 
 # compose.yaml, and with it the project name, is read from here.
@@ -127,7 +160,7 @@ if ! cd "$root"; then
 fi
 
 if ! command -v docker >/dev/null; then
-  warn "The docker command is missing, so Docker and the compose db service are not running."
+  fail "The docker command is missing, so Docker and the compose db service are not running."
 fi
 
 # Two sessions, or a resume racing a compaction, may run this at once. The
@@ -193,7 +226,7 @@ socket_unreachable() {
   if dockerd_running; then
     daemon_runs=true
   fi
-  warn "The Docker socket refuses this user (uid $(id -u)): permission denied, so Docker and the compose db service could not be checked. Run the commands as root or as a member of the docker group."
+  fail "The Docker socket refuses this user (uid $(id -u)): permission denied, so Docker and the compose db service could not be checked. Run the commands as root or as a member of the docker group."
 }
 
 # The ID of the db container while it runs, and nothing while it does not.
@@ -222,6 +255,9 @@ port_accepts() {
 }
 
 success() {
+  if ! rm -f "$failure_marker"; then
+    log "could not remove $failure_marker"
+  fi
   log "session start hook: $1"
   echo "$1 (log: $log_file, dockerd log: $dockerd_log)." >&3
   exit 0
@@ -229,9 +265,14 @@ success() {
 
 ready_message="Docker and the compose db service are ready"
 
-# The fast path, taken by most resumes: everything already runs.
+# The fast path, taken by most resumes: everything already runs. It comes
+# before the backoff, so a fix made by hand since the last failure is seen.
 if docker_ready && compose_db_healthy; then
   success "$ready_message"
+fi
+
+if failed_at=$(recent_failure); then
+  warn "The last attempt to start Docker and the compose db service failed at $failed_at (UTC), so this hook did not try again; it retries $((backoff / 60)) minutes after a failure. To retry now, run \`rm -f $failure_marker && CLAUDE_CODE_REMOTE=true .claude/hooks/session-start.sh\` from the repository root."
 fi
 
 if [ "$daemon_runs" = false ]; then
@@ -241,7 +282,7 @@ if [ "$daemon_runs" = false ]; then
   if dockerd_running; then
     log "dockerd runs but does not answer yet; waiting for it"
   elif [ "$(id -u)" != 0 ]; then
-    warn "The Docker daemon is not running and this hook is not root, so it did not start dockerd."
+    fail "The Docker daemon is not running and this hook is not root, so it did not start dockerd."
   else
     # setsid and nohup detach the daemon from the hook's process group, which
     # Claude Code ends with the hook. It must not inherit the hook's stdout
@@ -265,10 +306,10 @@ if [ "$daemon_runs" = false ]; then
     # A daemon that exits at once (a bad config, no permission for its data
     # root) will not answer, so there is no point waiting out the bound.
     if [ -n "${started_pid:-}" ] && ! kill -0 "$started_pid" 2>/dev/null; then
-      warn "dockerd exited right after it was started, so the compose db service is not running."
+      fail "dockerd exited right after it was started, so the compose db service is not running."
     fi
     if [ "$SECONDS" -ge "$wait_until" ]; then
-      warn "The Docker daemon did not become ready, so the compose db service is not running."
+      fail "The Docker daemon did not become ready, so the compose db service is not running."
     fi
     sleep 1
   done
@@ -280,7 +321,7 @@ fi
 # keeps a slow image pull or a stuck daemon from holding the session.
 compose_bound=$(($(remaining) - kill_grace - final_check))
 if [ "$compose_bound" -le 0 ]; then
-  warn "The session start hook ran out of time before it could start the compose db service."
+  fail "The session start hook ran out of time before it could start the compose db service."
 fi
 log "running .lefthook/ensure-postgres.sh with a ${compose_bound}s bound"
 # Like the calls in bounded, it and its docker compose children run in a
@@ -289,7 +330,7 @@ timeout --kill-after="$kill_grace" "$compose_bound" "$root/.lefthook/ensure-post
 status=$?
 log ".lefthook/ensure-postgres.sh exited with $status after ${SECONDS}s in total"
 if [ "$status" -ne 0 ]; then
-  warn "Docker runs, but the compose db service did not become healthy."
+  fail "Docker runs, but the compose db service did not become healthy."
 fi
 
 # ensure-postgres.sh also succeeds when it leaves the port to another
@@ -304,4 +345,4 @@ if db_id=$(compose_db_id); then
     success "Docker is ready; another Postgres listens on 127.0.0.1:5432 and the tests use it, so the compose db service was not started"
   fi
 fi
-warn "Docker runs and .lefthook/ensure-postgres.sh succeeded, but the hook could not confirm that the compose db service is healthy or that another Postgres listens on 127.0.0.1:5432."
+fail "Docker runs and .lefthook/ensure-postgres.sh succeeded, but the hook could not confirm that the compose db service is healthy or that another Postgres listens on 127.0.0.1:5432."

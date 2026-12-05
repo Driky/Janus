@@ -505,10 +505,10 @@ A Claude Code cloud session (Claude Code on the web) needs Docker and the `db` s
 
 It runs at every session start, including a resume, `/clear` and a compaction, so a container whose daemon died is brought back the next time the session is resumed. When Docker answers and the `db` container is healthy, it only says so. Otherwise, as root, it starts `dockerd` detached (unless one is already starting), waits for it, then runs the pre-push step that brings Postgres up, `.lefthook/ensure-postgres.sh`. A lock keeps two hooks starting at once from starting two daemons, and the whole run stays under three minutes. It never blocks the session: when something fails it adds a one-line warning to the session, naming what failed and the commands to run by hand. Details go to `/tmp/janus-session-start.log`, and the daemon's own output to `/tmp/dockerd.log`.
 
-It does not run between the turns of a live session. If `dockerd` dies in the middle of one, run the hook by hand from the repository root:
+It does not run between the turns of a live session. If `dockerd` dies in the middle of one, run the hook by hand from the repository root. Deleting the failure marker first makes it really try again, even within ten minutes of a failed run:
 
 ```bash
-CLAUDE_CODE_REMOTE=true .claude/hooks/session-start.sh
+rm -f /tmp/janus-session-start.failed && CLAUDE_CODE_REMOTE=true .claude/hooks/session-start.sh
 ```
 
 Or start both yourself, from the repository root:
