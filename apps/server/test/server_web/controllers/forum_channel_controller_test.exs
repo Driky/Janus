@@ -3,6 +3,9 @@ defmodule ServerWeb.ForumChannelControllerTest do
 
   import OpenApiSpex.TestAssertions
 
+  alias Server.DiscordIntegration.Domain.ChannelId
+  alias Server.DiscordIntegration.Domain.DiscordServerId
+
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
   @operation_id "setForumChannel"
@@ -53,6 +56,30 @@ defmodule ServerWeb.ForumChannelControllerTest do
         assert Enum.map(fields, & &1["pointer"]) == expected_pointers
         assert_operation_response(conn, @operation_id)
       end
+    end
+  end
+
+  # The spec's pattern refuses them, and its own message would show the
+  # generated regular expression: the client reads the domain's rule.
+  for {label, discord_server_id, forum_channel_id, pointer, value_object} <- [
+        {"forum channel ID", "1100000000000000001", "01578694137836732426", "/forum_channel_id",
+         ChannelId},
+        {"Discord server ID", "01100000000000000001", "1578694137836732426", "/discord_server_id",
+         DiscordServerId}
+      ] do
+    test "PUT /api/discord-servers/:id/forum-channel answers 422 with the domain's message for a #{label} that is not a snowflake",
+         %{conn: conn} do
+      request = %{"forum_channel_id" => unquote(forum_channel_id)}
+      expected_status = 422
+
+      expected_fields = [
+        %{"pointer" => unquote(pointer), "message" => unquote(value_object).rule()}
+      ]
+
+      conn = put_json(conn, unquote(discord_server_id), request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+      assert fields == expected_fields
     end
   end
 
