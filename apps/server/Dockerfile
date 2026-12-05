@@ -97,6 +97,14 @@ USER server
 
 ENV PHX_SERVER=true
 
+# No Erlang distribution. The release turns it on by default, which starts
+# epmd on port 4369 and a distribution listener on a random port, both on
+# every interface of the Docker network, guarded only by the cookie baked
+# into the image: anyone holding the image could connect and run code.
+# Nothing here needs it; `bin/server eval` does not use it, and `bin/server
+# remote` stops working.
+ENV RELEASE_DISTRIBUTION=none
+
 # Documents the port only; it publishes nothing.
 EXPOSE 4000
 
