@@ -31,10 +31,26 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   def route(interaction, routes \\ @routes) do
     with {:ok, button_id} <- ButtonId.decode(interaction.data.custom_id),
          {:ok, handler} <- fetch_handler(routes, ButtonId.action(button_id)) do
-      handler.handle(interaction, button_id)
+      handle(handler, interaction, button_id)
     else
       {:error, reason} -> answer_no_longer_works(interaction, reason)
     end
+  end
+
+  # The handler may have answered before it crashed, and an interaction is
+  # answered only once, so the router answers nothing more (see
+  # `ButtonHandler`). The crash is logged, and the consumer's task goes on.
+  defp handle(handler, interaction, button_id) do
+    handler.handle(interaction, button_id)
+  catch
+    kind, reason ->
+      crash = Exception.format(kind, reason, __STACKTRACE__)
+      action = ButtonId.action(button_id)
+
+      Logger.error(
+        "The handler of the button interaction #{interaction.id} (action #{action}) " <>
+          "crashed: #{crash}"
+      )
   end
 
   defp fetch_handler(routes, action) do

@@ -5,8 +5,14 @@ defmodule Bot.Discord.Infrastructure.ButtonHandler do
   custom ID, with the button ID decoded from it, so a handler of an event's
   button gets the event ID from the click itself.
 
-  The handler answers the interaction: Discord shows "This interaction
-  failed" for a click that gets no answer within 3 seconds.
+  The handler answers the interaction itself: Discord shows "This
+  interaction failed" for a click that gets no answer within 3 seconds.
+  The router does not answer for it, not even after a crash: it cannot
+  know whether the handler answered before it crashed, and Discord takes
+  only one answer. A handler that raises, exits or throws is logged as an
+  error naming the interaction and the action, and the click is left as
+  the handler left it, so a handler that must always answer, as one that
+  defers first, guards its own risky steps.
   """
 
   alias Bot.Discord.Domain.ButtonId
