@@ -28,12 +28,17 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @doc """
   Pings the server like `ping/0`, giving up after `timeout_ms` milliseconds.
-  """
-  @spec ping(pos_integer()) :: {:ok, String.t()} | {:error, Error.reason()}
-  def ping(timeout_ms) do
-    base_url = Application.get_env(:bot, :server_base_url)
 
-    case Operations.ping(base_url: base_url, timeout: timeout_ms) do
+  `client_options` go to the generated operation with the base URL and the
+  timeout, for example `:client`, the transport it calls, which tests
+  replace to get an answer a real server cannot give yet.
+  """
+  @spec ping(pos_integer(), keyword()) :: {:ok, String.t()} | {:error, Error.reason()}
+  def ping(timeout_ms, client_options \\ []) do
+    base_url = Application.get_env(:bot, :server_base_url)
+    options = [base_url: base_url, timeout: timeout_ms] ++ client_options
+
+    case Operations.ping(options) do
       {:ok, %PingResponse{message: message}} ->
         {:ok, message}
 
