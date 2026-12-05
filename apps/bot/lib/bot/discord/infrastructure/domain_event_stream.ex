@@ -63,8 +63,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     {:noreply, state}
   end
 
-  def handle_info({:connected, connection}, %{connection: connection} = state),
-    do: {:noreply, rearm_watchdog(%{state | connected?: true, failures: 0})}
+  def handle_info({:connected, connection}, %{connection: connection} = state) do
+    Logger.info(
+      "Connected to the domain event stream at #{state.base_url}, #{resume_point(state.position)}."
+    )
+
+    {:noreply, rearm_watchdog(%{state | connected?: true, failures: 0})}
+  end
 
   def handle_info({:stalled, token}, %{watchdog: {token, _timer}} = state) do
     Logger.warning(
@@ -227,6 +232,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       receive_timeout: :infinity
     )
   end
+
+  defp resume_point(nil = _position), do: "reading from the start of the outbox"
+  defp resume_point(position), do: "resuming after sequence #{position}"
 
   defp last_event_id(nil = _position), do: []
   defp last_event_id(position), do: [{"last-event-id", position}]
