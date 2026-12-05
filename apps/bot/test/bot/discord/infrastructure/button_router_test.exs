@@ -81,8 +81,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     interaction = button_interaction(custom_id)
 
     expected_line =
-      "[warning] Answered the button interaction 1300000000000000002 that the button " <>
-        ~s(no longer works: custom ID "rsvp" \(unknown_action\).\n)
+      "[warning] The button interaction 1300000000000000002 has no route, so it is " <>
+        ~s(answered that the button no longer works: custom ID "rsvp" \(unknown_action\).\n)
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
 
@@ -108,7 +108,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   end
 
   # Discord refuses an answer that comes too late (10062 Unknown
-  # interaction).
+  # interaction). The warning about the click is logged before the answer
+  # is sent, so it says the answer is being given, not that it was.
   test "logs a refused answer to an unknown button" do
     custom_id = "rsvp"
     routes = %{"ping" => UnexpectedHandler}
