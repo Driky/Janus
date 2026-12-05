@@ -57,8 +57,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   ## Reconnecting
 
   The connection is made by a process of its own, linked to this one, so
-  that this process stays free to notice a stall. Whenever the connection
-  ends, the process connects again after a delay:
+  that this process stays free to notice a stall. It hands over each chunk
+  of a `200`'s body and reads the next only once this process acknowledged
+  it, after handling its events: the socket is read only as fast as the
+  handlers work, so a replay of the whole outbox waits in the server and
+  TCP's flow control, not in this process's memory. The first chunk logs
+  that the stream is connected. Whenever the connection ends, the process
+  connects again after a delay:
 
   - the stream ended (the server shuts it down on every deploy), or broke
     while streaming: the `retry` time the server last sent (`:retry` until
@@ -148,6 +153,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :position,
     :handled,
     failures: 0,
+    connected?: false,
     healthy?: false
   ]
 
@@ -179,28 +185,30 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   @impl GenServer
   def handle_continue(:connect, state) do
-    request = request(state)
-    owner = self()
-    connection = spawn_link(fn -> read(request, owner) end)
+    request = request(state, self())
+    connection = spawn_link(fn -> read(request) end)
 
-    state = %{state | connection: connection, healthy?: false, parser: ServerSentEvents.new()}
+    state = %{
+      state
+      | connection: connection,
+        connected?: false,
+        healthy?: false,
+        parser: ServerSentEvents.new()
+    }
+
     {:noreply, rearm_watchdog(state)}
   end
 
+  # A chunk of a 200's body. The connection reads no more of the socket
+  # until the chunk is acknowledged, once its events were handled.
   @impl GenServer
-  def handle_info({:connected, connection}, %{connection: connection} = state) do
-    Logger.info(
-      "Connected to the domain event stream at #{state.base_url}, #{resume_point(state.position)}."
-    )
-
-    {:noreply, rearm_watchdog(state)}
-  end
-
-  def handle_info({:data, connection, chunk}, %{connection: connection} = state) do
-    state = rearm_watchdog(state)
+  def handle_info({:data, connection, ack, chunk}, %{connection: connection} = state) do
+    state = state |> note_connected() |> rearm_watchdog()
     {items, parser} = ServerSentEvents.parse(state.parser, chunk)
     healthy? = state.healthy? or Enum.any?(items, &shows_health?/1)
-    {:noreply, Enum.reduce(items, %{state | parser: parser, healthy?: healthy?}, &handle_item/2)}
+    state = Enum.reduce(items, %{state | parser: parser, healthy?: healthy?}, &handle_item/2)
+    send(connection, {:ack, ack})
+    {:noreply, state}
   end
 
   def handle_info({:stalled, token}, %{watchdog: {token, _timer}} = state) do
@@ -393,14 +401,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
-  defp log_end({:shutdown, {:unreachable, exception}}, state) do
+  defp log_end({:shutdown, {:failed, exception}}, %{connected?: false} = state) do
     Logger.warning(
       "The domain event stream at #{state.base_url} failed: the server is unreachable " <>
         "(#{Exception.message(exception)})."
     )
   end
 
-  defp log_end({:shutdown, {:broke, exception}}, state) do
+  defp log_end({:shutdown, {:failed, exception}}, %{connected?: true} = state) do
     Logger.warning(
       "The domain event stream at #{state.base_url} broke while streaming: " <>
         "#{Exception.message(exception)}"
@@ -411,8 +419,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp log_end(:killed, _state), do: :ok
 
   # Req raises on some requests it cannot make, such as a port out of range,
-  # in the process Finch makes the request in, which is linked to the
-  # connection process and takes it down.
+  # and takes the connection process down, which makes the request.
   defp log_end(reason, state) do
     Logger.error(
       "The domain event stream request to #{state.base_url} crashed: " <>
@@ -423,16 +430,29 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp resume_point(nil = _position), do: "reading from the start of the outbox"
   defp resume_point(position), do: "resuming after sequence #{position}"
 
+  # The first chunk of a 200's body: the connection works.
+  defp note_connected(%{connected?: true} = state), do: state
+
+  defp note_connected(state) do
+    Logger.info(
+      "Connected to the domain event stream at #{state.base_url}, #{resume_point(state.position)}."
+    )
+
+    %{state | connected?: true}
+  end
+
   # Req retries nothing on its own: this process owns reconnecting. No
   # receive timeout either, since the stream stays open for as long as the
-  # server runs: the stall watchdog notices a dead connection instead.
-  defp request(state) do
+  # server runs: the stall watchdog notices a dead connection instead. The
+  # body streams through `forward/3`, in the connection process, so the
+  # socket is read only as fast as `owner` handles it.
+  defp request(state, owner) do
     Req.new(
       base_url: state.base_url,
       url: @stream_path,
       auth: {:bearer, state.api_token},
       headers: [{"accept", "text/event-stream"} | last_event_id(state.position)],
-      into: :self,
+      into: fn {:data, chunk}, acc -> forward(chunk, acc, owner) end,
       retry: false,
       receive_timeout: :infinity
     )
@@ -441,41 +461,32 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp last_event_id(nil = _position), do: []
   defp last_event_id(position), do: [{"last-event-id", position}]
 
-  # The connection process: it sends the request, tells the stream process
-  # once the server answered 200, then hands it every chunk of the body. It
-  # ends with `{:shutdown, cause}`, which the stream process logs, so a
-  # connection that ends as connections do writes no crash report.
-  defp read(request, owner) do
+  # The connection process: it sends the request, and `forward/3` hands
+  # the stream process each chunk of a 200's body. It ends with
+  # `{:shutdown, cause}` once the response is over, which the stream
+  # process logs, so a connection that ends as connections do writes no
+  # crash report.
+  defp read(request) do
     case Req.get(request) do
-      {:ok, %Req.Response{status: 200} = response} ->
-        send(owner, {:connected, self()})
-        forward(response, owner)
-
-      {:ok, %Req.Response{status: status} = response} ->
-        :ok = Req.cancel_async_response(response)
-        exit({:shutdown, {:status, status}})
-
-      {:error, exception} ->
-        exit({:shutdown, {:unreachable, exception}})
+      {:ok, %Req.Response{status: 200}} -> exit({:shutdown, :ended})
+      {:ok, %Req.Response{status: status}} -> exit({:shutdown, {:status, status}})
+      {:error, exception} -> exit({:shutdown, {:failed, exception}})
     end
   end
 
-  defp forward(response, owner) do
-    message = receive do: (message -> message)
-
-    case Req.parse_message(response, message) do
-      {:ok, parts} ->
-        Enum.each(parts, &forward_part(&1, owner))
-        if :done in parts, do: exit({:shutdown, :ended}), else: forward(response, owner)
-
-      {:error, exception} ->
-        exit({:shutdown, {:broke, exception}})
-
-      :unknown ->
-        forward(response, owner)
-    end
+  # Runs in the connection process for each chunk of the body. A chunk of a
+  # 200 goes to the stream process, and the next is read only once it is
+  # acknowledged: the socket is passive, so until then the server's writes
+  # wait in TCP's buffers and flow control, not in the stream's mailbox.
+  # The wait needs no timeout: the stream process is linked, so the
+  # connection dies with it, and the acknowledgement's reference is new for
+  # each chunk, so no other one can be taken for it. Another status's body
+  # is not read at all.
+  defp forward(chunk, {_request, %Req.Response{status: 200}} = acc, owner) do
+    ack = make_ref()
+    send(owner, {:data, self(), ack, chunk})
+    receive do: ({:ack, ^ack} -> {:cont, acc})
   end
 
-  defp forward_part({:data, chunk}, owner), do: send(owner, {:data, self(), chunk})
-  defp forward_part(_part, _owner), do: :ok
+  defp forward(_chunk, acc, _owner), do: {:halt, acc}
 end
