@@ -7,10 +7,12 @@ defmodule Mix.Tasks.Client.Gen do
 
       $ mix client.gen default
 
-  `mix generate`, an alias in `mix.exs`, empties the output folder first and
-  formats the result after; use it rather than this task. It replaces
-  oapi_generator's own `mix api.gen`, which only generates the schemas an
-  operation reaches. Dev only, like oapi_generator.
+  It replaces the output folder whole, and only once generation has
+  succeeded, so a failed run leaves it as it was. `mix generate`, an alias
+  in `mix.exs`, also formats the result after; use it rather than this
+  task. It replaces oapi_generator's own `mix api.gen`, which only
+  generates the schemas an operation reaches. It compiles in dev and test,
+  like oapi_generator, and its `default` profile is set in dev only.
   """
 
   use Mix.Task
