@@ -32,5 +32,24 @@ defmodule Server.DomainEvents.BusTest do
       assert message =~ "send_invitation"
       assert message =~ "consumer of the outbox"
     end
+
+    # A typo in the wiring would otherwise start fine and then fail on every
+    # event.
+    for {label, handler_module} <- [
+          {"does not exist", Server.DomainEventsFixture.NoSuchHandler},
+          {"does not export handle/1", NoteWritten}
+        ] do
+      test "refuses to start with a handler module that #{label}" do
+        handler_module = unquote(handler_module)
+        wiring = %{NoteWritten => [{:send_reminder, :best_effort, handler_module}]}
+
+        assert {:error, {{:EXIT, {%ArgumentError{message: message}, _stacktrace}}, _start}} =
+                 start_supervised({Bus, name: :miswired_bus, handlers: wiring})
+
+        assert message =~ "send_reminder"
+        assert message =~ inspect(handler_module)
+        assert message =~ "handle/1"
+      end
+    end
   end
 end
