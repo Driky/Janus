@@ -29,10 +29,11 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
   @doc """
   Resolves the Person acting in `interaction`, logs the outcome and returns
   the acting member it read, whatever the resolution gave, so a handler
-  that gates on who acts reads the member once. Never raises: whatever
-  happens, the interaction goes on.
+  that gates on who acts reads the member once; after a crash, which it
+  logs, there is no member, and it returns `:error`. Never raises:
+  whatever happens, the interaction goes on.
   """
-  @spec resolve(Interaction.t()) :: {:ok, DiscordMember.t()}
+  @spec resolve(Interaction.t()) :: {:ok, DiscordMember.t()} | :error
   def resolve(interaction) do
     member = ActingMember.from_interaction(interaction)
     log_resolution(interaction, ResolveActingPerson.run(server(), member))
@@ -44,6 +45,8 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
       Logger.error(
         "Resolving the acting Person of interaction #{interaction.id} crashed: #{crash}"
       )
+
+      :error
   end
 
   defp log_resolution(interaction, resolution) do
