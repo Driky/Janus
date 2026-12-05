@@ -46,6 +46,28 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     assert_operation_response(found, operation_id)
   end
 
+  # The bot reads the admin right from the interaction and sends it; the
+  # role check answers with the role for the Discord server they act in.
+  test "POST /api/persons/discord answers the server admin role of a member with admin rights where they act",
+       %{conn: conn} do
+    server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+
+    request = %{
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => server
+    }
+
+    expected_status = 201
+    expected_roles = ["server_admin"]
+    operation_id = "resolveDiscordPerson"
+
+    conn = post_json(conn, request)
+
+    assert %{"roles" => ^expected_roles} = json_response(conn, expected_status)
+    assert_operation_response(conn, operation_id)
+  end
+
   describe "POST /api/persons/discord with a body the API spec refuses" do
     for {label, request, pointer} <- [
           {"a Discord user ID with a leading zero",
