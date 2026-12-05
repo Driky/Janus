@@ -3,7 +3,10 @@ defmodule Server.ReleaseTest do
   # Server.ReleaseTestRepo.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Ecto.Adapters.Postgres
+  alias Ecto.Adapters.SQL.Sandbox
   alias Server.Release
   alias Server.ReleaseTestRepo
 
@@ -108,6 +111,34 @@ defmodule Server.ReleaseTest do
     Release.rollback(ReleaseTestRepo, second_version)
 
     assert migrated_versions() == [first_version]
+  end
+
+  # The image's start command runs migrate before every start, so this is
+  # where a database restored into a new Postgres cluster gets its outbox
+  # folded into transaction 0. The outbox lives in Server.Repo, the repo of
+  # the SQL sandbox here, so this test migrates it inside a sandbox
+  # transaction of its own, in which every migration has already run.
+  test "migrate folds an outbox restored from another database into transaction 0" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    restored_transaction_id = 1_000_000_000_000
+    expected_transaction_id = 0
+
+    %{rows: [[sequence]]} =
+      Server.Repo.query!(
+        "INSERT INTO domain_events.outbox (transaction_id, type, payload) " <>
+          "VALUES ($1::xid8, 'RosterChanged', '{}') RETURNING sequence",
+        [restored_transaction_id]
+      )
+
+    {_versions, _log} = with_log(&Release.migrate/0)
+
+    assert %{rows: [[^expected_transaction_id]]} =
+             Server.Repo.query!(
+               "SELECT transaction_id FROM domain_events.outbox WHERE sequence = $1",
+               [sequence]
+             )
   end
 
   defp migrated_versions do
