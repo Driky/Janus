@@ -3,6 +3,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   use ExUnit.Case, async: false
   use ExUnitProperties
 
+  import Bitwise
   import ExUnit.CaptureLog
   import Mox
 
@@ -239,6 +240,41 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         expected_fragment = unquote(expected_fragment)
         bot_user = %User{username: "Janus", discriminator: "4821"}
         application = Map.merge(production_application(), overrides)
+
+        stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, application} end)
+        ready = ready_event(bot_user, [])
+
+        log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+        assert log =~ expected_fragment
+      end
+    end
+
+    # The application flags Discord sets for the Privileged Gateway Intents
+    # switches: the full intent once the bot is verified, the limited one
+    # before. Other flags, such as APPLICATION_COMMAND_BADGE (1 << 23), are
+    # no intent.
+    for {label, flags, expected_fragment} <- [
+          {"presence", 1 <<< 12, "privileged intents GATEWAY_PRESENCE (flags 4096)"},
+          {"limited presence", 1 <<< 13,
+           "privileged intents GATEWAY_PRESENCE_LIMITED (flags 8192)"},
+          {"server members", 1 <<< 14, "privileged intents GATEWAY_GUILD_MEMBERS (flags 16384)"},
+          {"limited server members", 1 <<< 15,
+           "privileged intents GATEWAY_GUILD_MEMBERS_LIMITED (flags 32768)"},
+          {"message content", 1 <<< 18,
+           "privileged intents GATEWAY_MESSAGE_CONTENT (flags 262144)"},
+          {"limited message content", 1 <<< 19,
+           "privileged intents GATEWAY_MESSAGE_CONTENT_LIMITED (flags 524288)"},
+          {"several intents among other flags", (1 <<< 23) + (1 <<< 15) + (1 <<< 19),
+           "privileged intents GATEWAY_GUILD_MEMBERS_LIMITED, " <>
+             "GATEWAY_MESSAGE_CONTENT_LIMITED (flags 8945664)"},
+          {"no intent among other flags", 1 <<< 23, "privileged intents none (flags 8388608)"}
+        ] do
+      test "name the privileged intents that are on: #{label}" do
+        flags = unquote(flags)
+        expected_fragment = unquote(expected_fragment)
+        bot_user = %User{username: "Janus", discriminator: "4821"}
+        application = %{production_application() | "flags" => flags}
 
         stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, application} end)
         ready = ready_event(bot_user, [])
