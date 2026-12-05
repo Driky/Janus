@@ -118,7 +118,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
       _answered -> :ok
     end
   catch
-    kind, reason -> {:not_answered, Exception.format(kind, reason, __STACKTRACE__)}
+    kind, reason ->
+      {:not_answered, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)

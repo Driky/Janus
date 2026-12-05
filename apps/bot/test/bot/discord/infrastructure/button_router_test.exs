@@ -273,7 +273,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   for {label, crash, expected_crash} <- [
         {"raises", quote(do: raise("discord bug")), "** (RuntimeError) discord bug"},
         {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
-        {"throws", quote(do: throw(:discord_bug)), "** (throw) :discord_bug"}
+        {"throws", quote(do: throw(:discord_bug)), "** (throw) an atom"}
       ] do
     test "logs an answer to an unknown button that #{label} as an error and returns" do
       custom_id = "rsvp"
