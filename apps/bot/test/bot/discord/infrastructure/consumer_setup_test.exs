@@ -159,6 +159,33 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     assert log =~ expected_line
   end
 
+  # For example once the interaction's token has expired, 15 minutes after
+  # the command.
+  test "logs a refused edit of the /setup reply" do
+    interaction = setup_interaction(@forum_channel)
+
+    refusal = %ApiError{
+      status_code: 401,
+      response: %{code: 50_027, message: "Invalid Webhook Token"}
+    }
+
+    expected_line =
+      "[error] Could not edit the response to the /setup interaction 1300000000000000003: "
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+    stub_forum_lock()
+    stub(Bot.ServerMock, :set_forum_channel, fn _guild, _forum -> :ok end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ ->
+      {:error, refusal}
+    end)
+
+    log =
+      capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+
+    assert log =~ expected_line
+  end
+
   # Discord's answers to the lock's calls, for a forum with nothing set.
   defp stub_forum_lock do
     channel = %{
