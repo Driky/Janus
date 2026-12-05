@@ -106,4 +106,19 @@ describe("coolifyApi", () => {
       coolifyApi({ baseUrl, token, fetch: failing }).deploy(applicationUuid),
     ).rejects.toThrow(expected);
   });
+
+  // A proxy in front of Coolify can answer 200 with an HTML page.
+  it("fails when the answer is not JSON", async () => {
+    const status = 200;
+    const { fetch } = fakeFetch(status, "<html>Maintenance</html>");
+    const expected = {
+      status,
+      message:
+        "POST https://coolify.example.com/api/v1/deploy?uuid=server-uuid&force=true answered 200 with invalid JSON: <html>Maintenance</html>",
+    };
+
+    await expect(
+      coolifyApi({ baseUrl, token, fetch }).deploy(applicationUuid),
+    ).rejects.toMatchObject(expected);
+  });
 });
