@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # mocks are global.
   use ExUnit.Case, async: false
 
+  import Bot.Test.DomainEvents
   import Mox
 
   alias Bot.Discord.Infrastructure.DomainEventStream
@@ -39,6 +40,40 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert {"accept", "text/event-stream"} in headers
     assert {"authorization", "Bearer #{@api_token}"} in headers
     refute List.keymember?(headers, "last-event-id", 0)
+  end
+
+  test "hands each event the stream delivers to the handlers", %{bypass: bypass} = context do
+    event_id = "0193f1a2-0000-7000-8000-000000000101"
+    expected_event = roster_changed(event_id)
+    body = "retry: #{@never}\n\nid: 1\ndata: #{roster_changed_json(event_id)}\n\n"
+
+    Bypass.expect_once(bypass, "GET", @stream_path, fn conn -> stream(conn, [body]) end)
+    expect_handled(Bot.DomainEventHandlerMock)
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+    assert_receive {:handled, Bot.DomainEventHandlerMock, ^expected_event}
+  end
+
+  # Answers like the server: a chunked 200 that writes each chunk, then
+  # ends, as the server's stream does when it shuts down.
+  defp stream(conn, chunks) do
+    conn = Plug.Conn.send_chunked(conn, 200)
+
+    Enum.reduce(chunks, conn, fn chunk, conn ->
+      {:ok, conn} = Plug.Conn.chunk(conn, chunk)
+      conn
+    end)
+  end
+
+  # The handler tells the test process about every event it gets.
+  defp expect_handled(handler, times \\ 1) do
+    test_process = self()
+
+    expect(handler, :handle_event, times, fn event ->
+      send(test_process, {:handled, handler, event})
+      :ok
+    end)
   end
 
   defp start_stream(context, options) do
