@@ -6,7 +6,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   `config/runtime.exs`), with the API token in its `:server_api_token` (from
   `SERVER_API_TOKEN`).
 
-  A failed call (a ping, or resolving a member's Person) is logged here
+  A failed call (a ping, resolving a member's Person, or saving a Discord
+  server's forum channel) is logged here
   once, with its cause, as a warning, and only its reason goes back to the
   use case: members never see why it failed. The line names the Discord
   user ID of a member whose Person could not be resolved, never their
@@ -22,6 +23,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Domain.DiscordMember
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.Error
+  alias Janus.Client.ForumChannelResponse
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
   alias Janus.Client.ResolveDiscordPersonRequest
@@ -105,8 +107,19 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     options = operation_options(timeout_ms, client_options)
     request = %SetForumChannelRequest{forum_channel_id: forum_id}
 
-    {:ok, _settings} = Operations.set_forum_channel(guild_id, request, options)
-    :ok
+    case Operations.set_forum_channel(guild_id, request, options) do
+      {:ok, %ForumChannelResponse{}} ->
+        :ok
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Saving forum channel #{forum_id} of Discord server #{guild_id}",
+          response: "ForumChannelResponse"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, reason}
+    end
   end
 
   # The options every operation gets: where the server is, the bot's API
