@@ -383,7 +383,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     |> max(state.min_delay)
   end
 
-  defp log_end({:shutdown, :ended}, state),
+  defp log_end(:normal, state),
     do: Logger.info("The server ended the domain event stream at #{state.base_url}.")
 
   defp log_end({:shutdown, {:status, 401}}, state) do
@@ -484,24 +484,23 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp last_event_id(position), do: [{"last-event-id", position}]
 
   # The connection process: it sends the request, and `forward/3` hands
-  # the stream process each chunk of a 200's body. It ends with
-  # `{:shutdown, cause}` once the response is over, which the stream
-  # process logs, so a connection that ends as connections do writes no
-  # crash report.
+  # the stream process each chunk of a 200's body. It returns, and so ends
+  # normally, once the server ended the stream, and otherwise ends with
+  # `{:shutdown, cause}`, which the stream process logs, so a connection
+  # that ends as connections do writes no crash report. A 200 that is no
+  # event stream fails the connection, as the SSE spec has it.
   defp read(request) do
     case Req.get(request) do
-      {:ok, %Req.Response{status: 200} = response} -> exit({:shutdown, ending(response)})
-      {:ok, %Req.Response{status: status}} -> exit({:shutdown, {:status, status}})
-      {:error, exception} -> exit({:shutdown, {:failed, exception}})
-    end
-  end
+      {:ok, %Req.Response{status: 200} = response} ->
+        if not event_stream?(response),
+          do: exit({:shutdown, {:content_type, content_type(response)}})
 
-  # A 200 that is no event stream fails the connection, as the SSE spec
-  # has it: its body was never read.
-  defp ending(response) do
-    if event_stream?(response),
-      do: :ended,
-      else: {:content_type, content_type(response)}
+      {:ok, %Req.Response{status: status}} ->
+        exit({:shutdown, {:status, status}})
+
+      {:error, exception} ->
+        exit({:shutdown, {:failed, exception}})
+    end
   end
 
   # The media type decides, whatever its parameters and letter case.
