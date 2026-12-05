@@ -1,5 +1,8 @@
 defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
-  use ExUnit.Case, async: true
+  # Not async: capture_click_log/1 fails on any handler crash it captures,
+  # and a log capture takes every process's lines, the router tests' own
+  # deliberate crashes included, should they run at the same time.
+  use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
   import Mox
