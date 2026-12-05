@@ -39,6 +39,39 @@ defmodule Server.DiscordIntegration.Infrastructure.EctoServerSettingsRepositoryT
     assert rows == expected_rows
   end
 
+  # The database holds the domain's rule too, so no other writer can store
+  # an ID the domain would refuse, in either column.
+  for column <- [:discord_server_id, :forum_channel_id],
+      {label, id} <- [
+        {"a leading zero", "080351110224678912"},
+        {"zero", "0"},
+        {"more than 64 bits", "18446744073709551616"},
+        {"a letter", "80351110224678912a"},
+        {"a sign", "-80351110224678912"},
+        {"nothing", ""}
+      ] do
+    test "the database refuses a #{column} with #{label}" do
+      valid_id = "1100000000000000001"
+      now = DateTime.utc_now()
+
+      row =
+        Map.put(
+          %{
+            discord_server_id: valid_id,
+            forum_channel_id: valid_id,
+            inserted_at: now,
+            updated_at: now
+          },
+          unquote(column),
+          unquote(id)
+        )
+
+      error = assert_raise Postgrex.Error, fn -> Repo.insert_all(ServerSettingsRecord, [row]) end
+
+      assert error.postgres.code == :check_violation
+    end
+  end
+
   defp settings(discord_server_id, forum_channel_id) do
     {:ok, discord_server_id} = DiscordServerId.new(discord_server_id)
     {:ok, forum_channel} = ChannelId.new(forum_channel_id)
