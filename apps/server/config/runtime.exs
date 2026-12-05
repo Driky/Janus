@@ -56,10 +56,23 @@ if config_env() == :prod do
 
   host = System.get_env("PHX_HOST") || "example.com"
 
-  {:ok, bind_ip} =
-    System.get_env("BIND_ADDRESS", "::")
-    |> String.to_charlist()
-    |> :inet.parse_address()
+  # The address the endpoint listens on. The default, ::, accepts IPv6 and,
+  # on Linux, IPv4 too (dual stack). Set BIND_ADDRESS=0.0.0.0 in a container
+  # whose kernel has IPv6 turned off, where binding :: fails at boot with
+  # eafnosupport. See apps/server/README.md, "Bind address".
+  bind_address = System.get_env("BIND_ADDRESS", "::")
+
+  bind_ip =
+    case :inet.parse_address(String.to_charlist(bind_address)) do
+      {:ok, ip} ->
+        ip
+
+      {:error, :einval} ->
+        raise """
+        environment variable BIND_ADDRESS is not an IP address: #{inspect(bind_address)}.
+        Use :: (IPv6 and IPv4, the default) or 0.0.0.0 (IPv4 only).
+        """
+    end
 
   config :janus_server, ServerWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],
