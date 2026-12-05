@@ -17,7 +17,7 @@ defmodule Server.RuntimeConfigTest do
   setup do
     previous_env = Map.new(@required_env, fn {name, _value} -> {name, System.get_env(name)} end)
     System.put_env(@required_env)
-    on_exit(fn -> Enum.each(previous_env, &restore_env/1) end)
+    on_exit(fn -> Enum.each(previous_env, &set_env/1) end)
   end
 
   # The proxy and the other containers reach the server over IPv4, and
@@ -56,7 +56,7 @@ defmodule Server.RuntimeConfigTest do
       variable = unquote(variable)
       value = unquote(value)
       expected_message = "environment variable #{variable} is missing"
-      restore_env({variable, value})
+      set_env({variable, value})
 
       error =
         assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_config, env: :prod) end
@@ -65,6 +65,6 @@ defmodule Server.RuntimeConfigTest do
     end
   end
 
-  defp restore_env({name, nil}), do: System.delete_env(name)
-  defp restore_env({name, value}), do: System.put_env(name, value)
+  defp set_env({name, nil}), do: System.delete_env(name)
+  defp set_env({name, value}), do: System.put_env(name, value)
 end

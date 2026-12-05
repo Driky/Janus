@@ -77,9 +77,22 @@ if config_env() == :prod do
 
   # Each client's API token, which ServerWeb.RequireApiToken checks on every
   # request under /api.
+  api_token = fn variable ->
+    case System.get_env(variable) do
+      unset when unset in [nil, ""] ->
+        raise """
+        environment variable #{variable} is missing.
+        Generate one with: openssl rand -hex 32 (see apps/server/README.md)
+        """
+
+      token ->
+        token
+    end
+  end
+
   config :janus_server, :api_tokens,
-    bot: System.get_env("BOT_API_TOKEN"),
-    web: System.get_env("WEB_API_TOKEN")
+    bot: api_token.("BOT_API_TOKEN"),
+    web: api_token.("WEB_API_TOKEN")
 
   # No `https` listener: Coolify's proxy terminates TLS and forwards plain
   # HTTP, and config/prod.exs sets the redirect to HTTPS and HSTS.
