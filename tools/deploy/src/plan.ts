@@ -31,6 +31,13 @@ export async function planService(
     return { service, deploy: false, reason: "already deployed from this commit" };
   }
   const last = shortSha(previous);
+  if (!(await git.commitExists(previous))) {
+    return {
+      service,
+      deploy: true,
+      reason: `last deployed from ${last}, which is not in this clone's history (main was rewritten)`,
+    };
+  }
   if (await git.isAncestor(head, previous)) {
     return {
       service,
