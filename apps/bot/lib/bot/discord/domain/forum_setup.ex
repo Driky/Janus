@@ -198,6 +198,12 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   defp start_here_fix(_step, :missing_access), do: "Give me View Channel there."
 
+  # A forum pins one post. Two setups of one forum at the same moment can
+  # each create a post, and the one that pins second is refused; the next
+  # /setup keeps the pinned one and deletes the other.
+  defp start_here_fix(:pin, :another_post_pinned),
+    do: "Another post got pinned there while I set it up, so Discord would not pin mine."
+
   defp start_here_fix(:read, :missing_permissions), do: "Give my role View Channel there."
 
   defp start_here_fix(:create, :missing_permissions),
