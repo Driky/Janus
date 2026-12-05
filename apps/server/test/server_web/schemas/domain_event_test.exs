@@ -59,6 +59,24 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     end
   end
 
+  # open_api_spex 3.22.4 reads the discriminator only on a schema typed
+  # `object`, which is why the envelope declares that type: without it, it
+  # tries every variant in turn and reports a vaguer oneOf failure.
+  for {label, type, expected_reason} <- [
+        {"an unknown type", "GuestTeleported", :invalid_discriminator_value},
+        {"no type", nil, :no_value_for_discriminator}
+      ] do
+    test "rejects an envelope with #{label}" do
+      type = unquote(type)
+      expected_reason = unquote(expected_reason)
+
+      envelope = Map.put(valid_envelope(), "type", type)
+
+      assert {:error, [%Cast.Error{reason: ^expected_reason}]} =
+               OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec())
+    end
+  end
+
   for path <- [["id"], ["occurred_at"], ["data"], ["data", "event_id"]] do
     test "rejects an envelope without #{Enum.join(path, ".")}" do
       path = unquote(path)
