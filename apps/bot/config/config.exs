@@ -17,6 +17,10 @@ config :bot, connect_to_discord: config_env() != :test
 # test/test_helper.exs.
 if config_env() == :test do
   config :bot, server: Bot.ServerMock, discord_api: Bot.DiscordApiMock
+
+  # config/runtime.exs reads nothing in tests, so the API token the server
+  # client sends is fixed here, never taken from the environment.
+  config :bot, server_api_token: "test-bot-api-token-0123456789abcdef"
 else
   config :bot,
     server: Bot.Discord.Infrastructure.ServerClient,

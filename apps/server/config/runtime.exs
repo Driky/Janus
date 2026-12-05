@@ -24,6 +24,55 @@ end
 config :janus_server, ServerWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+# Each client's API token, which ServerWeb.RequireApiToken checks on every
+# request under /api: the bot's from BOT_API_TOKEN, the web app's from
+# WEB_API_TOKEN. Production requires both. Development falls back to the
+# defaults the bot and the web app send when their SERVER_API_TOKEN is unset,
+# so the three apps work together with nothing set. The test environment
+# sets fixed tokens in config/test.exs. No message below shows a value.
+api_token_dev_defaults = [
+  bot: "dev-only-bot-api-token-not-for-production",
+  web: "dev-only-web-api-token-not-for-production"
+]
+
+api_token_hint = "Generate one with: openssl rand -hex 32 (see apps/server/README.md)"
+
+# The shape every client's token must have, wherever it is checked: at least
+# 32 characters, all visible ASCII (0x21 to 0x7E), so it cannot break the
+# Authorization header or inject another header into the request.
+checked_api_token = fn variable, token ->
+  cond do
+    byte_size(token) < 32 ->
+      raise """
+      environment variable #{variable} must be at least 32 characters long.
+      #{api_token_hint}
+      """
+
+    not String.match?(token, ~r/\A[\x21-\x7E]+\z/) ->
+      raise """
+      environment variable #{variable} must hold visible ASCII characters only
+      (no spaces, control characters or newlines).
+      #{api_token_hint}
+      """
+
+    true ->
+      token
+  end
+end
+
+if config_env() == :dev do
+  dev_api_token = fn variable, client ->
+    case System.get_env(variable) do
+      unset when unset in [nil, ""] -> Keyword.fetch!(api_token_dev_defaults, client)
+      token -> checked_api_token.(variable, token)
+    end
+  end
+
+  config :janus_server, :api_tokens,
+    bot: dev_api_token.("BOT_API_TOKEN", :bot),
+    web: dev_api_token.("WEB_API_TOKEN", :web)
+end
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||
@@ -74,6 +123,45 @@ if config_env() == :prod do
       ip: {0, 0, 0, 0}
     ],
     secret_key_base: secret_key_base
+
+  # Either client's development default is refused in either variable: both
+  # are in the repository, so a production token equal to one, even pasted
+  # into the other client's field, lets anyone call the server.
+  dev_default_tokens = Keyword.values(api_token_dev_defaults)
+
+  prod_api_token = fn variable ->
+    token = System.get_env(variable)
+
+    cond do
+      token in [nil, ""] ->
+        raise """
+        environment variable #{variable} is missing.
+        #{api_token_hint}
+        """
+
+      token in dev_default_tokens ->
+        raise """
+        environment variable #{variable} must not be a development default,
+        which is in the repository.
+        #{api_token_hint}
+        """
+
+      true ->
+        checked_api_token.(variable, token)
+    end
+  end
+
+  bot_api_token = prod_api_token.("BOT_API_TOKEN")
+  web_api_token = prod_api_token.("WEB_API_TOKEN")
+
+  if bot_api_token == web_api_token do
+    raise """
+    environment variables BOT_API_TOKEN and WEB_API_TOKEN must differ, so that
+    one client's token can be revoked without the other's.
+    """
+  end
+
+  config :janus_server, :api_tokens, bot: bot_api_token, web: web_api_token
 
   # No `https` listener: Coolify's proxy terminates TLS and forwards plain
   # HTTP, and config/prod.exs sets the redirect to HTTPS and HSTS.

@@ -59,7 +59,8 @@ config :janus_server, ServerWeb.Endpoint,
 # Configure Elixir's Logger
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
-  metadata: [:request_id]
+  # api_client is set by ServerWeb.RequireApiToken: which client called.
+  metadata: [:request_id, :api_client]
 
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason

@@ -26,6 +26,16 @@ export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     /**
+     * ErrorResponse
+     * @description Why the server refused or failed a request.
+     */
+    ErrorResponse: {
+      errors: {
+        /** @description The status's reason, such as Unauthorized. */
+        detail: string;
+      };
+    };
+    /**
      * PingResponse
      * @description The server's answer to a ping.
      */
@@ -61,6 +71,17 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["PingResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };

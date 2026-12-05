@@ -186,13 +186,19 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
 
    It should answer `200 OK` with `{"status":"ok"}`. It answers `503 Service Unavailable` with `{"status":"unavailable"}` when the database does not respond.
 
-   Then call the API:
+   Then call the API. Every route under `/api` needs a client's API token; in development the server accepts the bot's and the web app's development tokens, so send one of them:
+
+   ```bash
+   curl -i -H "Authorization: Bearer dev-only-web-api-token-not-for-production" http://localhost:4000/api/ping
+   ```
+
+   It should answer `200 OK` with `{"message":"pong"}`. Without the token it answers `401 Unauthorized` with `{"errors":{"detail":"Unauthorized"}}`:
 
    ```bash
    curl -i http://localhost:4000/api/ping
    ```
 
-   It should answer `200 OK` with `{"message":"pong"}`.
+   `/health` stays open: Coolify's health check sends no token. The server's [API tokens](apps/server/README.md#api-tokens) section explains `BOT_API_TOKEN` and `WEB_API_TOKEN`.
 
 To build and run the production image, and for the settings Coolify deploys it with, see [Deployment](apps/server/README.md#deployment) in the server's README.
 
@@ -238,6 +244,8 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
    export SERVER_BASE_URL=http://localhost:4123
    ```
 
+   The web app sends the server its API token, `SERVER_API_TOKEN`, on the web app's server only. In development it defaults to `dev-only-web-api-token-not-for-production`, the token the development server accepts for the web app.
+
 6. Run the tests, unit and property-based:
 
    ```bash
@@ -268,17 +276,28 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp run depcruise
     ```
 
-11. Build the production server into `build/`. The build needs no `SERVER_BASE_URL`:
+11. Build the production server into `build/`. The build needs no `SERVER_BASE_URL` and no `SERVER_API_TOKEN`:
 
     ```bash
     vp build
     ```
 
-12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` is required, read when the app starts, and the app refuses to start without it:
+12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` and `SERVER_API_TOKEN` are required, read when the app starts, and the app refuses to start without them or with either client's development token, which a production server refuses. To run it against the development server, give the server and the built app the same new token. In the server's terminal, stop the server ([Server](#server), step 11) and start it again from `apps/server` with a generated `WEB_API_TOKEN`:
 
     ```bash
-    SERVER_BASE_URL=http://localhost:4000 node build
+    export WEB_API_TOKEN="$(openssl rand -hex 32)"
+    echo "$WEB_API_TOKEN"
+    mix phx.server
     ```
+
+    Then, in this terminal, export the same value, pasting the token the server's terminal printed between the quotes, and start the built app with it:
+
+    ```bash
+    export WEB_API_TOKEN='<the token the server terminal printed>'
+    SERVER_BASE_URL=http://localhost:4000 SERVER_API_TOKEN="$WEB_API_TOKEN" node build
+    ```
+
+    Afterwards, restart the server without `WEB_API_TOKEN` (`unset WEB_API_TOKEN`, then `mix phx.server`) before going back to `vp dev` (step 5): `vp dev` sends the web app's development token, which a server holding another `WEB_API_TOKEN` refuses, so the page would show the server as down.
 
 13. Install the Chromium build that Playwright 1.65.2 drives, once and again whenever the Playwright version changes. On Linux, add `--with-deps` to also install the system libraries Chromium needs (it runs `apt-get` through `sudo`):
 
@@ -286,7 +305,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp exec playwright install chromium
     ```
 
-14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up and runs without browser errors, and that the health check Coolify calls, `/health`, answers. A `test.only` left in a spec fails it. Both ports must be free; to run it in two checkouts at once, give one of them other ports with `E2E_WEB_PORT` and `E2E_SERVER_STUB_PORT`, for example `E2E_WEB_PORT=4310 E2E_SERVER_STUB_PORT=4311 vp run e2e` (the pre-push hook passes them on too). On a `git push`, the pre-push hook runs the same command when the pushed commits change `apps/web` or the branch is pushed for the first time, and skips it otherwise:
+14. Run the Playwright smoke test. It builds the app, starts it with `node build` on http://127.0.0.1:4300 against a stub of the server's `/api/ping` on port 4301 that answers only the web app's test API token, so neither Phoenix nor Postgres needs to run, and checks in Chromium that the home page shows the server as up, runs without browser errors, and that nothing the browser receives holds the API token, and that the health check Coolify calls, `/health`, answers. A `test.only` left in a spec fails it. Both ports must be free; to run it in two checkouts at once, give one of them other ports with `E2E_WEB_PORT` and `E2E_SERVER_STUB_PORT`, for example `E2E_WEB_PORT=4310 E2E_SERVER_STUB_PORT=4311 vp run e2e` (the pre-push hook passes them on too). On a `git push`, the pre-push hook runs the same command when the pushed commits change `apps/web` or the branch is pushed for the first time, and skips it otherwise:
 
     ```bash
     vp run e2e
@@ -444,7 +463,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix run --no-halt
    ```
 
-   It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Registered the /ping command in test guild ...` and `Connected to test guild ...`. In development it pings the server at `http://localhost:4000`, so start the server first ([Server](#server), step 11) and run `/ping` in your test guild: only you see the answer, `Up: the server answered "pong" to a ping.`, or `Down: the ping to the server failed.` when the server is not running. Set `SERVER_BASE_URL` to ping a server elsewhere; outside development it is required (see the bot's [Configuration](apps/bot/README.md#configuration)).
+   It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Registered the /ping command in test guild ...` and `Connected to test guild ...`. In development it pings the server at `http://localhost:4000`, so start the server first ([Server](#server), step 11) and run `/ping` in your test guild: only you see the answer, `Up: the server answered "pong" to a ping.`, or `Down: the ping to the server failed.` when the server is not running. Set `SERVER_BASE_URL` to ping a server elsewhere. The bot sends the server its API token, `SERVER_API_TOKEN`, which in development defaults to `dev-only-bot-api-token-not-for-production`, the token the development server accepts for the bot. Outside development both are required (see the bot's [Configuration](apps/bot/README.md#configuration)).
 
 ### Git hooks
 
@@ -488,7 +507,7 @@ When a property fails, the output shows the smallest input that still fails (the
 
 - `server`: `mix format --check-formatted`, `mix deps.unlock --check-unused`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit, property and integration tests), against a Postgres service container that uses the image pinned in `compose.yaml`. A step before the gate fails if the two image references differ, so move them in the same commit. A last step runs the `contract-drift` job, `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
 - `bot`: `mix format --check-formatted`, `mix deps.unlock --check-unused`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix format --check-formatted`, `mix deps.unlock --check-unused`, `mix credo --strict`, `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors` in `packages/client_ex`, the Elixir client the bot calls the server through. The job restores that client's dependencies and build from the cache and fetches its dependencies first, its generator included, since the lockfile check reads them from `deps/`.
-- `web`: `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use, then the smoke test with `vp run web#e2e`, after the workflow installed Playwright's headless Chromium. A last step builds the production image with `docker build -f apps/web/Dockerfile .` from the repository root, as Coolify does, and pushes it nowhere: the image's context lets in only the paths `apps/web/Dockerfile.dockerignore` lists, so a new build input missing from that list fails here instead of in Coolify's build. The step after it starts the image with `SERVER_BASE_URL` pointing at a port where nothing listens and checks two answers, retrying for up to a minute while the app starts: `/health` must answer `200` with the body `ok`, and the home page must answer `200` and contain `Down: the ping to the server failed`, which shows the app renders and that its production dependency, `openapi-fetch`, loads from the image's `node_modules`. The container is removed afterwards, and its log is printed when a check fails.
+- `web`: `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use, then the smoke test with `vp run web#e2e`, after the workflow installed Playwright's headless Chromium. A last step builds the production image with `docker build -f apps/web/Dockerfile .` from the repository root, as Coolify does, and pushes it nowhere: the image's context lets in only the paths `apps/web/Dockerfile.dockerignore` lists, so a new build input missing from that list fails here instead of in Coolify's build. The step after it starts the image with `SERVER_BASE_URL` pointing at a port where nothing listens, and a throwaway `SERVER_API_TOKEN`, without which the app refuses to start, and checks two answers, retrying for up to a minute while the app starts: `/health` must answer `200` with the body `ok`, and the home page must answer `200` and contain `Down: the ping to the server failed`, which shows the app renders and that its production dependency, `openapi-fetch`, loads from the image's `node_modules`. The container is removed afterwards, and its log is printed when a check fails.
 
 - `deploy`: `vp check` and `vp test` in [`tools/deploy`](tools/deploy/README.md), the release tool, then actionlint on the workflows, which also runs shellcheck on every `run:` block, in the official `rhysd/actionlint` image pinned by tag and digest (`.lefthook/pre-push/workflows-lint.sh`). Except on main, a last step prints the release's dry run: which services merging the commit into main would deploy, and in which stages, diffing against where it leaves main (`plan --base`). It calls neither Coolify nor GitHub and is also added to the job summary.
 - `release`: only on a push to main, once `server`, `bot`, `web` and `deploy` passed. It deploys through Coolify the services whose paths changed since their last recorded deploy, the server first, then the bot and the web app side by side, and records each deploy as a GitHub deployment in the `production` environment, whose secret `COOLIFY_DEPLOY_TOKEN` holds the Coolify token. It is a job of this workflow rather than a separate one, so it runs on the same commit as the checks it waits for and its dry run is tried on every branch. One release runs at a time and none is cancelled midway. [`tools/deploy/README.md`](tools/deploy/README.md) explains the records, the order and what happens after a failed deploy.

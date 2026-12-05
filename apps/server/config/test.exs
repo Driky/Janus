@@ -16,6 +16,12 @@ config :janus_server, ServerWeb.Endpoint,
   secret_key_base: "feKt4q6PoDh8DPx6odoba695PQ8358zNgzJl+BWEtsIskid0qWBG7tLRyDUSuk6i",
   server: false
 
+# The API tokens of the two clients, fixed so tests never read them from the
+# environment.
+config :janus_server, :api_tokens,
+  bot: "test-bot-api-token-0123456789abcdef",
+  web: "test-web-api-token-0123456789abcdef"
+
 # Print only warnings and errors during test
 config :logger, level: :warning
 

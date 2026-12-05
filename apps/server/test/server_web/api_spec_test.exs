@@ -1,0 +1,82 @@
+defmodule ServerWeb.ApiSpecTest do
+  use ExUnit.Case, async: true
+
+  alias OpenApiSpex.{Operation, PathItem, Reference, Response}
+  alias ServerWeb.ApiSpec
+
+  # Every route under /api takes a client's API token, so every operation in
+  # the contract must say so, including one a later controller adds.
+  test "every operation requires the bearer token and documents its 401" do
+    bearer_requirement = [%{"bearerAuth" => []}]
+    unauthorized_status = 401
+    error_schema_ref = "#/components/schemas/ErrorResponse"
+    spec = ApiSpec.spec()
+
+    operations = operations(spec)
+
+    actual =
+      for {name, operation} <- operations do
+        schema_ref = json_schema_ref(operation.responses[unauthorized_status])
+        {name, operation.security || spec.security, schema_ref}
+      end
+
+    expected =
+      for {name, _operation} <- operations, do: {name, bearer_requirement, error_schema_ref}
+
+    assert operations != []
+    assert actual == expected
+  end
+
+  # RequireApiToken answers every refusal with `www-authenticate: Bearer`
+  # (RFC 6750), so the contract describes the header too.
+  test "every operation's 401 documents the WWW-Authenticate header" do
+    header_name = "WWW-Authenticate"
+    unauthorized_status = 401
+    expected_schema = %OpenApiSpex.Schema{type: :string}
+    spec = ApiSpec.spec()
+
+    operations = operations(spec)
+
+    actual =
+      for {name, operation} <- operations do
+        header = (operation.responses[unauthorized_status].headers || %{})[header_name]
+        {name, header && header.schema}
+      end
+
+    expected = for {name, _operation} <- operations, do: {name, expected_schema}
+
+    assert operations != []
+    assert actual == expected
+  end
+
+  # The spec documents every operation as protected, but only the router's
+  # /api scope checks the API token: an operation elsewhere would be
+  # documented as protected and served to anyone.
+  test "every path in the spec is under /api, the one scope that checks the API token" do
+    api_prefix = "/api/"
+
+    paths_outside_api =
+      for {path, _item} <- ApiSpec.spec().paths,
+          not String.starts_with?(path, api_prefix),
+          do: path
+
+    assert paths_outside_api == [],
+           "only the /api scope checks the API token, so these paths would be documented as protected but served to anyone: #{inspect(paths_outside_api)}"
+  end
+
+  defp operations(spec) do
+    for {path, %PathItem{} = item} <- spec.paths,
+        {method, %Operation{} = operation} <- Map.from_struct(item) do
+      {"#{method} #{path}", operation}
+    end
+  end
+
+  defp json_schema_ref(%Response{content: %{"application/json" => media_type}}) do
+    case media_type.schema do
+      %Reference{"$ref": schema_ref} -> schema_ref
+      other -> other
+    end
+  end
+
+  defp json_schema_ref(response), do: response
+end

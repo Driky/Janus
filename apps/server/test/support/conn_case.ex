@@ -35,6 +35,15 @@ defmodule ServerWeb.ConnCase do
     end
   end
 
+  @doc """
+  Puts the API token of `client` (`:bot` or `:web`), as configured for the
+  test environment, in the request's Authorization header.
+  """
+  def put_api_token(conn, client) do
+    token = :janus_server |> Application.fetch_env!(:api_tokens) |> Keyword.fetch!(client)
+    Plug.Conn.put_req_header(conn, "authorization", "Bearer " <> token)
+  end
+
   setup tags do
     Server.DataCase.setup_sandbox(tags)
     {:ok, conn: Phoenix.ConnTest.build_conn()}

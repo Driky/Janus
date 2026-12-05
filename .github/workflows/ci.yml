@@ -278,11 +278,15 @@ jobs:
       # says the server is down only once the ping through it has run. Each
       # curl retries for up to a minute while the app starts and gives up on
       # an attempt after 5 seconds. The container is removed however the step
-      # ends, and its log is printed when a check fails.
+      # ends, and its log is printed when a check fails. SERVER_API_TOKEN is a
+      # throwaway value of the required shape, since the app refuses to start
+      # without one; the ping never reaches a server that checks it.
       - name: Run the production image
         run: |
           docker run -d --name janus-web -p 127.0.0.1:3000:3000 \
-            -e SERVER_BASE_URL=http://127.0.0.1:9 -e ORIGIN=http://localhost:3000 janus-web
+            -e SERVER_BASE_URL=http://127.0.0.1:9 \
+            -e SERVER_API_TOKEN=ci-only-web-api-token-never-used-anywhere \
+            -e ORIGIN=http://localhost:3000 janus-web
           trap 'status=$?; [ "$status" = 0 ] || docker logs janus-web; docker rm -f janus-web > /dev/null' EXIT
           fetch() {
             curl -sS --retry 30 --retry-delay 2 --retry-max-time 60 --retry-all-errors \

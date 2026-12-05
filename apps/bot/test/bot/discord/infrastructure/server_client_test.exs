@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   @error_body ~s({"errors":{}})
   @html_body "<html>pong</html>"
   @wrong_message_body ~s({"message":"ping"})
+  @unauthorized_body ~s({"errors":{"detail":"Unauthorized"}})
 
   setup do
     bypass = Bypass.open()
@@ -68,6 +69,50 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       end
     end
 
+    test "when the server rejects the bot's API token", %{bypass: bypass, base_url: base_url} do
+      expected_line =
+        "[warning] Ping to the server at #{base_url} failed: the server rejected the bot's API token (401); check SERVER_API_TOKEN."
+
+      arrange(:answers_401, bypass)
+
+      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+      assert log =~ expected_line
+    end
+
+    # A guard, not the proof of the redaction: the log line of a refused ping
+    # holds the server's 401 body, which never holds the token, so this
+    # passes with or without the client's own redaction. It guards against
+    # the 401 line ever logging the request that carried the token. The
+    # client's test where Mint refuses the header proves the redaction.
+    test "without the API token should the 401 line ever log the request", %{bypass: bypass} do
+      api_token = Application.fetch_env!(:bot, :server_api_token)
+
+      arrange(:answers_401, bypass)
+
+      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+      refute log =~ api_token
+    end
+
+    # A guard, not the proof of the redaction: the crash report in the log
+    # line may inspect the request that carries the token, but Req's inspect
+    # already redacts the Authorization header today, so this passes with or
+    # without the client's own redaction. It guards against Req changing
+    # that. The client's test where Mint refuses the header proves the
+    # redaction.
+    test "without the API token should a crashed request's error ever hold it", %{
+      bypass: bypass
+    } do
+      api_token = Application.fetch_env!(:bot, :server_api_token)
+
+      arrange(:crashes, bypass)
+
+      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+      refute log =~ api_token
+    end
+
     # A proxy in front of the server may answer with a whole error page, on
     # every ping.
     test "with the body cut short when the server answers a large one", %{bypass: bypass} do
@@ -81,8 +126,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       assert byte_size(log) < max_log_bytes
     end
 
-    # The spec lists no error status for the ping yet; once it does, the
-    # server's error statuses come back as error responses.
+    # The spec lists only 401 for the ping, which has a line of its own; once
+    # it lists others, the server's error statuses come back as error
+    # responses.
     test "when the server answers with an error status the spec lists", %{base_url: base_url} do
       status = Bot.ErrorResponseTransport.status()
 
@@ -121,6 +167,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   end
 
   defp arrange(:refuses_connections, bypass), do: Bypass.down(bypass)
+  # The runtime configuration refuses this port, and Finch exits on it.
+  defp arrange(:crashes, _bypass),
+    do: Application.put_env(:bot, :server_base_url, "http://localhost:99999")
+
+  defp arrange(:answers_401, bypass), do: answer(bypass, 401, @unauthorized_body)
   defp arrange(:answers_503, bypass), do: answer(bypass, 503, @error_body)
   defp arrange(:answers_html, bypass), do: answer(bypass, 200, @html_body)
   defp arrange(:answers_ping, bypass), do: answer(bypass, 200, @wrong_message_body)

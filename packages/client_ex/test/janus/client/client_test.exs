@@ -5,6 +5,8 @@ defmodule Janus.Client.ClientTest do
 
   alias Janus.Client.Client
   alias Janus.Client.Error
+  alias Janus.Client.ErrorResponse
+  alias Janus.Client.ErrorResponseErrors
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
 
@@ -31,6 +33,67 @@ defmodule Janus.Client.ClientTest do
     end)
 
     assert Operations.ping(base_url: base_url) == {:ok, expected_response}
+  end
+
+  test "sends the API token as a bearer token", %{bypass: bypass, base_url: base_url} do
+    api_token = "client-test-api-token-0123456789abcdef"
+    expected_authorization = ["Bearer " <> api_token]
+    ping_body = ~s({"message":"pong"})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, {:authorization, Plug.Conn.get_req_header(conn, "authorization")})
+      Plug.Conn.resp(conn, 200, ping_body)
+    end)
+
+    Operations.ping(base_url: base_url, api_token: api_token)
+
+    assert_received {:authorization, ^expected_authorization}
+  end
+
+  test "sends no Authorization header without an API token", %{bypass: bypass, base_url: base_url} do
+    expected_authorization = []
+    ping_body = ~s({"message":"pong"})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, {:authorization, Plug.Conn.get_req_header(conn, "authorization")})
+      Plug.Conn.resp(conn, 200, ping_body)
+    end)
+
+    Operations.ping(base_url: base_url)
+
+    assert_received {:authorization, ^expected_authorization}
+  end
+
+  # Mint refuses a header value with a newline and returns it in its error,
+  # which the client would hand back in the error's details, and the caller
+  # write to its log.
+  test "keeps the API token out of the error when the header cannot be sent", %{
+    base_url: base_url
+  } do
+    sentinel = "sentinel-api-token-0123456789abcdef"
+    api_token = sentinel <> "\n"
+
+    {:error, error} = Operations.ping(base_url: base_url, api_token: api_token)
+
+    refute inspect(error, limit: :infinity, printable_limit: :infinity) =~ sentinel
+  end
+
+  # A guard, not the proof of the redaction: a crash report is formatted from
+  # the exception and its stack, which may inspect the request that carries
+  # the token, but Req's inspect already redacts the Authorization header
+  # today, so this passes with or without the client's own redaction. It
+  # guards against Req changing that. The test above, where Mint refuses the
+  # header, is the one that proves the redaction.
+  test "keeps the API token out of a crashed request's error should Req stop redacting it" do
+    sentinel = "sentinel-api-token-0123456789abcdef"
+    unparsable_base_url = "not a url"
+
+    {:error, %Error{reason: :request_crashed} = error} =
+      Operations.ping(base_url: unparsable_base_url, api_token: sentinel)
+
+    refute inspect(error, limit: :infinity, printable_limit: :infinity) =~ sentinel
   end
 
   test "refuses to send a request without a base URL" do
@@ -137,6 +200,23 @@ defmodule Janus.Client.ClientTest do
 
       assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
     end
+  end
+
+  test "reports the server refusing the API token as a 401 error response, with its typed body",
+       %{bypass: bypass, base_url: base_url} do
+    status = 401
+    unauthorized_body = ~s({"errors":{"detail":"Unauthorized"}})
+    expected_reason = {:error_response, status}
+    expected_details = %ErrorResponse{errors: %ErrorResponseErrors{detail: "Unauthorized"}}
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(status, unauthorized_body)
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason, details: ^expected_details}} =
+             Operations.ping(base_url: base_url)
   end
 
   # A spec may describe the body of an error status, such as Phoenix's

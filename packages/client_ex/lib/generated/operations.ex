@@ -18,7 +18,7 @@ defmodule Janus.Client.Operations do
       call: {Janus.Client.Operations, :ping},
       url: "/api/ping",
       method: :get,
-      response: [{200, {Janus.Client.PingResponse, :t}}],
+      response: [{200, {Janus.Client.PingResponse, :t}}, {401, {Janus.Client.ErrorResponse, :t}}],
       opts: opts
     })
   end

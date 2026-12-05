@@ -2,8 +2,9 @@ defmodule Bot.ErrorResponseTransport do
   @moduledoc """
   A transport for the generated client (its `:client` option) that answers
   every request with an error response, a status outside 2xx that the
-  operation lists. The spec lists none for the ping yet, so no real server
-  can produce it.
+  operation lists. The spec lists only 401 for the ping, which the server
+  client logs on a line of its own, so no real server can produce another
+  one yet.
   """
 
   # Test code, outside the bot's layers, as the server's test support is.
