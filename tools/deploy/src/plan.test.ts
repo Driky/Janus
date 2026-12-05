@@ -15,8 +15,10 @@ const server: Service = {
 const head = "a".repeat(64);
 const recorded = "b".repeat(64);
 
-// A history where each pair is [ancestor, descendant]; every commit is its
-// own ancestor, as for `git merge-base --is-ancestor`.
+// A history where `recorded` and `head` exist, each pair of `ancestry` is
+// [ancestor, descendant] and `changed` lists the files that differ from
+// `recorded` to `head`. Every commit is its own ancestor, as for `git
+// merge-base --is-ancestor`.
 function fakeGit({
   commits = [head, recorded],
   ancestry = [],
@@ -31,7 +33,12 @@ function fakeGit({
     isAncestor: async (ancestor, descendant) =>
       ancestor === descendant ||
       ancestry.some(([first, second]) => first === ancestor && second === descendant),
-    changedFiles: async () => changed,
+    changedFiles: async (from, to) => {
+      if (from !== recorded || to !== head) {
+        throw new Error(`Unexpected diff ${from}..${to}`);
+      }
+      return changed;
+    },
   };
 }
 
@@ -90,5 +97,17 @@ describe("planService", () => {
     };
 
     expect(await planService(server, recorded, head, fakeGit({}))).toEqual(expected);
+  });
+
+  it("deploys a service when a changed file matches one of its paths", async () => {
+    const changedFile = "apps/server/lib/server.ex";
+    const git = fakeGit({ ancestry: [[recorded, head]], changed: [changedFile] });
+    const expected = {
+      service: server,
+      deploy: true,
+      reason: "1 changed file since bbbbbbbbbbbb matches its paths: apps/server/lib/server.ex",
+    };
+
+    expect(await planService(server, recorded, head, git)).toEqual(expected);
   });
 });
