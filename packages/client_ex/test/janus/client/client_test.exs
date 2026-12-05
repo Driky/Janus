@@ -3,6 +3,7 @@ defmodule Janus.Client.ClientTest do
   # parallel.
   use ExUnit.Case, async: true
 
+  alias Janus.Client.Error
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
 
@@ -25,5 +26,11 @@ defmodule Janus.Client.ClientTest do
     end)
 
     assert Operations.ping(base_url: base_url) == {:ok, expected_response}
+  end
+
+  test "refuses to send a request without a base URL" do
+    expected_reason = :missing_base_url
+
+    assert {:error, %Error{reason: ^expected_reason}} = Operations.ping([])
   end
 end
