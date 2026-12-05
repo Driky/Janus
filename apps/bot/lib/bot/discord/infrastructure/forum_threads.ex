@@ -3,19 +3,28 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   The forum posts port (`Bot.Discord.Application.ForumPosts`) over
   Discord's REST API, through `Bot.Discord.Infrastructure.DiscordApi`. A
   forum post is a thread in the forum; this translates Discord's threads
-  into `Bot.Discord.Domain.ForumPost`s, so no Discord type crosses inward.
+  into `Bot.Discord.Domain.ForumPost`s, and the Start here message's
+  buttons into Discord's components, so no Discord type crosses inward.
   """
+
+  @behaviour Bot.Discord.Application.ForumPosts
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Infrastructure.DiscordRefusal
 
+  @impl true
   def list_open_posts(guild_id, forum_id) do
-    {:ok, %{"threads" => threads}} =
-      discord_api().list_active_guild_threads(String.to_integer(guild_id))
+    case discord_api().list_active_guild_threads(String.to_integer(guild_id)) do
+      {:ok, %{"threads" => threads}} ->
+        {:ok, for(%{"parent_id" => ^forum_id} = thread <- threads, do: to_post(thread))}
 
-    {:ok, for(%{"parent_id" => ^forum_id} = thread <- threads, do: to_post(thread))}
+      {:error, error} ->
+        {:error, DiscordRefusal.from_error(error)}
+    end
   end
 
+  @impl true
   def list_closed_posts(forum_id), do: list_closed_posts(String.to_integer(forum_id), nil, [])
 
   # Discord answers a page of at most 100, newest archived first, and says
@@ -23,53 +32,60 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   # the last post of this one. An empty page ends the listing, whatever it
   # says, since it gives no timestamp to go on from.
   defp list_closed_posts(forum_id, before, pages) do
-    {:ok, %{"threads" => threads, "has_more" => has_more}} =
-      discord_api().list_public_archived_threads(forum_id, before)
+    case discord_api().list_public_archived_threads(forum_id, before) do
+      {:ok, %{"threads" => [_ | _] = threads, "has_more" => true}} ->
+        last_timestamp = List.last(threads)["thread_metadata"]["archive_timestamp"]
+        list_closed_posts(forum_id, last_timestamp, [threads | pages])
 
-    pages = [threads | pages]
+      {:ok, %{"threads" => threads}} ->
+        {:ok, [threads | pages] |> Enum.reverse() |> Enum.concat() |> Enum.map(&to_post/1)}
 
-    if has_more and threads != [] do
-      last_timestamp = List.last(threads)["thread_metadata"]["archive_timestamp"]
-      list_closed_posts(forum_id, last_timestamp, pages)
-    else
-      {:ok, pages |> Enum.reverse() |> Enum.concat() |> Enum.map(&to_post/1)}
+      {:error, error} ->
+        {:error, DiscordRefusal.from_error(error)}
     end
   end
 
+  @impl true
   def create_post(forum_id, title, tag_ids, message) do
     thread = %{name: title, applied_tags: tag_ids, message: discord_message(message)}
 
-    {:ok, %{"id" => post_id}} =
-      discord_api().create_forum_thread(String.to_integer(forum_id), thread)
-
-    {:ok, post_id}
+    case discord_api().create_forum_thread(String.to_integer(forum_id), thread) do
+      {:ok, %{"id" => post_id}} -> {:ok, post_id}
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
   end
 
-  def delete_post(post_id) do
-    {:ok, _post} = discord_api().delete_channel(String.to_integer(post_id))
-    :ok
-  end
+  @impl true
+  def delete_post(post_id),
+    do: post_id |> String.to_integer() |> discord_api().delete_channel() |> written()
 
   # A post's first message has the post's ID.
+  @impl true
   def edit_first_message(post_id, message) do
     id = String.to_integer(post_id)
-    {:ok, _message} = discord_api().edit_message(id, id, discord_message(message))
-    :ok
+
+    id
+    |> discord_api().edit_message(id, discord_message(message))
+    |> written()
   end
 
+  @impl true
   def edit_post(post_id, title, tag_ids),
     do: modify(post_id, %{name: title, applied_tags: tag_ids})
 
   # Archiving a post unpins it; a locked one only moderators can reopen,
   # which the bot is through Manage Threads.
+  @impl true
   def reopen_post(post_id), do: modify(post_id, %{archived: false, locked: false})
 
+  @impl true
   def set_post_flags(post_id, flags), do: modify(post_id, %{flags: flags})
 
-  defp modify(post_id, changes) do
-    {:ok, _post} = discord_api().modify_channel(String.to_integer(post_id), changes)
-    :ok
-  end
+  defp modify(post_id, changes),
+    do: post_id |> String.to_integer() |> discord_api().modify_channel(changes) |> written()
+
+  defp written({:ok, _answer}), do: :ok
+  defp written({:error, error}), do: {:error, DiscordRefusal.from_error(error)}
 
   # The buttons sit in one action row (component type 1), each a primary
   # (style 1) button (component type 2).
