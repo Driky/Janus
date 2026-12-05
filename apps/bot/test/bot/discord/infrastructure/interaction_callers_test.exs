@@ -42,6 +42,18 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
     assert callers(calls, &resolution_use_case?/1) == expected_callers
   end
 
+  # The port's callback is matched in any module, a variable's included,
+  # since the use case reaches the port through the module it is given.
+  # The port's implementation, ServerClient, calls its own resolve_person
+  # functions only locally, which is no call to another module, and the
+  # tests' mock of the port is not part of the bot.
+  test "only the use case that resolves the acting Person calls the server port's resolve_person",
+       %{calls: calls} do
+    expected_callers = [ResolveActingPerson]
+
+    assert callers(calls, &match?({_module, :resolve_person, _arity}, &1)) == expected_callers
+  end
+
   # The interaction handling sends every handler's acknowledgement, and
   # the button router answers a click it cannot route that the button no
   # longer works. Nostrum's own call is made by the adapter the Discord
