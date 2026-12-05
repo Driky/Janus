@@ -13,9 +13,12 @@ defmodule Bot.Discord.PingIntegrationTest do
   alias Bot.Discord.Infrastructure.ServerClient
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.Interaction
+  alias Nostrum.Struct.User
   alias Nostrum.Struct.WSState
 
   setup :verify_on_exit!
+
+  @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false})
 
   setup do
     bypass = Bypass.open()
@@ -28,6 +31,15 @@ defmodule Bot.Discord.PingIntegrationTest do
     end)
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+    # Every interaction resolves the acting member's Person first; the tests
+    # about the ping find one already registered.
+    Bypass.stub(bypass, "POST", "/api/persons/discord", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(200, @existing_person_body)
+    end)
+
     {:ok, bypass: bypass}
   end
 
@@ -115,7 +127,8 @@ defmodule Bot.Discord.PingIntegrationTest do
       type: 2,
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
-      data: %ApplicationCommandInteractionData{name: "ping", type: 1}
+      data: %ApplicationCommandInteractionData{name: "ping", type: 1},
+      user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
     }
   end
 end
