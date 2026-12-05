@@ -144,8 +144,8 @@ defmodule Bot.Discord.Domain.ForumLock do
   # so an admin's "done " counts as Done.
   defp tag_key(name), do: name |> String.trim() |> String.downcase()
 
-  defp open_start_here(%ForumTag{name: @start_here} = tag), do: %{tag | moderated: false}
-  defp open_start_here(%ForumTag{} = tag), do: tag
+  defp open_start_here(%ForumTag{name: name} = tag),
+    do: %{tag | moderated: tag.moderated and tag_key(name) != tag_key(@start_here)}
 
   @doc """
   The forum's flags once locked: its own, plus Require tag. With every tag
