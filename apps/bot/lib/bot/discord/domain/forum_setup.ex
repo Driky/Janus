@@ -46,6 +46,11 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "Delete some of its tags, then run /setup again."
   end
 
+  def reply({:still_connecting, forum_id}) do
+    "I am still connecting to Discord, so I could not set up #{mention(forum_id)}. " <>
+      "Try /setup again in a minute."
+  end
+
   def reply({:discord_refused, forum_id, _step, :missing_access}),
     do: "I cannot see #{mention(forum_id)}. Give me View Channel there, then run /setup again."
 
