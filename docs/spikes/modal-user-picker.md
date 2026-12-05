@@ -21,7 +21,8 @@ control, the bot must check every submitted value against the current
 roster.
 
 Observed on 2026-12-05 against the dev application "Janus dev" in the test
-guild, in the text channel `#general`, from one client the human did not name
+guild, in the text channel `#general` and in a forum post, from one client
+the human did not name
 (see [Limits of this test](#limits-of-this-test)). Documentation read on
 2026-12-05.
 
@@ -181,16 +182,17 @@ the form never offered (inferred). On every submit the bot checks:
 
 ## Forum post versus text channel
 
-Not observed: every run was in `#general` (channel type 0). A forum channel
-`#spike-modal-forum` with one post was prepared, and the ephemeral reply
-suggested running the form there, but no run came from it.
+No difference (observed). The default variant was run in a post of the
+forum `#spike-modal-forum`: the interaction's `channel` was the post, type 11
+(public thread), with the forum as `parent_id`. The same modal opened (204),
+and the submit had the same shape and values as in `#general`, with the
+`resolved` users and members of the server.
 
-Read and inferred: a forum post is a thread (type 11), and a slash command or
-a button in it produces the same interaction, with `channel` set to the
-thread. A modal is drawn by the client over the channel and does not depend on
-it. A user select is filled from the server's members
-([user select][user-select]), not from the thread's members, so in an event
-post it offers the whole server too, which is one more reason not to treat
+The post's only thread member was the bot (`member_count: 1` in the
+interaction's channel object), yet the owner, who was not following it, could
+use the form and pick themselves. So a user select in an event post offers
+the server's members, not the post's followers, which matches the
+documentation ([user select][user-select]) and is one more reason not to treat
 it as the roster.
 
 ## Evidence
@@ -239,6 +241,9 @@ The three variants:
 | 08:51:40 | Submit of `edge` | User select values: the owner, the bot and the non-member; radio group `equal`; text; single user select: the owner |
 | 08:51:51 | `/spike-modal` (default variant) again | Modal 204 |
 | 08:52:43 | Submit of the second `shared-by` run | The bot removed from the pre-filled user select: `values` holds only the owner, and `resolved` only the owner; string select and checkbox group kept all four; amount `564654` (the text input does no number check) |
+| 08:53:27 | `/spike-modal` in the forum post (channel type 11) | Modal 204 |
+| 08:53:31 | Submit in the forum post | Same shape and values as the first run; reply 204 |
+| 08:53:51 | `DELETE /applications/1578564390074974320/guilds/{guild}/commands/1578693582116884622` | 204; only `/ping` remains |
 
 Other observations made without the human:
 
@@ -288,8 +293,6 @@ Each probe is a minimal modal breaking one rule; all were refused with HTTP
   platform". Checkbox and radio groups are the newest components (February
   2026), so a client older than that is the most likely place for them to
   fail.
-- **Text channel only.** See [Forum post versus text
-  channel](#forum-post-versus-text-channel).
 - **Pop-up opened from a command.** Janus will open the expense form from a
   button on a private card. The [callback types][callbacks] allow a modal in
   answer to a component interaction, so this is read, not observed.
