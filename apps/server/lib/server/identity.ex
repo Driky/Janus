@@ -10,7 +10,7 @@ defmodule Server.Identity do
   `Server.Layer`). Its tables live in the Postgres schema `identity`.
   """
 
-  use Boundary, deps: [Server.Repo], exports: []
+  use Boundary, deps: [Server.Repo], exports: [Domain.DiscordUserId]
 
   alias Server.Identity.Application.ResolveDiscordPerson
   alias Server.Identity.Infrastructure.EctoPersonRepository

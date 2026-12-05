@@ -81,9 +81,9 @@ export interface components {
      * @description The Discord account of a member who interacts with the bot.
      */
     ResolveDiscordPersonRequest: {
-      /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string. */
+      /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
       discord_user_id: string;
-      /** @description The name the member goes by on Discord, used only to register a new Person. */
+      /** @description The name the member goes by on Discord, used only to register a new Person. Whitespace around it is dropped, and what is left must not be empty. */
       display_name: string;
     };
   };

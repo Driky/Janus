@@ -12,7 +12,7 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     request = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
     expected_status = 201
 
-    conn = post(conn, ~p"/api/persons/discord", request)
+    conn = post_json(conn, request)
 
     assert %{"person_id" => person_id, "created" => true} = json_response(conn, expected_status)
     assert person_id =~ @uuid_v7
@@ -23,8 +23,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     request = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
     expected_status = 200
 
-    first = conn |> post(~p"/api/persons/discord", request) |> json_response(201)
-    conn = post(conn, ~p"/api/persons/discord", request)
+    first = conn |> post_json(request) |> json_response(201)
+    conn = post_json(conn, request)
 
     assert json_response(conn, expected_status) == %{
              "person_id" => first["person_id"],
@@ -37,8 +37,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     request = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
     operation_id = "resolveDiscordPerson"
 
-    created = post(conn, ~p"/api/persons/discord", request)
-    found = post(conn, ~p"/api/persons/discord", request)
+    created = post_json(conn, request)
+    found = post_json(conn, request)
 
     assert_operation_response(created, operation_id)
     assert_operation_response(found, operation_id)
@@ -75,11 +75,18 @@ defmodule ServerWeb.DiscordPersonControllerTest do
         expected_status = 422
         expected_pointers = [unquote(pointer)]
 
-        conn = post(conn, ~p"/api/persons/discord", request)
+        conn = post_json(conn, request)
 
         %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
         assert Enum.map(fields, & &1["pointer"]) == expected_pointers
       end
     end
+  end
+
+  # As the clients send it: a JSON body, said to be one.
+  defp post_json(conn, request) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> post(~p"/api/persons/discord", Jason.encode!(request))
   end
 end

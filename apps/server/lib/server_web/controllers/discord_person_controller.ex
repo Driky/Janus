@@ -5,6 +5,8 @@ defmodule ServerWeb.DiscordPersonController do
   alias ServerWeb.Schemas.DiscordPersonResponse
   alias ServerWeb.Schemas.ResolveDiscordPersonRequest
 
+  plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
+
   operation :resolve,
     operation_id: "resolveDiscordPerson",
     summary: "Resolve the Person behind a Discord account, creating it on first sight",
@@ -20,11 +22,12 @@ defmodule ServerWeb.DiscordPersonController do
          DiscordPersonResponse}
     ]
 
-  def resolve(conn, %{"discord_user_id" => discord_user_id, "display_name" => display_name}) do
+  # CastAndValidate leaves the body, cast by the spec, in body_params.
+  def resolve(%{body_params: request} = conn, _params) do
     {:ok, %{person: person, created?: created?}} =
       Server.Identity.resolve_discord_person(%{
-        discord_user_id: discord_user_id,
-        display_name: display_name
+        discord_user_id: request.discord_user_id,
+        display_name: request.display_name
       })
 
     conn
