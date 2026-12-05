@@ -32,6 +32,19 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     assert File.stat!(path, time: :posix).mtime >= checked_at
   end
 
+  # The bot lost the gateway, or has not reached it yet.
+  test "removes the health file when the gateway is not connected", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, "healthy")
+
+    stub(Bot.GatewaySessionsMock, :list, fn -> {:ok, []} end)
+    pid = start_health_file(path)
+    File.touch!(path)
+
+    check_now(pid)
+
+    refute File.exists?(path)
+  end
+
   defp start_health_file(path) do
     start_supervised!(
       {HealthFile,
