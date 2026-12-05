@@ -218,4 +218,35 @@ jobs:
       # build. Docker on this runner builds with BuildKit, which the image
       # needs. It runs after the gate, which fails sooner on most mistakes.
       - name: Build the production image
-        run: docker build -f apps/web/Dockerfile .
+        run: docker build -t janus-web -f apps/web/Dockerfile .
+
+      # Starts the image and checks the two answers that need the built app
+      # and its production dependencies, which only the image has. /health
+      # must answer 200 with the body ok. The home page must answer 200 and
+      # show the server as down: SERVER_BASE_URL points at port 9 on the
+      # container's own loopback, where nothing listens. The app starts only
+      # if openapi-fetch resolves from the image's node_modules, and the page
+      # says the server is down only once the ping through it has run. Each
+      # curl retries for up to a minute while the app starts and gives up on
+      # an attempt after 5 seconds. The container is removed however the step
+      # ends, and its log is printed when a check fails.
+      - name: Run the production image
+        run: |
+          docker run -d --name janus-web -p 127.0.0.1:3000:3000 \
+            -e SERVER_BASE_URL=http://127.0.0.1:9 -e ORIGIN=http://localhost:3000 janus-web
+          trap 'status=$?; [ "$status" = 0 ] || docker logs janus-web; docker rm -f janus-web > /dev/null' EXIT
+          fetch() {
+            curl -sS --retry 30 --retry-delay 2 --retry-max-time 60 --retry-all-errors \
+              --max-time 5 -o "$2" -w '%{http_code}' "http://127.0.0.1:3000$1"
+          }
+          status="$(fetch /health health.txt)"
+          if [ "$status" != 200 ] || [ "$(cat health.txt)" != ok ]; then
+            echo "::error::/health answered $status with: $(cat health.txt)"
+            exit 1
+          fi
+          status="$(fetch / home.html)"
+          if [ "$status" != 200 ] || ! grep -q 'Down: the ping to the server failed' home.html; then
+            echo "::error::The home page answered $status without the server shown as down."
+            exit 1
+          fi
+          echo "/health answered 200 ok; the home page answered 200 and shows the server as down."
