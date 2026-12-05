@@ -37,6 +37,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
           | {:not_server_admin, forum_id :: String.t()}
           | {:not_a_forum, channel_id :: String.t()}
           | {:too_many_tags, forum_id :: String.t(), tag_count :: pos_integer()}
+          | {:too_many_tags_partly_locked, forum_id :: String.t(), tag_count :: pos_integer()}
           | {:still_connecting, forum_id :: String.t()}
           | {:discord_refused, forum_id :: String.t(), step(), refusal()}
           | {:server_failed, forum_id :: String.t(), server_failure()}
@@ -61,6 +62,16 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
     "#{mention(forum_id)} would have #{tag_count} tags once I add mine, and Discord allows " <>
       "#{max_tags}. " <>
+      "Delete some of its tags, then run /setup again."
+  end
+
+  # Read back after the first writes: the overwrites, the tags with Start
+  # here open and the flag are in place, so the forum is partly locked.
+  def reply({:too_many_tags_partly_locked, forum_id, tag_count}) do
+    max_tags = ForumLock.max_tags()
+
+    "#{mention(forum_id)} is partly locked: its tags changed while I set it up, and it " <>
+      "would now have #{tag_count} tags once I add mine, and Discord allows #{max_tags}. " <>
       "Delete some of its tags, then run /setup again."
   end
 
