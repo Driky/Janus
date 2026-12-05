@@ -13,6 +13,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Infrastructure.DiscordRefusal
 
+  require Logger
+
   @impl true
   def list_open_posts(guild_id, forum_id) do
     case discord_api().list_active_guild_threads(String.to_integer(guild_id)) do
@@ -30,20 +32,41 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   # Discord answers a page of at most 100, newest archived first, and says
   # whether older ones remain: the next page asks for those archived before
   # the last post of this one. An empty page ends the listing, whatever it
-  # says, since it gives no timestamp to go on from.
+  # says, since it gives no timestamp to go on from, and so does a last
+  # post without one, which Discord marks optional: asking with none would
+  # get the newest page again, without end.
   defp list_closed_posts(forum_id, before, pages) do
     case discord_api().list_public_archived_threads(forum_id, before) do
       {:ok, %{"threads" => [_ | _] = threads, "has_more" => true}} ->
-        last_timestamp = List.last(threads)["thread_metadata"]["archive_timestamp"]
-        list_closed_posts(forum_id, last_timestamp, [threads | pages])
+        list_older_closed_posts(forum_id, threads, pages)
 
       {:ok, %{"threads" => threads}} ->
-        {:ok, [threads | pages] |> Enum.reverse() |> Enum.concat() |> Enum.map(&to_post/1)}
+        {:ok, closed_posts([threads | pages])}
 
       {:error, error} ->
         {:error, DiscordRefusal.from_error(error)}
     end
   end
+
+  defp list_older_closed_posts(forum_id, threads, pages) do
+    case get_in(List.last(threads), ["thread_metadata", "archive_timestamp"]) do
+      nil ->
+        Logger.warning(
+          "Stopped listing the closed posts of forum #{forum_id}: the last post of a page " <>
+            "has no archive timestamp to list older ones from, so older posts are left out."
+        )
+
+        {:ok, closed_posts([threads | pages])}
+
+      last_timestamp ->
+        list_closed_posts(forum_id, last_timestamp, [threads | pages])
+    end
+  end
+
+  # The posts of `pages`, which holds the pages listed, the last one first,
+  # in the order Discord gave them.
+  defp closed_posts(pages),
+    do: pages |> Enum.reverse() |> Enum.concat() |> Enum.map(&to_post/1)
 
   @impl true
   def create_post(forum_id, title, tag_ids, message) do
