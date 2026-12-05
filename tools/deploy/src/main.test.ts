@@ -86,25 +86,23 @@ describe("run", () => {
       argv: ["deploy-service", "janus-server", "janus-web"],
       error: "::error::deploy-service takes one service name.",
     },
+    {
+      label: "an unknown service to deploy",
+      argv: ["deploy-service", "janus-worker"],
+      error:
+        "::error::Unknown service janus-worker. Known services: janus-server, janus-bot, janus-web.",
+    },
+    {
+      label: "an unknown service's watch paths",
+      argv: ["watch-paths", "janus-worker"],
+      error:
+        "::error::Unknown service janus-worker. Known services: janus-server, janus-bot, janus-web.",
+    },
   ])("prints the usage and exits with 2 for $label", async ({ argv, error }) => {
     const { io: cli, out } = io();
     const expected = { exitCode: 2, out: [error, USAGE] };
 
     const exitCode = await run(argv, cli);
-
-    expect({ exitCode, out }).toEqual(expected);
-  });
-
-  it("reports a command that fails as an error annotation and exits with 1", async () => {
-    const { io: cli, out } = io();
-    const expected = {
-      exitCode: 1,
-      out: [
-        "::error::Unknown service janus-worker. Known services: janus-server, janus-bot, janus-web.",
-      ],
-    };
-
-    const exitCode = await run(["watch-paths", "janus-worker"], cli);
 
     expect({ exitCode, out }).toEqual(expected);
   });
