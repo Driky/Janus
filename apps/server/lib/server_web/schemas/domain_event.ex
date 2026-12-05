@@ -18,10 +18,6 @@ defmodule ServerWeb.Schemas.DomainEvent do
   @discriminator_property "type"
   @variants [RosterChanged, EventCancelled]
 
-  @doc "The variant schema modules, in the order the `oneOf` lists them."
-  @spec variants() :: [module()]
-  def variants, do: @variants
-
   # Built at runtime rather than with OpenApiSpex.schema/2: the variants'
   # titles come from their own schemas.
   @impl OpenApiSpex.Schema
