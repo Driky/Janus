@@ -525,6 +525,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     refute inspect(:sys.get_state(stream)) =~ @api_token
   end
 
+  # The server sends an id with every event. A message without one, as a
+  # proxy or a later server could send, carries no position (SSE keeps the
+  # last ID) and must not send the bot back to the start of the outbox.
+  test "keeps its position on an event that comes without an id", context do
+    first = roster_changed("0193f1a2-0000-7000-8000-000000000901")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000000902")
+    last_id = "4"
+
+    first_response =
+      {:end,
+       [
+         message(last_id, roster_changed_json(first.id)),
+         "data: #{roster_changed_json(second.id)}\n\n"
+       ]}
+
+    expect_handled(Bot.DomainEventHandlerMock, 2)
+
+    assert reconnect_position(context, first_response) == last_id
+    assert_received {:handled, Bot.DomainEventHandlerMock, ^second}
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
