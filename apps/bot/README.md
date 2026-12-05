@@ -98,10 +98,10 @@ The settings are in `config/config.exs` under `:domain_event_stream`: `retry`, `
 [warning] The domain event stream at http://janus-server:4000 sent nothing for 45000 ms, so the bot dropped the connection.
 [error] The server rejected the bot's API token (401) on the domain event stream at http://janus-server:4000; check SERVER_API_TOKEN.
 [error] The server at http://janus-server:4000 answered 406 to the domain event stream: it does not serve text/event-stream there; check that SERVER_BASE_URL is the Janus server.
-[error] The server at http://janus-server:4000 answered 400 to the domain event stream: it refused the Last-Event-ID the bot sent (42).
+[error] The server at http://janus-server:4000 answered 400 to the domain event stream: it refused the Last-Event-ID the bot sent (42), so the bot reads from the start of the outbox on its next connect.
 ```
 
-After a `401`, `406` or `400` the bot keeps trying with the backoff, so a fixed configuration recovers without a restart.
+After a `401` or `406` the bot keeps trying with the backoff, so a fixed configuration recovers without a restart. After a `400` it also keeps trying, but without its position: the server refused that `Last-Event-ID`, and would refuse it again, so the next connect reads from the start of the outbox, and the remembered envelope IDs skip the events the bot handled recently.
 
 ## Configuration
 

@@ -76,9 +76,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   server's `retry` is bounded by `:max_backoff` as it arrives, so a `retry`
   of 0 cannot make a tight loop and a huge one cannot overflow a timer.
 
-  `401` is logged as an error naming `SERVER_API_TOKEN`, `406` and `400`
-  as errors naming what to fix, and the process keeps trying, so a fixed
-  configuration recovers without a restart. No log line holds the API
+  `401` is logged as an error naming `SERVER_API_TOKEN` and `406` as an
+  error naming `SERVER_BASE_URL`, and the process keeps trying, so a fixed
+  configuration recovers without a restart. `400` means the server refused
+  the position as `Last-Event-ID`: sending it again would be refused again,
+  so the process drops it, logs an error saying so, and its next connect
+  reads from the start of the outbox (replaying beats losing events, and
+  the remembered envelope IDs skip what it handled recently). No log line holds the API
   token, and neither does the process's state when inspected, as in a
   crash report.
   """
@@ -363,7 +367,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp log_end({:shutdown, {:status, 400}}, state) do
     Logger.error(
       "The server at #{state.base_url} answered 400 to the domain event stream: it refused " <>
-        "the Last-Event-ID the bot sent (#{state.position || "none"})."
+        "the Last-Event-ID the bot sent (#{state.position || "none"}), so the bot reads from " <>
+        "the start of the outbox on its next connect."
     )
   end
 
