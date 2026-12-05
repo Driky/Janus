@@ -169,6 +169,23 @@ defmodule Bot.Discord.Application.SetUpForumTest do
              {{:locked, @forum_id, @post_id}, expected_calls}
   end
 
+  # The forum is locked and saved by then, so the outcome says so, with
+  # the step of the post Discord refused, which the reply turns into the
+  # permission to grant.
+  test "says the forum is saved but the Start here post failed, and where, when Discord refuses it" do
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
+    refusal = :missing_permissions
+    expected = {:start_here_failed, @forum_id, :list_closed_posts, refusal}
+
+    stub_forums(%{fetch_forum: {:ok, locked_forum()}})
+    expect(Bot.ServerMock, :set_forum_channel, fn @member, @forum_id -> :ok end)
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_closed_posts, fn @forum_id -> {:error, refusal} end)
+
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
+             expected
+  end
+
   # No write is expected, so changing the forum or saving it fails the
   # test: a forum the bot cannot fully lock is left as it was.
   test "refuses a forum whose tags would exceed Discord's limit, changing nothing" do
