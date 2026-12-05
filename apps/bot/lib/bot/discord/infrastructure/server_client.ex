@@ -25,6 +25,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
   alias Janus.Client.ResolveDiscordPersonRequest
+  alias Janus.Client.SetForumChannelRequest
 
   @ping_call %{action: "Ping to the server", response: "PingResponse"}
 
@@ -87,6 +88,25 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
         {:error, reason}
     end
+  end
+
+  @impl true
+  def set_forum_channel(guild_id, forum_id),
+    do: set_forum_channel(guild_id, forum_id, @timeout_ms)
+
+  @doc """
+  Saves the forum channel of the Discord server `guild_id` like
+  `set_forum_channel/2`, giving up after `timeout_ms` milliseconds, with
+  `client_options` as for `ping/2`.
+  """
+  @spec set_forum_channel(String.t(), String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Error.reason()}
+  def set_forum_channel(guild_id, forum_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    request = %SetForumChannelRequest{forum_channel_id: forum_id}
+
+    {:ok, _settings} = Operations.set_forum_channel(guild_id, request, options)
+    :ok
   end
 
   # The options every operation gets: where the server is, the bot's API
