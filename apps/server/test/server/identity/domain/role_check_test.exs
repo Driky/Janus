@@ -1,10 +1,13 @@
 defmodule Server.Identity.Domain.RoleCheckTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Server.Identity.Domain.Actor
   alias Server.Identity.Domain.DiscordServerId
   alias Server.Identity.Domain.PersonId
   alias Server.Identity.Domain.RoleCheck
+
+  @max_snowflake 0xFFFF_FFFF_FFFF_FFFF
 
   @person_id PersonId.new!("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f")
 
@@ -20,5 +23,16 @@ defmodule Server.Identity.Domain.RoleCheckTest do
     actor = Actor.in_server(@person_id, server_id, false)
 
     refute RoleCheck.server_admin?(actor, server_id)
+  end
+
+  property "never treats admin rights in one Discord server as admin rights in another" do
+    check all acting_in <- integer(1..@max_snowflake),
+              other <- filter(integer(1..@max_snowflake), &(&1 != acting_in)) do
+      acting_in_id = acting_in |> Integer.to_string() |> DiscordServerId.new!()
+      other_id = other |> Integer.to_string() |> DiscordServerId.new!()
+      actor = Actor.in_server(@person_id, acting_in_id, true)
+
+      refute RoleCheck.server_admin?(actor, other_id)
+    end
   end
 end
