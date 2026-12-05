@@ -235,6 +235,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     {:noreply, state}
   end
 
+  # A comment, such as the server's keep-alive, carries nothing to handle.
+  defp handle_item(:comment, state), do: state
+
   # Bounded at once, so no value the server sends can overflow a timer.
   defp handle_item({:retry, retry}, state), do: %{state | retry: min(retry, state.max_backoff)}
 

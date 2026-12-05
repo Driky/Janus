@@ -14,7 +14,9 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   - A line ends with a carriage return and line feed pair, a line feed or a
     carriage return, including a pair split between two chunks.
   - A line that starts with a colon is a comment, such as the server's
-    `: keep-alive`, and is ignored.
+    `: keep-alive`. It is returned at once as `:comment`, without its text,
+    so the caller knows the connection delivered something, and it changes
+    nothing of the message being read.
   - A field's name runs up to the first colon, and its value follows, less
     one leading space; a line without a colon is a field with an empty
     value.
@@ -53,10 +55,13 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   @line_end ~r/\r\n|\n|\r/
 
   @typedoc """
-  What a parsed stream holds: a message, with its `id` and `data`, or the
-  reconnection time a `retry` field sets, in milliseconds.
+  What a parsed stream holds: a message, with its `id` and `data`, the
+  reconnection time a `retry` field sets, in milliseconds, or a comment.
   """
-  @type item :: {:message, String.t() | nil, String.t() | nil} | {:retry, non_neg_integer()}
+  @type item ::
+          {:message, String.t() | nil, String.t() | nil}
+          | {:retry, non_neg_integer()}
+          | :comment
 
   @doc "A parser at the start of a stream."
   @spec new() :: t()
@@ -98,7 +103,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   end
 
   # A comment, such as the server's keep-alive.
-  defp line(":" <> _comment, parser), do: {[], parser}
+  defp line(":" <> _comment, parser), do: {[:comment], parser}
 
   defp line(line, parser) do
     case String.split(line, ":", parts: 2) do
