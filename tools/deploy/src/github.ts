@@ -9,6 +9,14 @@ export const ENVIRONMENT = "production";
 export type GitHub = {
   // The commit of the newest deployment for `task` that succeeded, or null.
   lastDeployedSha(task: string): Promise<string | null>;
+  // Creates a deployment of `ref` in the environment and returns its ID.
+  createDeployment(deployment: DeploymentRequest): Promise<number>;
+};
+
+export type DeploymentRequest = {
+  readonly ref: string;
+  readonly task: string;
+  readonly description: string;
 };
 
 export type GitHubOptions = {
@@ -21,15 +29,18 @@ export type GitHubOptions = {
 };
 
 export function gitHubApi({ apiUrl, repository, token, fetch }: GitHubOptions): GitHub {
-  const get = (path: string): Promise<unknown> =>
+  const request = (method: string, path: string, body?: unknown): Promise<unknown> =>
     requestJson(fetch, `${apiUrl}/repos/${repository}${path}`, {
-      method: "GET",
+      method,
       headers: {
         authorization: `Bearer ${token}`,
         accept: "application/vnd.github+json",
         "x-github-api-version": "2022-11-28",
+        "content-type": "application/json",
       },
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
+  const get = (path: string): Promise<unknown> => request("GET", path);
 
   return {
     // Only the first page, the newest 100 deployments of the task: a
@@ -52,6 +63,27 @@ export function gitHubApi({ apiUrl, repository, token, fetch }: GitHubOptions): 
         }
       }
       return null;
+    },
+    // auto_merge off: the release deploys exactly this commit. No required
+    // contexts: this run's own checks are still running, and GitHub's
+    // default (every context green) would refuse the deployment.
+    createDeployment: async ({ ref, task, description }) => {
+      const answer = await request("POST", "/deployments", {
+        ref,
+        task,
+        environment: ENVIRONMENT,
+        auto_merge: false,
+        required_contexts: [],
+        production_environment: true,
+        description,
+      });
+      const id = field(answer, "id");
+      if (typeof id !== "number") {
+        throw new Error(
+          `GitHub created no deployment for ${task}. It answered: ${JSON.stringify(answer)}`,
+        );
+      }
+      return id;
     },
   };
 }
