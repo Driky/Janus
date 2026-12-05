@@ -45,15 +45,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   measurement `count` (1) and the metadata `handler`, `event_type`,
   `event_id` and `sequence`.
   """
-  @spec failure_telemetry_event() :: [atom()]
+  @spec failure_telemetry_event() :: [:bot | :domain_events | :handler | :failure, ...]
   def failure_telemetry_event, do: @failure_telemetry_event
 
   @doc """
   Runs every handler on `event`, which the stream delivered at `sequence`
-  (the SSE message's ID), and returns once all of them finished or were
-  stopped.
+  (the SSE message's ID, `nil` for a message that carried none), and
+  returns once all of them finished or were stopped.
   """
-  @spec dispatch(DomainEvent.t(), String.t(), [option()]) :: :ok
+  @spec dispatch(DomainEvent.t(), String.t() | nil, [option()]) :: :ok
   def dispatch(event, sequence, options) do
     handlers = Keyword.fetch!(options, :handlers)
     timeout = Keyword.fetch!(options, :timeout)

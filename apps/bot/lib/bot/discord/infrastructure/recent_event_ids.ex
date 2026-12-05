@@ -17,13 +17,15 @@ defmodule Bot.Discord.Infrastructure.RecentEventIds do
             order: :queue.queue(String.t())
           }
 
-  @enforce_keys [:capacity]
-  defstruct [:capacity, size: 0, ids: MapSet.new(), order: :queue.new()]
+  # The empty set and queue are built in new/1: a default here would be a
+  # literal of their opaque types, which Dialyzer refuses.
+  @enforce_keys [:capacity, :ids, :order]
+  defstruct [:capacity, :ids, :order, size: 0]
 
   @doc "No IDs, keeping at most `capacity` of them."
   @spec new(pos_integer()) :: t()
   def new(capacity) when is_integer(capacity) and capacity > 0,
-    do: %__MODULE__{capacity: capacity}
+    do: %__MODULE__{capacity: capacity, ids: MapSet.new(), order: :queue.new()}
 
   @doc """
   Remembers `event_id`, an ID it does not hold yet, forgetting the oldest
