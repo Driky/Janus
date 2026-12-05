@@ -177,6 +177,30 @@ defmodule Bot.RuntimeConfigTest do
       end
     end
 
+    # Anything outside 0x21 to 0x7E would break the Authorization header, or
+    # inject another header or line into the request.
+    for {label, character} <- [
+          {"a space", " "},
+          {"a tab", "\t"},
+          {"a newline", "\n"},
+          {"a delete character", <<0x7F>>},
+          {"a non-ASCII character", "é"}
+        ] do
+      test "refuses a token with #{label}" do
+        token = String.duplicate("t", 32) <> unquote(character) <> String.duplicate("t", 32)
+        expected_message = ~r/SERVER_API_TOKEN must hold visible ASCII characters only/
+
+        System.put_env(%{
+          "SERVER_BASE_URL" => "https://janus.example.com",
+          "SERVER_API_TOKEN" => token
+        })
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
+
     test "sets the token the bot sends to the server" do
       server_api_token = "prod-bot-api-token-0123456789abcdef"
 
