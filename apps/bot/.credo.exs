@@ -10,7 +10,7 @@
       name: "default",
       # Every hand-written Elixir file of the app, as for `mix format`.
       files: %{
-        included: ["lib/", "test/", "config/", "mix.exs", ".formatter.exs", ".credo.exs"],
+        included: ["lib/", "dev/", "test/", "config/", "mix.exs", ".formatter.exs", ".credo.exs"],
         excluded: [~r"/_build/", ~r"/deps/"]
       },
       # Strict also reports low priority issues, so `mix credo` alone gives

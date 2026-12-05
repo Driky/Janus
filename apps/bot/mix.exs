@@ -7,6 +7,7 @@ defmodule Bot.MixProject do
       version: "0.1.0",
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
+      elixirc_paths: elixirc_paths(Mix.env()),
       compilers: [:boundary] ++ Mix.compilers(),
       aliases: aliases(),
       deps: deps(),
@@ -33,6 +34,14 @@ defmodule Bot.MixProject do
       flags: [:error_handling, :extra_return, :missing_return, :underspecs, :unmatched_returns]
     ]
   end
+
+  # dev/ holds developer tools, such as the `mix discord.setup` task, that the
+  # bot never runs. It compiles in dev, where a developer runs them, and in
+  # test, where their tests and Dialyzer need them, but not in prod: the
+  # release holds none of their code, and `MIX_ENV=prod mix discord.setup`
+  # finds no such task.
+  defp elixirc_paths(env) when env in [:dev, :test], do: ["lib", "dev"]
+  defp elixirc_paths(_env), do: ["lib"]
 
   def cli do
     [
