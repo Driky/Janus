@@ -14,6 +14,22 @@ defmodule Server.Identity.Domain.DisplayNameTest do
     end
   end
 
+  property "rejects a blank name, a name over 100 characters, and anything that is not a string" do
+    invalid =
+      one_of([
+        whitespace(),
+        map(tuple({name((@max_length + 1)..(@max_length * 3)), whitespace()}), fn {name, pad} ->
+          pad <> name
+        end),
+        integer(),
+        constant(nil)
+      ])
+
+    check all value <- invalid do
+      assert {:error, {:invalid, _message}} = DisplayName.new(value)
+    end
+  end
+
   # A name that neither starts nor ends with whitespace, of a length in
   # `lengths`, counted in characters as people see them.
   defp name(lengths) do
