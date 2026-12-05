@@ -23,6 +23,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     on_exit(fn -> Application.delete_env(:bot, :test_guild_id) end)
   end
 
+  # Every READY fetches the application's settings to log them; the tests
+  # about something else get an application set up as in production.
+  setup do
+    stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, production_application()} end)
+    :ok
+  end
+
   @application_id 1_200_000_000_000_000_001
 
   @ping_command %{
@@ -196,6 +203,30 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
         assert log =~ expected_log
       end
+    end
+  end
+
+  describe "on READY, the application's settings" do
+    setup do
+      stub_command_registration({:ok, []})
+    end
+
+    # Proves the Discord Developer Portal settings from the log alone,
+    # without anyone handling the token.
+    test "are logged in one line with only the facts that show the portal settings" do
+      guild_id = 1_100_000_000_000_000_002
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+
+      expected_line =
+        "[info] Discord application 1200000000000000001 (Janus): public bot off, " <>
+          "requires code grant off, privileged intents none (flags 0), " <>
+          "owned by team 1400000000000000001 (Janus team), install link none.\n"
+
+      ready = ready_event(bot_user, [guild_id])
+
+      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+      assert log =~ expected_line
     end
   end
 
@@ -460,6 +491,28 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     stub(Bot.DiscordApiMock, :bulk_overwrite_guild_commands, fn _app, _guild, _cmds -> result end)
     stub(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn _app, _cmds -> result end)
     :ok
+  end
+
+  # The application as GET /applications/@me returns it, decoded with string
+  # keys, set up as in production: a private bot owned by a team, with no
+  # privileged intent and no install link. It also holds fields the log must
+  # never show, such as the verify key and the owner.
+  defp production_application do
+    %{
+      "id" => "1200000000000000001",
+      "name" => "Janus",
+      "description" => "",
+      "verify_key" => "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "bot_public" => false,
+      "bot_require_code_grant" => false,
+      "flags" => 0,
+      "owner" => %{"id" => "1500000000000000001", "username" => "team1400000000000000001"},
+      "team" => %{
+        "id" => "1400000000000000001",
+        "name" => "Janus team",
+        "owner_user_id" => "1500000000000000002"
+      }
+    }
   end
 
   # Builds the READY event the way Nostrum hands it to consumers: the bot's
