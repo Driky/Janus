@@ -18,8 +18,10 @@
 # manual commands. It is synchronous on purpose, so the first test run does
 # not race it; when everything already runs it only checks and prints.
 #
-# It relies on docker, coreutils, util-linux and bash only: no mise, vp or
-# profile scripts, which may not be set up yet when a session starts.
+# It relies on bash, docker and dockerd, coreutils (cat, date, dirname, id,
+# nohup, rm, sleep, timeout, touch) and util-linux (flock, setsid) only, and
+# on pgrep from procps when it is installed: no mise, vp or profile scripts,
+# which may not be set up yet when a session starts.
 set -uo pipefail
 
 if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
@@ -29,6 +31,7 @@ fi
 log_file=/tmp/janus-session-start.log
 dockerd_log=/tmp/dockerd.log
 lock_file=/tmp/janus-session-start.lock
+docker_pidfile=/var/run/docker.pid
 
 # The whole run stays inside this many seconds, below the timeout the hook is
 # registered with in .claude/settings.json, so Claude Code never kills it
@@ -131,8 +134,47 @@ if ! flock --wait "$lock_wait" 9; then
 fi
 
 # Bounded, because a daemon that hangs would otherwise hang the session too.
+# A refused socket is remembered: waiting will not change it, so the hook
+# says so at once instead of waiting for a daemon that already runs.
+socket_denied=false
 docker_ready() {
-  bounded 5 docker info >/dev/null 2>&1
+  local error
+  if error=$(bounded 5 docker info 2>&1 >/dev/null); then
+    return 0
+  fi
+  log "docker info failed: $error"
+  case $error in
+    *[Pp]"ermission denied"*) socket_denied=true ;;
+  esac
+  return 1
+}
+
+# Whether a dockerd process runs, answering or not. The pidfile names the
+# daemon from early in its start; its PID counts only while that process is
+# still a dockerd, since a PID left over from a crash may be reused.
+# Without the pidfile, pgrep finds a daemon that writes it elsewhere, and
+# without pgrep the process names under /proc are read directly, so a missing
+# procps never reads as "no daemon".
+dockerd_running() {
+  local pid name comm
+  if { read -r pid <"$docker_pidfile"; } 2>/dev/null && [ -n "$pid" ] &&
+    { read -r name <"/proc/$pid/comm"; } 2>/dev/null && [ "$name" = dockerd ]; then
+    return 0
+  fi
+  if command -v pgrep >/dev/null; then
+    pgrep -x dockerd >/dev/null
+    return
+  fi
+  for comm in /proc/[0-9]*/comm; do
+    if { read -r name <"$comm"; } 2>/dev/null && [ "$name" = dockerd ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+socket_unreachable() {
+  warn "The Docker socket refuses this user (uid $(id -u)): permission denied, so Docker and the compose db service could not be checked. Run the commands as root or as a member of the docker group."
 }
 
 # Healthy means the db container runs and its healthcheck passes, which is
@@ -158,7 +200,10 @@ if docker_ready && compose_db_healthy; then
 fi
 
 if ! docker_ready; then
-  if pgrep -x dockerd >/dev/null; then
+  if [ "$socket_denied" = true ]; then
+    socket_unreachable
+  fi
+  if dockerd_running; then
     log "dockerd runs but does not answer yet; waiting for it"
   elif [ "$(id -u)" != 0 ]; then
     warn "The Docker daemon is not running and this hook is not root, so it did not start dockerd."
@@ -179,6 +224,9 @@ if ! docker_ready; then
     wait_until=$budget
   fi
   until docker_ready; do
+    if [ "$socket_denied" = true ]; then
+      socket_unreachable
+    fi
     # A daemon that exits at once (a bad config, no permission for its data
     # root) will not answer, so there is no point waiting out the bound.
     if [ -n "${started_pid:-}" ] && ! kill -0 "$started_pid" 2>/dev/null; then
