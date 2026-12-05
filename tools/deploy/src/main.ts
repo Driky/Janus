@@ -56,7 +56,7 @@ Commands:
 release and deploy-service also take:
   --poll-interval <seconds>       between two reads of a deploy (default 5)
   --deployment-timeout <minutes>  for a deployment to finish (default 25)
-  --health-timeout <minutes>      for the service to run healthy (default 3)
+  --health-timeout <minutes>      for the service to run healthy (default 5)
 
 Services: ${SERVICES.map((service) => service.name).join(", ")}`;
 
@@ -221,7 +221,10 @@ function deployOptions(io: Io, values: TimingValues, branch: string, log: Log): 
     sleep: io.sleep,
     pollIntervalMs: duration(values, "poll-interval", 5, 1_000),
     deploymentTimeoutMs: duration(values, "deployment-timeout", 25, 60_000),
-    healthTimeoutMs: duration(values, "health-timeout", 3, 60_000),
+    // It covers the window a service without a health check must keep
+    // running for (UNCHECKED_RUNNING_WINDOW_MS, 2 minutes), plus 3 minutes
+    // to start.
+    healthTimeoutMs: duration(values, "health-timeout", 5, 60_000),
   };
 }
 
