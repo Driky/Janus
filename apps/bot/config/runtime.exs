@@ -92,6 +92,13 @@ if config_env() != :test do
 
   config :bot, server_base_url: server_base_url
 
+  # The bot's API token, which it sends to the server as a bearer token: the
+  # server's BOT_API_TOKEN. In development it falls back to the server's
+  # development default for BOT_API_TOKEN, so the two work together with
+  # nothing set; anywhere else a missing value is a deployment mistake. It
+  # must be at least 32 visible ASCII characters (0x21 to 0x7E), the rule the
+  # server applies, so it cannot break the Authorization header. No message
+  # here shows the value.
   server_api_token =
     case {System.get_env("SERVER_API_TOKEN"), config_env()} do
       {unset, :dev} when unset in [nil, ""] ->
