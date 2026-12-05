@@ -27,6 +27,20 @@ defmodule Server.Repo.Migrations.CreateIdentityPersons do
       timestamps(type: :utc_datetime_usec)
     end
 
+    # The domain's rule (Server.Identity.Domain.DiscordUserId): digits only,
+    # no leading zero, at most 2^64 - 1. The CASE runs the cast only on a
+    # string of digits, since Postgres does not promise to evaluate an AND
+    # from left to right.
+    create constraint(:discord_accounts, :discord_user_id_is_a_snowflake,
+             prefix: "identity",
+             check: """
+             CASE WHEN discord_user_id ~ '^[1-9][0-9]{0,19}$'
+               THEN discord_user_id::numeric <= 18446744073709551615
+               ELSE false
+             END
+             """
+           )
+
     create index(:discord_accounts, [:person_id], prefix: "identity")
   end
 
