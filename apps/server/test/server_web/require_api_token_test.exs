@@ -2,6 +2,7 @@ defmodule ServerWeb.RequireApiTokenTest do
   use ServerWeb.ConnCase, async: true
 
   import ExUnit.CaptureLog
+  import OpenApiSpex.TestAssertions
 
   test "refuses an API request without a token with 401 and the error body", %{conn: conn} do
     expected_status = 401
@@ -10,6 +11,14 @@ defmodule ServerWeb.RequireApiTokenTest do
     conn = get(conn, ~p"/api/ping")
 
     assert json_response(conn, expected_status) == expected_body
+  end
+
+  test "refuses a request with the 401 the API spec describes", %{conn: conn} do
+    operation_id = "ping"
+
+    conn = get(conn, ~p"/api/ping")
+
+    assert_operation_response(conn, operation_id)
   end
 
   # The bot's token as config/test.exs sets it.
