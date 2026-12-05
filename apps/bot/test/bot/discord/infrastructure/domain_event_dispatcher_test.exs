@@ -63,6 +63,31 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     end
   end
 
+  # A FunctionClauseError's stack frame carries the arguments, here the
+  # whole event: the server keeps payloads out of its logs, and so does the
+  # bot.
+  test "logs a handler that fails on no matching clause without the event's payload", %{
+    task_supervisor: task_supervisor
+  } do
+    event = roster_changed("0193f1a2-0000-7000-8000-000000000007")
+    payload_value = event.data.event_id
+    sequence = "13"
+    handlers = [Bot.DomainEventHandlerMock]
+    expect(Bot.DomainEventHandlerMock, :handle_event, &only_cancellations/1)
+
+    log =
+      capture_log(fn ->
+        DomainEventDispatcher.dispatch(event, sequence,
+          handlers: handlers,
+          task_supervisor: task_supervisor,
+          timeout: 1_000
+        )
+      end)
+
+    assert log =~ "FunctionClauseError"
+    refute log =~ payload_value
+  end
+
   # A handler returns :ok once it did its work; anything else is a failure.
   for returned <- [{:error, :card_gone}, :done] do
     test "logs a handler that returns #{inspect(returned)} and still runs the others", %{
@@ -219,6 +244,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
     on_exit(fn -> :telemetry.detach(handler_id) end)
   end
+
+  defp only_cancellations(%{type: "EventCancelled"}), do: :ok
 
   defp fail(:raise), do: raise("the handler broke")
   defp fail(:throw), do: throw(:the_handler_broke)
