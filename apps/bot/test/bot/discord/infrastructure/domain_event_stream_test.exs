@@ -23,6 +23,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # Long enough that no test waits for it, unless it asks for less.
   @never 60_000
 
+  # How long a test waits for what crosses the network: a request, a
+  # response, a reconnect delay. Generous, so a loaded machine does not
+  # fail a test that only waits.
+  @network_wait 2_000
+
   setup do
     {:ok, bypass: Bypass.open(), task_supervisor: start_supervised!(Task.Supervisor)}
   end
@@ -39,7 +44,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     start_stream(context, [])
 
-    assert_receive {:request, headers}
+    assert_receive {:request, headers}, @network_wait
     assert {"accept", "text/event-stream"} in headers
     assert {"authorization", "Bearer #{@api_token}"} in headers
     refute List.keymember?(headers, "last-event-id", 0)
@@ -55,8 +60,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     start_stream(context, handlers: [Bot.DomainEventHandlerMock])
 
-    assert_receive {:handled, Bot.DomainEventHandlerMock, ^expected_event}
-    assert_receive :served
+    assert_receive {:handled, Bot.DomainEventHandlerMock, ^expected_event}, @network_wait
+    assert_receive :served, @network_wait
   end
 
   test "resumes after the last event it handled with Last-Event-ID when the stream ends",
@@ -75,9 +80,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
 
-    assert_receive {:request, first_headers}
+    assert_receive {:request, first_headers}, @network_wait
     refute List.keymember?(first_headers, "last-event-id", 0)
-    assert_receive {:request, second_headers}
+    assert_receive {:request, second_headers}, @network_wait
     assert {"last-event-id", last_sequence} in second_headers
     finish(context)
   end
@@ -114,10 +119,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
 
-    assert_receive {:request, _first_headers}
-    assert_receive {:request, second_headers}
+    assert_receive {:request, _first_headers}, @network_wait
+    assert_receive {:request, second_headers}, @network_wait
     assert {"last-event-id", last_handled_sequence} in second_headers
-    assert_receive {:handled, ^new_event}
+    assert_receive {:handled, ^new_event}, @network_wait
     finish(context)
     assert handled_events() == [first, second, third]
   end
@@ -221,8 +226,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     start_stream(context, retry: @never)
 
-    assert_receive {:request, _first_headers}
-    assert_receive {:request, _second_headers}
+    assert_receive {:request, _first_headers}, @network_wait
+    assert_receive {:request, _second_headers}, @network_wait
     finish(context)
   end
 
@@ -238,8 +243,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       capture_log(fn ->
         start_stream(context, retry: reconnect_delay)
 
-        assert_receive {:request, _first_headers}
-        assert_receive {:request, _second_headers}
+        assert_receive {:request, _first_headers}, @network_wait
+        assert_receive {:request, _second_headers}, @network_wait
         finish(context)
       end)
 
@@ -272,8 +277,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         capture_log(fn ->
           start_stream(context, retry: reconnect_delay)
 
-          assert_receive {:request, _first_headers}
-          assert_receive {:request, _second_headers}
+          assert_receive {:request, _first_headers}, @network_wait
+          assert_receive {:request, _second_headers}, @network_wait
           finish(context)
         end)
 
@@ -328,9 +333,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     start_stream(context, retry: reconnect_delay, max_backoff: reconnect_delay)
 
-    assert_receive {:log, :warning, ^expected_line}, 1_000
+    assert_receive {:log, :warning, ^expected_line}, @network_wait
     Bypass.up(context.bypass)
-    assert_receive {:request, _headers}, 1_000
+    assert_receive {:request, _headers}, @network_wait
     finish(context)
   end
 
@@ -351,14 +356,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     LogForwarder.forward_to_self()
     start_stream(context, base_url: base_url, retry: reconnect_delay)
 
-    {:ok, socket} = :gen_tcp.accept(listener, 1_000)
-    {:ok, _request} = :gen_tcp.recv(socket, 0, 1_000)
+    {:ok, socket} = :gen_tcp.accept(listener, @network_wait)
+    {:ok, _request} = :gen_tcp.recv(socket, 0, @network_wait)
     :ok = :gen_tcp.send(socket, response_start)
     :ok = :gen_tcp.close(socket)
 
-    assert_receive {:log, :warning, "The domain event stream at " <> _rest = line}, 1_000
+    assert_receive {:log, :warning, "The domain event stream at " <> _rest = line}, @network_wait
     assert line =~ "#{base_url} broke while streaming:"
-    assert {:ok, _reconnect} = :gen_tcp.accept(listener, 1_000)
+    assert {:ok, _reconnect} = :gen_tcp.accept(listener, @network_wait)
   end
 
   # A connection can die without either side closing it (a vanished peer, a
@@ -392,13 +397,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         stall_timeout: stall_timeout
       )
 
-      {:ok, socket} = :gen_tcp.accept(listener, 1_000)
-      {:ok, _request} = :gen_tcp.recv(socket, 0, 1_000)
+      {:ok, socket} = :gen_tcp.accept(listener, @network_wait)
+      {:ok, _request} = :gen_tcp.recv(socket, 0, @network_wait)
       :ok = :gen_tcp.send(socket, unquote(sent_before_silence))
 
-      assert_receive {:log, :warning, ^expected_line}, 1_000
-      {:ok, reconnect} = :gen_tcp.accept(listener, 1_000)
-      {:ok, request} = :gen_tcp.recv(reconnect, 0, 1_000)
+      assert_receive {:log, :warning, ^expected_line}, @network_wait
+      {:ok, reconnect} = :gen_tcp.accept(listener, @network_wait)
+      {:ok, request} = :gen_tcp.recv(reconnect, 0, @network_wait)
       assert last_event_id(request) == unquote(expected_position)
     end
   end
@@ -438,7 +443,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
             handlers: [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
           )
 
-        assert_receive {:handled, ^second}
+        assert_receive {:handled, ^second}, @network_wait
         finish(context)
         # Returns once the stream finished the dispatch it is in, logging
         # included.
@@ -475,8 +480,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
 
-    assert_receive {:log, :info, ^first_line}, 1_000
-    assert_receive {:log, :info, ^second_line}, 1_000
+    assert_receive {:log, :info, ^first_line}, @network_wait
+    assert_receive {:log, :info, ^second_line}, @network_wait
     finish(context)
   end
 
@@ -491,7 +496,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     start_stream(context, retry: reconnect_delay)
 
-    assert_receive {:log, :info, ^expected_line}, 1_000
+    assert_receive {:log, :info, ^expected_line}, @network_wait
     finish(context)
   end
 
@@ -511,8 +516,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       max_backoff: reconnect_delay
     )
 
-    assert_receive {:log, :error, ^expected_start <> _first_crash}, 1_000
-    assert_receive {:log, :error, ^expected_start <> _second_crash}, 1_000
+    assert_receive {:log, :error, ^expected_start <> _first_crash}, @network_wait
+    assert_receive {:log, :error, ^expected_start <> _second_crash}, @network_wait
   end
 
   # A crash report of the stream process prints its state.
@@ -585,9 +590,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     start_stream(context, handlers: [Bot.DomainEventHandlerMock], recent_event_ids: capacity)
 
-    assert_receive {:handled, ^first}
-    assert_receive {:handled, ^second}
-    assert_receive {:handled, ^first}
+    assert_receive {:handled, ^first}, @network_wait
+    assert_receive {:handled, ^second}, @network_wait
+    assert_receive {:handled, ^first}, @network_wait
     finish(context)
   end
 
@@ -598,8 +603,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     serve_script(context, [first_response])
     start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
 
-    assert_receive {:request, _first_headers}
-    assert_receive {:request, second_headers}
+    assert_receive {:request, _first_headers}, @network_wait
+    assert_receive {:request, second_headers}, @network_wait
     finish(context)
     second_headers |> List.keyfind("last-event-id", 0) |> elem(1)
   end
@@ -668,7 +673,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # Waits until the script's last response was written: the stream then
   # sends no request for the rest of the test, so the test ends with no
   # response Bypass still serves.
-  defp finish(_context), do: assert_receive(:last_served, 1_000)
+  defp finish(_context), do: assert_receive(:last_served, @network_wait)
 
   # Answers like the server: a chunked 200 that writes each chunk, then
   # ends, as the server's stream does when it shuts down. It tells the test

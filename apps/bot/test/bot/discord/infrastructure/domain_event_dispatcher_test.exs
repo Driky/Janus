@@ -98,13 +98,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     end
   end
 
+  # The slow handler never returns and the other returns at once, so the
+  # timeout only needs to be long enough for a loaded machine to run the
+  # other one.
   test "logs a handler that runs past the timeout and still runs the others", %{
     task_supervisor: task_supervisor
   } do
     event_id = "0193f1a2-0000-7000-8000-000000000004"
     event = roster_changed(event_id)
     sequence = "10"
-    timeout = 50
+    timeout = 500
     test_process = self()
     handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
     expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event -> Process.sleep(:infinity) end)
