@@ -38,13 +38,12 @@ defmodule Bot.DiscordSetup.Httpc do
   """
   @spec proxy_options(%{optional(String.t()) => String.t()}) :: keyword()
   def proxy_options(env) do
-    case variable(env, "HTTPS_PROXY") do
-      nil ->
-        []
-
-      proxy ->
-        %URI{host: host, port: port} = URI.parse(proxy)
+    case env |> variable("HTTPS_PROXY") |> to_string() |> URI.parse() do
+      %URI{host: host, port: port} when is_binary(host) and is_integer(port) ->
         [https_proxy: {{String.to_charlist(host), port}, no_proxy(env)}]
+
+      _no_proxy ->
+        []
     end
   end
 
