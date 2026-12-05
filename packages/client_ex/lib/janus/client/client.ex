@@ -75,12 +75,15 @@ defmodule Janus.Client.Client do
     end
   end
 
-  defp decode_response(response, responses) do
-    case List.keyfind(responses, response.status, 0) do
-      {status, type} when status in 200..299 ->
+  # The response the operation lists for the status, or else its `default`
+  # one, which covers every status it does not list. Only a 2xx status is a
+  # success, whichever entry it matched.
+  defp decode_response(%{status: status} = response, responses) do
+    case List.keyfind(responses, status, 0) || List.keyfind(responses, :default, 0) do
+      {_status_or_default, type} when status in 200..299 ->
         decode_body(response.body, type)
 
-      {status, type} ->
+      {_status_or_default, type} ->
         details = decoded_or_raw(response.body, type)
         {:error, %Error{reason: {:error_response, status}, details: details}}
 
