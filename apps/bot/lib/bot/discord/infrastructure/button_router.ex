@@ -14,6 +14,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.PingButton
+  alias Bot.Discord.Infrastructure.StartHereButtons
   alias Nostrum.Struct.Interaction
 
   require Logger
@@ -35,7 +36,11 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   # An action, once a button carrying it has been posted, is never renamed,
   # removed or given another meaning, its tie to an event included: Discord
   # keeps the buttons already posted (see the README's "Buttons").
-  @routes %{"ping" => {PingButton, :no_event}}
+  @routes %{
+    "ping" => {PingButton, :no_event},
+    "new_event" => {StartHereButtons, :no_event},
+    "my_to_do_list" => {StartHereButtons, :no_event}
+  }
 
   # Seen only by the member who clicked (interaction response type 4,
   # message flag EPHEMERAL).
