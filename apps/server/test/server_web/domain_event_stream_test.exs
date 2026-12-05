@@ -290,6 +290,24 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert {:exit, {%Postgrex.Error{postgres: %{code: ^expected_code}}, _stacktrace}} = result
   end
 
+  # Bandit's connection process traps exits and is linked to more than its
+  # supervisor: the PubSub registry partition its subscription registered
+  # with links it too, and that partition stops with :shutdown when the
+  # PubSub restarts. Only the parent's exit means the server stops.
+  test "keeps streaming after an exit from a linked process that is not its parent",
+       %{pubsub: pubsub, tasks: tasks} do
+    shutdown = :shutdown
+    %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+    [_retry] = receive_messages(1, &Map.has_key?(&1, "retry"))
+    linked = spawn(fn -> :ok end)
+
+    send(task.pid, {:EXIT, linked, shutdown})
+    {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+    expected_id = Integer.to_string(later.sequence)
+
+    assert [%{"id" => ^expected_id}] = receive_events(1)
+  end
+
   # A client that goes away is routine (the bot restarts, a deploy): the
   # stream ends without a crash or an error in the log.
   test "ends normally, logging nothing above info, once a write fails because the client has gone",
