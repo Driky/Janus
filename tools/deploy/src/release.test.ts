@@ -380,20 +380,32 @@ describe("release", () => {
 
   // A warning alone is easy to miss in a green run, and a record that is
   // never written redeploys the service on every release.
-  it("adds a deployment GitHub refused to create to the job summary", async () => {
-    const refused = new HttpError(
-      "POST /deployments answered 422: not allowed to deploy to production",
-      422,
-    );
-    const { github } = fakeGitHub({ deployedAtHead: [bot, web], writeError: refused });
-    const { options, summaries } = releaseOptions(github);
-    const expectedLine =
-      "- **janus-server**: its deployment record was not written (GitHub answered 422), so the next release deploys it again.";
+  it.each([
+    {
+      label: "GitHub refused it",
+      refused: new HttpError(
+        "POST /deployments answered 422: not allowed to deploy to production",
+        422,
+      ),
+      cause: "GitHub answered 422",
+    },
+    {
+      label: "GitHub did not answer",
+      refused: new HttpError("POST /deployments failed: fetch failed", null),
+      cause: "GitHub did not answer",
+    },
+  ])(
+    "lists a deployment that was not created ($label) in the job summary",
+    async ({ refused, cause }) => {
+      const { github } = fakeGitHub({ deployedAtHead: [bot, web], writeError: refused });
+      const { options, summaries } = releaseOptions(github);
+      const expectedLine = `- **janus-server**: its deployment record was not written (${cause}), so the next release deploys it again.`;
 
-    await release(options);
+      await release(options);
 
-    expect(summaries.join("").split("\n")).toContain(expectedLine);
-  });
+      expect(summaries.join("").split("\n")).toContain(expectedLine);
+    },
+  );
 
   it("deploys even when GitHub refuses a deployment's status, with a warning", async () => {
     const refused = new Error("POST /deployments/1/statuses answered 403: Resource not accessible");
