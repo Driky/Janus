@@ -38,7 +38,10 @@ defmodule ServerWeb.RequestLogTest do
   end
 
   # A failing health check is what explains Coolify restarting the server,
-  # so its response line must stay in the log next to the restart.
+  # so its response line must stay in the log next to the restart. Postgrex
+  # keeps logging refused connections until the repo stops, after the
+  # capture below, so the whole test's log is captured too.
+  @tag :capture_log
   test "logs a health check that answers unavailable", %{conn: conn} do
     # Nothing listens on port 1, so every connection attempt is refused.
     closed_port = 1
