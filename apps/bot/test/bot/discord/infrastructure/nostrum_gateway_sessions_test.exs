@@ -28,6 +28,17 @@ defmodule Bot.Discord.Infrastructure.NostrumGatewaySessionsTest do
     assert {:error, {:noproc, _call}} = NostrumGatewaySessions.list()
   end
 
+  # A session waiting in Nostrum's connection queue, on entering the
+  # disconnected state, answers nothing until its turn comes.
+  test "says why when a session does not answer in time" do
+    state_timeout = 50
+
+    start_shard_supervisor()
+    start_shard({:blocked, %WSState{shard_num: 0}})
+
+    assert {:error, {:timeout, _call}} = NostrumGatewaySessions.list(state_timeout)
+  end
+
   defp start_shard_supervisor do
     start_supervised!({DynamicSupervisor, name: Nostrum.Shard.Supervisor, strategy: :one_for_one})
   end
