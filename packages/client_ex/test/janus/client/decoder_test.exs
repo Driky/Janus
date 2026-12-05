@@ -25,6 +25,15 @@ defmodule Janus.Client.DecoderTest do
   end
 
   describe "a schema" do
+    # The server deploys before the bot, so a field it adds reaches bots that
+    # do not know it yet.
+    test "ignores a field it does not declare" do
+      body = %{"message" => "pong", "served_at" => "2026-12-05T10:00:00Z"}
+      expected_response = %PingResponse{message: "pong"}
+
+      assert Decoder.decode(body, @ping_response_type) == {:ok, expected_response}
+    end
+
     for {label, body} <- [
           {"a string", "pong"},
           {"a list", [%{"message" => "pong"}]},
