@@ -362,9 +362,12 @@ jobs:
     # A server deploy may take up to 25 minutes and its health wait 5 more
     # (for the bot, which has no health check, that wait holds its 2 minute
     # window of running reads), then the bot and the web app deploy side by
-    # side within as long again: 60 minutes. Each wait can overrun by one
-    # request timeout (30 seconds) and a poll interval, and checkout, setup
-    # and the GitHub record writes take time too, hence 15 minutes of margin.
+    # side within as long again: 60 minutes. Before each stage the read of
+    # main, and before each deploy the read of its Coolify application, may
+    # retry a transient error for up to a minute: 4 more over two stages.
+    # Each wait can overrun by one request timeout (30 seconds) and a poll
+    # interval, and checkout, setup and the GitHub record writes take time
+    # too, hence the remaining 11 minutes of margin.
     # A job killed midway leaves its records in progress, which the next
     # release redeploys.
     timeout-minutes: 75
