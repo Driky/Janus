@@ -80,6 +80,14 @@ defmodule Bot.DiscordSetup.GuildChoiceTest do
     assert FakeTerminal.output() =~ @invite_url
   end
 
+  test "skips the test guild on s while waiting for the bot to join one" do
+    terminal = FakeTerminal.new(["s"])
+    send(self(), {:guilds, []})
+    source = source(&next_guilds/0)
+
+    assert GuildChoice.choose(source, terminal) == {:ok, nil}
+  end
+
   defp source(fetch_guilds, current_guild_id \\ nil) do
     %{fetch_guilds: fetch_guilds, invite_url: @invite_url, current_guild_id: current_guild_id}
   end
