@@ -10,6 +10,9 @@ defmodule Janus.Client.Client do
       and sends nothing.
     * `:timeout`: how long the whole request may take, in milliseconds,
       connecting included. Defaults to 3000.
+    * `:api_token`: the client's API token, sent as
+      `Authorization: Bearer <token>`. Without it the request carries no
+      Authorization header. The token never appears in a returned error.
 
   It returns `{:ok, response}` for a status from 200 to 299, the response
   decoded into the type the operation declares for the status, or else for
@@ -20,9 +23,9 @@ defmodule Janus.Client.Client do
   or exit while sending the request is an error too, never a crash of the
   caller. It never retries: a caller that wants to try again decides when.
 
-  It sends what the current operations need: a method and a URL, with no
-  request body or query parameters, since no operation in the spec has any
-  yet.
+  It sends what the current operations need: a method, a URL and the
+  Authorization header, with no request body or query parameters, since no
+  operation in the spec has any yet.
   """
 
   alias Janus.Client.Decoder
@@ -37,27 +40,32 @@ defmodule Janus.Client.Client do
 
     case Keyword.fetch(opts, :base_url) do
       {:ok, base_url} when is_binary(base_url) ->
-        send_request(method, base_url, url, responses, timeout_ms)
+        auth_options = auth_options(Keyword.get(opts, :api_token))
+        send_request(method, base_url, url, responses, timeout_ms, auth_options)
 
       _missing ->
         {:error, %Error{reason: :missing_base_url}}
     end
   end
 
-  defp send_request(method, base_url, url, responses, timeout_ms) do
-    # Request headers, such as an Authorization header built from a token in
-    # `opts`, go in a `headers:` option here.
-    request_options = [
-      method: method,
-      base_url: base_url,
-      url: url,
-      # Decoded by decode_body/2 below, whatever the content type, so a body
-      # that is not JSON is reported as such.
-      decode_body: false,
-      retry: false,
-      connect_options: [timeout: timeout_ms],
-      receive_timeout: timeout_ms
-    ]
+  # Req sends `Authorization: Bearer <token>`, and redacts the token when it
+  # inspects the request.
+  defp auth_options(nil), do: []
+  defp auth_options(api_token), do: [auth: {:bearer, api_token}]
+
+  defp send_request(method, base_url, url, responses, timeout_ms, auth_options) do
+    request_options =
+      [
+        method: method,
+        base_url: base_url,
+        url: url,
+        # Decoded by decode_body/2 below, whatever the content type, so a body
+        # that is not JSON is reported as such.
+        decode_body: false,
+        retry: false,
+        connect_options: [timeout: timeout_ms],
+        receive_timeout: timeout_ms
+      ] ++ auth_options
 
     case run_bounded(fn -> Req.request(request_options) end, timeout_ms) do
       {:ok, {:ok, response}} ->
