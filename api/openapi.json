@@ -47,6 +47,7 @@
         "type": "object"
       },
       "EventCancelled": {
+        "additionalProperties": false,
         "description": "An organizer cancelled an event.",
         "properties": {
           "data": {
@@ -79,6 +80,7 @@
         "type": "object"
       },
       "EventCancelledData": {
+        "additionalProperties": false,
         "description": "The payload of an EventCancelled event.",
         "properties": {
           "event_id": {
@@ -111,6 +113,7 @@
         "type": "object"
       },
       "RosterChanged": {
+        "additionalProperties": false,
         "description": "An event's roster changed: someone joined it, or their participation changed.",
         "properties": {
           "data": {
@@ -143,6 +146,7 @@
         "type": "object"
       },
       "RosterChangedData": {
+        "additionalProperties": false,
         "description": "The payload of a RosterChanged event.",
         "properties": {
           "event_id": {

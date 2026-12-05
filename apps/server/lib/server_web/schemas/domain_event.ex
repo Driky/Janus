@@ -69,13 +69,14 @@ defmodule ServerWeb.Schemas.DomainEvent do
         },
         data: data_module
       },
-      required: [:type, :id, :occurred_at, :data]
+      required: [:type, :id, :occurred_at, :data],
+      additionalProperties: false
     }
   end
 
   @doc """
   The schema of a variant's `data`, as `OpenApiSpex.schema/2` takes it,
-  with every property required. Payloads carry IDs and plain facts only: a
+  with every property required and no other allowed. Payloads carry IDs and plain facts only: a
   consumer reloads what it needs.
   """
   @spec data_schema(String.t(), String.t(), %{atom() => Schema.t()}) :: map()
@@ -85,7 +86,8 @@ defmodule ServerWeb.Schemas.DomainEvent do
       description: description,
       type: :object,
       properties: properties,
-      required: properties |> Map.keys() |> Enum.sort()
+      required: properties |> Map.keys() |> Enum.sort(),
+      additionalProperties: false
     }
   end
 
