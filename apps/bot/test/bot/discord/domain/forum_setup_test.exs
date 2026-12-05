@@ -32,7 +32,9 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
          {:discord_refused, "1578694137836732426", :permissions, :missing_permissions},
          "Discord would not let me change who may post in <#1578694137836732426>. Give my role " <>
            "Manage Roles, and View Channel, Send Messages, Send Messages in Threads, Manage " <>
-           "Threads and Embed Links, which I give myself there, then run /setup again."},
+           "Threads and Embed Links, which I give myself there. If my role has them all, a " <>
+           "permission overwrite on the forum allows or denies a permission my role lacks: " <>
+           "remove that permission from it. Then run /setup again."},
         {"the bot may not edit the forum's tags",
          {:discord_refused, "1578694137836732426", :tags, :missing_permissions},
          "Discord would not let me edit <#1578694137836732426>. Give my role Manage Channels, " <>
