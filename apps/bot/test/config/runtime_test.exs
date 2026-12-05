@@ -72,5 +72,28 @@ defmodule Bot.RuntimeConfigTest do
         end
       end
     end
+
+    # User information would be written into every failed ping's log line,
+    # and the client appends the operation's path to the base URL, which a
+    # query or a fragment would end up in front of.
+    for {label, value} <- [
+          {"user information", "http://janus:secret@server:4000"},
+          {"a query", "http://server:4000?tenant=1"},
+          {"an empty query", "http://server:4000?"},
+          {"a fragment", "http://server:4000#ping"}
+        ] do
+      test "refuses a URL with #{label}" do
+        value = unquote(value)
+
+        expected_message =
+          ~r/SERVER_BASE_URL must not contain user information, a query or a fragment/
+
+        System.put_env("SERVER_BASE_URL", value)
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
   end
 end
