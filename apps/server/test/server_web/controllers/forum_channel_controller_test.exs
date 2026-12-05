@@ -97,6 +97,28 @@ defmodule ServerWeb.ForumChannelControllerTest do
     assert fields == expected_fields
   end
 
+  # Plug.Parsers refuses a body that is not JSON before the controller runs,
+  # and Phoenix renders its 400 with ErrorJSON.
+  test "PUT /api/discord-servers/:id/forum-channel answers a malformed JSON body with the 400 the API spec describes",
+       %{conn: conn} do
+    malformed_json = ~s({"forum_channel_id": )
+    expected_status = 400
+
+    {_status, _headers, body} =
+      assert_error_sent(expected_status, fn ->
+        conn
+        |> put_req_header("content-type", "application/json")
+        |> put(~p"/api/discord-servers/1100000000000000001/forum-channel", malformed_json)
+      end)
+
+    assert_error_body_described(
+      body,
+      :put,
+      "/api/discord-servers/{discord_server_id}/forum-channel",
+      expected_status
+    )
+  end
+
   # As the bot sends it: a JSON body, said to be one.
   defp put_json(conn, discord_server_id, request) do
     conn
