@@ -36,9 +36,28 @@ defmodule Bot.Application do
 
     [
       Bot.Discord.Infrastructure.Consumer,
-      {Bot.Discord.Infrastructure.HealthFile, health_file_options}
+      {Bot.Discord.Infrastructure.HealthFile, health_file_options},
+      Bot.Discord.Infrastructure.DomainEventHandlerSupervisor,
+      {Bot.Discord.Infrastructure.DomainEventStream, domain_event_stream_options()}
     ]
   end
 
   defp discord_children(false = _connect_to_discord), do: []
+
+  # The stream reads the server's domain events with the same base URL and
+  # API token as the server client, and hands them to the handlers in
+  # config/config.exs, which run under the supervisor started before it.
+  # It starts with the other Discord children, since its handlers will post
+  # to Discord, and so not in tests, which start it themselves against a
+  # local server.
+  defp domain_event_stream_options do
+    :bot
+    |> Application.fetch_env!(:domain_event_stream)
+    |> Keyword.merge(
+      base_url: Application.fetch_env!(:bot, :server_base_url),
+      api_token: Application.fetch_env!(:bot, :server_api_token),
+      handlers: Application.fetch_env!(:bot, :domain_event_handlers),
+      task_supervisor: Bot.Discord.Infrastructure.DomainEventHandlerSupervisor
+    )
+  end
 end
