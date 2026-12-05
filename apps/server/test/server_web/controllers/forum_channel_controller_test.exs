@@ -5,6 +5,7 @@ defmodule ServerWeb.ForumChannelControllerTest do
 
   alias Server.DiscordIntegration.Domain.ChannelId
   alias Server.DiscordIntegration.Domain.DiscordServerId
+  alias Server.DiscordIntegration.Infrastructure.ServerSettingsRecord
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
@@ -25,6 +26,29 @@ defmodule ServerWeb.ForumChannelControllerTest do
 
     assert json_response(conn, expected_status) == expected_body
     assert_operation_response(conn, @operation_id)
+  end
+
+  # Only a server admin of the Discord server may pick its forum: the role
+  # check of the Identity context decides, from the admin rights the bot
+  # read from Discord.
+  test "PUT /api/discord-servers/:id/forum-channel answers 403 to a member who is no server admin there, saving nothing",
+       %{conn: conn} do
+    discord_server_id = "1100000000000000001"
+
+    request = %{
+      "forum_channel_id" => "1578694137836732426",
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => %{"discord_server_id" => discord_server_id, "administrator" => false}
+    }
+
+    expected_status = 403
+
+    conn = put_json(conn, discord_server_id, request)
+
+    assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+    assert_operation_response(conn, @operation_id)
+    refute Server.Repo.exists?(ServerSettingsRecord)
   end
 
   describe "PUT /api/discord-servers/:id/forum-channel with a request the API spec refuses" do
