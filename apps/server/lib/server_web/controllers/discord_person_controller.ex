@@ -2,6 +2,8 @@ defmodule ServerWeb.DiscordPersonController do
   use ServerWeb, :controller
   use OpenApiSpex.ControllerSpecs
 
+  alias Server.Identity.Domain.Person
+  alias Server.Identity.Domain.PersonId
   alias ServerWeb.Schemas.DiscordPersonResponse
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.ResolveDiscordPersonRequest
@@ -35,10 +37,10 @@ defmodule ServerWeb.DiscordPersonController do
     input = %{discord_user_id: request.discord_user_id, display_name: request.display_name}
 
     case Server.Identity.resolve_discord_person(input) do
-      {:ok, %{person: person, created?: created?}} ->
+      {:ok, %{person: %Person{id: %PersonId{value: person_id}}, created?: created?}} ->
         conn
         |> put_status(if created?, do: :created, else: :ok)
-        |> json(%{person_id: person.id.value, created: created?})
+        |> json(%{person_id: person_id, created: created?})
 
       {:error, {:invalid, field, message}} ->
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/#{field}", message: message}])

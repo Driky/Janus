@@ -10,7 +10,12 @@ defmodule Server.Identity do
   `Server.Layer`). Its tables live in the Postgres schema `identity`.
   """
 
-  use Boundary, deps: [Server.Repo], exports: [Domain.DiscordUserId]
+  # The web layer reads the Person this API returns, so it gets the domain
+  # types that make it up: interface code may use domain types, never the
+  # layers' modules that act on them.
+  use Boundary,
+    deps: [Server.Repo],
+    exports: [Domain.DiscordUserId, Domain.Person, Domain.PersonId]
 
   alias Server.Identity.Application.ResolveDiscordPerson
   alias Server.Identity.Infrastructure.EctoPersonRepository
