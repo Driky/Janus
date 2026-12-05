@@ -58,12 +58,19 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   from the start after a `400`. The set is empty after a
   restart, which is why handlers must be idempotent on their own.
 
-  A restored database needs nothing of the bot. Every event the server
-  records after the restore gets a position past every position the bot
-  can hold, unless that position comes from another database (a restore
-  into a new Postgres cluster, whose transaction IDs start low again): the
-  server answers such a `Last-Event-ID` with `400`, and the bot then reads
-  from the start of the outbox (see below).
+  After the server's database is restored from a backup, the operator
+  restarts the bot, so it reads from the start of the outbox: its position
+  in memory may point past events the restored outbox now holds, or sort
+  after them, and a bot that only reconnects would skip them for good.
+  The server cannot always tell: it folds an outbox restored into a new
+  Postgres cluster into transaction 0, which reorders the restored history
+  against the positions the old database handed out, and transaction IDs
+  of another cluster, or of an earlier point in time of the same one,
+  cannot always be told from its own. It answers a `Last-Event-ID` whose
+  transaction ID it has not reached with `400`, and the bot then reads
+  from the start (see below), but that is a safety net for the case it
+  can see, not a replacement for the restart. The same goes after the
+  server is rolled back to a version that read the outbox by sequence.
 
   ## Reconnecting
 
