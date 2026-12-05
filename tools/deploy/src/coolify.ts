@@ -10,14 +10,17 @@ export type CoolifyOptions = {
   readonly baseUrl: string;
   readonly token: string;
   readonly fetch: typeof fetch;
+  readonly requestTimeoutMs?: number;
 };
 
-export function coolifyApi({ baseUrl, token, fetch }: CoolifyOptions): Coolify {
+export function coolifyApi({ baseUrl, token, fetch, requestTimeoutMs }: CoolifyOptions): Coolify {
   const request = (method: string, path: string): Promise<unknown> =>
-    requestJson(fetch, `${baseUrl}/api/v1${path}`, {
-      method,
-      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
-    });
+    requestJson(
+      fetch,
+      `${baseUrl}/api/v1${path}`,
+      { method, headers: { authorization: `Bearer ${token}`, accept: "application/json" } },
+      requestTimeoutMs,
+    );
 
   return {
     // force=true is required. Coolify cannot read SHA-256 commit IDs, so it

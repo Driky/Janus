@@ -11,19 +11,25 @@ export class HttpError extends Error {
   }
 }
 
+// How long one request may take before it counts as unanswered, unless the
+// client is given another limit.
+export const REQUEST_TIMEOUT_MS = 30_000;
+
 // One JSON request to an HTTP API, shared by the Coolify and GitHub clients.
 // Error messages name the method and URL, never the headers, which carry
-// the token.
+// the token. A request that gets no answer within `timeoutMs` is aborted
+// and fails like a network error.
 export async function requestJson(
   fetchFn: typeof fetch,
   url: string,
   init: RequestInit,
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<unknown> {
   const request = `${init.method ?? "GET"} ${url}`;
   let response: Response;
   let body: string;
   try {
-    response = await fetchFn(url, init);
+    response = await fetchFn(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
     body = await response.text();
   } catch (error) {
     throw new HttpError(`${request} failed: ${messageOf(error)}`, null);
