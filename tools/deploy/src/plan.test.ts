@@ -259,4 +259,23 @@ describe("planMarkdown", () => {
 
     expect(planMarkdown(plan)).toBe(expected);
   });
+
+  // A changed file's name is part of the reason, and git allows any
+  // character in it but NUL.
+  it.each([
+    {
+      label: "a pipe",
+      reason: "1 changed file matches its paths: apps/web/a|b.ts",
+      cell: "1 changed file matches its paths: apps/web/a\\|b.ts",
+    },
+  ])("escapes $label in a reason so the row keeps its cells", ({ reason, cell }) => {
+    const plan: Plan = {
+      head,
+      entries: [{ service: web, deploy: true, reason }],
+      stages: [{ number: 2, services: [web] }],
+    };
+    const expectedRow = `| janus-web | 2 | deploy | ${cell} |`;
+
+    expect(planMarkdown(plan).split("\n")).toContain(expectedRow);
+  });
 });
