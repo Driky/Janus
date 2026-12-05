@@ -25,6 +25,11 @@ defmodule Bot.DiscordSetup.TokenPrompt do
   end
 
   defp ask_new_token(terminal) do
-    terminal.ask_secret.("Bot token (the input stays hidden): ")
+    with {:ok, typed} <- terminal.ask_secret.("Bot token (the input stays hidden): ") do
+      present(typed)
+    end
   end
+
+  defp present(""), do: {:error, "No bot token was given, so nothing was written."}
+  defp present(token), do: {:ok, token}
 end
