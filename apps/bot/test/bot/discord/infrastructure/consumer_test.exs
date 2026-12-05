@@ -23,6 +23,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
   setup :verify_on_exit!
 
+  # Every interaction in a guild reads the acting member's admin rights
+  # there; the tests about something else find none.
+  setup do
+    stub_guild_without_admin_rights()
+  end
+
   setup do
     on_exit(fn -> Application.delete_env(:bot, :test_guild_id) end)
   end
@@ -1141,6 +1147,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
       data: %ApplicationCommandInteractionData{name: "ping", type: 1},
+      member: member(),
       user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
     }
   end

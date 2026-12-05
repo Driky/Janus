@@ -9,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   """
 
   alias Bot.Discord.Domain.DiscordMember
+  alias Nostrum.Struct.Guild.Member
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
 
@@ -23,13 +24,29 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
     %DiscordMember{
       user_id: Integer.to_string(user.id),
       display_name: display_name(user),
-      server_id: server_id(interaction.guild_id)
+      server_id: server_id(interaction.guild_id),
+      server_admin?: server_admin?(interaction)
     }
   end
 
   # Discord sends no guild ID for an interaction in a DM.
   defp server_id(nil), do: nil
   defp server_id(guild_id), do: Integer.to_string(guild_id)
+
+  # Nostrum 0.10.4 drops the permissions Discord sends with the
+  # interaction's member, so they are worked out again from the member's
+  # roles, which the interaction carries, and the guild's roles and owner.
+  # Member.guild_permissions/2 counts the owner and the @everyone role, and
+  # gives every permission to Administrator. Channel overwrites cannot
+  # grant or take Administrator, so the guild's permissions are the answer.
+  defp server_admin?(%Interaction{guild_id: nil}), do: false
+
+  defp server_admin?(%Interaction{guild_id: guild_id, member: %Member{} = member}) do
+    {:ok, guild} = discord_api().cached_guild(guild_id)
+    :administrator in Member.guild_permissions(member, guild)
+  end
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 
   # A global name that is only whitespace (String.trim/1 trims Unicode
   # whitespace, as the server does) would be refused as blank, so it counts

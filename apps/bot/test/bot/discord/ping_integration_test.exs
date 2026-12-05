@@ -22,6 +22,12 @@ defmodule Bot.Discord.PingIntegrationTest do
 
   setup :verify_on_exit!
 
+  # Every interaction in a guild reads the acting member's admin rights
+  # there; the tests about something else find none.
+  setup do
+    stub_guild_without_admin_rights()
+  end
+
   @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false,"roles":[]})
 
   setup do
@@ -235,6 +241,7 @@ defmodule Bot.Discord.PingIntegrationTest do
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
       data: %ApplicationCommandInteractionData{name: "ping", type: 1},
+      member: member(),
       user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
     }
   end

@@ -1,18 +1,27 @@
 defmodule Bot.Discord.Infrastructure.DiscordApi do
   @moduledoc """
-  The calls the bot makes to Discord's REST API: the consumer, the button
-  router and the button handlers all go through it, never through Nostrum
-  directly. `NostrumApi` makes them through Nostrum; the tests replace it
-  with a mock (see `config/config.exs`), since Nostrum does not run in
-  tests.
+  The calls the bot makes to Discord's REST API, and the reads of what
+  Nostrum's cache keeps of Discord: the consumer, the button router, the
+  button handlers and `ActingMember` all go through it, never through
+  Nostrum directly. `NostrumApi` makes them through Nostrum; the tests
+  replace it with a mock (see `config/config.exs`), since Nostrum does not
+  run in tests.
   """
 
   alias Nostrum.Struct.ApplicationCommand
+  alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.Message
 
   @type commands :: [ApplicationCommand.application_command_map()]
   @type api_error :: {:error, term()}
+
+  @doc """
+  The guild as Nostrum's guild cache keeps it, roles and owner included,
+  without a request: the gateway's guild events keep it current. Not found
+  when the cache does not hold it.
+  """
+  @callback cached_guild(guild_id :: pos_integer()) :: {:ok, Guild.t()} | {:error, :not_found}
 
   @doc """
   The bot's own application as Discord describes it (`GET

@@ -11,6 +11,9 @@ defmodule Bot.Test.Interactions do
   import ExUnit.CaptureLog
 
   alias Nostrum.Struct.ApplicationCommandInteractionData
+  alias Nostrum.Struct.Guild
+  alias Nostrum.Struct.Guild.Member
+  alias Nostrum.Struct.Guild.Role
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
 
@@ -18,6 +21,10 @@ defmodule Bot.Test.Interactions do
   # component type of a button.
   @message_component 3
   @button 2
+
+  @guild_id 1_100_000_000_000_000_001
+  @user_id 80_351_110_224_678_912
+  @owner_id 1_500_000_000_000_000_001
 
   # The start of the line the button router logs when a handler crashes.
   @handler_crash "The handler of the button interaction"
@@ -33,10 +40,33 @@ defmodule Bot.Test.Interactions do
       application_id: 1_200_000_000_000_000_001,
       type: @message_component,
       token: "button-interaction-token",
-      guild_id: 1_100_000_000_000_000_001,
+      guild_id: @guild_id,
       data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: @button},
-      user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
+      member: member(),
+      user: %User{id: @user_id, username: "ada", global_name: "Ada"}
     }
+  end
+
+  @doc """
+  The member Ada as Discord sends her with an interaction in the guild,
+  holding no role but @everyone, which every member holds.
+  """
+  def member, do: %Member{user_id: @user_id, roles: []}
+
+  @doc """
+  Has the Discord API mock's guild cache hold the guild, where Ada holds no
+  admin rights: she does not own it and @everyone grants no permission. The
+  tests about something else read the acting member's rights from it.
+  """
+  def stub_guild_without_admin_rights do
+    guild = %Guild{
+      id: @guild_id,
+      owner_id: @owner_id,
+      roles: %{@guild_id => %Role{id: @guild_id, permissions: 0}}
+    }
+
+    Mox.stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild} end)
+    :ok
   end
 
   @doc """

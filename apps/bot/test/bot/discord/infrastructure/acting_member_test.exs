@@ -7,9 +7,15 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
   alias Nostrum.Struct.Guild.Role
   alias Nostrum.Struct.Interaction
 
+  import Bot.Test.Interactions, only: [stub_guild_without_admin_rights: 0]
   import Mox
 
   setup :verify_on_exit!
+
+  # The tests about something else find no admin rights in the guild.
+  setup do
+    stub_guild_without_admin_rights()
+  end
 
   # Discord's ADMINISTRATOR permission bit.
   @administrator 0x8
@@ -29,6 +35,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
            guild_id: "1100000000000000001",
            member: %{
              nick: "Ada at the club",
+             roles: [],
              user: %{
                id: "18446744073709551615",
                username: "ada",
