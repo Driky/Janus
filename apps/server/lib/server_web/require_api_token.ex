@@ -13,6 +13,8 @@ defmodule ServerWeb.RequireApiToken do
 
   import Plug.Conn
 
+  require Logger
+
   @impl Plug
   def init(opts), do: opts
 
@@ -21,6 +23,7 @@ defmodule ServerWeb.RequireApiToken do
     with [header] <- get_req_header(conn, "authorization"),
          {:ok, token} <- bearer_token(header),
          {:ok, client} <- client_for(token) do
+      Logger.metadata(api_client: client)
       assign(conn, :api_client, client)
     else
       _refused -> refuse(conn)
