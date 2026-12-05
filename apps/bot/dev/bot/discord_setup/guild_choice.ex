@@ -23,9 +23,22 @@ defmodule Bot.DiscordSetup.GuildChoice do
   @spec choose(source(), Terminal.t()) :: {:ok, DiscordApi.guild() | nil} | {:error, String.t()}
   def choose(source, terminal) do
     case source.fetch_guilds.() do
+      {:ok, []} -> invite(source, terminal)
       {:ok, [guild]} -> confirm(guild, terminal)
       {:ok, guilds} -> pick(guilds, source.current_guild_id, terminal)
     end
+  end
+
+  defp invite(source, terminal) do
+    terminal.info.("""
+    The bot is in no server yet. Open this link, pick your test server and \
+    authorize the bot:
+
+      #{source.invite_url}
+    """)
+
+    terminal.ask.("Press Enter once the bot is in your server: ")
+    choose(source, terminal)
   end
 
   defp confirm(guild, terminal) do
