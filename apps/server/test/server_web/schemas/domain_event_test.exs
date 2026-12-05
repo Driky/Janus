@@ -71,6 +71,23 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     end
   end
 
+  for {path, malformed} <- [
+        {["id"], "0193a3b4-7c1e"},
+        {["occurred_at"], "2026-12-05 at ten"},
+        {["data", "event_id"], "0193a3b4-7c1e"}
+      ] do
+    test "rejects an envelope whose #{Enum.join(path, ".")} is malformed" do
+      path = unquote(path)
+      malformed = unquote(malformed)
+      expected_reason = :invalid_format
+
+      envelope = put_in(valid_envelope(), path, malformed)
+
+      assert {:error, [%Cast.Error{reason: ^expected_reason}]} =
+               OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec())
+    end
+  end
+
   # The contract is closed at both levels, so a field the server adds by
   # mistake fails its own tests instead of reaching the clients undeclared.
   for path <- [["sequence"], ["data", "title"]] do
