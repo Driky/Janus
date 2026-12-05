@@ -734,11 +734,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     assert log =~
              "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
-               "#{first.id} (sequence 1)"
+               "#{first.id} (position 1)"
 
     assert log =~
              "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
-               "#{second.id} (sequence 2)"
+               "#{second.id} (position 2)"
   end
 
   @tag :capture_log
