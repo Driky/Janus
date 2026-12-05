@@ -181,4 +181,33 @@ describe("coolifyApi", () => {
 
     expect({ application, calls }).toEqual(expected);
   });
+
+  it.each([
+    {
+      label: "its dashboard link",
+      answer: {
+        status: "in_progress",
+        deployment_url: "/project/p/environment/e/application/a/deployment/d",
+      },
+      expected: {
+        status: "in_progress",
+        url: "https://coolify.example.com/project/p/environment/e/application/a/deployment/d",
+      },
+    },
+    {
+      label: "no link when Coolify gives none",
+      answer: { status: "queued" },
+      expected: { status: "queued", url: null },
+    },
+  ])("reads a deployment's status and $label", async ({ answer, expected }) => {
+    const { fetch, calls } = fakeFetch(200, answer);
+    const expectedUrl = "https://coolify.example.com/api/v1/deployments/deployment-uuid";
+
+    const deployment = await coolifyApi({ baseUrl, token, fetch }).deployment(deploymentUuid);
+
+    expect({ deployment, urls: calls.map((call) => call.url) }).toEqual({
+      deployment: expected,
+      urls: [expectedUrl],
+    });
+  });
 });
