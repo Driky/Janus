@@ -21,7 +21,10 @@ defmodule Bot.Discord.Application.PostStartHere do
 
     message = StartHere.message()
 
-    case StartHere.reconcile(open_posts ++ closed_posts, bot_user_id, tag_id) do
+    reconciliation = StartHere.reconcile(open_posts ++ closed_posts, bot_user_id, tag_id)
+    Enum.each(reconciliation.delete, fn extra -> :ok = posts.delete_post(extra.id) end)
+
+    case reconciliation do
       %{keep: nil} ->
         {:ok, post_id} = posts.create_post(forum_id, StartHere.title(), [tag_id], message)
         :ok = posts.set_post_flags(post_id, ForumPost.pinned(0))
