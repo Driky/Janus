@@ -16,6 +16,11 @@ defmodule Bot.Discord.Infrastructure.ButtonHandler do
   error naming the interaction and the action, and the click is left as
   the handler left it, so a handler that must always answer, as one that
   defers first, guards its own risky steps.
+
+  Each click is its own interaction, handled in its own process, and
+  nothing orders the handlers of quick repeated clicks: their edits of the
+  same message can land in any order, an earlier click's after a later
+  one's. A handler must not assume its edit is the last one.
   """
 
   alias Bot.Discord.Domain.ButtonId
