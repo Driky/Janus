@@ -81,6 +81,37 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
 
       assert received_in_order(length(expected_calls)) == expected_calls
     end
+
+    # Once the response is deferred, Discord shows the bot thinking until it
+    # is edited, so a bug in the setup or a port must not leave it there.
+    for {label, failing_save} <- [
+          {"raises", quote(do: fn _guild, _forum -> raise ArgumentError, "bad save" end)},
+          {"exits", quote(do: fn _guild, _forum -> exit(:bad_save) end)},
+          {"throws", quote(do: fn _guild, _forum -> throw(:bad_save) end)}
+        ] do
+      test "edits the reply into the crash reply and logs the crash when the setup #{label}" do
+        interaction = setup_interaction(@forum_channel)
+        expected_edit = %{content: ForumSetup.reply(:crashed)}
+
+        expected_line =
+          "[error] The setup for the /setup interaction 1300000000000000003 crashed: "
+
+        stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+        stub_forum_lock()
+        expect(Bot.ServerMock, :set_forum_channel, unquote(failing_save))
+
+        expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+          ^interaction, ^expected_edit -> {:ok, %{}}
+        end)
+
+        log =
+          capture_log(fn ->
+            Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+          end)
+
+        assert log =~ expected_line
+      end
+    end
   end
 
   # Discord's answers to the lock's calls, for a forum with nothing set.
