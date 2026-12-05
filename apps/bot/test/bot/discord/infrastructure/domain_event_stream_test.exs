@@ -685,6 +685,24 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     refute_received {:log, _level, "Process " <> _crash_report}
   end
 
+  # The HTTP client's message names the scheme it refused and the URL, which
+  # every line of the stream names already: it holds no secret, and tells
+  # the operator what to fix.
+  @tag :capture_log
+  test "names the invalid scheme of a SERVER_BASE_URL it cannot request", context do
+    base_url = "ftp://localhost:#{context.bypass.port}"
+    expected_start = "The domain event stream request to #{base_url} crashed: "
+    refused_scheme = ~s(invalid scheme "ftp")
+    expected_hint = "check that SERVER_BASE_URL starts with http:// or https://."
+    LogForwarder.forward_to_self()
+
+    start_stream(context, base_url: base_url)
+
+    assert_receive {:log, :error, ^expected_start <> crash}, @network_wait
+    assert crash =~ refused_scheme
+    assert crash =~ expected_hint
+  end
+
   # No process sends the stream anything else today, but a crash would cost
   # a replay of the whole outbox, so a stray message must not cause one.
   # The server here takes the request and never answers, so the stream's
