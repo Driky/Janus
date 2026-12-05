@@ -2,6 +2,30 @@
   "components": {
     "responses": {},
     "schemas": {
+      "ErrorResponse": {
+        "additionalProperties": false,
+        "description": "Why the server refused or failed a request.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "The status's reason, such as Unauthorized.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
       "PingResponse": {
         "additionalProperties": false,
         "description": "The server's answer to a ping.",
@@ -19,6 +43,13 @@
         ],
         "title": "PingResponse",
         "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "description": "A client's API token. Each client (the bot, the web app) has its own, so one can be rotated or revoked without the other.",
+        "scheme": "bearer",
+        "type": "http"
       }
     }
   },
@@ -43,6 +74,25 @@
               }
             },
             "description": "The server answers"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
           }
         },
         "summary": "Check that the server answers",
@@ -50,7 +100,11 @@
       }
     }
   },
-  "security": [],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
   "servers": [],
   "tags": []
 }

@@ -19,9 +19,63 @@ defmodule ServerWeb.RequestLogTest do
   test "logs each API request at info", %{conn: conn} do
     expected_line = "GET /api/ping"
 
+    conn = put_api_token(conn, :bot)
+
     log = capture_log([level: :info], fn -> get(conn, ~p"/api/ping") end)
 
     assert log =~ expected_line
+  end
+
+  for client <- [:bot, :web] do
+    test "tags the request's log lines after the token check with the #{client}", %{conn: conn} do
+      client = unquote(client)
+      expected_tag = "api_client=#{client}"
+      conn = put_api_token(conn, client)
+
+      log = capture_log([level: :info], fn -> get(conn, ~p"/api/ping") end)
+
+      assert log =~ expected_tag
+    end
+  end
+
+  # At info, not warning: the public host gets internet scanners, which would
+  # bury real warnings, and a misconfigured client of our own already logs a
+  # warning of its own.
+  for {label, headers, expected_reason} <- [
+        {"no header", [], "no Authorization header"},
+        {"a malformed header", [{"authorization", "Basic unknown-api-token-0123456789abcdef"}],
+         "a malformed Authorization header"},
+        {"an unknown token", [{"authorization", "Bearer unknown-api-token-0123456789abcdef"}],
+         "an unknown token"}
+      ] do
+    test "logs a refusal for #{label} once at info, with its reason", %{conn: conn} do
+      headers = unquote(headers)
+      expected_line = "[info] Refused an API request with #{unquote(expected_reason)}."
+      conn = %{conn | req_headers: headers ++ conn.req_headers}
+
+      log = capture_log([level: :info], fn -> get(conn, ~p"/api/ping") end)
+
+      assert {String.contains?(log, expected_line), length(String.split(log, "Refused")) - 1} ==
+               {true, 1}
+    end
+  end
+
+  # Neither the token check nor Phoenix's own request lines (Plug.Telemetry
+  # and Phoenix.Logger, which log the method, path, status, controller and
+  # parameters, at debug included) print the request's headers.
+  for {label, token} <- [
+        {"a refused", "unknown-api-token-0123456789abcdef"},
+        {"an accepted", Application.compile_env!(:janus_server, [:api_tokens, :bot])}
+      ] do
+    test "keeps the token of #{label} request out of the log", %{conn: conn} do
+      token = unquote(token)
+      conn = put_req_header(conn, "authorization", "Bearer " <> token)
+      Logger.configure(level: :debug)
+
+      log = capture_log([level: :debug], fn -> get(conn, ~p"/api/ping") end)
+
+      refute log =~ token
+    end
   end
 
   # Coolify's health check calls /health every few seconds, which would bury

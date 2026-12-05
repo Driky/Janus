@@ -3,7 +3,8 @@ defmodule ServerWeb.HealthControllerTest do
 
   alias Server.Repo
 
-  test "GET /health reports ok when the database answers", %{conn: conn} do
+  # Coolify's health check sends no API token: only the /api scope takes one.
+  test "GET /health reports ok without an API token when the database answers", %{conn: conn} do
     expected_status = 200
     expected_body = %{"status" => "ok"}
 

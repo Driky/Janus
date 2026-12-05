@@ -4,7 +4,7 @@ defmodule Bot.RuntimeConfigTest do
   use ExUnit.Case, async: false
 
   @runtime_file "config/runtime.exs"
-  @variables ["DISCORD_BOT_TOKEN", "DISCORD_TEST_GUILD_ID", "SERVER_BASE_URL"]
+  @variables ["DISCORD_BOT_TOKEN", "DISCORD_TEST_GUILD_ID", "SERVER_BASE_URL", "SERVER_API_TOKEN"]
 
   # Each test starts from a known environment and puts the developer's own
   # values back afterwards, without ever reading them into an assertion.
@@ -12,6 +12,7 @@ defmodule Bot.RuntimeConfigTest do
     saved = Map.new(@variables, &{&1, System.get_env(&1)})
     Enum.each(@variables, &System.delete_env/1)
     System.put_env("DISCORD_BOT_TOKEN", "not-a-real-token")
+    System.put_env("SERVER_API_TOKEN", "not-a-real-api-token-0123456789abcdef")
 
     on_exit(fn ->
       Enum.each(saved, fn
@@ -131,6 +132,143 @@ defmodule Bot.RuntimeConfigTest do
 
         refute Exception.message(error) =~ password
       end
+    end
+  end
+
+  describe "SERVER_API_TOKEN" do
+    # The server's development default for BOT_API_TOKEN, so the bot and the
+    # server work together in development with nothing set.
+    test "falls back to the development token in development when unset" do
+      expected_token = "dev-only-bot-api-token-not-for-production"
+
+      System.delete_env("SERVER_API_TOKEN")
+
+      config = Config.Reader.read!(@runtime_file, env: :dev)
+
+      assert get_in(config, [:bot, :server_api_token]) == expected_token
+    end
+
+    for {label, variables} <- [{"unset", %{}}, {"empty", %{"SERVER_API_TOKEN" => ""}}] do
+      test "refuses to start in production when it is #{label}" do
+        variables = unquote(Macro.escape(variables))
+        expected_message = ~r/environment variable SERVER_API_TOKEN is missing/
+
+        System.put_env("SERVER_BASE_URL", "https://janus.example.com")
+        System.delete_env("SERVER_API_TOKEN")
+        System.put_env(variables)
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
+
+    test "refuses a token shorter than 32 characters" do
+      short_token = String.duplicate("s", 31)
+      expected_message = ~r/SERVER_API_TOKEN must be at least 32 characters long/
+
+      System.put_env(%{
+        "SERVER_BASE_URL" => "https://janus.example.com",
+        "SERVER_API_TOKEN" => short_token
+      })
+
+      assert_raise RuntimeError, expected_message, fn ->
+        Config.Reader.read!(@runtime_file, env: :prod)
+      end
+    end
+
+    # Anything outside 0x21 to 0x7E would break the Authorization header, or
+    # inject another header or line into the request.
+    for {label, character} <- [
+          {"a space", " "},
+          {"a tab", "\t"},
+          {"a newline", "\n"},
+          {"a delete character", <<0x7F>>},
+          {"a non-ASCII character", "é"}
+        ] do
+      test "refuses a token with #{label}" do
+        token = String.duplicate("t", 32) <> unquote(character) <> String.duplicate("t", 32)
+        expected_message = ~r/SERVER_API_TOKEN must hold visible ASCII characters only/
+
+        System.put_env(%{
+          "SERVER_BASE_URL" => "https://janus.example.com",
+          "SERVER_API_TOKEN" => token
+        })
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
+
+    # The server refuses either client's development default in production,
+    # so a bot deployed with one would start and then answer Down to every
+    # ping; failing the deploy says what is wrong at once.
+    for {label, dev_token} <- [
+          {"the bot's", "dev-only-bot-api-token-not-for-production"},
+          {"the web app's", "dev-only-web-api-token-not-for-production"}
+        ] do
+      test "refuses #{label} development token in production" do
+        dev_token = unquote(dev_token)
+        expected_message = ~r/SERVER_API_TOKEN must not be the development default/
+
+        System.put_env(%{
+          "SERVER_BASE_URL" => "https://janus.example.com",
+          "SERVER_API_TOKEN" => dev_token
+        })
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
+
+    # The same shape rule as in production, so a token that works in
+    # development works once deployed.
+    test "refuses a token that breaks the shape rule in development too" do
+      short_token = String.duplicate("s", 31)
+      expected_message = ~r/SERVER_API_TOKEN must be at least 32 characters long/
+
+      System.put_env("SERVER_API_TOKEN", short_token)
+
+      assert_raise RuntimeError, expected_message, fn ->
+        Config.Reader.read!(@runtime_file, env: :dev)
+      end
+    end
+
+    # The boot error goes to stdout and the deploy logs, so it leaves the
+    # value out, which may be a real token pasted with a stray character.
+    for {label, value, sentinel} <- [
+          {"too short", "sentinel-short-token", "sentinel-short-token"},
+          {"with a space", "sentinel-token-0123456789abcdef 0123456789",
+           "sentinel-token-0123456789abcdef"}
+        ] do
+      test "keeps the value out of the message when it refuses a token #{label}" do
+        sentinel = unquote(sentinel)
+
+        System.put_env(%{
+          "SERVER_BASE_URL" => "https://janus.example.com",
+          "SERVER_API_TOKEN" => unquote(value)
+        })
+
+        error =
+          assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_file, env: :prod) end
+
+        refute Exception.message(error) =~ sentinel
+      end
+    end
+
+    test "sets the token the bot sends to the server" do
+      server_api_token = "prod-bot-api-token-0123456789abcdef"
+
+      System.put_env(%{
+        "SERVER_BASE_URL" => "https://janus.example.com",
+        "SERVER_API_TOKEN" => server_api_token
+      })
+
+      config = Config.Reader.read!(@runtime_file, env: :prod)
+
+      assert get_in(config, [:bot, :server_api_token]) == server_api_token
     end
   end
 end

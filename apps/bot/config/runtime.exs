@@ -91,4 +91,59 @@ if config_env() != :test do
     end
 
   config :bot, server_base_url: server_base_url
+
+  # The bot's API token, which it sends to the server as a bearer token: the
+  # server's BOT_API_TOKEN. In development it falls back to the server's
+  # development default for BOT_API_TOKEN, so the two work together with
+  # nothing set; anywhere else a missing value is a deployment mistake. It
+  # must be at least 32 visible ASCII characters (0x21 to 0x7E), the rule the
+  # server applies, so it cannot break the Authorization header. Outside
+  # development it must not be either client's development default, which the
+  # server refuses in production: a bot started with one would answer Down to
+  # every ping. No message here shows the value.
+  dev_server_api_token = "dev-only-bot-api-token-not-for-production"
+  dev_web_api_token = "dev-only-web-api-token-not-for-production"
+
+  server_api_token =
+    case {System.get_env("SERVER_API_TOKEN"), config_env()} do
+      {unset, :dev} when unset in [nil, ""] ->
+        dev_server_api_token
+
+      {unset, _env} when unset in [nil, ""] ->
+        raise """
+        environment variable SERVER_API_TOKEN is missing.
+        Set it to the bot's API token, the server's BOT_API_TOKEN
+        (see apps/bot/README.md).
+        """
+
+      {token, env}
+      when env != :dev and (token == dev_server_api_token or token == dev_web_api_token) ->
+        raise """
+        environment variable SERVER_API_TOKEN must not be the development default
+        of either client (the bot or the web app), which the server refuses in production.
+        Set it to the bot's API token, the server's BOT_API_TOKEN
+        (see apps/bot/README.md).
+        """
+
+      {token, _env} when byte_size(token) < 32 ->
+        raise """
+        environment variable SERVER_API_TOKEN must be at least 32 characters long.
+        Set it to the bot's API token, the server's BOT_API_TOKEN
+        (see apps/bot/README.md).
+        """
+
+      {token, _env} ->
+        unless String.match?(token, ~r/\A[\x21-\x7E]+\z/) do
+          raise """
+          environment variable SERVER_API_TOKEN must hold visible ASCII characters only
+          (no spaces, control characters or newlines).
+          Set it to the bot's API token, the server's BOT_API_TOKEN
+          (see apps/bot/README.md).
+          """
+        end
+
+        token
+    end
+
+  config :bot, server_api_token: server_api_token
 end

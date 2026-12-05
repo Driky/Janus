@@ -67,6 +67,47 @@ defmodule Bot.Discord.PingIntegrationTest do
     Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
   end
 
+  # Members get no new wording: the log says the token was rejected.
+  @tag :capture_log
+  test "a /ping is answered with the failure reply when the server rejects the bot's token", %{
+    bypass: bypass
+  } do
+    interaction = ping_interaction()
+    unauthorized_status = 401
+    unauthorized_body = ~s({"errors":{"detail":"Unauthorized"}})
+    expected_edit = %{content: "Down: the ping to the server failed."}
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(unauthorized_status, unauthorized_body)
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+      ^interaction, ^expected_edit -> {:ok, %{}}
+    end)
+
+    Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+  end
+
+  test "a /ping reaches the server with the bot's API token", %{bypass: bypass} do
+    interaction = ping_interaction()
+    expected_authorization = ["Bearer " <> Application.fetch_env!(:bot, :server_api_token)]
+    ping_body = ~s({"message":"pong"})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, {:authorization, Plug.Conn.get_req_header(conn, "authorization")})
+      Plug.Conn.resp(conn, 200, ping_body)
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+    assert_received {:authorization, ^expected_authorization}
+  end
+
   defp ping_interaction do
     %Interaction{
       id: 1_300_000_000_000_000_001,
