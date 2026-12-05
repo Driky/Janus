@@ -146,6 +146,14 @@ defmodule Bot.DiscordSetup.EnvFileTest do
     assert EnvFile.git_ignored?(path)
   end
 
+  @tag :tmp_dir
+  test "finds a path that no .gitignore lists not ignored by git", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, ".env")
+    git_repository!(tmp_dir)
+
+    refute EnvFile.git_ignored?(path)
+  end
+
   # Letters, digits and every character the shell treats specially.
   defp value_chars do
     shell_special = ~c"'\"$`\\ !*?[]{}()<>|&;#~=%"
