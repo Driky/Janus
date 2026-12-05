@@ -348,7 +348,14 @@ defmodule Janus.Client.Generator do
     ''')
   end
 
+  # Looked up by name, since a profile is typed on the command line and a
+  # misspelled one is no existing atom.
   defp config(profile) do
-    Application.fetch_env!(:oapi_generator, String.to_existing_atom(profile))
+    configured = Application.get_all_env(:oapi_generator)
+
+    case Enum.find(configured, fn {name, _config} -> Atom.to_string(name) == profile end) do
+      {_name, config} -> config
+      nil -> raise "Profile #{profile} not found under :oapi_generator in config/config.exs"
+    end
   end
 end
