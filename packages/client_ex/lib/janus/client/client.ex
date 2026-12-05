@@ -86,6 +86,10 @@ defmodule Janus.Client.Client do
     end
   end
 
+  # No body, as with a 204, is null: the generator declares a response
+  # without content as :null.
+  defp decode_body("", type), do: Decoder.decode(nil, type)
+
   defp decode_body(raw_body, type) do
     case JSON.decode(raw_body) do
       {:ok, body} ->
