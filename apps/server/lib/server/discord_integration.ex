@@ -12,5 +12,24 @@ defmodule Server.DiscordIntegration do
   tables live in the Postgres schema `discord_integration`.
   """
 
-  use Boundary, deps: [Server.Repo], exports: []
+  # Interface code may use domain types, never the layers' modules that act
+  # on them. The web layer reads the ServerSettings this API returns, made
+  # up of Domain.ServerSettings, Domain.DiscordServerId and
+  # Domain.ChannelId, and checks a request's IDs with the latter two's
+  # pattern/0, refusing them with their rule/0.
+  use Boundary,
+    deps: [Server.Repo],
+    exports: [Domain.ChannelId, Domain.DiscordServerId, Domain.ServerSettings]
+
+  alias Server.DiscordIntegration.Application.SetForumChannel
+  alias Server.DiscordIntegration.Infrastructure.EctoServerSettingsRepository
+
+  @doc """
+  Sets the forum channel of a Discord server, replacing the one it had; see
+  `Server.DiscordIntegration.Application.SetForumChannel`.
+  """
+  @spec set_forum_channel(SetForumChannel.input()) ::
+          {:ok, Server.DiscordIntegration.Domain.ServerSettings.t()}
+          | {:error, SetForumChannel.error()}
+  def set_forum_channel(input), do: SetForumChannel.run(EctoServerSettingsRepository, input)
 end
