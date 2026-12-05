@@ -118,6 +118,22 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
     end
   end
 
+  # The tables above name the rules; these try many more strings that break
+  # one of them.
+  property "rejects every action that is not lowercase snake case of at most 63 characters" do
+    check all action <- invalid_action() do
+      assert ButtonId.new(action) == {:error, :invalid_action}
+    end
+  end
+
+  property "rejects every event ID that is not a canonical lowercase UUID" do
+    action = "interested"
+
+    check all event_id <- invalid_event_id() do
+      assert ButtonId.new(action, event_id) == {:error, :invalid_event_id}
+    end
+  end
+
   # Lowercase snake case of 1 to `max_length` characters, by default the
   # longest an action may be.
   defp action(opts \\ []) do
@@ -138,5 +154,63 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
       <<a::binary-4, b::binary-2, c::binary-2, d::binary-2, e::binary-6>> = bytes
       Enum.map_join([a, b, c, d, e], "-", &Base.encode16(&1, case: :lower))
     end
+  end
+
+  # An action broken one way: a character outside a to z, digits and
+  # underscore anywhere in it, a first character that is not a letter, or
+  # one character too many.
+  defp invalid_action do
+    one_of([
+      gen all prefix <- string([?a..?z, ?0..?9, ?_]),
+              character <- outside([?a..?z, ?0..?9, ?_..?_]),
+              suffix <- string([?a..?z, ?0..?9, ?_]) do
+        prefix <> character <> suffix
+      end,
+      gen all first <- string([?0..?9, ?_], length: 1),
+              rest <- string([?a..?z, ?0..?9, ?_], max_length: 62) do
+        first <> rest
+      end,
+      gen all length <- integer(64..200),
+              rest <- string([?a..?z, ?0..?9, ?_], length: length - 1) do
+        "a" <> rest
+      end
+    ])
+  end
+
+  # A string that is not a canonical UUID: one of another length, or a
+  # canonical one with one character swapped for a character outside
+  # lowercase hex and the hyphen, or with a hyphen swapped for a hex digit.
+  defp invalid_event_id do
+    one_of([
+      filter(string(:printable, max_length: 80), &(String.length(&1) != 36)),
+      gen all event_id <- event_id(),
+              position <- integer(0..35),
+              character <- outside([?0..?9, ?a..?f, ?-..?-]) do
+        replace_at(event_id, position, character)
+      end,
+      gen all event_id <- event_id(),
+              position <- member_of([8, 13, 18, 23]),
+              digit <- string(Enum.concat(?0..?9, ?a..?f), length: 1) do
+        replace_at(event_id, position, digit)
+      end
+    ])
+  end
+
+  # One printable character outside the codepoint `ranges`, mostly ASCII,
+  # where the near misses such as uppercase letters and hyphens are.
+  defp outside(ranges) do
+    codepoints = frequency([{4, integer(32..126)}, {1, integer(127..0x2FFF)}])
+
+    gen all codepoint <- filter(codepoints, &printable_outside?(&1, ranges)) do
+      <<codepoint::utf8>>
+    end
+  end
+
+  defp printable_outside?(codepoint, ranges),
+    do: String.printable?(<<codepoint::utf8>>) and not Enum.any?(ranges, &(codepoint in &1))
+
+  defp replace_at(string, position, character) do
+    {before, <<_replaced::utf8, rest::binary>>} = String.split_at(string, position)
+    before <> character <> rest
   end
 end
