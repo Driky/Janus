@@ -8,6 +8,13 @@ defmodule Server.Identity do
   layers are the sub-boundaries `Server.Identity.Domain`,
   `Server.Identity.Application` and `Server.Identity.Infrastructure` (see
   `Server.Layer`). Its tables live in the Postgres schema `identity`.
+
+  The actor `server_admin?/2` takes comes from `resolve_discord_person/1`,
+  which takes admin rights only from the request the bot made, the one
+  client that may state them. Other contexts must not build an actor from
+  their own input. `Server.Identity.Domain.Actor` is exported so the web
+  layer can read the actor this API returns, which exposes its
+  constructors too; they are not a way to grant admin rights.
   """
 
   # Interface code may use domain types, never the layers' modules that act

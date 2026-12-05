@@ -8,6 +8,12 @@ defmodule Server.Identity.Domain.Actor do
   reads and sends with its request; an actor is built for that request and
   never stored, so a member who loses them in Discord loses them here on
   their next interaction. Outside any server there are none.
+
+  An actor for a role check comes from
+  `Server.Identity.resolve_discord_person/1`, which takes admin rights only
+  from the request the bot made. Other contexts must not build one from
+  their own input: the role check would then answer from rights nobody
+  read from Discord.
   """
 
   alias Server.Identity.Domain.DiscordServerId
