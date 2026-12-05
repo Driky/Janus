@@ -26,10 +26,27 @@ export function coolifyApi({ baseUrl, token, fetch }: CoolifyOptions): Coolify {
     // endpoint takes POST only.
     deploy: async (applicationUuid) => {
       const query = new URLSearchParams({ uuid: applicationUuid, force: "true" });
-      const answer = (await request("POST", `/deploy?${query}`)) as {
-        deployments: { deployment_uuid: string }[];
-      };
-      return answer.deployments[0]!.deployment_uuid;
+      const answer = await request("POST", `/deploy?${query}`);
+      const deploymentUuid = deploymentUuidOf(answer);
+      if (deploymentUuid === null) {
+        const text = JSON.stringify(answer);
+        throw new Error(
+          `Coolify started no deployment of ${applicationUuid}. It answered: ${text}`,
+        );
+      }
+      return deploymentUuid;
     },
   };
+}
+
+// The UUID in `{"deployments": [{"deployment_uuid": ...}]}`, or null.
+function deploymentUuidOf(answer: unknown): string | null {
+  const deployments = isRecord(answer) ? answer["deployments"] : undefined;
+  const first: unknown = Array.isArray(deployments) ? deployments[0] : undefined;
+  const uuid = isRecord(first) ? first["deployment_uuid"] : undefined;
+  return typeof uuid === "string" && uuid !== "" ? uuid : null;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
