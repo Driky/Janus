@@ -70,6 +70,37 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     assert_operation_response(conn, operation_id)
   end
 
+  # Discord states the member holds no admin rights there.
+  test "POST /api/persons/discord answers no role to a member without admin rights where they act",
+       %{conn: conn} do
+    server = %{"discord_server_id" => "1100000000000000001", "administrator" => false}
+
+    request = %{
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => server
+    }
+
+    expected_status = 201
+    expected_roles = []
+
+    conn = post_json(conn, request)
+
+    assert %{"roles" => ^expected_roles} = json_response(conn, expected_status)
+  end
+
+  # Only a Discord server is the bot's alone to state: any client may
+  # resolve a Person without one.
+  test "POST /api/persons/discord resolves the Person for a client other than the bot stating no Discord server",
+       %{conn: conn} do
+    request = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+    expected_status = 201
+
+    conn = conn |> put_api_token(:web) |> post_json(request)
+
+    assert %{"created" => true, "roles" => []} = json_response(conn, expected_status)
+  end
+
   # Only the bot reads Discord interactions, so only its token may state
   # where a member acts and their admin rights there.
   test "POST /api/persons/discord answers 403 to a client other than the bot stating a Discord server",
@@ -110,6 +141,15 @@ defmodule ServerWeb.DiscordPersonControllerTest do
              "display_name" => String.duplicate("a", 101)
            }, "/display_name"},
           {"no display name", %{"discord_user_id" => "80351110224678912"}, "/display_name"},
+          {"a Discord server without admin rights",
+           %{
+             "discord_user_id" => "80351110224678912",
+             "display_name" => "Ada",
+             "server" => %{"discord_server_id" => "1100000000000000001"}
+           }, "/server/administrator"},
+          {"a null Discord server",
+           %{"discord_user_id" => "80351110224678912", "display_name" => "Ada", "server" => nil},
+           "/server"},
           {"a field the spec does not describe",
            %{
              "discord_user_id" => "80351110224678912",
