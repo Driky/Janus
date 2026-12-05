@@ -14,6 +14,15 @@ defmodule Bot.Discord.Infrastructure.CrashTest do
     assert banner(:exit, reason) == expected_banner
   end
 
+  # Any other exit reason but an atom can carry what the process held, so
+  # the banner says only what kind of term it was.
+  test "prints an exit whose reason is not an atom as the type of the reason" do
+    reason = {:bad_member, %{display_name: "Ada"}}
+    expected_banner = "** (exit) a tuple of 2 elements"
+
+    assert banner(:exit, reason) == expected_banner
+  end
+
   # A thrown value can be anything the handler held, the member's names
   # included, so the banner says only what kind of value it was.
   test "prints a throw as the type of the value thrown, not the value" do
