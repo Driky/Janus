@@ -22,6 +22,8 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
   alias Server.Identity.Domain.Person
   alias Server.Identity.Domain.RoleCheck
 
+  @administrator_rule "admin rights in a Discord server are true or false"
+
   @typedoc """
   The Discord server a member acts in, and whether Discord grants them
   admin rights there.
@@ -66,11 +68,19 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
   # looked up or stored, with the admin rights Discord states there.
   defp acting_in(nil), do: {:ok, nil}
 
-  defp acting_in(%{discord_server_id: server_id, administrator: administrator?}) do
+  defp acting_in(%{discord_server_id: server_id} = server) do
     with {:ok, discord_server_id} <-
            valid([:server, :discord_server_id], DiscordServerId.new(server_id)),
+         {:ok, administrator?} <- administrator(Map.get(server, :administrator)),
          do: {:ok, {discord_server_id, administrator?}}
   end
+
+  # Discord either grants admin rights or does not: nothing else stands
+  # for either.
+  defp administrator(administrator?) when is_boolean(administrator?), do: {:ok, administrator?}
+
+  defp administrator(_administrator?),
+    do: {:error, {:invalid, [:server, :administrator], @administrator_rule}}
 
   defp find_or_register(persons, user_id, display_name) do
     case persons.find_by_discord_user_id(user_id) do
