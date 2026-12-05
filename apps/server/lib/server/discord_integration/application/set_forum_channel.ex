@@ -5,9 +5,12 @@ defmodule Server.DiscordIntegration.Application.SetForumChannel do
   bot has locked the forum by then. A server that has a forum channel gets
   the new one in its place.
 
-  Who may do it is not checked here: Discord shows the setup command to
-  server admins only, and the role check of the Identity and Access
-  context takes that over.
+  Who may do it is not checked here, and this context does not ask the
+  Identity and Access context: the web layer resolves who acts and asks
+  its role check whether they are server admin of the Discord server
+  before it calls this use case. Discord shows the setup command by
+  default to members with Administrator only, but that is a default a
+  server admin can widen, not a guarantee.
   """
 
   alias Server.DiscordIntegration.Domain.ChannelId
