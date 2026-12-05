@@ -244,17 +244,23 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
-  describe "set_forum_channel logs why it failed" do
+  # The setup tells the admin what to do from the coarse reason alone: run
+  # it again when the server could not be reached, or ask whoever runs the
+  # bot when the server refused the token or the request.
+  describe "set_forum_channel gives a coarse reason and logs why it failed" do
     @timeout_ms 200
     @forum_path "/api/discord-servers/1100000000000000001/forum-channel"
+    @forum_validation_body ~s({"errors":{"detail":"Unprocessable Content","fields":[{"pointer":"/forum_channel_id","message":"must be a snowflake"}]}})
 
     for {label, server_behavior, expected_reason, expected_cause} <- [
           {"refuses the connection", :refuses_connections, :unreachable,
            "the server is unreachable (connection refused)"},
-          {"answers after the timeout", :forum_answers_too_late, :timeout,
+          {"answers after the timeout", :forum_answers_too_late, :unreachable,
            "it did not answer within 200 ms"},
-          {"rejects the bot's API token", :forum_answers_401, {:error_response, 401},
-           "the server rejected the bot's API token (401); check SERVER_API_TOKEN"}
+          {"rejects the bot's API token", :forum_answers_401, :unauthorized,
+           "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
+          {"refuses the request with 422", :forum_answers_422, :rejected,
+           "it answered with status 422: "}
         ] do
       test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
         expected_reason = unquote(Macro.escape(expected_reason))
@@ -316,6 +322,14 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       # The sleep stands in for server latency, not process synchronisation.
       Process.sleep(@timeout_ms * 5)
       Plug.Conn.resp(conn, 201, "{}")
+    end)
+  end
+
+  defp arrange(:forum_answers_422, bypass) do
+    Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(422, @forum_validation_body)
     end)
   end
 
