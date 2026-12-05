@@ -140,4 +140,17 @@ describe("planService", () => {
 
     expect(await planService(server, recorded, head, git)).toEqual(expected);
   });
+
+  // apps/server/.dockerignore decides what goes into the server's image.
+  it("counts a file whose name starts with a dot inside a watched folder as a match", async () => {
+    const changedFile = "apps/server/.dockerignore";
+    const git = fakeGit({ ancestry: [[recorded, head]], changed: [changedFile] });
+    const expected = {
+      service: server,
+      deploy: true,
+      reason: "1 changed file since bbbbbbbbbbbb matches its paths: apps/server/.dockerignore",
+    };
+
+    expect(await planService(server, recorded, head, git)).toEqual(expected);
+  });
 });
