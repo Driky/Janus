@@ -12,6 +12,20 @@ defmodule ServerWeb.RequireApiTokenTest do
     assert json_response(conn, expected_status) == expected_body
   end
 
+  # The token check comes before content negotiation, so a request without
+  # a token gets 401 whatever it accepts, not 406.
+  test "refuses a tokenless API request that accepts only HTML with the 401 JSON body", %{
+    conn: conn
+  } do
+    html_only = "text/html"
+    expected_status = 401
+    expected_body = %{"errors" => %{"detail" => "Unauthorized"}}
+
+    conn = conn |> put_req_header("accept", html_only) |> get(~p"/api/ping")
+
+    assert json_response(conn, expected_status) == expected_body
+  end
+
   test "refuses a request with the 401 the API spec describes", %{conn: conn} do
     operation_id = "ping"
 
