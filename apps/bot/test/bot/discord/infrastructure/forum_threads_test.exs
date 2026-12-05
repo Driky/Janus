@@ -130,6 +130,30 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
              {:ok, @post_id}
   end
 
+  # A post's first message has the post's own ID, so a rerun updates the
+  # text and buttons of the post it finds without remembering anything.
+  test "edit_first_message replaces the text and buttons of the message with the post's ID" do
+    content = "Plan an event."
+    {:ok, button_id} = ButtonId.new("my_to_do_list")
+    message = %{content: content, buttons: [%{label: "My to-do list", button_id: button_id}]}
+
+    expected_changes = %{
+      content: content,
+      components: [
+        %{
+          type: 1,
+          components: [%{type: 2, style: 1, label: "My to-do list", custom_id: "my_to_do_list"}]
+        }
+      ]
+    }
+
+    expect(Bot.DiscordApiMock, :edit_message, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_001, ^expected_changes -> {:ok, %{}}
+    end)
+
+    assert ForumThreads.edit_first_message(@post_id, message) == :ok
+  end
+
   # PATCH /channels/{post} changes a post as it does any channel. A tag
   # sent replaces the post's tags, so the ones it keeps go with it.
   for {label, write, expected_changes} <- [
