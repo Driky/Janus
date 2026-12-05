@@ -175,16 +175,21 @@ defmodule Bot.Discord.Application.SetUpForumTest do
     assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == expected
   end
 
-  # The server client has already logged why; the admin learns the forum is
-  # locked but not saved, and that running /setup again saves it.
-  test "says the forum is locked but not saved when the server cannot save it" do
-    request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
-    expected = {:server_failed, @forum_id}
+  # The server client has already logged why; the reason it gives says
+  # whether running /setup again may help, so the reply can tell.
+  for reason <- [:unreachable, :unauthorized, :rejected] do
+    test "says the forum is locked but not saved, and why, when the server is #{reason}" do
+      request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+      expected = {:server_failed, @forum_id, unquote(reason)}
 
-    stub_forums(%{})
-    expect(Bot.ServerMock, :set_forum_channel, fn @guild_id, @forum_id -> {:error, :timeout} end)
+      stub_forums(%{})
 
-    assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == expected
+      expect(Bot.ServerMock, :set_forum_channel, fn @guild_id, @forum_id ->
+        {:error, unquote(reason)}
+      end)
+
+      assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == expected
+    end
   end
 
   # The messages already in the test process's mailbox, oldest first.
