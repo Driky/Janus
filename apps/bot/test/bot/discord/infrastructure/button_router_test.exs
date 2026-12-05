@@ -102,6 +102,32 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     assert log =~ expected_line
   end
 
+  # The bot never posts such a button, so its handler, which expects none,
+  # must not get one: the click is refused as any unknown button is.
+  test "answers that a button no longer works when its action takes no event ID but it has one" do
+    custom_id = "ping:0193f1a2-7b3c-7def-8123-456789abcdef"
+    routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
+    interaction = button_interaction(custom_id)
+
+    expected_response = %{
+      type: 4,
+      data: %{content: "This button no longer works.", flags: 64}
+    }
+
+    expected_fragment =
+      ~s(custom ID "ping:0193f1a2-7b3c-7def-8123-456789abcdef" \(unexpected_event_id\).\n)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn
+      ^interaction, ^expected_response -> {:ok}
+    end)
+
+    expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id -> :ok end)
+
+    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+    assert log =~ expected_fragment
+  end
+
   # Discord caps a custom ID at 100 characters, but the bot does not take the
   # gateway's word for it: a longer one must not flood the log.
   test "logs at most the first 100 characters of an overlong custom ID" do
