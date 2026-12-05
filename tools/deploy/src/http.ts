@@ -33,6 +33,12 @@ export async function requestJson(
   return response.json();
 }
 
+// The error's message, followed by its cause's, where Node's fetch keeps the
+// reason ("fetch failed (connect ECONNREFUSED ...)").
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  const cause = error.cause instanceof Error ? ` (${error.cause.message})` : "";
+  return `${error.message}${cause}`;
 }
