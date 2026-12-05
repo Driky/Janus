@@ -165,4 +165,16 @@ defmodule Janus.Client.DecoderTest do
       assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
     end
   end
+
+  describe "a union" do
+    for {value, expected} <- [{"2026-12-05", ~D[2026-12-05]}, {nil, nil}] do
+      test "decodes #{inspect(value)} with the type among its types that matches" do
+        type = {:union, [{:string, "date"}, :null]}
+        value = unquote(value)
+        expected = unquote(Macro.escape(expected))
+
+        assert Decoder.decode(value, type) == {:ok, expected}
+      end
+    end
+  end
 end
