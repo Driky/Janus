@@ -122,6 +122,15 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     end
   end
 
+  test "ignores an id field that holds a NUL character" do
+    stream = "id: 1\u0000 2\ndata: {}\n\n"
+    expected = [{:message, nil, "{}"}]
+
+    {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
+
+    assert items == expected
+  end
+
   # Bytes reach the bot in whatever chunks TCP and the server's writes make,
   # so a line, a field name or a multibyte character can be cut anywhere.
   @split_stream "id: 41\ndata: {\"name\":\"Café\"}\n\nid: 42\ndata: {}\n\n"
