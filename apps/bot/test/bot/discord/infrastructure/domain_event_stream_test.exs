@@ -620,6 +620,29 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
+  # The connection proved healthy with a keep-alive, but what it sent next
+  # could not be read: the drop still counts as a failed connect.
+  @tag :capture_log
+  test "backs off from a connection it dropped for sending more than it may hold", context do
+    max_pending_bytes = 16
+    reconnect_delay = 10
+    endless_line = "data: " <> String.duplicate("x", 32)
+    expected_delays = [10, 20]
+    connected = "Connected to the domain event stream at http://localhost:#{context.bypass.port}"
+
+    serve_script(context, [{:status, 503}, {:gated, ": keep-alive\n\n", endless_line}])
+    LogForwarder.forward_to_self()
+
+    start_stream(context, retry: reconnect_delay, max_pending_bytes: max_pending_bytes)
+
+    assert_receive {:gated, server}, @network_wait
+    assert_receive {:log, :info, ^connected <> _resume_point}, @network_wait
+    send(server, :write_the_rest)
+    finish(context)
+
+    assert Enum.take(logged_reconnect_delays(), length(expected_delays)) == expected_delays
+  end
+
   # A connection can die without either side closing it (a vanished peer, a
   # proxy that drops it), and a request can hang before any answer. The
   # server writes at least a keep-alive comment every 15 seconds, so
@@ -1067,6 +1090,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # - `{:status, status}`: a response with that status and an error body.
   # - `{:content_type, content_type}`: a 200 with that content type and a
   #   page as its body.
+  # - `{:gated, first_chunk, rest_chunk}`: a 200 that writes the first
+  #   chunk, tells the test process `{:gated, server}`, waits for
+  #   `:write_the_rest`, then writes the rest and ends.
   # - `{:last, chunks}`: the script's last response, a 200 that writes the
   #   chunks, then a retry field that keeps the stream from reconnecting
   #   during the test, then ends. `finish/1` waits for it.
@@ -1097,6 +1123,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     |> Plug.Conn.send_resp(200, "<html><body>Not the Janus server</body></html>")
   end
 
+  defp respond(conn, {:gated, first_chunk, rest_chunk}, test_process) do
+    conn = write_chunks(conn, [first_chunk])
+    send(test_process, {:gated, self()})
+    receive do: (:write_the_rest -> :ok)
+    {:ok, conn} = Plug.Conn.chunk(conn, rest_chunk)
+    conn
+  end
+
   defp respond(conn, {:last, chunks}, test_process) do
     conn = write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
     send(test_process, :last_served)
@@ -1114,6 +1148,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # The content type the server's stream answers with.
   defp as_event_stream(conn), do: Plug.Conn.put_resp_content_type(conn, "text/event-stream", nil)
+
+  # The reconnect delays logged so far, from the lines forwarded to the
+  # test process.
+  defp logged_reconnect_delays do
+    receive do
+      {:log, :info, "Reconnecting to the domain event stream at " <> _rest = line} ->
+        reconnect_delays(line) ++ logged_reconnect_delays()
+    after
+      0 -> []
+    end
+  end
 
   # Waits until the script's last response was written: the stream then
   # sends no request for the rest of the test, so the test ends with no
