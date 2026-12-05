@@ -37,7 +37,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     test_process = self()
 
     Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
-      conn = Plug.Conn.send_resp(conn, 200, "")
+      conn = conn |> as_event_stream() |> Plug.Conn.send_resp(200, "")
       send(test_process, {:request, conn.req_headers})
       conn
     end)
@@ -627,7 +627,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     test_process = self()
 
     Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
-      conn = Plug.Conn.send_chunked(conn, 200)
+      conn = conn |> as_event_stream() |> Plug.Conn.send_chunked(200)
       {:ok, conn} = Plug.Conn.chunk(conn, message("1", roster_changed_json(first.id)))
       send(test_process, {:serving, self()})
       receive do: (:write_the_rest -> :ok)
@@ -842,13 +842,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   defp write_chunks(conn, chunks) do
-    conn = Plug.Conn.send_chunked(conn, 200)
+    conn = conn |> as_event_stream() |> Plug.Conn.send_chunked(200)
 
     Enum.reduce(chunks, conn, fn chunk, conn ->
       {:ok, conn} = Plug.Conn.chunk(conn, chunk)
       conn
     end)
   end
+
+  # The content type the server's stream answers with.
+  defp as_event_stream(conn), do: Plug.Conn.put_resp_content_type(conn, "text/event-stream", nil)
 
   # Waits until the script's last response was written: the stream then
   # sends no request for the rest of the test, so the test ends with no
@@ -863,7 +866,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     test_process = self()
 
     fn conn ->
-      conn = Plug.Conn.send_chunked(conn, 200)
+      conn = conn |> as_event_stream() |> Plug.Conn.send_chunked(200)
 
       conn =
         Enum.reduce(chunks, conn, fn chunk, conn ->
