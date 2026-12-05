@@ -280,7 +280,7 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp build
     ```
 
-12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` and `SERVER_API_TOKEN` are required, read when the app starts, and the app refuses to start without them or with the development token, which a production server refuses. To run it against the development server, give the server and the built app the same new token. In the server's terminal, stop the server ([Server](#server), step 11) and start it again from `apps/server` with a generated `WEB_API_TOKEN`:
+12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` and `SERVER_API_TOKEN` are required, read when the app starts, and the app refuses to start without them or with either client's development token, which a production server refuses. To run it against the development server, give the server and the built app the same new token. In the server's terminal, stop the server ([Server](#server), step 11) and start it again from `apps/server` with a generated `WEB_API_TOKEN`:
 
     ```bash
     export WEB_API_TOKEN="$(openssl rand -hex 32)"

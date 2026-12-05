@@ -60,7 +60,7 @@ defmodule Janus.Client.Client do
   # An error's details go to the caller's logs, and Req, Mint or a crash
   # report may hold the token there: Mint returns a header value it refuses,
   # and a formatted exception may inspect the request. Every copy of the
-  # token in them is replaced.
+  # token in them is replaced, escaped ones and map keys included.
   defp without_api_token({:error, %Error{details: details} = error}, api_token)
        when is_binary(api_token) and api_token != "" do
     {:error, %{error | details: Redaction.redact(details, api_token)}}
