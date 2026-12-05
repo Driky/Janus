@@ -26,16 +26,20 @@ defmodule ServerWeb.DiscordPersonController do
          ValidationErrorResponse}
     ]
 
-  # CastAndValidate leaves the body, cast by the spec, in body_params.
+  # CastAndValidate leaves the body, cast by the spec, in body_params. The
+  # domain holds rules the spec cannot say, such as a display name that is
+  # only whitespace; those come back as a 422 of the same shape.
   def resolve(%{body_params: request} = conn, _params) do
-    {:ok, %{person: person, created?: created?}} =
-      Server.Identity.resolve_discord_person(%{
-        discord_user_id: request.discord_user_id,
-        display_name: request.display_name
-      })
+    input = %{discord_user_id: request.discord_user_id, display_name: request.display_name}
 
-    conn
-    |> put_status(if created?, do: :created, else: :ok)
-    |> json(%{person_id: person.id.value, created: created?})
+    case Server.Identity.resolve_discord_person(input) do
+      {:ok, %{person: person, created?: created?}} ->
+        conn
+        |> put_status(if created?, do: :created, else: :ok)
+        |> json(%{person_id: person.id.value, created: created?})
+
+      {:error, {:invalid, field, message}} ->
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/#{field}", message: message}])
+    end
   end
 end
