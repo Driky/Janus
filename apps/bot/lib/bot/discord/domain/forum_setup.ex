@@ -23,11 +23,13 @@ defmodule Bot.Discord.Domain.ForumSetup do
   @type refusal :: :missing_access | :missing_permissions | term()
 
   @typedoc """
-  Why the server could not save the locked forum: it could not be reached,
-  did not answer in time, failed on its side or limited the bot's rate,
-  any of which a rerun can get past, it refused the bot's API token, its role
-  check does not count the member as a server admin there, or it refused
-  the request or answered it in a way the bot does not expect.
+  Why the server could not save the locked forum: `:unreachable` when it
+  could not be reached, did not answer in time, failed on its side (5xx)
+  or limited the bot's rate (429), which a rerun can get past;
+  `:unauthorized` when it refused the bot's API token; `:not_server_admin`
+  when its role check does not count the member as a server admin there;
+  `:rejected` when it refused the request or answered it in a way the bot
+  does not expect.
   """
   @type server_failure :: :unreachable | :unauthorized | :not_server_admin | :rejected
 

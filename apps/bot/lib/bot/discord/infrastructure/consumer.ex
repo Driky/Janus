@@ -62,7 +62,8 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # By default only members with Administrator see /setup
   # (default_member_permissions "8"), and only in a server (context 0). That
   # is a default: a server admin can give it to others under Server
-  # Settings > Integrations. Its one option is a channel (option type 7)
+  # Settings > Integrations, so the setup checks the member's admin rights
+  # itself, and the server checks them again. Its one option is a channel (option type 7)
   # among the server's forums (channel type 15).
   @setup_command %{
     name: "setup",
