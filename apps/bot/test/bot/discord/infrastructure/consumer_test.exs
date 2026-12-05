@@ -773,6 +773,26 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert log =~ expected_line
     end
 
+    # An exit reason can hold whatever the crashed process held, such as a
+    # member's names, so the log says only what kind of term it was.
+    test "logs a ping that exits without the terms its exit reason holds" do
+      interaction = ping_interaction()
+      member_name = "SecretMemberName"
+      expected_crash = "** (exit) a tuple of 2 elements"
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :ping, fn -> exit({:bad_member, %{display_name: member_name}}) end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_crash
+      refute log =~ member_name
+    end
+
     # Discord refuses a response that comes too late (10062 Unknown
     # interaction), and there is then no response to edit. No expectation is
     # set on the server or on editing, so either call fails the test.
