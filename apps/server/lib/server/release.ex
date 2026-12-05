@@ -20,21 +20,30 @@ defmodule Server.Release do
   lock (by default, `LOCK TABLE schema_migrations` inside the migration's
   transaction) makes them take turns. The server runs one replica.
   """
+  alias Server.DomainEvents
+
   @app :janus_server
 
   @doc """
-  Runs the pending migrations of every repo in the `:ecto_repos` setting.
+  Runs the pending migrations of every repo in the `:ecto_repos` setting,
+  then adopts the outbox rows a restore brought from another database
+  (`Server.DomainEvents.adopt_restored_rows/0`), which changes nothing on
+  every start but the first after such a restore.
   """
   @spec migrate() :: [[integer()]]
   def migrate do
     load_app()
 
-    for repo <- repos() do
-      {:ok, versions, _started} =
-        Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :up, all: true))
+    versions =
+      for repo <- repos() do
+        {:ok, versions, _started} =
+          Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :up, all: true))
 
-      versions
-    end
+        versions
+      end
+
+    :ok = adopt_restored_rows()
+    versions
   end
 
   @doc """
@@ -48,6 +57,18 @@ defmodule Server.Release do
       Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :down, to: version))
 
     versions
+  end
+
+  # The outbox lives in Server.Repo: nothing to adopt when it is not among
+  # the repos migrated (the release tests point :ecto_repos at a repo of
+  # their own).
+  defp adopt_restored_rows do
+    if Server.Repo in repos() do
+      {:ok, _moved, _started} =
+        Ecto.Migrator.with_repo(Server.Repo, fn _repo -> DomainEvents.adopt_restored_rows() end)
+    end
+
+    :ok
   end
 
   defp repos do
