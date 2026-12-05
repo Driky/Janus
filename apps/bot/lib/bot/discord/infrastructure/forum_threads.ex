@@ -45,6 +45,14 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     {:ok, post_id}
   end
 
+  def edit_post(post_id, title, tag_ids),
+    do: modify(post_id, %{name: title, applied_tags: tag_ids})
+
+  defp modify(post_id, changes) do
+    {:ok, _post} = discord_api().modify_channel(String.to_integer(post_id), changes)
+    :ok
+  end
+
   # The buttons sit in one action row (component type 1), each a primary
   # (style 1) button (component type 2).
   defp discord_message(%{content: content, buttons: buttons}) do
