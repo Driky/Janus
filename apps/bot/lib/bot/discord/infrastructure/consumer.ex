@@ -57,11 +57,11 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # and answers each through its handler. Every handler implements
   # CommandHandler, so it is run only through InteractionHandling, which
   # acknowledges the command and resolves the acting Person before it calls
-  # the handler. A module that does not fails the build.
-  @command_handlers Enum.map(
-                      [PingCommand, SetupReply],
-                      &InteractionHandling.ensure_handler!(&1, CommandHandler)
-                    )
+  # the handler. A module that does not, or two handlers of one command
+  # name, fail the build.
+  @command_handlers [PingCommand, SetupReply]
+                    |> Enum.map(&InteractionHandling.ensure_handler!(&1, CommandHandler))
+                    |> CommandHandler.ensure_distinct_names!()
 
   @handlers_by_name Map.new(@command_handlers, &{&1.definition().name, &1})
 

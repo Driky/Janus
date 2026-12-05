@@ -29,6 +29,29 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
   @callback handle(Interaction.t(), ActingPerson.resolution()) :: :ok
 
   @doc """
+  Returns `handlers` when no two of them define a command of the same
+  name, and raises an `ArgumentError` naming two that do otherwise. The
+  consumer calls it on its command table while it compiles: Discord would
+  refuse the bulk overwrite that registers two commands of one name, and
+  the consumer looks a handler up by its command's name.
+  """
+  @spec ensure_distinct_names!([module()]) :: [module()]
+  def ensure_distinct_names!(handlers) do
+    handlers
+    |> Enum.group_by(& &1.definition().name)
+    |> Enum.find(fn {_name, named} -> length(named) > 1 end)
+    |> case do
+      nil ->
+        handlers
+
+      {name, [first, second | _more]} ->
+        raise ArgumentError,
+              "#{inspect(first)} and #{inspect(second)} both define the command /#{name}, " <>
+                "so they cannot both be in the command table"
+    end
+  end
+
+  @doc """
   The acknowledgement of a command answered later, privately: "Thinking...",
   seen only by the member who ran the command (interaction response type
   5, message flag EPHEMERAL), until the handler edits it into the answer.
