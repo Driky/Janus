@@ -70,8 +70,11 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
 
   @doc """
   Runs the slash command `interaction`, of the command `name`, through its
-  `handler`. The name is the one the consumer looked the handler up by, so
-  nothing of the handler is called before its acknowledgement.
+  `handler`. The consumer finds the handler by the command it declares,
+  reading each table handler's `definition/0` before anything is sent to
+  Discord, and passes the name it matched, so the runner itself calls
+  nothing of the handler but its acknowledgement callback before the
+  acknowledgement is sent.
   """
   @spec run_command(module(), Interaction.t(), String.t()) :: :ok
   def run_command(handler, interaction, name) do
