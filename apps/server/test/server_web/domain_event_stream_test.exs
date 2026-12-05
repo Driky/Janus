@@ -107,6 +107,21 @@ defmodule ServerWeb.DomainEventStreamTest do
     refute log =~ secret
   end
 
+  # A backlog is read a batch at a time, so it is never loaded whole.
+  test "sends a backlog larger than one batch, every event in sequence order",
+       %{pubsub: pubsub, tasks: tasks} do
+    batch_size = 2
+    events = for _event <- 1..5, do: WireEvent.roster_changed()
+
+    {:ok, _result, published} = record(events, pubsub)
+    expected_ids = Enum.map(published, &Integer.to_string(&1.sequence))
+
+    _stream =
+      start_stream(tasks, hd(published).sequence - 1, pubsub: pubsub, batch_size: batch_size)
+
+    assert Enum.map(receive_events(length(events)), & &1["id"]) == expected_ids
+  end
+
   # A PubSub of the test's own, so no other command wakes its stream.
   defp start_pubsub do
     name = :"#{__MODULE__}.PubSub#{System.unique_integer([:positive])}"
