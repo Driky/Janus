@@ -63,8 +63,12 @@ defmodule Bot.Discord.Domain.StartHere do
   @spec reconcile([ForumPost.t()], String.t(), String.t()) :: reconciliation()
   def reconcile(posts, bot_user_id, start_here_tag_id) do
     case Enum.filter(posts, &ours?(&1, bot_user_id, start_here_tag_id)) do
-      [] -> %{keep: nil, delete: [], unpin: []}
-      [keep | delete] -> %{keep: keep, delete: delete, unpin: []}
+      [] ->
+        %{keep: nil, delete: [], unpin: []}
+
+      ours ->
+        keep = Enum.find(ours, hd(ours), &ForumPost.pinned?/1)
+        %{keep: keep, delete: List.delete(ours, keep), unpin: []}
     end
   end
 
