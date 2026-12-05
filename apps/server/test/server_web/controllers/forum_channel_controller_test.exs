@@ -72,6 +72,21 @@ defmodule ServerWeb.ForumChannelControllerTest do
     refute Server.Repo.exists?(ServerSettingsRecord)
   end
 
+  # Only the bot reads Discord interactions, so only its token may state
+  # where a member acts and their admin rights there.
+  test "PUT /api/discord-servers/:id/forum-channel answers 403 to a client other than the bot, saving nothing",
+       %{conn: conn} do
+    discord_server_id = "1100000000000000001"
+    request = %{"forum_channel_id" => "1578694137836732426"}
+    expected_status = 403
+
+    conn = conn |> put_api_token(:web) |> put_json(discord_server_id, request)
+
+    assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+    assert_operation_response(conn, @operation_id)
+    refute Server.Repo.exists?(ServerSettingsRecord)
+  end
+
   describe "PUT /api/discord-servers/:id/forum-channel with a request the API spec refuses" do
     for {label, discord_server_id, request, pointer} <- [
           {"a forum channel ID with a leading zero", "1100000000000000001",
