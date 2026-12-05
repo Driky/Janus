@@ -54,8 +54,9 @@ defmodule Janus.Client.Decoder do
   def decode(value, {:boolean, _format}) when is_boolean(value), do: {:ok, value}
   def decode(nil, :null), do: {:ok, nil}
 
-  def decode(value, primitive) when primitive in [:string, :integer, :number, :boolean, :null],
-    do: mismatch(primitive, value)
+  def decode(value, primitive)
+      when primitive in [:map, :string, :integer, :number, :boolean, :null],
+      do: mismatch(primitive, value)
 
   def decode(value, {primitive, format} = type)
       when primitive in [:string, :integer, :number, :boolean] and is_binary(format),
