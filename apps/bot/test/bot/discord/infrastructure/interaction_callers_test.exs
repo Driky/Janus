@@ -7,8 +7,11 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   # abstract code of the :bot application's modules, test code aside.
   #
   # A call through a module held in a variable, as `discord_api()` returns
-  # the Discord API's, has no module to read, so a call is matched by its
-  # function's name wherever its module is not known.
+  # the Discord API's, has no module to read, so the resolution and
+  # interaction response tests match such a call by its function's name
+  # (and, for the resolution, its arity) alone. The handler callback test
+  # cannot: the interaction handling calls the callbacks that way itself,
+  # so a callback called through a variable is not seen.
   use ExUnit.Case, async: true
 
   alias Bot.Discord.Infrastructure.ActingPerson
@@ -21,10 +24,12 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
     %{calls: bot_calls()}
   end
 
+  # A call to `resolve/1` through a module held in a variable may be one to
+  # ActingPerson, and no other module defines `resolve/1`.
   test "only the interaction handling resolves the acting Person", %{calls: calls} do
     expected_callers = [InteractionHandling]
 
-    assert callers(calls, &match?({ActingPerson, :resolve, 1}, &1)) == expected_callers
+    assert callers(calls, &acting_person_resolution?/1) == expected_callers
   end
 
   # The interaction handling sends every handler's acknowledgement, and
@@ -46,6 +51,9 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
 
     assert callers(calls, &handler_callback?(&1, handlers)) == []
   end
+
+  defp acting_person_resolution?({module, :resolve, 1}), do: module in [ActingPerson, :dynamic]
+  defp acting_person_resolution?(_call), do: false
 
   defp interaction_response?({_module, function, _arity})
        when function in [:create_interaction_response, :create_interaction_response!],
