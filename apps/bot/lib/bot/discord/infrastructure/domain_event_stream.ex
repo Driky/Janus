@@ -79,7 +79,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     missing table) ends every stream right after them;
   - a stall: nothing at all, not even the server's keep-alive comment
     (every 15 seconds), arrived for `:stall_timeout`, counted from the
-    connect or from the last chunk. The connection is dropped and counts as
+    connect or from the moment the last chunk was handled. The connection is dropped and counts as
     a failure only if it never proved healthy.
 
   Every delay is at least `:min_delay` and at most `:max_backoff`, and the
@@ -200,15 +200,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   # A chunk of a 200's body. The connection reads no more of the socket
-  # until the chunk is acknowledged, once its events were handled.
+  # until the chunk is acknowledged, once its events were handled, so the
+  # stall timer starts over from then: the time the handlers took is no
+  # silence from the server, and a timer that fired meanwhile is stale.
   @impl GenServer
   def handle_info({:data, connection, ack, chunk}, %{connection: connection} = state) do
-    state = state |> note_connected() |> rearm_watchdog()
+    state = note_connected(state)
     {items, parser} = ServerSentEvents.parse(state.parser, chunk)
     healthy? = state.healthy? or Enum.any?(items, &shows_health?/1)
     state = Enum.reduce(items, %{state | parser: parser, healthy?: healthy?}, &handle_item/2)
     send(connection, {:ack, ack})
-    {:noreply, state}
+    {:noreply, rearm_watchdog(state)}
   end
 
   def handle_info({:stalled, token}, %{watchdog: {token, _timer}} = state) do
