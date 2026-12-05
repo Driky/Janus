@@ -68,6 +68,16 @@ if config_env() != :test do
             for example http://server:4000.
             """
 
+          # URI.new/1 takes any port number, and the client would crash on
+          # every ping. A URL without a port gets its scheme's default one.
+          {:ok, %URI{scheme: scheme, host: host, port: port}}
+          when scheme in ["http", "https"] and host not in [nil, ""] and port not in 1..65535 ->
+            raise """
+            environment variable SERVER_BASE_URL must have a port from 1 to 65535.
+            Set it to the server's scheme, host and port, and path if any,
+            for example http://server:4000.
+            """
+
           {:ok, %URI{scheme: scheme, host: host}}
           when scheme in ["http", "https"] and host not in [nil, ""] ->
             url

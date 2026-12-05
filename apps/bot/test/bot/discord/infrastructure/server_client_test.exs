@@ -82,8 +82,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       assert log =~ expected_line
     end
 
-    # The runtime configuration checks the URL's form, not its port, and
-    # Finch exits on a port out of range.
+    # The runtime configuration refuses this port, but the test sets the
+    # application environment directly, and Finch exits on it. It stands for
+    # any request that crashes.
     test "when the request crashes" do
       base_url = "http://localhost:99999"
       expected_line = "[warning] Ping to the server at #{base_url} failed: the request crashed"
