@@ -7,7 +7,11 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
   Every interval it reads the shard sessions through the module given as
   `:gateway_sessions` (see `Bot.Discord.Infrastructure.GatewaySessions`)
   and, when `Bot.Discord.Infrastructure.GatewayHealth` counts the bot as
-  connected, touches the file at `:path`; otherwise it removes it.
+  connected, touches the file at `:path`; otherwise it removes it. It
+  remembers the gun connection each session was on, for the next check: a
+  session counts only on a connection the previous check saw, so a loop of
+  reconnects, whose connections live less than a check interval, never
+  counts.
   """
 
   use GenServer
@@ -33,6 +37,7 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
       path: Keyword.fetch!(options, :path),
       interval: Keyword.fetch!(options, :interval),
       gateway_sessions: Keyword.fetch!(options, :gateway_sessions),
+      connections: %{},
       read_error: nil
     }
 
@@ -62,10 +67,13 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
   defp read_connected(state) do
     case state.gateway_sessions.list() do
       {:ok, sessions} ->
+        connected? = GatewayHealth.connected?(sessions, state.connections, DateTime.utc_now())
         connections = GatewayHealth.connections(sessions)
-        connected? = GatewayHealth.connected?(sessions, connections, DateTime.utc_now())
-        {connected?, %{state | read_error: nil}}
+        {connected?, %{state | connections: connections, read_error: nil}}
 
+      # The connections seen before stay: one still there at the next read
+      # has lived since then. gun connections are processes, whose pids are
+      # not reused that soon.
       {:error, reason} ->
         log_read_error(reason, state.read_error)
         {false, %{state | read_error: reason}}

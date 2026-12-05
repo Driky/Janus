@@ -21,13 +21,15 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
 
   # The file is backdated after the process starts, since starting removes
   # it: the check must refresh an existing file, not only create a missing
-  # one.
+  # one. The session is on the same connection at both checks.
   test "refreshes the health file when the gateway is connected", %{tmp_dir: tmp_dir} do
     path = Path.join(tmp_dir, "healthy")
     an_hour_ago = System.os_time(:second) - 3600
+    connection = :c.pid(0, 250, 0)
 
-    stub(Bot.GatewaySessionsMock, :list, fn -> {:ok, [connected_session()]} end)
+    stub(Bot.GatewaySessionsMock, :list, fn -> {:ok, [connected_session(connection)]} end)
     pid = start_health_file(path)
+    check_now(pid)
     File.touch!(path, an_hour_ago)
     checked_at = System.os_time(:second)
 
@@ -197,9 +199,10 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
   # A health file path that the bot's user cannot write, for example one
   # whose directory is missing or one that names a directory, must not take
   # the bot down with it. check_now/1 waits on the same process, so it
-  # fails if the process crashed.
+  # fails if the process crashed. Two checks, since a connection counts from
+  # the second check that sees it.
   for {action, sessions, relative_path} <- [
-        {"write", quote(do: [connected_session()]), "missing/healthy"},
+        {"write", quote(do: [connected_session(:c.pid(0, 250, 0))]), "missing/healthy"},
         {"remove", quote(do: []), ""}
       ] do
     test "logs a failure to #{action} the health file and keeps running", %{tmp_dir: tmp_dir} do
@@ -210,7 +213,11 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
       stub(Bot.GatewaySessionsMock, :list, fn -> {:ok, sessions} end)
       pid = start_health_file(path)
 
-      log = capture_log(fn -> check_now(pid) end)
+      log =
+        capture_log(fn ->
+          check_now(pid)
+          check_now(pid)
+        end)
 
       assert log =~ expected_line
     end
@@ -247,7 +254,7 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     :ok
   end
 
-  defp connected_session(connection \\ self()) do
+  defp connected_session(connection) do
     now = DateTime.utc_now()
 
     ws_state = %WSState{
