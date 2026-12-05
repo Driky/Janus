@@ -95,6 +95,10 @@ defmodule Server.DomainEvents.Bus do
   bus's name, and the bus refers to it by that name, not by its pid: a bus
   fetched before the supervisor restarted still reaches the new one.
 
+  The bus itself goes into `:persistent_term` for `fetch/1`. Nothing erases
+  that entry when the supervisor stops, since no process owns it, so it
+  outlives the bus; a bus started again under the same name overwrites it.
+
   Options:
 
     * `:handlers`: the `t:wiring/0`, required. Raises `ArgumentError` on
@@ -133,7 +137,14 @@ defmodule Server.DomainEvents.Bus do
     }
   end
 
-  @doc "The bus started under `name` by `start_link/1`."
+  @doc """
+  The bus started under `name` by `start_link/1`.
+
+  The bus lives in `:persistent_term`, which nothing erases: it outlives
+  its supervisor, so a bus fetched after the supervisor stopped for good
+  dispatches into a failure that is logged, and a bus started again under
+  the same name replaces it.
+  """
   @spec fetch(atom()) :: t()
   def fetch(name \\ __MODULE__), do: :persistent_term.get({__MODULE__, name})
 
