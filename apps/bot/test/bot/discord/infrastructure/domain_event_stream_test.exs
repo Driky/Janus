@@ -68,12 +68,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
        context do
     first_id = "0193f1a2-0000-7000-8000-000000000201"
     second_id = "0193f1a2-0000-7000-8000-000000000203"
-    last_sequence = "3"
+    # The server's positions are opaque tokens, which the bot sends back as
+    # it got them.
+    last_position = "7421-3"
     reconnect_delay = 10
 
     first_response =
       {:end,
-       [message("1", roster_changed_json(first_id)), message("3", roster_changed_json(second_id))]}
+       [
+         message("7421-1", roster_changed_json(first_id)),
+         message(last_position, roster_changed_json(second_id))
+       ]}
 
     serve_script(context, [first_response])
     stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> :ok end)
@@ -83,34 +88,34 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_receive {:request, first_headers}, @network_wait
     refute List.keymember?(first_headers, "last-event-id", 0)
     assert_receive {:request, second_headers}, @network_wait
-    assert {"last-event-id", last_sequence} in second_headers
+    assert {"last-event-id", last_position} in second_headers
     finish(context)
   end
 
   # The bot handles events 1 to N, the connection drops, the bot reconnects,
   # and the server delivers an event the bot already handled (same envelope
-  # ID, another sequence) along with a new one.
+  # ID, another position) along with a new one.
   test "resumes after the last handled event and handles a replayed event only once", context do
     first = roster_changed("0193f1a2-0000-7000-8000-000000000301")
     second = roster_changed("0193f1a2-0000-7000-8000-000000000302")
     third = roster_changed("0193f1a2-0000-7000-8000-000000000304")
     new_event = roster_changed("0193f1a2-0000-7000-8000-000000000305")
-    last_handled_sequence = "4"
+    last_handled_position = "7421-4"
     reconnect_delay = 10
 
     first_response =
       {:end,
        [
-         message("1", roster_changed_json(first.id)),
-         message("2", roster_changed_json(second.id)),
-         message("4", roster_changed_json(third.id))
+         message("7421-1", roster_changed_json(first.id)),
+         message("7421-2", roster_changed_json(second.id)),
+         message(last_handled_position, roster_changed_json(third.id))
        ]}
 
     second_response =
       {:last,
        [
-         message("5", roster_changed_json(second.id)),
-         message("6", roster_changed_json(new_event.id))
+         message("7422-5", roster_changed_json(second.id)),
+         message("7422-6", roster_changed_json(new_event.id))
        ]}
 
     test_process = self()
@@ -121,7 +126,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     assert_receive {:request, _first_headers}, @network_wait
     assert_receive {:request, second_headers}, @network_wait
-    assert {"last-event-id", last_handled_sequence} in second_headers
+    assert {"last-event-id", last_handled_position} in second_headers
     assert_receive {:handled, ^new_event}, @network_wait
     finish(context)
     assert handled_events() == [first, second, third]
@@ -146,7 +151,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # client does not know yet.
   test "skips an event of a type it does not know and moves its position past it", context do
     event_id = "0193f1a2-0000-7000-8000-000000000501"
-    sequence = "11"
+    position = "7421-11"
     unknown_type = "EventRescheduled"
 
     data =
@@ -161,13 +166,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     log =
       capture_log(fn ->
-        assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+        assert reconnect_position(context, {:end, [message(position, data)]}) == position
       end)
 
     refute_received {:handled, _handler, _event}
 
     assert log =~
-             "Skipped the domain event #{event_id} (sequence #{sequence}) of type " <>
+             "Skipped the domain event #{event_id} (position #{position}) of type " <>
                "#{unknown_type}, which this bot does not know yet."
   end
 
@@ -178,19 +183,19 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         {"is not a DomainEvent envelope", ~s({"type":"RosterChanged","id":"0193f1a2"})}
       ] do
     test "skips a message whose data #{label} and moves its position past it", context do
-      sequence = "12"
+      position = "7421-12"
       data = unquote(data)
       stub_handled()
 
       log =
         capture_log(fn ->
-          assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+          assert reconnect_position(context, {:end, [message(position, data)]}) == position
         end)
 
       refute_received {:handled, _handler, _event}
 
       assert log =~
-               "[warning] Skipped the message at sequence #{sequence} of the domain event " <>
+               "[warning] Skipped the message at position #{position} of the domain event " <>
                  "stream: its data is not a DomainEvent envelope:"
     end
   end
@@ -199,7 +204,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # where and what was expected, and only the type of what came.
   test "logs where an envelope does not match and the type of what came, not its value",
        context do
-    sequence = "15"
+    position = "7421-15"
     payload_text = "a payload the log must not hold"
 
     data =
@@ -218,7 +223,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     log =
       capture_log(fn ->
-        assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+        assert reconnect_position(context, {:end, [message(position, data)]}) == position
       end)
 
     assert log =~ expected_reason
@@ -228,7 +233,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # The JSON parser's error quotes the bytes it could not read, which are
   # part of the data: the warning says what went wrong and where.
   test "logs where data is not JSON without the bytes it could not read", context do
-    sequence = "16"
+    position = "7421-16"
     unreadable_bytes = ~S(\uSECR)
     data = ~s({"name":"#{unreadable_bytes}"})
 
@@ -239,7 +244,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     log =
       capture_log(fn ->
-        assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+        assert reconnect_position(context, {:end, [message(position, data)]}) == position
       end)
 
     assert log =~ expected_reason
@@ -249,24 +254,24 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   test "logs at debug an event it skips as already handled, and still moves its position",
        context do
     event = roster_changed("0193f1a2-0000-7000-8000-000000000601")
-    replayed_sequence = "14"
+    replayed_position = "7421-14"
 
     first_response =
       {:end,
        [
-         message("13", roster_changed_json(event.id)),
-         message(replayed_sequence, roster_changed_json(event.id))
+         message("7421-13", roster_changed_json(event.id)),
+         message(replayed_position, roster_changed_json(event.id))
        ]}
 
     expect_handled(Bot.DomainEventHandlerMock)
 
     log =
       capture_log([level: :debug], fn ->
-        assert reconnect_position(context, first_response) == replayed_sequence
+        assert reconnect_position(context, first_response) == replayed_position
       end)
 
     assert log =~
-             "[debug] Skipped the domain event #{event.id} (sequence #{replayed_sequence}), " <>
+             "[debug] Skipped the domain event #{event.id} (position #{replayed_position}), " <>
                "which this bot handled already."
   end
 
@@ -746,13 +751,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     event_id = "0193f1a2-0000-7000-8000-000000000801"
     reconnect_delay = 10
     base_url = "http://localhost:#{context.bypass.port}"
-    first_response = {:end, [message("5", roster_changed_json(event_id))]}
+    position = "7421-5"
+    first_response = {:end, [message(position, roster_changed_json(event_id))]}
 
     first_line =
       "Connected to the domain event stream at #{base_url}, reading from the start of the outbox."
 
     second_line =
-      "Connected to the domain event stream at #{base_url}, resuming after sequence 5."
+      "Connected to the domain event stream at #{base_url}, resuming after position #{position}."
 
     serve_script(context, [first_response])
     stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> :ok end)
@@ -1010,25 +1016,26 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_received {:handled, Bot.DomainEventHandlerMock, ^second}
   end
 
-  # The envelope ID decides, never the sequence: the server never sends a
-  # sequence that is not past the position on one connection, but the bot
-  # keeps no filter of its own on it.
-  test "hands on a new event whose sequence is not past its position", context do
+  # The envelope ID decides, never the position: the position is an opaque
+  # token the bot never compares, so it keeps no filter of its own on it,
+  # whatever the token looks like.
+  test "hands on a new event whatever its position looks like", context do
     first = roster_changed("0193f1a2-0000-7000-8000-000000001001")
-    lower_sequence = roster_changed("0193f1a2-0000-7000-8000-000000001002")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000001002")
+    second_position = "7420-3"
 
     first_response =
       {:end,
        [
-         message("9", roster_changed_json(first.id)),
-         message("3", roster_changed_json(lower_sequence.id))
+         message("7421-9", roster_changed_json(first.id)),
+         message(second_position, roster_changed_json(second.id))
        ]}
 
     expect_handled(Bot.DomainEventHandlerMock, 2)
 
-    assert reconnect_position(context, first_response) == "3"
+    assert reconnect_position(context, first_response) == second_position
     assert_received {:handled, Bot.DomainEventHandlerMock, ^first}
-    assert_received {:handled, Bot.DomainEventHandlerMock, ^lower_sequence}
+    assert_received {:handled, Bot.DomainEventHandlerMock, ^second}
   end
 
   test "hands on again an event whose ID it forgot past its capacity", context do
