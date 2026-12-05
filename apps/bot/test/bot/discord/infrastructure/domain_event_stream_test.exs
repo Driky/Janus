@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   use ExUnit.Case, async: false
 
   import Bot.Test.DomainEvents
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Infrastructure.DomainEventStream
@@ -135,6 +136,35 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_received {:handled, Bot.DomainEventHandlerMock, ^event}
   end
 
+  # The server deploys before the bot, so it can publish a type this bot's
+  # client does not know yet.
+  test "skips an event of a type it does not know and moves its position past it", context do
+    event_id = "0193f1a2-0000-7000-8000-000000000501"
+    sequence = "11"
+    unknown_type = "EventRescheduled"
+
+    data =
+      JSON.encode!(%{
+        "type" => unknown_type,
+        "id" => event_id,
+        "occurred_at" => "2026-12-01T18:30:00Z",
+        "data" => %{}
+      })
+
+    stub_handled()
+
+    log =
+      capture_log(fn ->
+        assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+      end)
+
+    refute_received {:handled, _handler, _event}
+
+    assert log =~
+             "Skipped the domain event #{event_id} (sequence #{sequence}) of type " <>
+               "#{unknown_type}, which this bot does not know yet."
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
@@ -240,6 +270,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       send(test_process, :served)
       conn
     end
+  end
+
+  # The handler tells the test process about every event it gets, without
+  # expecting any.
+  defp stub_handled do
+    test_process = self()
+
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn event ->
+      send(test_process, {:handled, Bot.DomainEventHandlerMock, event})
+      :ok
+    end)
   end
 
   # The handler tells the test process about every event it gets.
