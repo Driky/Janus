@@ -1,0 +1,53 @@
+defmodule Bot.Discord.Infrastructure.HealthFileTest do
+  # Not async: the process checks the gateway on its own timer, possibly
+  # before a test could allow it to use a private mock, so the mock is
+  # global.
+  use ExUnit.Case, async: false
+
+  import Mox
+
+  alias Bot.Discord.Infrastructure.HealthFile
+  alias Nostrum.Struct.WSState
+
+  setup :set_mox_global
+  setup :verify_on_exit!
+
+  # Long enough that the process never checks on its own during a test:
+  # the tests send it the check message themselves.
+  @no_timer_interval :timer.hours(1)
+
+  @moduletag :tmp_dir
+
+  test "touches the health file when the gateway is connected", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, "healthy")
+    an_hour_ago = System.os_time(:second) - 3600
+
+    File.touch!(path, an_hour_ago)
+    stub(Bot.GatewaySessionsMock, :list, fn -> {:ok, [connected_session()]} end)
+    pid = start_health_file(path)
+    checked_at = System.os_time(:second)
+
+    check_now(pid)
+
+    assert File.stat!(path, time: :posix).mtime >= checked_at
+  end
+
+  defp start_health_file(path) do
+    start_supervised!(
+      {HealthFile,
+       path: path, interval: @no_timer_interval, gateway_sessions: Bot.GatewaySessionsMock}
+    )
+  end
+
+  # Runs one check and waits until the process has handled it.
+  defp check_now(pid) do
+    send(pid, :check)
+    _state = :sys.get_state(pid)
+    :ok
+  end
+
+  defp connected_session do
+    ws_state = %WSState{heartbeat_interval: 41_250, last_heartbeat_ack: DateTime.utc_now()}
+    {:connected, ws_state}
+  end
+end
