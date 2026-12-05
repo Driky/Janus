@@ -85,16 +85,26 @@ defmodule ServerWeb.ForumChannelControllerTest do
 
   # The spec's pattern lets a valid ID followed by a final newline through
   # (see Snowflake.pattern/0); the domain refuses it with the same 422.
-  test "PUT /api/discord-servers/:id/forum-channel answers 422 naming a forum channel ID with a final newline",
-       %{conn: conn} do
-    request = %{"forum_channel_id" => "1578694137836732426\n"}
-    expected_status = 422
-    expected_fields = [%{"pointer" => "/forum_channel_id", "message" => ChannelId.rule()}]
+  for {label, discord_server_id, forum_channel_id, pointer, value_object} <- [
+        {"forum channel ID", "1100000000000000001", "1578694137836732426\n", "/forum_channel_id",
+         ChannelId},
+        {"Discord server ID", "1100000000000000001\n", "1578694137836732426",
+         "/discord_server_id", DiscordServerId}
+      ] do
+    test "PUT /api/discord-servers/:id/forum-channel answers 422 naming a #{label} with a final newline",
+         %{conn: conn} do
+      request = %{"forum_channel_id" => unquote(forum_channel_id)}
+      expected_status = 422
 
-    conn = put_json(conn, "1100000000000000001", request)
+      expected_fields = [
+        %{"pointer" => unquote(pointer), "message" => unquote(value_object).rule()}
+      ]
 
-    %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
-    assert fields == expected_fields
+      conn = put_json(conn, unquote(discord_server_id), request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+      assert fields == expected_fields
+    end
   end
 
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
