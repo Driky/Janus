@@ -16,7 +16,11 @@ defmodule Bot.DiscordSetup.DiscordApiTest do
     token = "a-bot-token"
     expected_url = "https://discord.com/api/v10/users/@me"
     expected_authorization = {"authorization", "Bot a-bot-token"}
-    expected_user_agent = {"user-agent", "DiscordBot (https://github.com/Driky/Janus, 0.1.0)"}
+    version = Mix.Project.config()[:version]
+
+    expected_user_agent =
+      {"user-agent", "DiscordBot (https://github.com/Driky/Janus, #{version})"}
+
     body = ~s({"id": "1100000000000000042", "username": "Janus"})
 
     get = fn url, headers ->
