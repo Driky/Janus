@@ -20,14 +20,19 @@ export function localGit(cwd: string): Git {
   };
 
   return {
-    // A shallow or rewritten history may lack the commit; cat-file fails
-    // then, as it does for a malformed ID.
+    // A shallow or rewritten history may lack the commit. rev-parse exits
+    // with 1 when no such commit is in the clone, as it does for a malformed
+    // ID; any other failure (git cannot start, the folder is no repository)
+    // is an error, which would otherwise read as a rewritten main.
     commitExists: async (sha) => {
       try {
-        await git("cat-file", "-e", `${sha}^{commit}`);
+        await git("rev-parse", "--verify", "--quiet", `${sha}^{commit}`);
         return true;
-      } catch {
-        return false;
+      } catch (error) {
+        if (exitCode(error) === 1) {
+          return false;
+        }
+        throw error;
       }
     },
     // Exit status 1 means "not an ancestor"; any other failure is an error.
