@@ -5,16 +5,28 @@ defmodule Janus.Client.Decoder do
   schema module's `__fields__/1`.
   """
 
+  alias Janus.Client.Error
+
   @doc """
   Decodes `value`, as `JSON.decode/1` returns it, into `type`.
   """
-  @spec decode(term(), term()) :: {:ok, term()}
-  def decode(body, {module, type}) do
-    fields =
-      for {name, _field_type} <- module.__fields__(type) do
-        {name, Map.get(body, Atom.to_string(name))}
-      end
+  @spec decode(term(), term()) :: {:ok, term()} | {:error, Error.t()}
+  def decode(value, {:const, value}), do: {:ok, value}
 
-    {:ok, struct(module, fields)}
+  def decode(value, {:const, _constant} = type),
+    do: {:error, %Error{reason: :invalid_body, details: %{expected: type, got: value}}}
+
+  def decode(body, {module, type}) when is_atom(module) and is_atom(type) do
+    module.__fields__(type)
+    |> Enum.reduce_while({:ok, []}, fn {name, field_type}, {:ok, fields} ->
+      case decode(Map.get(body, Atom.to_string(name)), field_type) do
+        {:ok, field_value} -> {:cont, {:ok, [{name, field_value} | fields]}}
+        {:error, _error} = error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, fields} -> {:ok, struct(module, fields)}
+      {:error, _error} = error -> error
+    end
   end
 end
