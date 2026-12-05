@@ -18,4 +18,11 @@ defmodule Bot.DiscordSetup.TokenPromptTest do
 
     assert TokenPrompt.read(nil, terminal) == {:ok, token}
   end
+
+  test "keeps the token already in .env on Enter" do
+    existing_token = "token-in-env"
+    terminal = FakeTerminal.new([""])
+
+    assert TokenPrompt.read(existing_token, terminal) == {:ok, existing_token}
+  end
 end
