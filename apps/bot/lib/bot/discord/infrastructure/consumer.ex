@@ -98,7 +98,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
            interaction, _ws_state}
       )
       when is_map_key(@handlers_by_name, name),
-      do: InteractionHandling.run_command(Map.fetch!(@handlers_by_name, name), interaction)
+      do: InteractionHandling.run_command(Map.fetch!(@handlers_by_name, name), interaction, name)
 
   # A command the bot no longer registers, such as one an older version
   # left registered, still reaches it. Discord caps a command's name at 32

@@ -21,13 +21,12 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
 
-  # Every interaction in a guild reads the acting member's admin rights
-  # there; the tests find none. The command they run is /ping's shape.
-  setup do
-    stub(Bot.CommandHandlerMock, :definition, fn ->
-      %{name: "ping", description: "Check that the bot reaches the server", type: 1}
-    end)
+  # The command the tests run, named as /ping is.
+  @command_name "ping"
 
+  # Every interaction in a guild reads the acting member's admin rights
+  # there; the tests find none.
+  setup do
     stub_guild_without_admin_rights()
   end
 
@@ -35,7 +34,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   # Person can take the server's timeout, so the acknowledgement comes
   # first; the handler's work needs the member, so it comes last.
   test "acknowledges a command, then resolves the acting Person, then hands the handler the resolution" do
-    interaction = command_interaction("ping")
+    interaction = command_interaction(@command_name)
     acknowledgement = %{type: 5, data: %{flags: 64}}
 
     expected_member = %DiscordMember{
@@ -69,7 +68,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
       :ok
     end)
 
-    InteractionHandling.run_command(Bot.CommandHandlerMock, interaction)
+    InteractionHandling.run_command(Bot.CommandHandlerMock, interaction, @command_name)
 
     assert received_in_order(length(expected_calls)) == expected_calls
   end
@@ -78,7 +77,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   # returns {:ok, body} for a 200, which Discord sends when asked for the
   # created response, so the command goes on the same way.
   test "goes on to handle a command when its acknowledgement comes back with a body" do
-    interaction = command_interaction("ping")
+    interaction = command_interaction(@command_name)
     acknowledgement_body = %{"type" => 5}
     test_pid = self()
 
@@ -97,7 +96,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
       :ok
     end)
 
-    InteractionHandling.run_command(Bot.CommandHandlerMock, interaction)
+    InteractionHandling.run_command(Bot.CommandHandlerMock, interaction, @command_name)
 
     assert_received :handled
   end
@@ -106,7 +105,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   # interaction), and there is then nothing to answer. Neither the server
   # nor the handler may be called, so the mocks expect no call.
   test "logs a refused acknowledgement of a command and neither resolves the Person nor handles it" do
-    interaction = command_interaction("ping")
+    interaction = command_interaction(@command_name)
 
     refusal = %ApiError{
       status_code: 404,
@@ -128,7 +127,8 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
     log =
       capture_log(fn ->
-        assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction) == :ok
+        assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction, @command_name) ==
+                 :ok
       end)
 
     assert log =~ expected_line
@@ -144,7 +144,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
         {"throws", quote(do: throw(:handler_bug)), "** (throw) an atom"}
       ] do
     test "logs a command handler that #{label} as an error and returns" do
-      interaction = command_interaction("ping")
+      interaction = command_interaction(@command_name)
 
       expected_line =
         "[error] The handler of the /ping interaction 1300000000000000004 crashed: " <>
@@ -161,7 +161,11 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
       log =
         capture_log(fn ->
-          assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction) == :ok
+          assert InteractionHandling.run_command(
+                   Bot.CommandHandlerMock,
+                   interaction,
+                   @command_name
+                 ) == :ok
         end)
 
       assert log =~ expected_line
@@ -172,7 +176,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   # timing out during a 429 pause does. Discord may or may not have the
   # acknowledgement, so the command goes no further, as after a refusal.
   test "logs an acknowledgement of a command that exits and neither resolves the Person nor handles it" do
-    interaction = command_interaction("ping")
+    interaction = command_interaction(@command_name)
 
     expected_line =
       "[error] Could not acknowledge the /ping interaction 1300000000000000004: ** (exit) time out"
@@ -188,7 +192,8 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
     log =
       capture_log(fn ->
-        assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction) == :ok
+        assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction, @command_name) ==
+                 :ok
       end)
 
     assert log =~ expected_line
@@ -199,7 +204,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   # response to send, so the command goes no further: Discord is not
   # called, nor the server, nor the handler's work.
   test "logs a command handler whose acknowledgement raises as crashed and goes no further" do
-    interaction = command_interaction("ping")
+    interaction = command_interaction(@command_name)
 
     expected_line =
       "[error] The handler of the /ping interaction 1300000000000000004 crashed: " <>
@@ -212,7 +217,8 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
     log =
       capture_log(fn ->
-        assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction) == :ok
+        assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction, @command_name) ==
+                 :ok
       end)
 
     assert log =~ expected_line

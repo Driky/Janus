@@ -10,7 +10,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   member, as `/setup` does, gets it as an argument, so its work comes last.
 
   It is the only caller of a handler's callbacks, and the button router
-  (`run_button/3`) and the consumer (`run_command/2`) are its only callers,
+  (`run_button/3`) and the consumer (`run_command/3`) are its only callers,
   each with a handler from its table: a `Bot.Discord.Infrastructure.ButtonHandler`
   or a `Bot.Discord.Infrastructure.CommandHandler`, which expose no entry
   point of their own. `ensure_handler!/2` checks those tables while they
@@ -50,11 +50,13 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
     )
   end
 
-  @doc "Runs the slash command `interaction` through its `handler`."
-  @spec run_command(module(), Interaction.t()) :: :ok
-  def run_command(handler, interaction) do
-    name = handler.definition().name
-
+  @doc """
+  Runs the slash command `interaction`, of the command `name`, through its
+  `handler`. The name is the one the consumer looked the handler up by, so
+  nothing of the handler is called before its acknowledgement.
+  """
+  @spec run_command(module(), Interaction.t(), String.t()) :: :ok
+  def run_command(handler, interaction, name) do
     run(
       interaction,
       "/#{name} interaction #{interaction.id}",
