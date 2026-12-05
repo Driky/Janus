@@ -298,4 +298,16 @@ describe("deployService", () => {
       applicationReads: calls.filter((call) => call.startsWith("application ")).length,
     }).toEqual(expected);
   });
+
+  it("fails when the service does not report healthy within its timeout", async () => {
+    const unhealthy = { ...healthy, status: "running:unhealthy" };
+    const { coolify } = fakeCoolify({ applications: [healthy, unhealthy] });
+    const expected = {
+      ok: false,
+      error:
+        "janus-server did not report running:healthy within 3 minutes of its deploy; its last status was running:unhealthy.",
+    };
+
+    expect(await deployService(server, options(coolify).options)).toEqual(expected);
+  });
 });
