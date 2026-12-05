@@ -75,6 +75,12 @@ if config_env() == :prod do
     ],
     secret_key_base: secret_key_base
 
+  # Each client's API token, which ServerWeb.RequireApiToken checks on every
+  # request under /api.
+  config :janus_server, :api_tokens,
+    bot: System.get_env("BOT_API_TOKEN"),
+    web: System.get_env("WEB_API_TOKEN")
+
   # No `https` listener: Coolify's proxy terminates TLS and forwards plain
   # HTTP, and config/prod.exs sets the redirect to HTTPS and HSTS.
 end
