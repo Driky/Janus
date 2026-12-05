@@ -131,6 +131,29 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert [%{"id" => ^expected_sent_id, "data" => _data}, ^expected_id_only] = messages
   end
 
+  # After the database was restored from a backup, a client that kept its
+  # position hears nothing until the outbox passes it again. The stream
+  # still serves it (the outbox catches up), but the log must say why it is
+  # quiet.
+  test "still serves a client that resumes past the outbox's last sequence, warning with both numbers",
+       %{pubsub: pubsub, tasks: tasks} do
+    ahead_by = 1_000
+    {:ok, _result, [latest]} = record([WireEvent.roster_changed()], pubsub)
+    resume_after = latest.sequence + ahead_by
+
+    {[retry_message], log} =
+      with_log(fn ->
+        _stream = start_stream(tasks, resume_after, pubsub: pubsub)
+        receive_messages(1, &Map.has_key?(&1, "retry"))
+      end)
+
+    assert %{"retry" => _retry} = retry_message
+
+    assert log =~
+             "domain event stream resumes after sequence #{resume_after}, " <>
+               "past the outbox's last sequence #{latest.sequence}"
+  end
+
   # A backlog is read a batch at a time, so it is never loaded whole.
   test "sends a backlog larger than one batch, every event in sequence order",
        %{pubsub: pubsub, tasks: tasks} do
