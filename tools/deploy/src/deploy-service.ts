@@ -25,8 +25,17 @@ export async function deployService(
   service: Service,
   options: DeployOptions,
 ): Promise<DeployResult> {
-  const { coolify } = options;
-  await coolify.application(service.coolifyUuid);
+  const { coolify, branch } = options;
+  // Coolify deploys the tip of the branch its resource tracks, whatever
+  // commit this run checked.
+  const application = await coolify.application(service.coolifyUuid);
+  if (application.gitBranch !== branch) {
+    const tracked = application.gitBranch;
+    return {
+      ok: false,
+      error: `${service.name}'s Coolify resource tracks the branch ${tracked}, not ${branch}, so a deploy would ship ${tracked}. Set its branch to ${branch}.`,
+    };
+  }
   const deploymentUuid = await coolify.deploy(service.coolifyUuid);
   await coolify.deployment(deploymentUuid);
   await coolify.application(service.coolifyUuid);
