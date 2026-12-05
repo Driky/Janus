@@ -24,7 +24,9 @@ defmodule Janus.Client.Generator do
     * `@type t`, the union of the variants' `t()` types;
     * `__discriminator__/0`, the name of the property that tells them apart;
     * `__variants__/0`, the map from each discriminator value to the module
-      of its variant, read from the discriminator's `mapping`.
+      of its variant, read from the discriminator's `mapping`, whose values
+      are references to component schemas or, as OpenAPI 3.0 allows, their
+      bare names.
 
   Each variant's module is the one oapi_generator wrote for the schema the
   mapping names, found through that schema's synthetic operation. The run
@@ -181,14 +183,23 @@ defmodule Janus.Client.Generator do
   end
 
   # The name of the existing component schema a mapping value targets.
-  defp component!(name, "#/components/schemas/" <> component, components) do
+  defp component!(name, target, components) do
+    component = component_name!(name, target)
+
     if Map.has_key?(components, component),
       do: component,
       else: raise("#{name}: its discriminator maps to #{component}, which does not exist")
   end
 
-  defp component!(name, target, _components),
-    do: raise("#{name}: its discriminator maps to #{target}, not to a component schema")
+  # A mapping value is a reference, or, as OpenAPI 3.0 allows, a bare
+  # schema name: "RosterChanged" means #/components/schemas/RosterChanged.
+  defp component_name!(_name, "#/components/schemas/" <> component), do: component
+
+  defp component_name!(name, target) do
+    if String.contains?(target, "#/"),
+      do: raise("#{name}: its discriminator maps to #{target}, not to a component schema"),
+      else: target
+  end
 
   # The mapping must name exactly the schemas of the oneOf: a member it left
   # out would be missing from __variants__/0, so the client would skip that
