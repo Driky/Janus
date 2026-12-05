@@ -37,6 +37,18 @@ describe("server API token", () => {
     );
   });
 
+  // The server refuses this token in production, so an app started with it
+  // would show the server as down to every visitor; refusing to start says
+  // what is wrong at once.
+  it("refuses to start a production app with the development token", () => {
+    const developmentToken = "dev-only-web-api-token-not-for-production";
+    const expectedError = /SERVER_API_TOKEN must not be the development default/;
+
+    expect(() => serverApiToken(developmentToken, { dev: false, building: false })).toThrow(
+      expectedError,
+    );
+  });
+
   // At least 32 characters, all visible ASCII (0x21 to 0x7E), the rule the
   // server applies: anything else would break the Authorization header, or
   // inject another header into the request. Development checks it too.
