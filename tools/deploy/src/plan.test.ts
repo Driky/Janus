@@ -179,7 +179,10 @@ describe("buildPlan", () => {
       [bot, head],
       [web, null],
     ]);
-    const expectedStages = [[server], [web]];
+    const expectedStages = [
+      { number: 1, services: [server] },
+      { number: 2, services: [web] },
+    ];
 
     const plan = await buildPlan(
       services,
@@ -201,7 +204,10 @@ describe("formatPlan", () => {
         { service: bot, deploy: false, reason: "already deployed from this commit" },
         { service: web, deploy: true, reason: "no previous deploy recorded" },
       ],
-      stages: [[server], [web]],
+      stages: [
+        { number: 1, services: [server] },
+        { number: 2, services: [web] },
+      ],
     };
     const expected = [
       "Deploy plan for aaaaaaaaaaaa:",

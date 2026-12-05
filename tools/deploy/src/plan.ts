@@ -23,7 +23,12 @@ export type Plan = {
   // One entry per service, in stage order.
   readonly entries: readonly PlanEntry[];
   // The services to deploy, grouped by stage, lowest stage first.
-  readonly stages: readonly (readonly Service[])[];
+  readonly stages: readonly Stage[];
+};
+
+export type Stage = {
+  readonly number: number;
+  readonly services: readonly Service[];
 };
 
 // Plans every service at `head`. `previousOf` gives the commit a service was
@@ -45,7 +50,8 @@ export async function buildPlan(
     stage.push(entry.service);
     stages.set(entry.service.stage, stage);
   }
-  return { head, entries, stages: [...stages.values()] };
+  const grouped = [...stages].map(([number, members]) => ({ number, services: members }));
+  return { head, entries, stages: grouped };
 }
 
 // The plan as log lines: each service's decision and why, then the stages.
@@ -58,9 +64,8 @@ export function formatPlan(plan: Plan): string {
     return `  ${name}  ${action}  ${entry.reason}`;
   });
   const stages = plan.stages.map((stage) => {
-    const number = stage[0]?.stage;
-    const names = stage.map((service) => service.name).join(", ");
-    return `Stage ${number}: ${names}`;
+    const names = stage.services.map((service) => service.name).join(", ");
+    return `Stage ${stage.number}: ${names}`;
   });
   return [`Deploy plan for ${head}:`, ...decisions, ...stages].join("\n");
 }
