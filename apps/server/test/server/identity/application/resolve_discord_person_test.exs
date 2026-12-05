@@ -54,6 +54,29 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
     assert result == {:ok, %{person: expected, created?: true}}
   end
 
+  # Two first interactions of the same member at once (two clicks): both
+  # find no Person, and the other one stores its Person first. This one
+  # returns that Person instead of an error.
+  test "returns the Person another call registered first when both saw none" do
+    discord_user_id = "80351110224678912"
+    winner = person("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", "Ada", discord_user_id)
+    loser_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
+
+    expect(PersonRepositoryMock, :find_by_discord_user_id, fn _user_id -> {:error, :not_found} end)
+
+    expect(PersonRepositoryMock, :next_id, fn -> PersonId.new!(loser_id) end)
+    expect(PersonRepositoryMock, :add, fn _loser -> {:error, :discord_account_taken} end)
+    expect(PersonRepositoryMock, :find_by_discord_user_id, fn _user_id -> {:ok, winner} end)
+
+    result =
+      ResolveDiscordPerson.run(PersonRepositoryMock, %{
+        discord_user_id: discord_user_id,
+        display_name: "Ada"
+      })
+
+    assert result == {:ok, %{person: winner, created?: false}}
+  end
+
   # The repository mock expects nothing, so any call to it fails the test.
   for {label, input, field} <- [
         {"a Discord user ID that is not a snowflake",
