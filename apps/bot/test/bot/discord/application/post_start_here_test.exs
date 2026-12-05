@@ -297,7 +297,7 @@ defmodule Bot.Discord.Application.PostStartHereTest do
   # the read is expected, so listing or writing the posts fails the test.
   test "stops after reading the forum when it has no Start here tag" do
     forum = %Forum{locked_forum() | available_tags: []}
-    expected = {:refused, :read, :no_start_here_tag}
+    expected = :start_here_tag_missing
 
     expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum} end)
 

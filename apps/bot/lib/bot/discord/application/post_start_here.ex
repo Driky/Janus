@@ -36,14 +36,17 @@ defmodule Bot.Discord.Application.PostStartHere do
   Puts the Start here post in place in the forum `forum_id`, through
   `forums`, an implementation of `Bot.Discord.Application.Forums`, and
   `posts`, one of `Bot.Discord.Application.ForumPosts`, and returns its ID,
-  or the step Discord refused and why.
+  or the step Discord refused and why, or `:start_here_tag_missing` when
+  the forum read again lacks its Start here tag, which an admin renamed or
+  deleted after the lock.
   """
   @spec run(module(), module(), String.t(), String.t()) ::
           {:ok, String.t()}
           | {:refused, ForumSetup.start_here_step(), ForumSetup.refusal()}
+          | :start_here_tag_missing
   def run(forums, posts, forum_id, bot_user_id) do
     with {:ok, forum} <- step(:read, forums.fetch_forum(forum_id)),
-         {:ok, tag_id} <- step(:read, StartHere.tag_id(forum)),
+         {:ok, tag_id} <- start_here_tag_id(forum),
          {:ok, open_posts} <-
            step(:list_open_posts, posts.list_open_posts(forum.guild_id, forum_id)),
          {:ok, closed_posts} <- step(:list_closed_posts, posts.list_closed_posts(forum_id)) do
@@ -55,6 +58,13 @@ defmodule Bot.Discord.Application.PostStartHere do
            :ok <- step(:pin, pin(posts, post)) do
         {:ok, post.id}
       end
+    end
+  end
+
+  defp start_here_tag_id(forum) do
+    case StartHere.tag_id(forum) do
+      {:ok, tag_id} -> {:ok, tag_id}
+      {:error, :no_start_here_tag} -> :start_here_tag_missing
     end
   end
 

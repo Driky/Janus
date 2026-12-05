@@ -147,6 +147,7 @@ defmodule Bot.Discord.Application.SetUpForum do
     case PostStartHere.run(forums, posts, forum_id, bot_user_id) do
       {:ok, post_id} -> {:locked, forum_id, post_id}
       {:refused, step, refusal} -> {:start_here_failed, forum_id, step, refusal}
+      :start_here_tag_missing -> {:start_here_tag_missing, forum_id}
     end
   end
 
