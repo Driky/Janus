@@ -33,7 +33,9 @@ export const RELEASE_BRANCH = "main";
 //   not read from mise.toml. api/openapi.json is generated from the server,
 //   so a change to it means the server's API changed.
 // - janus-bot: its resource builds apps/bot/Dockerfile from the repository
-//   root, and the bot depends on packages/client_ex by path.
+//   root, and apps/bot/Dockerfile.dockerignore lets in the bot's mix.exs,
+//   mix.lock, config/, lib/ and health check script, and packages/client_ex's
+//   mix.exs and lib/, since the bot depends on the client by path.
 // - janus-web: built from the repository root, and
 //   apps/web/Dockerfile.dockerignore lets in the root package.json,
 //   pnpm-lock.yaml and pnpm-workspace.yaml, the web app's files and
@@ -59,8 +61,9 @@ export const SERVICES: readonly Service[] = [
     coolifyUuid: "rpyhbepkymqemklrp1eeuz37",
     stage: 2,
     watchPaths: ["apps/bot/**", "packages/client_ex/**"],
-    // Its Coolify health check is turned off today.
-    healthChecked: false,
+    // A command health check, janus-bot-healthcheck, which fails once the
+    // bot lost its Discord gateway connection (see apps/bot/README.md).
+    healthChecked: true,
   },
   {
     name: "janus-web",
