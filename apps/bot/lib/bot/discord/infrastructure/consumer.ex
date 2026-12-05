@@ -51,9 +51,16 @@ defmodule Bot.Discord.Infrastructure.Consumer do
          %Interaction{type: @application_command, data: %{name: "ping"}} =
            interaction, _ws_state}
       ) do
-    {:ok} = discord_api().create_interaction_response(interaction, @deferred_private_response)
-    reply = PingServer.run(server())
-    discord_api().edit_interaction_response(interaction, %{content: reply})
+    case discord_api().create_interaction_response(interaction, @deferred_private_response) do
+      {:ok} ->
+        reply = PingServer.run(server())
+        discord_api().edit_interaction_response(interaction, %{content: reply})
+
+      {:error, reason} ->
+        Logger.error(
+          "Could not acknowledge the /ping interaction #{interaction.id}: #{inspect(reason)}"
+        )
+    end
   end
 
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
