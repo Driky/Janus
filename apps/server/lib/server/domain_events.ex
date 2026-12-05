@@ -20,6 +20,8 @@ defmodule Server.DomainEvents do
 
   import Ecto.Query
 
+  require Logger
+
   alias Server.DomainEvents.{Bus, Outbox, OutboxRow, Published, StoredEvent}
   alias Server.Repo
 
@@ -131,10 +133,30 @@ defmodule Server.DomainEvents do
     }
   end
 
+  # Best effort, after the commit: a reader also polls the outbox, so a
+  # lost wake-up only delays it. Whatever goes wrong here (the PubSub
+  # restarting, for example) is logged and never reaches the command, which
+  # has committed.
   defp wake(_pubsub, []), do: :ok
 
-  defp wake(pubsub, _published),
-    do: Phoenix.PubSub.broadcast(pubsub, @topic, {__MODULE__, :appended})
+  defp wake(pubsub, published) do
+    case Phoenix.PubSub.broadcast(pubsub, @topic, {__MODULE__, :appended}) do
+      :ok -> :ok
+      {:error, reason} -> report_wake_failure(published, inspect(reason))
+    end
+  catch
+    kind, reason -> report_wake_failure(published, Exception.format_banner(kind, reason))
+  end
+
+  defp report_wake_failure(published, reason) do
+    events =
+      Enum.map_join(published, ", ", &"#{&1.type} #{&1.event_id} at sequence #{&1.sequence}")
+
+    Logger.warning(
+      "domain events wake-up failed after #{events}: #{reason}. " <>
+        "Readers of the outbox find them at their next poll."
+    )
+  end
 
   # Repo.transact/1 rolls back when this returns {:error, reason}.
   defp record(work) do
