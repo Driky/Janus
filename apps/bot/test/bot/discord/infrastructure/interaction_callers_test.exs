@@ -1,0 +1,115 @@
+defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
+  # Every interaction is acknowledged, then resolves the acting Person, then
+  # reaches its handler's work, because only the interaction handling takes
+  # those steps. The tables' checks and the table walk test cannot see a
+  # module that takes one itself, so this test reads who calls them in the
+  # bot's compiled code: every remote call and function capture in the
+  # abstract code of the :bot application's modules, test code aside.
+  #
+  # A call through a module held in a variable, as `discord_api()` returns
+  # the Discord API's, has no module to read, so a call is matched by its
+  # function's name wherever its module is not known.
+  use ExUnit.Case, async: true
+
+  alias Bot.Discord.Infrastructure.ActingPerson
+  alias Bot.Discord.Infrastructure.ButtonRouter
+  alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.NostrumApi
+
+  setup_all do
+    %{calls: bot_calls()}
+  end
+
+  test "only the interaction handling resolves the acting Person", %{calls: calls} do
+    expected_callers = [InteractionHandling]
+
+    assert callers(calls, &match?({ActingPerson, :resolve, 1}, &1)) == expected_callers
+  end
+
+  # The interaction handling sends every handler's acknowledgement, and
+  # the button router answers a click it cannot route that the button no
+  # longer works. Nostrum's own call is made by the adapter the Discord
+  # API is wired to in production, and by nothing else.
+  test "only the interaction handling and the button router send an interaction response",
+       %{calls: calls} do
+    expected_callers = [ButtonRouter, InteractionHandling, NostrumApi]
+
+    assert callers(calls, &interaction_response?/1) == expected_callers
+  end
+
+  # The interaction handling calls them through the handler module it is
+  # given, which leaves no module to read, so any call naming a handler of
+  # either table is a step around it.
+  test "no module calls a table handler's acknowledgement or work by name", %{calls: calls} do
+    handlers = table_handlers()
+
+    assert callers(calls, &handler_callback?(&1, handlers)) == []
+  end
+
+  defp interaction_response?({_module, function, _arity})
+       when function in [:create_interaction_response, :create_interaction_response!],
+       do: true
+
+  defp interaction_response?({Nostrum.Api.Interaction, :create_response, _arity}), do: true
+  defp interaction_response?(_call), do: false
+
+  defp handler_callback?({module, function, _arity}, handlers),
+    do: module in handlers and function in [:acknowledgement, :handle]
+
+  defp table_handlers do
+    button_handlers = for {_action, {handler, _event_tie}} <- ButtonRouter.routes(), do: handler
+    Enum.uniq(button_handlers ++ Consumer.commands())
+  end
+
+  # The modules, sorted, that make a call `called?` picks.
+  defp callers(calls, called?) do
+    calls
+    |> Enum.filter(fn {_caller, call} -> called?.(call) end)
+    |> Enum.map(fn {caller, _call} -> caller end)
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  # Every call each of the bot's modules makes, as {caller, {module,
+  # function, arity}}, the module being :dynamic when the code holds it in
+  # a variable.
+  defp bot_calls do
+    {:ok, modules} = :application.get_key(:bot, :modules)
+    Enum.flat_map(modules, fn module -> Enum.map(module_calls(module), &{module, &1}) end)
+  end
+
+  defp module_calls(module) do
+    {:ok, {^module, [debug_info: {:debug_info_v1, backend, data}]}} =
+      module |> :code.which() |> :beam_lib.chunks([:debug_info])
+
+    {:ok, forms} = backend.debug_info(:erlang_v1, module, data, [])
+    collect_calls(forms, [])
+  end
+
+  defp collect_calls(
+         {:call, _anno, {:remote, _, module, {:atom, _, function}}, arguments} = call,
+         calls
+       ) do
+    collected = [{called_module(module), function, length(arguments)} | calls]
+    call |> Tuple.to_list() |> collect_calls(collected)
+  end
+
+  defp collect_calls(
+         {:fun, _anno,
+          {:function, {:atom, _, module}, {:atom, _, function}, {:integer, _, arity}}},
+         calls
+       ),
+       do: [{module, function, arity} | calls]
+
+  defp collect_calls(form, calls) when is_tuple(form),
+    do: form |> Tuple.to_list() |> collect_calls(calls)
+
+  defp collect_calls(forms, calls) when is_list(forms),
+    do: Enum.reduce(forms, calls, &collect_calls/2)
+
+  defp collect_calls(_form, calls), do: calls
+
+  defp called_module({:atom, _anno, module}), do: module
+  defp called_module(_module_expression), do: :dynamic
+end
