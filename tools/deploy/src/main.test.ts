@@ -56,6 +56,11 @@ describe("run", () => {
       error: "::error::Unknown command: rollback",
     },
     { label: "no command", argv: [], error: "::error::No command given." },
+    {
+      label: "a mistyped option",
+      argv: ["deploy-service", "janus-web", "--brnach", "integration"],
+      error: "::error::Unknown option '--brnach'",
+    },
   ])("prints the usage and exits with 2 for $label", async ({ argv, error }) => {
     const { io: cli, out } = io();
     const expected = { exitCode: 2, out: [error, USAGE] };
