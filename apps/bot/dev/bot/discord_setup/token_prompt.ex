@@ -2,7 +2,7 @@ defmodule Bot.DiscordSetup.TokenPrompt do
   @moduledoc """
   Gets the bot token from the developer. It is never shown: typed in a
   terminal, it is read with the input hidden; piped in, it is read from
-  standard input as it is.
+  standard input, and replaces any token already in `.env`.
   """
 
   alias Bot.DiscordSetup.Terminal

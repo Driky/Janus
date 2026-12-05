@@ -57,4 +57,13 @@ defmodule Bot.DiscordSetup.TokenPromptTest do
 
     assert TokenPrompt.read(nil, terminal) == {:ok, expected}
   end
+
+  # A .env written by hand can hold the variable with no value yet.
+  test "asks for a token without offering to keep an empty one from .env" do
+    empty_token = ""
+    token = "typed-token"
+    terminal = FakeTerminal.new([], secrets: [token])
+
+    assert TokenPrompt.read(empty_token, terminal) == {:ok, token}
+  end
 end
