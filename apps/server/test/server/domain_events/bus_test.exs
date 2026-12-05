@@ -26,7 +26,7 @@ defmodule Server.DomainEvents.BusTest do
     test "refuses to start with a handler that is not marked best effort" do
       wiring = %{NoteWritten => [{:send_invitation, :durable, SpyHandler}]}
 
-      assert {:error, {%ArgumentError{message: message}, _stacktrace}} =
+      assert {:error, {{:EXIT, {%ArgumentError{message: message}, _stacktrace}}, _start}} =
                start_supervised({Bus, name: :misclassified_bus, handlers: wiring})
 
       assert message =~ "send_invitation"

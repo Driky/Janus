@@ -42,7 +42,8 @@ defmodule Server.DomainEvents.Bus do
 
   Options:
 
-    * `:handlers`: the `t:wiring/0`, required.
+    * `:handlers`: the `t:wiring/0`, required. Raises `ArgumentError` on
+      a handler not classified `:best_effort`.
     * `:name`: the name `fetch/1` finds the bus by. Defaults to this module.
     * `:timeout`: as in `new/2`.
   """
@@ -77,7 +78,15 @@ defmodule Server.DomainEvents.Bus do
   def fetch(name \\ __MODULE__), do: :persistent_term.get({__MODULE__, name})
 
   defp handler_entries(wiring) do
-    for {event_module, entries} <- wiring, {name, :best_effort, module} <- entries do
+    for {event_module, entries} <- wiring, {name, classification, module} <- entries do
+      unless classification == :best_effort do
+        raise ArgumentError,
+              "handler #{name} of #{inspect(event_module)} is classified " <>
+                "#{inspect(classification)}, but the bus only runs :best_effort handlers. " <>
+                "An effect that must survive a crash is not a bus handler: " <>
+                "it is a consumer of the outbox"
+      end
+
       {event_module, name, &module.handle/1}
     end
   end
