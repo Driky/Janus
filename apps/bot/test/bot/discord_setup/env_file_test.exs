@@ -99,6 +99,17 @@ defmodule Bot.DiscordSetup.EnvFileTest do
     assert EnvFile.value(content, "DISCORD_BOT_TOKEN") == nil
   end
 
+  @tag :tmp_dir
+  test "refuses to write a file git does not ignore", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, ".env")
+    content = "DISCORD_BOT_TOKEN='a-token'\n"
+    not_ignored = fn _path -> false end
+
+    assert {:error, message} = EnvFile.write(path, content, not_ignored)
+    assert message =~ "git does not ignore #{path}"
+    refute File.exists?(path)
+  end
+
   # Letters, digits and every character the shell treats specially.
   defp value_chars do
     shell_special = ~c"'\"$`\\ !*?[]{}()<>|&;#~=%"
