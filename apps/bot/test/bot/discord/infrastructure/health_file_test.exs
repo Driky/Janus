@@ -84,6 +84,41 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     refute File.exists?(path)
   end
 
+  # A session too busy to answer one check, such as one waiting for the
+  # consumer, is still on the connection it was on: the read in between
+  # does not make it start over.
+  test "refreshes the health file when the connection is the same before and after a failed read",
+       %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, "healthy")
+    connection = :c.pid(0, 250, 0)
+
+    results =
+      start_supervised!(
+        {Agent,
+         fn ->
+           [
+             {:ok, [connected_session(connection)]},
+             {:error, :timeout},
+             {:ok, [connected_session(connection)]}
+           ]
+         end}
+      )
+
+    stub(Bot.GatewaySessionsMock, :list, fn ->
+      Agent.get_and_update(results, fn [result | rest] -> {result, rest} end)
+    end)
+
+    pid = start_health_file(path)
+
+    capture_log(fn ->
+      check_now(pid)
+      check_now(pid)
+      check_now(pid)
+    end)
+
+    assert File.exists?(path)
+  end
+
   # The bot lost the gateway, or has not reached it yet.
   test "removes the health file when the gateway is not connected", %{tmp_dir: tmp_dir} do
     path = Path.join(tmp_dir, "healthy")
