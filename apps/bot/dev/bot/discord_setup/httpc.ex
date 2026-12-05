@@ -38,9 +38,15 @@ defmodule Bot.DiscordSetup.Httpc do
   """
   @spec proxy_options(%{optional(String.t()) => String.t()}) :: keyword()
   def proxy_options(env) do
-    %URI{host: host, port: port} = URI.parse(env["HTTPS_PROXY"])
-    no_proxy = env["NO_PROXY"] |> String.split(",") |> Enum.map(&String.to_charlist/1)
-    [https_proxy: {{String.to_charlist(host), port}, no_proxy}]
+    case env["HTTPS_PROXY"] do
+      nil ->
+        []
+
+      proxy ->
+        %URI{host: host, port: port} = URI.parse(proxy)
+        no_proxy = env["NO_PROXY"] |> String.split(",") |> Enum.map(&String.to_charlist/1)
+        [https_proxy: {{String.to_charlist(host), port}, no_proxy}]
+    end
   end
 
   defp start_profile do
