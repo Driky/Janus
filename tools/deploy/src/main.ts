@@ -1,8 +1,18 @@
 // The deploy tool's command line. Run it with Node.js from the repository
 // root, for example: node tools/deploy/src/main.ts plan --base <commit>
 
-import { annotationLog } from "./log.ts";
-import { findService, SERVICES, watchPathsText } from "./services.ts";
+import { parseArgs } from "node:util";
+
+import { coolifyApi } from "./coolify.ts";
+import { deployService, type DeployOptions } from "./deploy-service.ts";
+import { annotationLog, type Log } from "./log.ts";
+import {
+  COOLIFY_BASE_URL,
+  findService,
+  RELEASE_BRANCH,
+  SERVICES,
+  watchPathsText,
+} from "./services.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -57,6 +67,9 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
 
 async function runCommand(argv: readonly string[], io: Io): Promise<number> {
   const [command, ...args] = argv;
+  if (command === "deploy-service") {
+    return deployServiceCommand(args, io);
+  }
   if (command === "watch-paths") {
     io.out(watchPathsText(findService(SERVICES, args[0] ?? "")));
     return 0;
@@ -77,4 +90,54 @@ export function requiredEnv<const Name extends string>(
     throw new Error(`Missing environment variables: ${missing.join(", ")}.`);
   }
   return Object.fromEntries(names.map((name) => [name, env[name]])) as Record<Name, string>;
+}
+
+// The options release and deploy-service share: how often to poll Coolify
+// and how long to wait.
+const TIMING_OPTIONS = {
+  "poll-interval": { type: "string" },
+  "deployment-timeout": { type: "string" },
+  "health-timeout": { type: "string" },
+} as const;
+
+type TimingValues = { readonly [Name in keyof typeof TIMING_OPTIONS]?: string };
+
+async function deployServiceCommand(args: readonly string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: [...args],
+    options: { branch: { type: "string", default: RELEASE_BRANCH }, ...TIMING_OPTIONS },
+    allowPositionals: true,
+  });
+  if (positionals.length !== 1) {
+    throw new Error("deploy-service takes one service name.");
+  }
+  const service = findService(SERVICES, positionals[0] ?? "");
+  const log = annotationLog(io.out);
+  const result = await deployService(service, deployOptions(io, values, values.branch, log));
+  if (!result.ok) {
+    log.error(result.error);
+    return 1;
+  }
+  log.info(`Deployed ${service.name}.`);
+  return 0;
+}
+
+// What deployService needs to reach Coolify, which tracks `branch`.
+function deployOptions(io: Io, values: TimingValues, branch: string, log: Log): DeployOptions {
+  const { COOLIFY_TOKEN } = requiredEnv(io.env, ["COOLIFY_TOKEN"]);
+  return {
+    coolify: coolifyApi({ baseUrl: COOLIFY_BASE_URL, token: COOLIFY_TOKEN, fetch: io.fetch }),
+    log,
+    branch,
+    now: io.now,
+    sleep: io.sleep,
+    pollIntervalMs: duration(values["poll-interval"], 5, 1_000),
+    deploymentTimeoutMs: duration(values["deployment-timeout"], 25, 60_000),
+    healthTimeoutMs: duration(values["health-timeout"], 3, 60_000),
+  };
+}
+
+// A flag's value, in units of `unitMs`, as milliseconds.
+function duration(value: string | undefined, fallback: number, unitMs: number): number {
+  return (value === undefined ? fallback : Number(value)) * unitMs;
 }
