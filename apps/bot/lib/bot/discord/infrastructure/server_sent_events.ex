@@ -105,14 +105,23 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   end
 
   def parse(%__MODULE__{} = parser, chunk) do
-    input = parser.buffer <> skip_line_feed(parser.after_cr, chunk)
-    {lines, [rest]} = input |> String.split(@line_end) |> Enum.split(-1)
+    chunk = skip_line_feed(parser.after_cr, chunk)
+    {lines, [incomplete]} = chunk |> String.split(@line_end) |> Enum.split(-1)
+    {lines, rest} = complete_pending(parser.buffer, lines, incomplete)
     {items, parser} = Enum.flat_map_reduce(lines, parser, &line/2)
 
     if byte_size(rest) + parser.data_bytes > parser.max_pending_bytes,
       do: {:error, :too_large},
-      else: {items, %{parser | buffer: rest, after_cr: String.ends_with?(input, "\r")}}
+      else: {items, %{parser | buffer: rest, after_cr: String.ends_with?(chunk, "\r")}}
   end
+
+  # The pending line holds no line end, so only the new chunk is scanned
+  # for one: the chunk's first line, if the chunk ends it, completes the
+  # pending line, and otherwise the whole chunk adds to it.
+  defp complete_pending(pending, [] = _lines, incomplete), do: {[], pending <> incomplete}
+
+  defp complete_pending(pending, [first | lines], incomplete),
+    do: {[pending <> first | lines], incomplete}
 
   defp skip_byte_order_mark(@byte_order_mark <> chunk), do: chunk
   defp skip_byte_order_mark(chunk), do: chunk
