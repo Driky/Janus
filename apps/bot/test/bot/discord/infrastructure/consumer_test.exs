@@ -677,6 +677,91 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       assert received_in_order(length(expected_calls)) == expected_calls
     end
+
+    # Once the update is deferred, Discord shows the reply as loading until
+    # it is edited, so a bug in the use case or the server port must not
+    # leave it there.
+    test "edits the reply into the failure reply when the ping crashes" do
+      interaction = button_interaction("ping")
+      crash_message = "bad ping"
+
+      expected_edit = %{
+        content: "Down: the ping to the server failed.",
+        components: @ping_again_components
+      }
+
+      expected_line =
+        "[error] The ping for the Ping again interaction 1300000000000000002 crashed: " <>
+          "** (ArgumentError) #{crash_message}"
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :ping, fn -> raise ArgumentError, crash_message end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+        ^interaction, ^expected_edit -> {:ok, %{}}
+      end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
+
+    # No expectation is set on the server or on editing, so either call
+    # fails the test.
+    test "logs a refused acknowledgement and goes no further" do
+      interaction = button_interaction("ping")
+
+      refusal = %ApiError{
+        status_code: 404,
+        response: %{code: 10_062, message: "Unknown interaction"}
+      }
+
+      expected_line =
+        "[error] Could not acknowledge the Ping again interaction 1300000000000000002: "
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        {:error, refusal}
+      end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
+
+    # For example once the click's interaction token has expired, 15
+    # minutes after the click.
+    test "logs a refused edit of the reply" do
+      interaction = button_interaction("ping")
+
+      refusal = %ApiError{
+        status_code: 401,
+        response: %{code: 50_027, message: "Invalid Webhook Token"}
+      }
+
+      expected_line =
+        "[error] Could not edit the response to the Ping again interaction " <>
+          "1300000000000000002: "
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ ->
+        {:error, refusal}
+      end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
   end
 
   describe "on a button click" do
