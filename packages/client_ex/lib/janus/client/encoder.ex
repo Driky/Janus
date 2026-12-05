@@ -6,15 +6,21 @@ defmodule Janus.Client.Encoder do
   `Janus.Client.Decoder`.
 
   A schema struct becomes an object with its fields' names as keys, each
-  value encoded with its field's type; a list is encoded element by
+  value encoded with its field's type, and an optional field left nil out
+  (`__required__/1` says which are required); a list is encoded element by
   element; anything else, such as a string, is written as it is.
   """
 
   @doc "Encodes `value` as the type the operation declares for its body."
   @spec encode(term(), term()) :: term()
   def encode(%module{} = value, {module, type}) when is_atom(type) do
-    for {name, field_type} <- module.__fields__(type), into: %{} do
-      {Atom.to_string(name), encode(Map.fetch!(value, name), field_type)}
+    required_names = module.__required__(type)
+
+    for {name, field_type} <- module.__fields__(type),
+        field_value = Map.fetch!(value, name),
+        field_value != nil or name in required_names,
+        into: %{} do
+      {Atom.to_string(name), encode(field_value, field_type)}
     end
   end
 
