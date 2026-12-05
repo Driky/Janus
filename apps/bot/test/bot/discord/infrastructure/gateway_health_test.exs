@@ -32,4 +32,27 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
       refute GatewayHealth.connected?([{state_name, ws_state}], now)
     end
   end
+
+  # Nostrum sends a heartbeat every interval and reconnects when the previous
+  # one went unacknowledged, so a connected session's last acknowledgement is
+  # at most about two intervals old. An older one means the session is stuck,
+  # for example in a process that no longer runs its heartbeat timer.
+  for {age_label, ack_age_ms, expected, verdict} <- [
+        {"exactly two heartbeat intervals", 2 * 41_250, true, "connected"},
+        {"just over two heartbeat intervals", 2 * 41_250 + 1, false, "not connected"}
+      ] do
+    test "counts a connected session last acknowledged #{age_label} ago as #{verdict}" do
+      ack_age_ms = unquote(ack_age_ms)
+      expected = unquote(expected)
+      now = ~U[2026-12-05 12:00:00.000Z]
+      last_heartbeat_ack = DateTime.add(now, -ack_age_ms, :millisecond)
+
+      ws_state = %WSState{
+        heartbeat_interval: @heartbeat_interval,
+        last_heartbeat_ack: last_heartbeat_ack
+      }
+
+      assert GatewayHealth.connected?([{:connected, ws_state}], now) == expected
+    end
+  end
 end
