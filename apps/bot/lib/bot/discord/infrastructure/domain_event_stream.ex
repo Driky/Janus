@@ -189,6 +189,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
+  defp log_end({:shutdown, :ended}, state),
+    do: Logger.info("The server ended the domain event stream at #{state.base_url}.")
+
   defp log_end(_reason, _state), do: :ok
 
   defp handle_item({:retry, retry}, state), do: %{state | retry: retry}
@@ -262,7 +265,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     case Req.parse_message(response, message) do
       {:ok, parts} ->
         Enum.each(parts, &forward_part(&1, owner))
-        if :done in parts, do: :ok, else: forward(response, owner)
+        if :done in parts, do: exit({:shutdown, :ended}), else: forward(response, owner)
 
       {:error, exception} ->
         exit({:shutdown, {:broke, exception}})
