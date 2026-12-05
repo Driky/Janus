@@ -329,12 +329,8 @@ defmodule ServerWeb.DomainEventStream do
   defp note_horizon(%{held_back: {:since, _since, _xmin, false}} = state, :clear),
     do: %{state | held_back: :no}
 
-  defp note_horizon(%{held_back: {:since, since, _xmin, true}} = state, :clear) do
-    Logger.info(
-      "domain event stream is no longer held back by the visibility horizon, after " <>
-        "#{now() - since} ms, at position #{event_id(state.after_position)}"
-    )
-
+  defp note_horizon(%{held_back: {:since, _since, _xmin, true} = stall} = state, :clear) do
+    :ok = log_stall_ended(state, stall)
     %{state | held_back: :no}
   end
 
@@ -344,11 +340,13 @@ defmodule ServerWeb.DomainEventStream do
   # The transaction that held the stream back has ended, and a younger
   # one holds it back now: a new stall, with a clock of its own.
   defp note_horizon(
-         %{held_back: {:since, _since, stalled_xmin, _warned?}} = state,
+         %{held_back: {:since, _since, stalled_xmin, warned?} = stall} = state,
          {:held_back, xmin}
        )
-       when xmin > stalled_xmin,
-       do: note_horizon(%{state | held_back: :no}, {:held_back, xmin})
+       when xmin > stalled_xmin do
+    if warned?, do: log_stall_ended(state, stall)
+    note_horizon(%{state | held_back: :no}, {:held_back, xmin})
+  end
 
   defp note_horizon(
          %{held_back: {:since, _since, _stalled_xmin, true}} = state,
@@ -365,6 +363,16 @@ defmodule ServerWeb.DomainEventStream do
     else
       state
     end
+  end
+
+  # Only a stall the stream warned about: the log then shows how long it
+  # lasted in all.
+  defp log_stall_ended(state, {:since, since, xmin, true}) do
+    Logger.info(
+      "domain event stream is no longer held back by the visibility horizon, after " <>
+        "#{now() - since} ms, at position #{event_id(state.after_position)}: " <>
+        "transaction #{xmin}, which held it back, has ended"
+    )
   end
 
   defp warn_held_back(state, xmin, held_for) do
