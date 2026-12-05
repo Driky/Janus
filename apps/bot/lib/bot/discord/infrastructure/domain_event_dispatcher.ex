@@ -85,7 +85,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   defp report({:ok, {:returned, :ok}}, _handler, _event, _sequence, _timeout), do: :ok
 
   defp report({:ok, {:returned, returned}}, handler, event, sequence, _timeout),
-    do: log_failure(handler, event, sequence, "it returned #{inspect(returned)}")
+    do: log_failure(handler, event, sequence, "it returned #{Crash.shape(returned)}")
 
   defp report({:ok, {:crashed, crash}}, handler, event, sequence, _timeout),
     do: log_failure(handler, event, sequence, crash)
