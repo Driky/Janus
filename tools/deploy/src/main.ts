@@ -5,7 +5,9 @@ import { parseArgs } from "node:util";
 
 import { coolifyApi } from "./coolify.ts";
 import { deployService, type DeployOptions } from "./deploy-service.ts";
+import { headSha, localGit } from "./git.ts";
 import { annotationLog, type Log } from "./log.ts";
+import { buildPlan, formatPlan } from "./plan.ts";
 import {
   COOLIFY_BASE_URL,
   findService,
@@ -67,6 +69,9 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
 
 async function runCommand(argv: readonly string[], io: Io): Promise<number> {
   const [command, ...args] = argv;
+  if (command === "plan") {
+    return planCommand(args, io);
+  }
   if (command === "deploy-service") {
     return deployServiceCommand(args, io);
   }
@@ -101,6 +106,17 @@ const TIMING_OPTIONS = {
 } as const;
 
 type TimingValues = { readonly [Name in keyof typeof TIMING_OPTIONS]?: string };
+
+// The dry run: plans a release of HEAD and prints it, deploying and
+// recording nothing.
+async function planCommand(args: readonly string[], io: Io): Promise<number> {
+  const { values } = parseArgs({ args: [...args], options: { base: { type: "string" } } });
+  const head = await headSha(io.cwd);
+  const base = values.base ?? null;
+  const plan = await buildPlan(SERVICES, head, () => base, localGit(io.cwd));
+  io.out(formatPlan(plan));
+  return 0;
+}
 
 async function deployServiceCommand(args: readonly string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
