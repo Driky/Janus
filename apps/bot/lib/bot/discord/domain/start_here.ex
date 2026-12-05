@@ -59,18 +59,31 @@ defmodule Bot.Discord.Domain.StartHere do
   Works out, from the posts found in the forum, the bot's user ID and the
   ID of the Start here tag, which post to keep, which to delete and which
   to unpin.
+
+  The bot's posts are those it owns that carry the Start here tag. It
+  keeps the pinned one among them, else the oldest, else none, so one is
+  created, and deletes every other one, so a rerun of `/setup`, or two
+  setups at once, never leaves two. A forum pins one post, and Discord
+  refuses to pin a second, so every pinned post but the one kept is
+  unpinned. A post the bot does not own is never deleted, only unpinned.
   """
   @spec reconcile([ForumPost.t()], String.t(), String.t()) :: reconciliation()
   def reconcile(posts, bot_user_id, start_here_tag_id) do
-    case Enum.filter(posts, &ours?(&1, bot_user_id, start_here_tag_id)) do
-      [] ->
-        %{keep: nil, delete: [], unpin: []}
+    ours = Enum.filter(posts, &ours?(&1, bot_user_id, start_here_tag_id))
+    keep = kept(ours)
+    unpin = Enum.filter(posts, &(ForumPost.pinned?(&1) and &1 != keep))
 
-      ours ->
-        oldest = Enum.min_by(ours, &String.to_integer(&1.id))
-        keep = Enum.find(ours, oldest, &ForumPost.pinned?/1)
-        %{keep: keep, delete: List.delete(ours, keep), unpin: []}
-    end
+    %{keep: keep, delete: List.delete(ours, keep), unpin: unpin}
+  end
+
+  # The pinned one, which members already see on top, else the oldest: a
+  # snowflake grows with time, compared as a number since one with more
+  # digits is newer even when it sorts first as text.
+  defp kept([]), do: nil
+
+  defp kept(ours) do
+    oldest = Enum.min_by(ours, &String.to_integer(&1.id))
+    Enum.find(ours, oldest, &ForumPost.pinned?/1)
   end
 
   # The bot's Start here post is one it created, carrying the Start here
