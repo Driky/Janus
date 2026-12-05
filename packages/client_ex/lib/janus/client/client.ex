@@ -38,21 +38,15 @@ defmodule Janus.Client.Client do
 
   @doc false
   @spec request(map()) :: {:ok, term()} | {:error, Error.t()}
-  def request(%{method: method, url: url, response: responses, opts: opts} = operation) do
+  def request(%{opts: opts} = operation) do
     timeout_ms = Keyword.get(opts, :timeout, @default_timeout_ms)
 
     api_token = Keyword.get(opts, :api_token)
 
     case Keyword.fetch(opts, :base_url) do
       {:ok, base_url} when is_binary(base_url) ->
-        method
-        |> send_request(
-          base_url,
-          url,
-          responses,
-          timeout_ms,
-          auth_options(api_token) ++ body_options(operation)
-        )
+        operation
+        |> send_request(base_url, timeout_ms, auth_options(api_token))
         |> without_api_token(api_token)
 
       _missing ->
@@ -77,7 +71,9 @@ defmodule Janus.Client.Client do
   defp without_api_token(result, _api_token), do: result
 
   # An operation with a request body sends it as JSON, encoded with the
-  # type the operation declares for it.
+  # type the operation declares for it. It runs inside run_bounded/2, since
+  # encoding can raise (a string that is not valid UTF-8, a body of another
+  # schema than the declared one).
   defp body_options(%{body: body, request: request_types}) do
     {content_type, type} = List.keyfind(request_types, "application/json", 0)
 
@@ -89,7 +85,12 @@ defmodule Janus.Client.Client do
 
   defp body_options(_operation), do: []
 
-  defp send_request(method, base_url, url, responses, timeout_ms, extra_options) do
+  defp send_request(
+         %{method: method, url: url, response: responses} = operation,
+         base_url,
+         timeout_ms,
+         auth_options
+       ) do
     request_options =
       [
         method: method,
@@ -101,9 +102,11 @@ defmodule Janus.Client.Client do
         retry: false,
         connect_options: [timeout: timeout_ms],
         receive_timeout: timeout_ms
-      ] ++ extra_options
+      ] ++ auth_options
 
-    case run_bounded(fn -> Req.request(request_options) end, timeout_ms) do
+    send = fn -> Req.request(request_options ++ body_options(operation)) end
+
+    case run_bounded(send, timeout_ms) do
       {:ok, {:ok, response}} ->
         decode_response(response, responses)
 
@@ -127,9 +130,10 @@ defmodule Janus.Client.Client do
   # exchange: a server that keeps sending a little at a time never trips
   # them, so the process is killed once the time is up.
   #
-  # The process is monitored, not linked, so that a raise or an exit inside
-  # Req or Finch (a base URL Req cannot parse, a port out of range) comes
-  # back as `{:crashed, details}` instead of taking the caller down. A
+  # The process is monitored, not linked, so that a raise or an exit while
+  # encoding the body or inside Req or Finch (a base URL Req cannot parse, a
+  # port out of range) comes back as `{:crashed, details}` instead of taking
+  # the caller down. A
   # Task.Supervisor would do the same through `async_nolink`, but it would
   # give this library an application callback and a supervisor that every
   # caller starts, for a short-lived process that is never restarted.
