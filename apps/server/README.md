@@ -37,7 +37,7 @@ The release reads its configuration when it starts (`config/runtime.exs`), so no
 | --- | --- | --- |
 | `DATABASE_URL` | Yes | `ecto://USER:PASS@HOST/DATABASE` |
 | `SECRET_KEY_BASE` | Yes | At least 64 bytes; generate one with `openssl rand -base64 48` or `mix phx.gen.secret` |
-| `PHX_HOST` | Yes | The public hostname. The HTTPS redirect goes to it, so leaving it unset sends clients to `example.com` |
+| `PHX_HOST` | Yes | The public hostname, which the HTTPS redirect goes to |
 | `PORT` | No | The HTTP port, 4000 by default |
 | `POOL_SIZE` | No | Database connections, 10 by default |
 | `ECTO_IPV6` | No | `true` or `1` to reach the database over IPv6 |

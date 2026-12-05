@@ -54,7 +54,14 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
-  host = System.get_env("PHX_HOST") || "example.com"
+  # The public hostname. force_ssl redirects plain HTTP requests to it, so
+  # there is no default to fall back to.
+  host =
+    System.get_env("PHX_HOST") ||
+      raise """
+      environment variable PHX_HOST is missing.
+      Set it to the server's public hostname, for example: janus-api.example.com
+      """
 
   config :janus_server, ServerWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],
