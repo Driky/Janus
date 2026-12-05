@@ -25,18 +25,31 @@ defmodule Bot.DiscordSetup.DiscordApi do
   end
 
   defp fetch(get, token, path) do
-    get.(@base_url <> path, headers(token)) |> answer()
+    get.(@base_url <> path, headers(token)) |> answer(path)
   end
 
-  defp answer({:ok, 200, body}), do: {:ok, JSON.decode!(body)}
+  defp answer({:ok, 200, body}, _path), do: {:ok, JSON.decode!(body)}
 
-  defp answer({:ok, 401, _body}) do
+  defp answer({:ok, 401, _body}, _path) do
     {:error,
      """
      Discord rejected the bot token (401 Unauthorized). It is mistyped, or it \
      was reset after you copied it. Reset it on the Bot tab of the application \
      in the Discord Developer Portal, then run mix discord.setup again.\
      """}
+  end
+
+  defp answer({:ok, status, body}, path) do
+    {:error, "Discord answered GET #{path} with status #{status}#{discord_message(body)}"}
+  end
+
+  # Discord's error bodies are JSON with a message; one from a proxy or
+  # Cloudflare in front of it may be anything, so it is left out.
+  defp discord_message(body) do
+    case JSON.decode(body) do
+      {:ok, %{"message" => message}} when is_binary(message) -> ": " <> message
+      _no_message -> "."
+    end
   end
 
   defp headers(token) do
