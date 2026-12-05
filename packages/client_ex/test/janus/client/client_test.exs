@@ -44,4 +44,21 @@ defmodule Janus.Client.ClientTest do
 
     assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
   end
+
+  test "gives up on a server that answers after the timeout", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    timeout_ms = 100
+    answer_delay_ms = 1_000
+    expected_reason = :timeout
+
+    Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
+      Process.sleep(answer_delay_ms)
+      Plug.Conn.resp(conn, 200, ~s({"message":"pong"}))
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason}} =
+             Operations.ping(base_url: base_url, timeout: timeout_ms)
+  end
 end
