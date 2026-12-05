@@ -97,12 +97,7 @@ defmodule ServerWeb.ApiSpec do
       )
 
     not_acceptable =
-      Operation.response(
-        "The request's Accept header takes none of the formats this operation answers in: " <>
-          success_media_types(operation),
-        "application/json",
-        ErrorResponse
-      )
+      Operation.response(not_acceptable_description(operation), "application/json", ErrorResponse)
 
     responses =
       responses
@@ -113,8 +108,19 @@ defmodule ServerWeb.ApiSpec do
     %{operation | responses: responses}
   end
 
-  # The formats of the operation's successful responses, the ones its
-  # route's `accepts` takes, as code spans: "`application/json`".
+  # Names the formats of the operation's successful responses, the ones its
+  # route's `accepts` takes, as code spans: "`application/json`". An
+  # operation whose successful responses have no body (a 204) has none to
+  # name, though `accepts` still applies to it.
+  defp not_acceptable_description(%Operation{} = operation) do
+    refusal = "The request's Accept header takes none of the formats this operation answers in"
+
+    case success_media_types(operation) do
+      [] -> refusal
+      media_types -> refusal <> ": " <> Enum.join(media_types, ", ")
+    end
+  end
+
   defp success_media_types(%Operation{responses: responses}) do
     media_types =
       for {status, %Response{content: content}} when status in 200..299 <- responses,
@@ -122,7 +128,7 @@ defmodule ServerWeb.ApiSpec do
           uniq: true,
           do: "`" <> media_type <> "`"
 
-    media_types |> Enum.sort() |> Enum.join(", ")
+    Enum.sort(media_types)
   end
 
   defp with_content_too_large_response(responses, %Operation{requestBody: nil}), do: responses
