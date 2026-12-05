@@ -13,6 +13,7 @@ defmodule Server.DomainEvents.BusTest do
       notebook = Fixture.create_notebook!()
       bus_name = :wired_bus
       wiring = %{NoteWritten => [{:spy, :best_effort, SpyHandler}]}
+      :ok = SpyHandler.report_to(notebook)
       start_supervised!({Bus, name: bus_name, handlers: wiring})
 
       {:ok, _note_ids, [published]} =
@@ -42,6 +43,7 @@ defmodule Server.DomainEvents.BusTest do
       notebook = Fixture.create_notebook!()
       bus_name = :restarted_bus
       wiring = %{NoteWritten => [{:spy, :best_effort, SpyHandler}]}
+      :ok = SpyHandler.report_to(notebook)
       start_supervised!({Bus, name: bus_name, handlers: wiring})
       bus = Bus.fetch(bus_name)
       :ok = stop_supervised!(bus_name)
