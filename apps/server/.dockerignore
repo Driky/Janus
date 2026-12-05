@@ -1,0 +1,9 @@
+# The image only needs mix.exs, mix.lock, config/, lib/ and priv/. Everything
+# else stays out of the build context: build output, fetched dependencies,
+# Dialyzer PLTs, tests and local tooling files.
+*
+!mix.exs
+!mix.lock
+!config/
+!lib/
+!priv/
