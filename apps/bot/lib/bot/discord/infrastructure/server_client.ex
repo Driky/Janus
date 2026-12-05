@@ -16,9 +16,12 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   require Logger
 
+  alias Bot.Discord.Domain.DiscordMember
+  alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.Error
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
+  alias Janus.Client.ResolveDiscordPersonRequest
 
   # The server answers a ping in milliseconds. The bot defers its reply to
   # Discord first, so this need not fit in Discord's 3 seconds; it matches
@@ -49,6 +52,31 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         Logger.warning(failure_line(base_url, error, timeout_ms))
         {:error, reason}
     end
+  end
+
+  @impl true
+  def resolve_person(member), do: resolve_person(member, @timeout_ms)
+
+  @doc """
+  Resolves the Person behind `member` like `resolve_person/1`, giving up
+  after `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec resolve_person(DiscordMember.t(), pos_integer(), keyword()) ::
+          {:ok, %{person_id: String.t(), created?: boolean()}} | {:error, Error.reason()}
+  def resolve_person(%DiscordMember{} = member, timeout_ms, client_options \\ []) do
+    base_url = Application.get_env(:bot, :server_base_url)
+    api_token = Application.get_env(:bot, :server_api_token)
+    options = [base_url: base_url, api_token: api_token, timeout: timeout_ms] ++ client_options
+
+    request = %ResolveDiscordPersonRequest{
+      discord_user_id: member.user_id,
+      display_name: member.display_name
+    }
+
+    {:ok, %DiscordPersonResponse{person_id: person_id, created: created?}} =
+      Operations.resolve_discord_person(request, options)
+
+    {:ok, %{person_id: person_id, created?: created?}}
   end
 
   defp failure_line(_base_url, %Error{reason: :missing_base_url}, _timeout_ms),
