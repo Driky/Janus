@@ -16,7 +16,7 @@ function fakeFetch(status: number, body: unknown): { fetch: typeof fetch; calls:
   const fetchFn: typeof fetch = async (input, init) => {
     const headers = new Headers(init?.headers);
     calls.push({
-      url: String(input),
+      url: input instanceof Request ? input.url : input.toString(),
       method: init?.method ?? "GET",
       authorization: headers.get("authorization"),
     });
