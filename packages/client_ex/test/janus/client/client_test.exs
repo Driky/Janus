@@ -70,11 +70,12 @@ defmodule Janus.Client.ClientTest do
   } do
     timeout_ms = 100
     answer_delay_ms = 1_000
+    ping_body = ~s({"message":"pong"})
     expected_reason = :timeout
 
     Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
       Process.sleep(answer_delay_ms)
-      Plug.Conn.resp(conn, 200, ~s({"message":"pong"}))
+      Plug.Conn.resp(conn, 200, ping_body)
     end)
 
     assert {:error, %Error{reason: ^expected_reason}} =
@@ -95,6 +96,7 @@ defmodule Janus.Client.ClientTest do
     timeout_ms = 200
     piece_interval_ms = 50
     leading_space_count = 20
+    ping_body = ~s({"message":"pong"})
     expected_reason = :timeout
 
     Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
@@ -107,7 +109,7 @@ defmodule Janus.Client.ClientTest do
           conn
         end)
 
-      {:ok, conn} = Plug.Conn.chunk(conn, ~s({"message":"pong"}))
+      {:ok, conn} = Plug.Conn.chunk(conn, ping_body)
       conn
     end)
 

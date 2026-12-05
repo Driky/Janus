@@ -35,12 +35,13 @@ defmodule Bot.Discord.PingIntegrationTest do
     bypass: bypass
   } do
     interaction = ping_interaction()
+    ping_body = ~s({"message":"pong"})
     expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
       conn
       |> Plug.Conn.put_resp_content_type("application/json")
-      |> Plug.Conn.resp(200, ~s({"message":"pong"}))
+      |> Plug.Conn.resp(200, ping_body)
     end)
 
     expect(Bot.DiscordApiMock, :edit_interaction_response, fn

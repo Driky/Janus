@@ -7,6 +7,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The bodies the local server answers with in the failure cases below.
+  @ping_body ~s({"message":"pong"})
+  @error_body ~s({"errors":{}})
+  @html_body "<html>pong</html>"
+  @wrong_message_body ~s({"message":"ping"})
+
   setup do
     bypass = Bypass.open()
     Application.put_env(:bot, :server_base_url, "http://localhost:#{bypass.port}")
@@ -15,13 +21,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   end
 
   test "returns the message the server answered to the ping", %{bypass: bypass} do
-    ping_body = ~s({"message":"pong"})
     expected_message = "pong"
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
       conn
       |> Plug.Conn.put_resp_content_type("application/json")
-      |> Plug.Conn.resp(200, ping_body)
+      |> Plug.Conn.resp(200, @ping_body)
     end)
 
     assert ServerClient.ping() == {:ok, expected_message}
@@ -48,7 +53,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
            "its answer is not the PingResponse the API spec describes"},
           {:answers_ping, "answers ping instead of pong",
            "its answer is not the PingResponse the API spec describes"},
-          {:answers_too_late, "answers after the timeout", "it did not answer within 200 ms"}
+          {:answers_too_late, "answers after the timeout",
+           "it did not answer within #{@timeout_ms} ms"}
         ] do
       test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
         expected_line =
@@ -101,9 +107,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   end
 
   defp arrange(:refuses_connections, bypass), do: Bypass.down(bypass)
-  defp arrange(:answers_503, bypass), do: answer(bypass, 503, ~s({"errors":{}}))
-  defp arrange(:answers_html, bypass), do: answer(bypass, 200, "<html>pong</html>")
-  defp arrange(:answers_ping, bypass), do: answer(bypass, 200, ~s({"message":"ping"}))
+  defp arrange(:answers_503, bypass), do: answer(bypass, 503, @error_body)
+  defp arrange(:answers_html, bypass), do: answer(bypass, 200, @html_body)
+  defp arrange(:answers_ping, bypass), do: answer(bypass, 200, @wrong_message_body)
 
   defp arrange(:answers_too_late, bypass) do
     # The client gives up and closes the connection while the handler waits,
@@ -113,7 +119,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
     Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
       Process.sleep(@timeout_ms * 5)
-      Plug.Conn.resp(conn, 200, ~s({"message":"pong"}))
+      Plug.Conn.resp(conn, 200, @ping_body)
     end)
   end
 
