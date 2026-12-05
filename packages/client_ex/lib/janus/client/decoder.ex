@@ -28,6 +28,8 @@ defmodule Janus.Client.Decoder do
     if value in values, do: {:ok, value}, else: mismatch(type, value)
   end
 
+  def decode(value, :map) when is_map(value), do: {:ok, value}
+  def decode(value, untyped) when untyped in [:any, :unknown], do: {:ok, value}
   def decode(value, :string) when is_binary(value), do: {:ok, value}
 
   def decode(value, {:string, "date-time"} = type) when is_binary(value) do
