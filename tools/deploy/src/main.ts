@@ -87,7 +87,8 @@ async function runCommand(argv: readonly string[], io: Io): Promise<number> {
     io.out(watchPathsText(findService(SERVICES, args[0] ?? "")));
     return 0;
   }
-  io.out(`::error::Unknown command: ${command}`);
+  const problem = command === undefined ? "No command given." : `Unknown command: ${command}`;
+  io.out(`::error::${problem}`);
   io.out(USAGE);
   return 2;
 }
