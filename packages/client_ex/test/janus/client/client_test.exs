@@ -204,6 +204,44 @@ defmodule Janus.Client.ClientTest do
     end
   end
 
+  # A spec's range response, such as `2XX`, covers every status of its class
+  # that the operation does not list, and oapi_generator keeps it as the
+  # string "2XX". It comes before `default`, whose PingResponse type neither
+  # body below matches. The 2xx rule still applies.
+  for {status, body, expected} <- [
+        {201, ~s({"id":7}), {:ok, %{"id" => 7}}},
+        {503, ~s({"errors":{"detail":"Service Unavailable"}}),
+         {:error,
+          %Error{
+            reason: {:error_response, 503},
+            details: %{"errors" => %{"detail" => "Service Unavailable"}}
+          }}}
+      ] do
+    test "decodes a #{status} answer with the range response the operation lists", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      status = unquote(status)
+      body = unquote(body)
+
+      responses = [
+        {200, {PingResponse, :t}},
+        {"2XX", :map},
+        {"5XX", :map},
+        {:default, {PingResponse, :t}}
+      ]
+
+      request = request_to(base_url, responses)
+      expected = unquote(Macro.escape(expected))
+
+      Bypass.expect_once(bypass, "GET", @path, fn conn ->
+        Plug.Conn.resp(conn, status, body)
+      end)
+
+      assert Client.request(request) == expected
+    end
+  end
+
   # oapi_generator declares a response without content, such as a 204, as
   # :null.
   test "decodes an empty body as null against the type the operation declares", %{
