@@ -27,8 +27,9 @@ defmodule ServerWeb.ApiSpecTest do
     assert actual == expected
   end
 
-  # `accepts` in the /api pipeline refuses a request that takes no JSON
-  # before any controller runs, so every operation can answer 406.
+  # `accepts` in the /api pipelines refuses a request that takes none of the
+  # operation's formats before any controller runs, so every operation can
+  # answer 406.
   test "every operation documents its 406" do
     not_acceptable_status = 406
     error_schema_ref = "#/components/schemas/ErrorResponse"

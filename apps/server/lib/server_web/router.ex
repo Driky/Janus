@@ -9,6 +9,12 @@ defmodule ServerWeb.Router do
     plug :accepts, ["json"]
   end
 
+  # The domain event stream answers server-sent events only (the format is
+  # registered with MIME in config/config.exs).
+  pipeline :event_stream do
+    plug :accepts, ["event-stream"]
+  end
+
   pipeline :api_token do
     plug ServerWeb.RequireApiToken
   end
@@ -51,8 +57,10 @@ defmodule ServerWeb.Router do
     post "/persons/discord", DiscordPersonController, :resolve
   end
 
+  # The same order as above: the token check before content negotiation. No
+  # body parser, since the stream takes no body.
   scope "/api", ServerWeb do
-    pipe_through [:api_spec, :api_token]
+    pipe_through [:api_spec, :api_token, :event_stream]
 
     get "/domain-events", DomainEventStreamController, :stream
   end

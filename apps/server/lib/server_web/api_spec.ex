@@ -15,7 +15,9 @@ defmodule ServerWeb.ApiSpec do
 
   It adds the other answers the router's `/api` pipelines give before any
   controller runs the same way: `406` to every operation, for a request
-  whose `Accept` header takes no JSON (`accepts`), and `413` to every
+  whose `Accept` header takes none of the formats the operation answers in
+  (`accepts`: JSON, or `text/event-stream` for the domain event stream),
+  and `413` to every
   operation that takes a request body, for a body over the limit of
   `Plug.Parsers` in the router.
   """
@@ -89,7 +91,7 @@ defmodule ServerWeb.ApiSpec do
 
     not_acceptable =
       Operation.response(
-        "The request's Accept header takes no JSON, the one format the API answers in",
+        "The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream",
         "application/json",
         ErrorResponse
       )
