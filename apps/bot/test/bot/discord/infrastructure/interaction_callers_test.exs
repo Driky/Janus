@@ -3,15 +3,21 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   # reaches its handler's work, because only the interaction handling takes
   # those steps. The tables' checks and the table walk test cannot see a
   # module that takes one itself, so this test reads who calls them in the
-  # bot's compiled code: every remote call and function capture in the
-  # abstract code of the :bot application's modules, test code aside.
+  # bot's compiled code: every remote call, function capture and `apply/3`
+  # of a literal function name in the abstract code of the :bot
+  # application's modules. In the test environment those are the modules
+  # of lib, dev and test/support, so a test helper that took a step itself
+  # fails it too; the test files are not among them.
   #
   # A call through a module held in a variable, as `discord_api()` returns
-  # the Discord API's, has no module to read, so the resolution and
-  # interaction response tests match such a call by its function's name
-  # (and, for the resolution, its arity) alone. The handler callback test
-  # cannot: the interaction handling calls the callbacks that way itself,
-  # so a callback called through a variable is not seen.
+  # the Discord API's, has no module to read. The tests of `resolve/1`, of
+  # the port's `resolve_person` and of `create_interaction_response` match
+  # such a call by its function's name (and, for `resolve/1`, its arity)
+  # alone. The others match only calls that name the module, as does the
+  # check of Nostrum's own `create_response`: `run` is too common a name to
+  # match alone, and the interaction handling calls the handlers'
+  # callbacks through a variable itself, so a callback called that way is
+  # not seen.
   use ExUnit.Case, async: true
 
   alias Bot.Discord.Application.ResolveActingPerson
