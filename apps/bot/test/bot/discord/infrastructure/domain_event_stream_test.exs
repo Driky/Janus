@@ -213,6 +213,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
                "which this bot handled already."
   end
 
+  test "waits the time the server's retry field sets before it reconnects", context do
+    server_retry = 10
+    first_response = {:end, ["retry: #{server_retry}\n\n"]}
+    serve_script(context, [first_response])
+
+    start_stream(context, retry: @never)
+
+    assert_receive {:request, _first_headers}
+    assert_receive {:request, _second_headers}
+    finish(context)
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
