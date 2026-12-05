@@ -64,6 +64,25 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
 
       assert ForumChannels.fetch_forum(@forum_id) == {:ok, expected}
     end
+
+    # Discord's channel object marks the flags, the overwrites and the tags
+    # optional. Read as missing, they would crash the setup halfway, after
+    # some of the forum is already locked.
+    test "reads a forum whose answer leaves out its flags, overwrites and tags as having none" do
+      channel = %{"id" => @forum_id, "type" => 15, "guild_id" => @guild_id, "name" => "events"}
+
+      expected = %Forum{
+        id: @forum_id,
+        guild_id: @guild_id,
+        flags: 0,
+        permission_overwrites: [],
+        available_tags: []
+      }
+
+      stub(Bot.DiscordApiMock, :fetch_channel, fn _channel_id -> {:ok, channel} end)
+
+      assert ForumChannels.fetch_forum(@forum_id) == {:ok, expected}
+    end
   end
 
   # Discord's codes for a channel the bot cannot see (50001) and for a
