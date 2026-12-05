@@ -664,6 +664,42 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_receive {:handled, ^third}, @network_wait
   end
 
+  # While the stream handles a chunk it reads nothing more, so that time is
+  # no silence from the server.
+  test "does not count the time its handlers take as silence from the server", context do
+    event = roster_changed("0193f1a2-0000-7000-8000-000000001401")
+    stall_timeout = 100
+    handler_time = 300
+    base_url = "http://localhost:#{context.bypass.port}"
+
+    stall_line =
+      "The domain event stream at #{base_url} sent nothing for #{stall_timeout} ms, " <>
+        "so the bot dropped the connection."
+
+    ended_line = "The server ended the domain event stream at #{base_url}."
+    test_process = self()
+    serve_script(context, [{:last, [message("1", roster_changed_json(event.id))]}])
+
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn ^event ->
+      send(test_process, {:working, self()})
+      receive do: (:done -> :ok)
+    end)
+
+    LogForwarder.forward_to_self()
+
+    start_stream(context,
+      handlers: [Bot.DomainEventHandlerMock],
+      handler_timeout: @never,
+      stall_timeout: stall_timeout
+    )
+
+    assert_receive {:working, handler}, @network_wait
+    refute_receive {:log, :warning, ^stall_line}, handler_time
+    send(handler, :done)
+    assert_receive {:log, :info, ^ended_line}, @network_wait
+    refute_received {:log, :warning, ^stall_line}
+  end
+
   # A crash report of the stream process prints its state.
   test "keeps the API token out of its inspected state", context do
     serve_script(context, [])
