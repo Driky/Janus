@@ -118,4 +118,22 @@ describe("deployService", () => {
 
     expect({ result, calls }).toEqual(expected);
   });
+
+  // Documentation only: Coolify's own auto deploy, the one user of the
+  // setting, is off.
+  it("warns when the resource's watch paths differ from the service's, and deploys", async () => {
+    const { coolify } = fakeCoolify({
+      applications: [{ ...healthy, watchPaths: ["apps/server/**"] }],
+    });
+    const { options: deployOptions, lines } = options(coolify);
+    const expectedWarning =
+      "warning: janus-server's Coolify watch paths (apps/server/**) differ from tools/deploy's (apps/server/**, api/openapi.json). Set them to the output of: node tools/deploy/src/main.ts watch-paths janus-server";
+
+    const result = await deployService(server, deployOptions);
+
+    expect({ result, warnings: lines.filter((line) => line.startsWith("warning:")) }).toEqual({
+      result: { ok: true },
+      warnings: [expectedWarning],
+    });
+  });
 });
