@@ -105,7 +105,10 @@ defmodule Server.DomainEventsTest do
           Bus.new(start_supervised!(Task.Supervisor)),
           NoteWritten,
           :spy,
-          &send(test_pid, {:handled, &1})
+          fn published ->
+            send(test_pid, {:handled, published})
+            :ok
+          end
         )
 
       work = fn ->
@@ -137,7 +140,10 @@ defmodule Server.DomainEventsTest do
             Bus.new(start_supervised!(Task.Supervisor)),
             NoteWritten,
             :spy,
-            &send(test_pid, {:handled, &1})
+            fn published ->
+              send(test_pid, {:handled, published})
+              :ok
+            end
           )
 
         work = fn ->
@@ -205,7 +211,10 @@ defmodule Server.DomainEventsTest do
           start_supervised!(Task.Supervisor)
           |> Bus.new(timeout: handler_timeout)
           |> Bus.on(NoteWritten, :failing, failing_handler(unquote(kind)))
-          |> Bus.on(NoteWritten, :spy, &send(test_pid, {:handled, &1.event.body}))
+          |> Bus.on(NoteWritten, :spy, fn published ->
+            send(test_pid, {:handled, published.event.body})
+            :ok
+          end)
 
         assert {:ok, _note_ids, _published} =
                  DomainEvents.transact(Fixture.write_notes(notebook, [body]), bus: bus)
