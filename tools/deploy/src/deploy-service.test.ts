@@ -136,4 +136,28 @@ describe("deployService", () => {
       warnings: [expectedWarning],
     });
   });
+
+  it("polls the deployment every interval while it is queued or in progress", async () => {
+    const { coolify, calls } = fakeCoolify({
+      deployments: [
+        { status: "queued", url: null },
+        { status: "in_progress", url: null },
+        finished,
+      ],
+    });
+    const { options: deployOptions, sleeps } = options(coolify);
+    const expected = {
+      result: { ok: true },
+      polls: 3,
+      sleeps: [pollIntervalMs, pollIntervalMs],
+    };
+
+    const result = await deployService(server, deployOptions);
+
+    expect({
+      result,
+      polls: calls.filter((call) => call.startsWith("deployment ")).length,
+      sleeps,
+    }).toEqual(expected);
+  });
 });
