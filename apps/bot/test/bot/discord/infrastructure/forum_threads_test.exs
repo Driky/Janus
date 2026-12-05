@@ -123,6 +123,25 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
 
       assert Enum.map(posts, & &1.id) == expected_ids
     end
+
+    # A page with no thread gives no timestamp to ask for the next one
+    # from, so the listing ends there even when Discord says more remain.
+    # Only one call is expected, so asking again fails the test.
+    test "stops at an empty page even when Discord says more remain" do
+      closed_post = closed_thread(@post_id, "2026-12-04T10:00:00.000000+00:00")
+
+      expect(Bot.DiscordApiMock, :list_public_archived_threads, fn _forum_id, nil ->
+        {:ok, %{"threads" => [closed_post], "has_more" => true}}
+      end)
+
+      expect(Bot.DiscordApiMock, :list_public_archived_threads, fn _forum_id, _before ->
+        {:ok, %{"threads" => [], "has_more" => true}}
+      end)
+
+      {:ok, posts} = ForumThreads.list_closed_posts(@forum_id)
+
+      assert Enum.map(posts, & &1.id) == [@post_id]
+    end
   end
 
   # POST /channels/{forum}/threads creates the post and its first message
