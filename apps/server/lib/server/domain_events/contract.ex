@@ -6,8 +6,11 @@ defprotocol Server.DomainEvents.Contract do
   A Domain layer may depend on nothing, so its event structs cannot
   implement anything themselves. Each context implements this protocol for
   its events in its Infrastructure layer. An event with no implementation
-  raises, which rolls back the command that recorded it.
+  falls back to `Server.DomainEvents.Contract.Any`, which raises, so the
+  command that recorded it rolls back.
   """
+
+  @fallback_to_any true
 
   @doc """
   The event's type as it appears on the wire, in PascalCase and the past
