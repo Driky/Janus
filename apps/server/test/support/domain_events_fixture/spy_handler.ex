@@ -5,7 +5,9 @@ defmodule Server.DomainEventsFixture.SpyHandler do
   each event it handled.
   """
 
-  @spec handle(Server.DomainEvents.Published.t()) :: :ok
+  @behaviour Server.DomainEvents.Handler
+
+  @impl true
   def handle(published) do
     [dispatcher | _callers] = Process.get(:"$callers")
     send(dispatcher, {:handled, published})

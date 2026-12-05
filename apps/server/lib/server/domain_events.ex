@@ -5,11 +5,18 @@ defmodule Server.DomainEvents do
 
   A platform boundary beside `Server.Repo`, not a bounded context. A context
   lists it in its root's `deps`, so its Infrastructure layer can run its
-  commands through `transact/2` and implement `Server.DomainEvents.Contract`
-  for its events.
+  commands through `transact/2`, implement `Server.DomainEvents.Contract`
+  for its events and write `Server.DomainEvents.Handler` modules.
+
+  The outbox (`domain_events.outbox`) is the durable record of every event:
+  durable consumers, such as the SSE stream the bot reads, read it by
+  sequence number. The in-process handlers of `Server.DomainEvents.Bus`
+  are best effort: they run after the commit, the command's process waits
+  for them (so they add to its latency), and they are lost if the node dies
+  between the commit and the dispatch.
   """
 
-  use Boundary, deps: [Server.Repo], exports: [Contract, Published]
+  use Boundary, deps: [Server.Repo], exports: [Contract, Handler, Published]
 
   alias Server.DomainEvents.{Bus, Outbox, Published}
   alias Server.Repo
@@ -18,20 +25,26 @@ defmodule Server.DomainEvents do
   @type work(result, reason) :: (-> {:ok, result, [struct()]} | {:error, reason})
 
   @doc """
-  Runs `work` in one transaction and appends one outbox row per event it
-  returns, in list order, before the transaction commits. When `work`
-  returns `{:error, reason}`, the transaction rolls back, nothing is
-  dispatched and `transact/2` returns `{:error, reason}`. When it raises,
-  throws or exits, the transaction rolls back, nothing is dispatched and the
-  failure goes on to the caller: that is a bug, not a business error.
+  Runs a command's `work` in one transaction and records its events.
+
+  When `work` returns `{:ok, result, events}`, one outbox row per event is
+  appended, in list order, in the same transaction, which then commits.
+  Once it has committed, the published events go to the in-process
+  handlers, and `transact/2` returns them with the result, so the command
+  can use their identity (the event IDs, for example).
+
+  When `work` returns `{:error, reason}`, the transaction rolls back,
+  nothing is dispatched and `transact/2` returns `{:error, reason}`. When it
+  raises, throws or exits, the transaction rolls back, nothing is
+  dispatched and the failure goes on to the caller: that is a bug, not a
+  business error. So does an event that cannot be recorded (one with no
+  `Server.DomainEvents.Contract` implementation, or a payload that does not
+  encode to JSON): the state change never commits without its outbox row.
 
   It raises `ArgumentError` when called inside a transaction: the outer
   transaction could still roll back after the handlers ran, so "after
-  commit" would not hold. (The SQL sandbox of the tests wraps each test in a
-  transaction of its own that `Repo.in_transaction?/0` does not report.) Once it has
-  committed, dispatches the published events to the in-process handlers,
-  and returns them too, so the command can use their identity (the event
-  IDs, for example).
+  commit" would not hold. (The SQL sandbox of the tests wraps each test in
+  a transaction of its own that `Repo.in_transaction?/0` does not report.)
 
   Options:
 

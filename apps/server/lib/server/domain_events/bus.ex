@@ -6,7 +6,9 @@ defmodule Server.DomainEvents.Bus do
   Every handler runs in a task of its own under a `Task.Supervisor`, so it
   is its own failure domain: a raise, throw or exit inside it, an
   `{:error, reason}` return, or running past the timeout counts as a
-  failure, and the other handlers run all the same. A handler failure never
+  failure, and the other handlers run all the same. Handlers run in no
+  particular order, so two steps that must run in sequence belong in one
+  handler. A handler failure never
   fails the command, which has already committed. Each failure is logged
   with the handler's name, the event's type, ID and sequence, and emits the
   `[:server, :domain_events, :handler, :failure]` telemetry event with the
@@ -27,14 +29,16 @@ defmodule Server.DomainEvents.Bus do
           timeout: timeout()
         }
 
-  @enforce_keys [:supervisor]
-  defstruct [:supervisor, handlers: %{}, timeout: 5_000]
-
   @typedoc """
   Every in-process handler, per domain event module, each with its name,
-  its classification and the module whose `handle/1` it calls.
+  its classification and its `Server.DomainEvents.Handler` module.
   """
   @type wiring :: %{module() => [{atom(), :best_effort, module()}]}
+
+  @default_timeout 5_000
+
+  @enforce_keys [:supervisor]
+  defstruct [:supervisor, handlers: %{}, timeout: @default_timeout]
 
   @doc """
   Starts the bus's `Task.Supervisor` and makes the bus available to
@@ -101,7 +105,7 @@ defmodule Server.DomainEvents.Bus do
   """
   @spec new(GenServer.server(), keyword()) :: t()
   def new(supervisor, opts \\ []) do
-    %__MODULE__{supervisor: supervisor, timeout: Keyword.get(opts, :timeout, 5_000)}
+    %__MODULE__{supervisor: supervisor, timeout: Keyword.get(opts, :timeout, @default_timeout)}
   end
 
   @doc "Registers `handler`, named `name`, for the events of `event_module`."

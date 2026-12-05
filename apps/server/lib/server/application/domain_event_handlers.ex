@@ -5,8 +5,9 @@ defmodule Server.Application.DomainEventHandlers do
   `Server.DomainEvents.Bus` with this list.
 
   Each entry is `{name, :best_effort, module}`: the handler's name, which
-  the logs use when it fails, its classification, and the module whose
-  `handle/1` the bus calls with the `Server.DomainEvents.Published` event.
+  the logs use when it fails, its classification, and its
+  `Server.DomainEvents.Handler` module, whose `handle/1` the bus calls with
+  the `Server.DomainEvents.Published` event.
 
   The rule: a bus handler is best effort. It runs after its command
   committed, in a task the command's process waits for (so it adds to the
