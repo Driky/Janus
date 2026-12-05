@@ -120,11 +120,7 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
       return await write();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const cause =
-        error instanceof HttpError && error.status !== null
-          ? `GitHub answered ${error.status}`
-          : message;
-      await recordLags(message, cause);
+      await recordLags(message, shortCause(error, message));
       return null;
     }
   };
@@ -169,6 +165,15 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
     await recording(() => github.setDeploymentStatus(id, state, logUrl));
   }
   return result;
+}
+
+// A failed record write in a few words, for the job summary: GitHub's
+// status code, or that it did not answer; any other error by its message.
+function shortCause(error: unknown, message: string): string {
+  if (!(error instanceof HttpError)) {
+    return message;
+  }
+  return error.status === null ? "GitHub did not answer" : `GitHub answered ${error.status}`;
 }
 
 // Why a successful deploy's record cannot say it shipped `head`: a warning
