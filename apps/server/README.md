@@ -16,7 +16,7 @@ It is an HTTP API only: the web UI is the SvelteKit app in `apps/web`, so there 
 
 ## HTTPS in production
 
-Coolify's proxy terminates TLS and passes the scheme the client used in `X-Forwarded-Proto`. In production (`force_ssl` in `config/prod.exs`), the server redirects a request that came through the proxy over plain HTTP to HTTPS, and sets HSTS on HTTPS responses. It leaves two kinds of request alone: `/health`, which the container health check calls over plain HTTP, and requests without `X-Forwarded-Proto`, which come straight from the container network, such as the web app and the bot calling `http://server:4000` (`ServerWeb.ForceSSL`). `test/server_web/force_ssl_test.exs` runs those options through `Plug.SSL`.
+Coolify's proxy terminates TLS and passes the scheme the client used in `X-Forwarded-Proto`. In production (`force_ssl` in `config/prod.exs`), the server redirects a request that came through the proxy over plain HTTP to HTTPS, and sets HSTS on HTTPS responses. It leaves two kinds of request alone: `/health`, which the container health check calls over plain HTTP, and requests without `X-Forwarded-Proto`, which come straight from the container network, such as the web app and the bot calling `http://janus-server:4000` (`ServerWeb.ForceSSL`). `test/server_web/force_ssl_test.exs` runs those options through `Plug.SSL`.
 
 Treating a request without `X-Forwarded-Proto` as internal is safe only while the proxy is the one way in from outside:
 
@@ -118,6 +118,7 @@ From the repository root, with Postgres up (`docker compose up -d db`):
 | Port mappings | None (see [HTTPS in production](#https-in-production)) |
 | Pre-deployment command | Empty: the image migrates when it starts (see [Migrations](#migrations)) |
 | Health check | Path `/health`, port 4000, over HTTP |
+| Network aliases | `janus-server`: the stable name the web app calls on the Docker network. Coolify names the container `<resource uuid>-<timestamp>`, a new name on every deploy, and Consistent container name would keep it but turn off rolling updates; the alias keeps them. The web app's resource must be on the same destination (see the web app's [Coolify settings](../web/README.md#coolify-settings)) |
 | Environment variables | `DATABASE_URL={{environment.DATABASE_URL}}` (the shared variable), `SECRET_KEY_BASE`, `PHX_HOST`; `POOL_SIZE` if needed |
 
 After a deploy, check the trust model against the real server. A request that claims it came over HTTP still gets HSTS, because Traefik overwrites the header with the real scheme, and a request that asks Traefik to drop the header is still redirected.

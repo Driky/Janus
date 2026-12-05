@@ -19,7 +19,7 @@ The web app calls the server only from server-side `load` functions (`+page.serv
 
 The home page shows the server status this way: `getServerStatus` pings `GET /api/ping` and returns `up` with the server's answer, or `down` when the server answers with an error status, answers a success without a `PingResponse` body (no body at all, or one that is not `{"message":"pong"}`), the request fails, or no answer comes within 3 seconds. A `down` status is logged with its cause on the web app's server, and the page says the ping failed instead of erroring.
 
-`SERVER_BASE_URL`, declared in `src/env.ts` and imported from `$app/env/private`, is the server's base URL, for example `http://server:4000`. SvelteKit reads and checks it when the app starts. In development (`vp dev`) and during `vp build` it defaults to `http://localhost:4000`; a built app started without it fails to start with an error naming the variable. A value that is not an absolute `http` or `https` URL, such as `server:4000`, stops the app from starting the same way, in development too.
+`SERVER_BASE_URL`, declared in `src/env.ts` and imported from `$app/env/private`, is the server's base URL, for example `http://janus-server:4000`, the address it has in Coolify. SvelteKit reads and checks it when the app starts. In development (`vp dev`) and during `vp build` it defaults to `http://localhost:4000`; a built app started without it fails to start with an error naming the variable. A value that is not an absolute `http` or `https` URL, such as `server:4000`, stops the app from starting the same way, in development too.
 
 ## Smoke test
 
@@ -50,13 +50,13 @@ The build needs BuildKit, Docker's default builder and the one Coolify uses, as 
 
 The app reads its configuration when it starts, so none of it is baked into the image:
 
-| Variable           | Required      | Use                                                                                                                                                                                                |
-| ------------------ | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SERVER_BASE_URL`  | Yes           | The server's base URL, an absolute `http` or `https` URL; the app refuses to start without one. In Coolify, the server's address on the Docker network (see [Coolify settings](#coolify-settings)) |
-| `ORIGIN`           | In production | The public origin, `https://janus.driky.lol` (see below)                                                                                                                                           |
-| `PORT`             | No            | The HTTP port, 3000 by default                                                                                                                                                                     |
-| `HOST`             | No            | The address to listen on, `0.0.0.0` (every IPv4 interface) by default                                                                                                                              |
-| `SHUTDOWN_TIMEOUT` | No            | Seconds a stopping app waits for open requests, 30 by default; `docker stop` kills the container after 10 unless given `--time`                                                                    |
+| Variable           | Required      | Use                                                                                                                                                                                                            |
+| ------------------ | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVER_BASE_URL`  | Yes           | The server's base URL, an absolute `http` or `https` URL; the app refuses to start without one. In Coolify, `http://janus-server:4000`, the server's network alias (see [Coolify settings](#coolify-settings)) |
+| `ORIGIN`           | In production | The public origin, `https://janus.driky.lol` (see below)                                                                                                                                                       |
+| `PORT`             | No            | The HTTP port, 3000 by default                                                                                                                                                                                 |
+| `HOST`             | No            | The address to listen on, `0.0.0.0` (every IPv4 interface) by default                                                                                                                                          |
+| `SHUTDOWN_TIMEOUT` | No            | Seconds a stopping app waits for open requests, 30 by default; `docker stop` kills the container after 10 unless given `--time`                                                                                |
 
 Without `ORIGIN`, adapter-node builds the app's origin from each request: the scheme defaults to `https`, and the host comes from the `Host` header. Behind Traefik that already gives `https://janus.driky.lol`, since Traefik keeps the browser's `Host`. `ORIGIN` fixes the origin instead, so it no longer depends on a header the caller controls: SvelteKit's CSRF check, which rejects a form `POST` whose `Origin` header is not the app's origin, then rejects a request that forges both `Host` and `Origin`, such as one from another container on the Docker network. For a local run over plain HTTP, set `ORIGIN` to the local origin, for example `http://localhost:3000`: the default `https` would make the CSRF check reject the browser's own form posts.
 
@@ -87,7 +87,7 @@ From the repository root, with Postgres up (`docker compose up -d db`):
    docker run -d --name janus-server --network janus_default -e DATABASE_URL -e SECRET_KEY_BASE -e PHX_HOST janus-server
    ```
 
-3. Start the web app on the same network. It reaches the server by its container name, as it reaches the server's container by its hostname in Coolify. The port is mapped to loopback here only so you can call it; production maps none. `ORIGIN` is the local origin, since this run serves plain HTTP:
+3. Start the web app on the same network. It reaches the server by its container name, `janus-server`, the name the server answers to in Coolify through its network alias. The port is mapped to loopback here only so you can call it; production maps none. `ORIGIN` is the local origin, since this run serves plain HTTP:
 
    ```bash
    docker run -d --name janus-web --network janus_default -p 127.0.0.1:3000:3000 -e SERVER_BASE_URL=http://janus-server:4000 -e ORIGIN=http://localhost:3000 janus-web
@@ -114,19 +114,24 @@ From the repository root, with Postgres up (`docker compose up -d db`):
 
 ### Coolify settings
 
-| Setting               | Value                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| Build pack            | Dockerfile                                                                                  |
-| Base directory        | `/`                                                                                         |
-| Dockerfile location   | `/apps/web/Dockerfile`                                                                      |
-| Ports exposes         | `3000`                                                                                      |
-| Port mappings         | None: Traefik reaches the container over the Docker network                                 |
-| Health check          | Path `/health`, port 3000, over HTTP                                                        |
-| Domain                | `https://janus.driky.lol`                                                                   |
-| Environment variables | `SERVER_BASE_URL=http://<server container hostname>:4000`, `ORIGIN=https://janus.driky.lol` |
-| Auto deploy           | Off for now                                                                                 |
+| Setting               | Value                                                                        |
+| --------------------- | ---------------------------------------------------------------------------- |
+| Build pack            | Dockerfile                                                                   |
+| Base directory        | `/`                                                                          |
+| Dockerfile location   | `/apps/web/Dockerfile`                                                       |
+| Ports exposes         | `3000`                                                                       |
+| Port mappings         | None: Traefik reaches the container over the Docker network                  |
+| Health check          | Path `/health`, port 3000, over HTTP                                         |
+| Domain                | `https://janus.driky.lol`                                                    |
+| Destination           | The server's: both resources must be on the same Docker network              |
+| Environment variables | `SERVER_BASE_URL=http://janus-server:4000`, `ORIGIN=https://janus.driky.lol` |
+| Auto deploy           | Off for now                                                                  |
 
-`SERVER_BASE_URL` is the server's hostname on the Docker network that Coolify's resources share, not its public URL, `https://janus-api.driky.lol`. The ping then stays on that network: it does not leave the host to go through Cloudflare and back through Traefik, and it does not depend on Cloudflare being up. The server treats a request without `X-Forwarded-Proto` as internal and answers it over plain HTTP instead of redirecting it to HTTPS (see the server's [Deployment](../server/README.md#deployment)), so `http://` is right here. Both resources must be on the same Coolify network for the name to resolve.
+`SERVER_BASE_URL` points at the server on the Docker network that Coolify's resources share, not at its public URL, `https://janus-api.driky.lol`. The ping then stays on that network: it does not leave the host to go through Cloudflare and back through Traefik, and it does not depend on Cloudflare being up. The server treats a request without `X-Forwarded-Proto` as internal and answers it over plain HTTP instead of redirecting it to HTTPS (see the server's [Deployment](../server/README.md#deployment)), so `http://` is right here.
+
+`janus-server` is a network alias set on the server's resource (Network aliases in its [Coolify settings](../server/README.md#coolify-settings)), not the server's container name. Coolify 4.7.10 names an application's container `<resource uuid>-<timestamp>`, a new name on every deploy, and that name is its only other address on the network, so a name copied from `docker ps` stops resolving at the server's next deploy. Consistent container name would keep the name fixed, but it turns off rolling updates: Coolify then stops the old container before starting the new one. The alias keeps rolling updates; during one, the old and the new container both answer to it for a moment. The alias resolves only on the destination network, so both resources must be on the same one.
+
+A wrong `SERVER_BASE_URL`, a missing alias or a different network shows only on the home page, as `Down`: the health check never calls the server, so Coolify still marks the container healthy.
 
 After a deploy, `https://janus.driky.lol` should show the server as up, and on the Coolify server `docker port <web container>` must print nothing.
 
