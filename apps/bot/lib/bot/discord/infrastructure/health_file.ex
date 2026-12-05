@@ -1,0 +1,49 @@
+defmodule Bot.Discord.Infrastructure.HealthFile do
+  @moduledoc """
+  Keeps a file that says the bot is connected to Discord's gateway, for the
+  container's health check: the bot listens on no port, so the check is a
+  command run inside the container that looks at the file's age.
+
+  Every interval it reads the shard sessions through the module given as
+  `:gateway_sessions` (see `Bot.Discord.Infrastructure.GatewaySessions`)
+  and, when `Bot.Discord.Infrastructure.GatewayHealth` counts the bot as
+  connected, touches the file at `:path`.
+  """
+
+  use GenServer
+
+  alias Bot.Discord.Infrastructure.GatewayHealth
+
+  @typedoc """
+  - `:path`: the health file.
+  - `:interval`: milliseconds between two checks.
+  - `:gateway_sessions`: the `GatewaySessions` implementation to read.
+  """
+  @type option ::
+          {:path, Path.t()} | {:interval, pos_integer()} | {:gateway_sessions, module()}
+
+  @spec start_link([option()]) :: GenServer.on_start()
+  def start_link(options), do: GenServer.start_link(__MODULE__, options)
+
+  @impl GenServer
+  def init(options) do
+    state = %{
+      path: Keyword.fetch!(options, :path),
+      interval: Keyword.fetch!(options, :interval),
+      gateway_sessions: Keyword.fetch!(options, :gateway_sessions)
+    }
+
+    {:ok, state}
+  end
+
+  @impl GenServer
+  def handle_info(:check, state) do
+    {:ok, sessions} = state.gateway_sessions.list()
+
+    if GatewayHealth.connected?(sessions, DateTime.utc_now()) do
+      :ok = File.touch(state.path)
+    end
+
+    {:noreply, state}
+  end
+end
