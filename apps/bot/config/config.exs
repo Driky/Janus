@@ -10,13 +10,28 @@ config :nostrum,
 
 config :bot, connect_to_discord: config_env() != :test
 
+# The file that says the bot is connected to Discord's gateway, which the
+# container's health check reads (see "Health check" in the README), and how
+# often it is refreshed, in milliseconds. It lives in /tmp because the
+# release in the image belongs to root and the bot's user cannot write
+# there. The health check counts a file older than 60 seconds as stale, so
+# the interval stays well under that.
+config :bot, :health_file,
+  path: "/tmp/janus-bot-healthy",
+  interval: :timer.seconds(10)
+
 # The adapters the Discord consumer reaches the outside world through: the
 # server port and Discord's REST API. Nostrum calls the consumer without
 # arguments, in a new process for each event, so they cannot be passed to it
 # and are wired here. The tests replace both with the mocks defined in
-# test/test_helper.exs.
+# test/test_helper.exs. gateway_sessions is what the health file process
+# reads the shard sessions through; Bot.Application hands it over when it
+# starts that process, which it does only outside tests.
 if config_env() == :test do
-  config :bot, server: Bot.ServerMock, discord_api: Bot.DiscordApiMock
+  config :bot,
+    server: Bot.ServerMock,
+    discord_api: Bot.DiscordApiMock,
+    gateway_sessions: Bot.GatewaySessionsMock
 
   # config/runtime.exs reads nothing in tests, so the API token the server
   # client sends is fixed here, never taken from the environment.
@@ -24,5 +39,6 @@ if config_env() == :test do
 else
   config :bot,
     server: Bot.Discord.Infrastructure.ServerClient,
-    discord_api: Bot.Discord.Infrastructure.NostrumApi
+    discord_api: Bot.Discord.Infrastructure.NostrumApi,
+    gateway_sessions: Bot.Discord.Infrastructure.NostrumGatewaySessions
 end

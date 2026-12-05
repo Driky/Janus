@@ -12,6 +12,12 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
   @type commands :: [ApplicationCommand.application_command_map()]
   @type api_error :: {:error, term()}
 
+  @doc """
+  The bot's own application as Discord describes it (`GET
+  /applications/@me`), the JSON object decoded with string keys.
+  """
+  @callback fetch_application() :: {:ok, map()} | api_error()
+
   @doc "Replaces the application's commands in one guild with `commands`."
   @callback bulk_overwrite_guild_commands(
               application_id :: pos_integer(),

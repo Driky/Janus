@@ -1,0 +1,17 @@
+# The bot image's build context is the repository root (Coolify's base
+# directory is /), because the bot depends on packages/client_ex by path, but
+# the image only needs the bot's and the client's build inputs, and the
+# health check script the runner installs. BuildKit
+# reads this file instead of a root .dockerignore because it sits next to the
+# Dockerfile under its name, so it applies to this image only. Everything
+# else stays out: the other apps, fetched dependencies, build output, Dialyzer
+# PLTs, tests, the client's generator and local tooling files such as the
+# bot's .env, which holds the developer's Discord token.
+*
+!apps/bot/mix.exs
+!apps/bot/mix.lock
+!apps/bot/config/
+!apps/bot/lib/
+!apps/bot/docker/janus-bot-healthcheck
+!packages/client_ex/mix.exs
+!packages/client_ex/lib/

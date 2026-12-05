@@ -3,6 +3,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   use ExUnit.Case, async: false
   use ExUnitProperties
 
+  import Bitwise
   import ExUnit.CaptureLog
   import Mox
 
@@ -21,6 +22,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
   setup do
     on_exit(fn -> Application.delete_env(:bot, :test_guild_id) end)
+  end
+
+  # Every READY fetches the application's settings to log them; the tests
+  # about something else get an application set up as in production.
+  setup do
+    stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, production_application()} end)
+    :ok
   end
 
   @application_id 1_200_000_000_000_000_001
@@ -196,6 +204,211 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
         assert log =~ expected_log
       end
+    end
+  end
+
+  describe "on READY, the application's settings" do
+    setup do
+      stub_command_registration({:ok, []})
+    end
+
+    # Proves the Discord Developer Portal settings from the log alone,
+    # without anyone handling the token.
+    test "are logged in one line with only the facts that show the portal settings" do
+      expected_line =
+        "[info] Discord application 1200000000000000001 (Janus): public bot off, " <>
+          "requires code grant off, privileged intents none (flags 0), " <>
+          "owned by team 1400000000000000001 (Janus team), install link none.\n"
+
+      log = ready_log_with_application({:ok, production_application()})
+
+      assert log =~ expected_line
+    end
+
+    for {setting, overrides, expected_fragment} <- [
+          {"Public Bot", %{"bot_public" => true}, "public bot on, requires code grant off,"},
+          {"Requires OAuth2 Code Grant", %{"bot_require_code_grant" => true},
+           "public bot off, requires code grant on,"}
+        ] do
+      test "say so when #{setting} is on" do
+        overrides = unquote(Macro.escape(overrides))
+        expected_fragment = unquote(expected_fragment)
+        application = Map.merge(production_application(), overrides)
+
+        log = ready_log_with_application({:ok, application})
+
+        assert log =~ expected_fragment
+      end
+    end
+
+    # The application flags Discord sets for the Privileged Gateway Intents
+    # switches: the full intent once the bot is verified, the limited one
+    # before. Other flags, such as APPLICATION_COMMAND_BADGE (1 << 23), are
+    # no intent.
+    for {label, flags, expected_fragment} <- [
+          {"presence", 1 <<< 12, "privileged intents GATEWAY_PRESENCE (flags 4096)"},
+          {"limited presence", 1 <<< 13,
+           "privileged intents GATEWAY_PRESENCE_LIMITED (flags 8192)"},
+          {"server members", 1 <<< 14, "privileged intents GATEWAY_GUILD_MEMBERS (flags 16384)"},
+          {"limited server members", 1 <<< 15,
+           "privileged intents GATEWAY_GUILD_MEMBERS_LIMITED (flags 32768)"},
+          {"message content", 1 <<< 18,
+           "privileged intents GATEWAY_MESSAGE_CONTENT (flags 262144)"},
+          {"limited message content", 1 <<< 19,
+           "privileged intents GATEWAY_MESSAGE_CONTENT_LIMITED (flags 524288)"},
+          {"several intents among other flags", (1 <<< 23) + (1 <<< 15) + (1 <<< 19),
+           "privileged intents GATEWAY_GUILD_MEMBERS_LIMITED, " <>
+             "GATEWAY_MESSAGE_CONTENT_LIMITED (flags 8945664)"},
+          {"no intent among other flags", 1 <<< 23, "privileged intents none (flags 8388608)"}
+        ] do
+      test "name the privileged intents that are on: #{label}" do
+        flags = unquote(flags)
+        expected_fragment = unquote(expected_fragment)
+        application = %{production_application() | "flags" => flags}
+
+        log = ready_log_with_application({:ok, application})
+
+        assert log =~ expected_fragment
+      end
+    end
+
+    # Discord answers team: null for an application that a user owns. The
+    # user's account is left out: it is enough to see that no team owns it.
+    test "say when the application is owned by a user instead of a team" do
+      application = %{production_application() | "team" => nil}
+      expected_fragment = "owned by a user, not a team,"
+
+      log = ready_log_with_application({:ok, application})
+
+      assert log =~ expected_fragment
+    end
+
+    # The Install Link setting of the Installation page: Discord Provided
+    # Link sets install_params, Custom URL sets custom_install_url, and None
+    # sets neither. A private bot needs None.
+    for {setting, overrides, expected_fragment} <- [
+          {"Discord Provided Link",
+           %{
+             "install_params" => %{
+               "scopes" => ["bot", "applications.commands"],
+               "permissions" => "0"
+             }
+           }, "install link Discord provided (install_params)."},
+          {"Custom URL", %{"custom_install_url" => "https://example.com/install"},
+           "install link custom URL."}
+        ] do
+      test "say which install link is set: #{setting}" do
+        overrides = unquote(Macro.escape(overrides))
+        expected_fragment = unquote(expected_fragment)
+        application = Map.merge(production_application(), overrides)
+
+        log = ready_log_with_application({:ok, application})
+
+        assert log =~ expected_fragment
+      end
+    end
+
+    # Discord Provided Link also keeps default install settings per
+    # installation context, under integration_types_config: "0" for a guild
+    # install and "1" for a user install. The line names every place that
+    # holds them, so "install link none" means none of them does.
+    for {label, overrides, expected_fragment} <- [
+          {"guild install",
+           %{
+             "integration_types_config" => %{
+               "0" => %{"oauth2_install_params" => %{"scopes" => ["bot"], "permissions" => "0"}}
+             }
+           }, "install link Discord provided (guild install)."},
+          {"user install",
+           %{
+             "integration_types_config" => %{
+               "1" => %{"oauth2_install_params" => %{"scopes" => ["applications.commands"]}}
+             }
+           }, "install link Discord provided (user install)."},
+          {"every place",
+           %{
+             "install_params" => %{"scopes" => ["bot"], "permissions" => "0"},
+             "integration_types_config" => %{
+               "0" => %{"oauth2_install_params" => %{"scopes" => ["bot"], "permissions" => "0"}},
+               "1" => %{"oauth2_install_params" => %{"scopes" => ["applications.commands"]}}
+             }
+           }, "install link Discord provided (install_params, guild install, user install)."}
+        ] do
+      test "say where the Discord provided link's install settings are: #{label}" do
+        overrides = unquote(Macro.escape(overrides))
+        expected_fragment = unquote(expected_fragment)
+        application = Map.merge(production_application(), overrides)
+
+        log = ready_log_with_application({:ok, application})
+
+        assert log =~ expected_fragment
+      end
+    end
+
+    # Discord leaves out the key of a setting that is not chosen, but may
+    # also answer it as null.
+    # An installation context that is on without install settings, as on an
+    # application with Install Link None, holds no oauth2_install_params.
+    # Discord's API may change, so a value that is not an object where one
+    # is expected counts as no setting too.
+    for {label, integration_types_config} <- [
+          {"null integration_types_config", nil},
+          {"list integration_types_config", []},
+          {"null installation context", %{"0" => nil}},
+          {"installation context without install settings", %{"0" => %{}, "1" => %{}}},
+          {"null install settings", %{"0" => %{"oauth2_install_params" => nil}}}
+        ] do
+      test "read a #{label} as no install link" do
+        integration_types_config = unquote(Macro.escape(integration_types_config))
+        expected_fragment = "install link none."
+
+        application =
+          Map.put(production_application(), "integration_types_config", integration_types_config)
+
+        log = ready_log_with_application({:ok, application})
+
+        assert log =~ expected_fragment
+      end
+    end
+
+    for key <- ["install_params", "custom_install_url"] do
+      test "read a null #{key} as no install link" do
+        application = Map.put(production_application(), unquote(key), nil)
+        expected_fragment = "install link none."
+
+        log = ready_log_with_application({:ok, application})
+
+        assert log =~ expected_fragment
+      end
+    end
+
+    # For example when Discord's API is down. The /ping registration, which
+    # comes first, still happens: its expectation is verified on exit.
+    test "are replaced by a warning when Discord refuses to give them" do
+      refusal = %ApiError{status_code: 503, response: "upstream connect error"}
+      expected_line = "[warning] Could not fetch the Discord application's settings: "
+
+      expect(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn _app, _commands ->
+        {:ok, []}
+      end)
+
+      log = ready_log_with_application({:error, refusal})
+
+      assert log =~ expected_line
+    end
+
+    # Discord documents flags as optional, and its API may change. The
+    # answer itself is never logged, since it holds more than these facts.
+    test "are replaced by a warning when Discord's answer lacks one of them" do
+      application = Map.delete(production_application(), "flags")
+
+      expected_line =
+        "[warning] Could not read the Discord application's settings: the answer lacks " <>
+          "one of id, name, bot_public, bot_require_code_grant, flags and team.\n"
+
+      log = ready_log_with_application({:ok, application})
+
+      assert log =~ expected_line
     end
   end
 
@@ -460,6 +673,37 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     stub(Bot.DiscordApiMock, :bulk_overwrite_guild_commands, fn _app, _guild, _cmds -> result end)
     stub(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn _app, _cmds -> result end)
     :ok
+  end
+
+  # The log of a READY on which fetching the application gives `result`.
+  defp ready_log_with_application(result) do
+    bot_user = %User{username: "Janus", discriminator: "4821"}
+    ready = ready_event(bot_user, [])
+
+    stub(Bot.DiscordApiMock, :fetch_application, fn -> result end)
+    capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+  end
+
+  # The application as GET /applications/@me returns it, decoded with string
+  # keys, set up as in production: a private bot owned by a team, with no
+  # privileged intent and no install link. It also holds fields the log must
+  # never show, such as the verify key and the owner.
+  defp production_application do
+    %{
+      "id" => "1200000000000000001",
+      "name" => "Janus",
+      "description" => "",
+      "verify_key" => "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "bot_public" => false,
+      "bot_require_code_grant" => false,
+      "flags" => 0,
+      "owner" => %{"id" => "1500000000000000001", "username" => "team1400000000000000001"},
+      "team" => %{
+        "id" => "1400000000000000001",
+        "name" => "Janus team",
+        "owner_user_id" => "1500000000000000002"
+      }
+    }
   end
 
   # Builds the READY event the way Nostrum hands it to consumers: the bot's

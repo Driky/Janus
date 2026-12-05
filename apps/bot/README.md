@@ -4,7 +4,8 @@ The Discord bot: its own Mix project and release, built on [Nostrum](https://hex
 
 So far it connects to Discord, logs that it is ready with the guilds (Discord servers) it is in, and answers one slash command, `/ping`, which checks that it reaches the server:
 
-- On READY it registers `/ping` in the test guild when `DISCORD_TEST_GUILD_ID` is set, where the command shows up at once, and globally otherwise, as in production. It logs where, or why Discord refused.
+- On READY it registers `/ping` in the test guild when `DISCORD_TEST_GUILD_ID` is set, where the command shows up at once, and globally otherwise, as in production. It logs where, or why Discord refused. It then logs one line with the settings of its Discord application, so the Developer Portal settings can be checked from the log (see [The application settings line](#the-application-settings-line)).
+- While it is connected to Discord's gateway, it keeps a file fresh for the container's health check (see [Health check](#health-check)).
 - When a member runs `/ping`, it first answers with a deferred response that only that member sees, which Discord shows as the bot thinking, because the server may take up to the ping's 3 second timeout and Discord drops an interaction that gets no response within 3 seconds. It then pings the server's `/api/ping` through the client, with its API token, and edits the response into `Up: the server answered "pong" to a ping.`, with what the server answered, or `Down: the ping to the server failed.`, the same wording as the web app's home page.
 - Every failure gives the same `Down` reply: the server refusing the connection, an error status, no answer within 3 seconds, a body that is not the `PingResponse` the API spec describes, or a request that crashes. The cause goes to the log only, one warning line per cause, such as `Ping to the server at http://localhost:4000 failed: it answered with status 503.` The server refusing the bot's API token gives the same `Down` reply, and its own line: `Ping to the server at http://localhost:4000 failed: the server rejected the bot's API token (401); check SERVER_API_TOKEN.` No log line holds the token.
 - Once the response is deferred, Discord shows the bot thinking until the response is edited, so the edit always follows: should the ping itself crash, from a bug in the bot, the response is still edited into the `Down` reply, and the crash is logged as an error, `The ping for the /ping interaction ... crashed: ...`.
@@ -90,7 +91,11 @@ Once connected, the bot logs lines like these:
 [info] Connected to test guild Janus test (1100000000000000001).
 ```
 
-If the test guild is not among the bot's guilds, the first line is a warning that asks you to invite the bot to it. A wrong token stops Nostrum at start-up with `Authentication rejected, invalid token`. The bot then registers `/ping` and logs `Registered the /ping command in test guild 1100000000000000001.`
+If the test guild is not among the bot's guilds, the first line is a warning that asks you to invite the bot to it. A wrong token stops Nostrum at start-up with `Authentication rejected, invalid token`. The bot then registers `/ping` and logs `Registered the /ping command in test guild 1100000000000000001.`, followed by its application's settings, for a development application owned by your own account:
+
+```
+[info] Discord application 1200000000000000001 (Janus dev): public bot off, requires code grant off, privileged intents none (flags 0), owned by a user, not a team, install link none.
+```
 
 ### Try /ping
 
@@ -109,4 +114,133 @@ The bot registers its commands in one place per run and never removes those it r
 mix test
 ```
 
-The tests feed the consumer the event structs Nostrum would deliver, and replace Discord's REST API, behind `Bot.Discord.Infrastructure.DiscordApi`, with a [Mox](https://hex.pm/packages/mox) mock, so Discord is mocked at the Nostrum boundary. The server client's tests, and the tests that run `/ping` through the consumer, the use case and the real client (one of them checks that the bot sends its API token), ping a local HTTP server started by [Bypass](https://hex.pm/packages/bypass) that answers like the server's `/api/ping`. Property tests written with StreamData run with them.
+The tests feed the consumer the event structs Nostrum would deliver, and replace Discord's REST API, behind `Bot.Discord.Infrastructure.DiscordApi`, with a [Mox](https://hex.pm/packages/mox) mock, so Discord is mocked at the Nostrum boundary. The health file process reads the gateway sessions through `Bot.Discord.Infrastructure.GatewaySessions`, which the tests mock too, and writes the file in each test's temporary directory; `NostrumGatewaySessions`, the thin part that walks Nostrum's processes, is tested against a stand-in for Nostrum's shard tree (a `DynamicSupervisor` registered as `Nostrum.Shard.Supervisor`, with `Nostrum.Shard` children holding a `:gen_statem` session), which pins the shape it relies on when Nostrum is upgraded. The server client's tests, and the tests that run `/ping` through the consumer, the use case and the real client (one of them checks that the bot sends its API token), ping a local HTTP server started by [Bypass](https://hex.pm/packages/bypass) that answers like the server's `/api/ping`. Property tests written with StreamData run with them.
+
+## Deployment
+
+Coolify builds the bot's image from [`Dockerfile`](Dockerfile), with the repository root as the build context: the bot depends on the generated client in `packages/client_ex` by path (`../../packages/client_ex`), so the image keeps the repository's layout under `/app` and builds from `/app/apps/bot`. [`Dockerfile.dockerignore`](Dockerfile.dockerignore) keeps the context to the bot's `mix.exs`, `mix.lock`, `config/` and `lib/`, and the client's `mix.exs` and `lib/`: about 70 kB of sources, where the whole checkout with its fetched dependencies and builds is over 450 MB. The client's `mix.lock` stays out, since the bot's `mix.lock` pins the client's dependencies too, and so do its tests, its `generator/` and the bot's `.env`. BuildKit reads that file because it sits next to the Dockerfile under the Dockerfile's name, so it applies to this image only.
+
+The build needs BuildKit, Docker's default builder and the one Coolify uses, for the context file and the `RUN --mount` build secret. The CI `bot` job builds the image the same way on every push, so a build input missing from the allowlist fails there before it fails in Coolify, then checks that the release refuses to start without a Discord token (see [Continuous integration](../../README.md#continuous-integration)).
+
+- **Builder:** the server's: `erlang:29.0.6-slim`, pinned by tag and digest, with Elixir 1.20.3 installed from its official release for OTP 29 and checked against the release's published SHA-256, and Hex 2.7.0 and rebar3 3.28.0 as in CI. It fetches the production dependencies, the client's included, with `mix deps.get --only prod --check-locked`, which fails when `mix.lock` is out of date, compiles them without the client (`mix deps.compile --skip-local-deps`), then the client and the bot with `mix compile`, and builds the default release, `bot`. `mix.exs` needs no `releases` entry for it.
+- **Runner:** the server's `debian:trixie-*-slim`, pinned by tag and digest: Debian 13, the release the Erlang image is built on, so the ERTS shipped in the release finds the same libraries. It adds those libraries and CA certificates, which the server client verifies an `https` `SERVER_BASE_URL` against; Nostrum verifies Discord with the CA list of the `certifi` package inside the release. It adds no `curl`: the health check script runs `sh` and `find`, which every Debian image has. It runs the release as the unprivileged `bot` user from `/app`. The release belongs to root, so the `bot` user can read it but not change it: a compromised bot process cannot persist by rewriting its own code or config, which stays as built until the next deploy. The release's runtime writes go to `/tmp` instead (`RELEASE_TMP`, `ERL_CRASH_DUMP` and the health file). It turns Erlang distribution off (`RELEASE_DISTRIBUTION=none`, as for the [server](../server/README.md#distribution)), so nothing listens: no epmd, no distribution port. It declares no port, since the bot only connects out, to Discord and to the server. Its start command, `sh -c "rm -f /tmp/janus-bot-healthy; exec bin/bot start"`, first removes a health file left by the run before, which after a crash restart would otherwise pass the health check until the bot starts, then execs the release, which execs the BEAM: the BEAM runs as PID 1 and gets `docker stop`'s SIGTERM, and the bot stops in well under a second.
+- **Behind a TLS-intercepting proxy:** the download steps take an optional build secret, `ca_bundle`, mounted over the system CA bundle for that step only. Coolify passes none. Pass a full CA bundle with `--secret id=ca_bundle,src=<path>` when your network re-signs TLS.
+
+The release reads its configuration when it starts (`config/runtime.exs`), so none of it is baked into the image. In production:
+
+| Variable | Value |
+| --- | --- |
+| `SERVER_BASE_URL` | `http://janus-server:4000`: the server's network alias on the Docker network the resources share, as for the web app. The server answers it over plain HTTP, since the request carries no `X-Forwarded-Proto` (see the server's [Deployment](../server/README.md#deployment)) |
+| `DISCORD_BOT_TOKEN` | The production application's token (see [The production Discord application](#the-production-discord-application)). Runtime only: Coolify must not make it available at build time, where it would be handed to `docker build` |
+| `SERVER_API_TOKEN` | The bot's API token, the same value as the server's `BOT_API_TOKEN` (see [Configuration](#configuration)). Runtime only, like the Discord token |
+| `DISCORD_TEST_GUILD_ID` | Not set. Without it the bot registers `/ping` globally, in every guild it is in; with it, production would register the command in that one guild only |
+
+Without `DISCORD_BOT_TOKEN`, `SERVER_BASE_URL` or a valid `SERVER_API_TOKEN`, the release exits at once with a message naming the variable (see [Configuration](#configuration)).
+
+### Health check
+
+The bot listens on no port, so Coolify cannot ask it over HTTP whether it is up, and a port opened only for that would be one more thing listening. Instead the check is a command run inside the container, on a file the bot keeps fresh:
+
+- `Bot.Discord.Infrastructure.HealthFile`, started with the consumer, checks every 10 seconds whether the bot is connected to Discord's gateway (`Bot.Discord.Infrastructure.GatewayHealth`): whether a Nostrum shard session is in its connected state, sent a heartbeat no more than two heartbeat intervals ago, had that heartbeat acknowledged, and is on the same gateway connection as at the previous check. When the bot is connected, it touches `/tmp/janus-bot-healthy`; when it is not, it removes the file. It also removes a file left by an earlier run when it starts, and the image's start command removes it before the release starts. The path and the interval are set in `config/config.exs` (`:health_file`).
+- Why a heartbeat, and not only the connected state: Nostrum enters its connected state on the websocket upgrade, before Discord's HELLO, IDENTIFY and READY, and counts the upgrade as an acknowledgement. It also reconnects on every close code, an invalid token's 4004 included, so a bot whose token was reset loops on reconnects that look connected. A heartbeat sent and then acknowledged shows that Discord kept the connection. Discord asks for a heartbeat about every 41 seconds; Nostrum sends one every interval and reconnects when the previous one went unacknowledged.
+- Why the same connection: the upgrade's acknowledgement also covers a heartbeat sent on a connection Discord then closed. A bot that loses its token while connected resumes at once, without Nostrum's 5.5 second wait between identifies, and Discord closes each connection with 4004 within a second, so now and then a heartbeat goes out before a close and keeps counting for up to two intervals. Every reconnect opens a new connection (gun's, `WSState.conn`), and `HealthFile` remembers each shard's connection from one check to the next, so a connection counts only from the second check that sees it: one that lives less than 10 seconds never counts.
+- The trade-offs: Nostrum sends its first heartbeat after a random delay of up to one interval after HELLO, and a connection counts from the second check that sees it, so a new bot's file appears up to about 51 seconds after HELLO: the heartbeat comes up to 41 seconds after it, and the first check after the heartbeat counts it, since the check before already saw the connection. A resume costs the file one or two checks: the first check that sees the new connection removes it, and the next one counts the connection on the last heartbeat of the one before it, until its own first heartbeat. So a resume leaves the file missing for 10 to 20 seconds, one or two failed probes, where Docker needs three in a row; a third is possible only when a slow session read or a heartbeat waiting for its acknowledgement falls in the same window. A heartbeat waiting for its acknowledgement, one round trip, counts as not connected: a check rarely falls in that window, and when it does the file is missing for 10 seconds, one failed probe at most. A failed read of the sessions keeps the connections seen before it, so a session that is on the same connection after it still counts.
+- The check is `janus-bot-healthcheck`, a script the image installs in `/usr/local/bin` from [`docker/janus-bot-healthcheck`](docker/janus-bot-healthcheck). It succeeds only when the file exists and was modified less than a minute ago (`find /tmp/janus-bot-healthy -mmin -1`). The image's `HEALTHCHECK` and Coolify's command health check both run it by this one word, since Coolify's command field refuses quotes, pipes, `&&`, `;` and `$(...)`.
+- How fast it fails. Once the file is missing, the next probe fails within 15 seconds, and Docker marks the container unhealthy at the third failure in a row, 30 seconds after the first: 30 to 45 seconds after the file goes. When the file goes:
+  - A clean close the bot cannot recover from, such as Discord out of reach: at the next check, within 10 seconds, so unhealthy within about 55 seconds.
+  - A connection that dies silently (half open): the next heartbeat, within one interval, goes unacknowledged, and the check after it removes the file, within about 51 seconds, so unhealthy within about 96 seconds.
+  - A loop of reconnects Discord closes, as with a token reset while the bot runs: each pass is a new connection that lives under a second, so no check sees the same one twice and the file goes at the next check, within 10 seconds, so unhealthy within about 55 seconds. A cold start with a bad token never gets there: Nostrum stops the bot at start-up.
+  - A connection that stays open without Discord accepting it, such as one that hangs after the websocket upgrade, before HELLO: Nostrum sets no timer there, and the upgrade counts as an acknowledgement, so the connection counts until the last heartbeat, sent on an earlier connection, is two intervals old. The file goes within about 92 seconds of that heartbeat, so unhealthy within about 137 seconds.
+  - The bot stops refreshing the file at all, for example a hung VM: the probe fails once the file is a minute old, 60 to 75 seconds after the last touch, so unhealthy within about 105 seconds.
+  - The check says whether the gateway connection works, not whether the token is valid: a token reset that Discord does not enforce on the open connection goes unnoticed until it closes.
+- Timings, in the image's `HEALTHCHECK`: every 15 seconds, a 5 second timeout, 3 retries, and a 90 second start period, during which only a success counts; Docker probes every 15 seconds during it too. A healthy first boot turns healthy within about 70 seconds at worst (the VM starts and Nostrum connects, a few seconds; the first heartbeat comes up to about 41 seconds after HELLO; the HealthFile check that counts it up to 20 seconds after the connection opens or 10 after the heartbeat; then the next probe up to 15 seconds later), usually well under a minute; the rest of the start period is margin, for a slow start or Discord's connection queue. A start that runs past it still turns healthy, without turning unhealthy first, if the file appears before the third probe after it, about 30 seconds later. There is no `--start-interval`: an older builder refuses it and fails the build, and Coolify's command health check replaces the image's timings with its own (see [Coolify settings](#coolify-settings)).
+- A failure to write or remove the file is logged as a warning, and the bot keeps answering Discord: only the health check fails. So is a failure to read the shard sessions, which counts as not connected; the same failure on check after check, such as a session waiting in Nostrum's connection queue, is logged once, and again only after a successful read or for another reason.
+- Unhealthy is a signal only. Neither Docker nor Coolify restarts an unhealthy container (Coolify restarts only containers that exited), so the health check gates deploys and shows in Coolify's status, and a bot stuck disconnected stays down until someone acts.
+
+`docker inspect -f '{{.State.Health.Status}}' <container>` shows the result of the image's own `HEALTHCHECK`; Coolify runs the same script as its health check (see [Coolify settings](#coolify-settings)).
+
+### The application settings line
+
+On READY, after registering `/ping`, the bot asks Discord for its own application (`GET /applications/@me`) and logs one line with only the facts that show the Developer Portal settings: never the answer itself, which holds more, and never the token. For the production application it must read:
+
+```
+[info] Discord application <application id> (Janus): public bot off, requires code grant off, privileged intents none (flags <n>), owned by team <team id> (<team name>), install link none.
+```
+
+- `public bot`: the Bot page's Public Bot switch (`bot_public`).
+- `requires code grant`: the Bot page's Requires OAuth2 Code Grant switch (`bot_require_code_grant`).
+- `privileged intents`: the Bot page's Privileged Gateway Intents switches, read from the application's `flags`: `GATEWAY_PRESENCE`, `GATEWAY_GUILD_MEMBERS` and `GATEWAY_MESSAGE_CONTENT`, or their `_LIMITED` forms for a bot that is not verified, by Discord's names, or `none`. The raw flags follow in parentheses. Discord sets other flags too, on its own terms, so they can be non-zero while no intent is on, for example `APPLICATION_COMMAND_BADGE` (8388608). Registering a command does not set it at once: a development run with `/ping` registered logged `flags 0`.
+- `owned by`: `team <id> (<name>)` for an application owned by a Developer Team, or `a user, not a team`.
+- `install link`: the Installation page's Install Link setting. `custom URL` when `custom_install_url` is set. `Discord provided (...)` when default install settings are set, naming where: `install_params`, `guild install` (`oauth2_install_params` of the guild installation context, `"0"` in `integration_types_config`) or `user install` (the same for the user context, `"1"`), for example `Discord provided (install_params, guild install)`. `none` only when none of these is set; a null value counts as not set, and so does a value that is not an object where one is expected, such as a list for `integration_types_config`. Only where the settings are is logged, never what they hold.
+
+When Discord refuses the request, the line is a warning with the reason, `Could not fetch the Discord application's settings: ...`; when the answer lacks one of these facts, a warning that says so. Neither stops the bot, and `/ping` is registered first either way.
+
+### Run the image locally
+
+From the repository root:
+
+1. Build the image. Its build context is the repository root:
+
+   ```bash
+   docker build -f apps/bot/Dockerfile -t janus-bot .
+   ```
+
+2. Start it with your development application's token and test guild from `apps/bot/.env` (see [Run](#run)), on the compose network where the server's image runs as `janus-server` (see the server's [Run the image locally](../server/README.md#run-the-image-locally)), with the server's `BOT_API_TOKEN` from that shell as the bot's `SERVER_API_TOKEN`. `-e NAME` without a value passes the variable from your shell, so no token appears on the command line:
+
+   ```bash
+   set -a; . apps/bot/.env; set +a
+   export SERVER_API_TOKEN="$BOT_API_TOKEN"
+   docker run -d --name janus-bot --network janus_default -e DISCORD_BOT_TOKEN -e DISCORD_TEST_GUILD_ID -e SERVER_API_TOKEN -e SERVER_BASE_URL=http://janus-server:4000 janus-bot
+   ```
+
+3. Check the log for the ready, registration and application settings lines, and the health check, which turns `healthy` within about 70 seconds of the start, usually well under a minute, once the bot's first heartbeat is acknowledged on a connection two checks have seen (see [Health check](#health-check)):
+
+   ```bash
+   docker logs janus-bot
+   docker inspect -f '{{.State.Health.Status}}' janus-bot
+   ```
+
+   Run `/ping` in your test guild: it answers `Up` while the server's image runs.
+
+4. Clean up:
+
+   ```bash
+   docker rm -f janus-bot
+   ```
+
+### Coolify settings
+
+Checked on Coolify 4.7.10.
+
+| Setting | Value |
+| --- | --- |
+| Build pack | Dockerfile |
+| Base directory | `/` |
+| Dockerfile location | `/apps/bot/Dockerfile` |
+| Domains | None: the bot serves nothing. Coolify accepts an application without a domain |
+| Ports exposes | Empty: Coolify accepts an application without one |
+| Port mappings | None |
+| Destination | The server's: `janus-server` resolves only on its Docker network |
+| Health check | Type Command, command `janus-bot-healthcheck`, interval 15 seconds, timeout 5 seconds, 3 retries, start period 90 seconds: the image's `HEALTHCHECK` (see [Health check](#health-check)). The command must stay one word: Coolify refuses quotes, pipes, `&&`, `;` and `$(...)` in it |
+| Environment variables | `SERVER_BASE_URL=http://janus-server:4000`; `DISCORD_BOT_TOKEN` and `SERVER_API_TOKEN` with Build Variable unchecked, so runtime only: with Coolify's setting that injects build arguments into the Dockerfile on, a build variable is added to the Dockerfile as a build argument, and the image's history shows the values of build arguments its steps ran with; `DISCORD_TEST_GUILD_ID` absent |
+| Auto deploy | Off: Coolify's own auto deploy builds every push, before CI has passed (see [Deployment](../../docs/design.md#deployment)) |
+| Deploy | Always with force (without cache): this repository uses SHA-256 object IDs, so Coolify tags every image `:HEAD` instead of the commit, and a deploy without force can reuse the image of an earlier commit |
+
+**Rolling updates:** Coolify starts the new container and stops the old one once the new one is healthy, so for up to about 70 seconds during a deploy, until the new bot turns healthy, two bots run with the same token. Discord delivers each interaction to both, both try to acknowledge it, and the second acknowledgement fails and is logged as `Could not acknowledge the /ping interaction ...`; the member still gets one answer. That is acceptable for now.
+
+### The production Discord application
+
+Production has a Discord application of its own, separate from every developer's: the bot overwrites the commands it registers on every start, and each application has its own token. A Developer Team owns it, so it does not depend on one person's account.
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), open Teams, create a team and invite the people who manage the bot.
+2. Create the application with New Application, choosing the team as its owner, and name it `Janus`.
+3. On the Installation page, set Install Link to None and save. Discord does not let a bot be private while its application has an install link.
+4. On the Bot page, turn Public Bot off, leave Requires OAuth2 Code Grant off, leave the three Privileged Gateway Intents (Presence, Server Members, Message Content) off, and save. The bot uses only the guilds intent, which is not privileged.
+5. Still on the Bot page, select Reset Token and paste the token straight into the `DISCORD_BOT_TOKEN` variable of the bot's Coolify resource, as a runtime-only variable. Do not keep it anywhere else; to replace it, reset it again.
+6. Add the bot to the server with this link, where `<application id>` is on the application's General Information page. It asks only for the `bot` and `applications.commands` scopes and no permission:
+
+   ```
+   https://discord.com/oauth2/authorize?client_id=<application id>&scope=bot+applications.commands&permissions=0
+   ```
+
+7. Deploy, then check the log: `Discord bot ready as Janus#...` with the server among its guilds, `Registered the /ping command globally.`, and [the application settings line](#the-application-settings-line) as above. A global command can take a while to show up in every guild. Then run `/ping` in the server: it answers `Up: the server answered "pong" to a ping.`
