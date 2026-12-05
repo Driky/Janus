@@ -12,7 +12,9 @@ defmodule Bot.Discord.Application.PingServer do
   """
   @spec run(module()) :: String.t()
   def run(server) do
-    {:ok, message} = server.ping()
-    ServerPing.reply({:answered, message})
+    case server.ping() do
+      {:ok, message} -> ServerPing.reply({:answered, message})
+      {:error, _reason} -> ServerPing.reply(:failed)
+    end
   end
 end
