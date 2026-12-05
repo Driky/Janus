@@ -7,9 +7,10 @@ defmodule Server.DomainEvents.Bus do
   is its own failure domain: a raise, throw or exit inside it, an
   `{:error, reason}` return, any other return but `:ok`, or running past
   the timeout counts as a failure, and the other handlers run all the
-  same. All the handlers of a dispatch start at once, so the timeout
-  bounds how long the command waits for its whole dispatch. Handlers run
-  in no particular order, so two steps that must run in sequence belong
+  same. Up to `:max_concurrency` handlers of a dispatch run at once; the
+  others wait for a slot, and each one's timeout starts when it does. So
+  a dispatch of `n` deliveries keeps the command waiting at most
+  `ceil(n / max_concurrency)` timeouts. Handlers run in no particular order, so two steps that must run in sequence belong
   in one handler. A handler failure never fails the command, which has
   already committed. Each failure is logged with the handler's name, the
   event's type, ID and sequence, and emits the
@@ -55,7 +56,8 @@ defmodule Server.DomainEvents.Bus do
   @type t :: %__MODULE__{
           supervisor: GenServer.server(),
           handlers: %{module() => [{atom(), handler()}]},
-          timeout: timeout()
+          timeout: pos_integer(),
+          max_concurrency: pos_integer()
         }
 
   @typedoc """
@@ -65,9 +67,11 @@ defmodule Server.DomainEvents.Bus do
   @type wiring :: %{module() => [{atom(), :best_effort, module()}]}
 
   @default_timeout 5_000
+  # Ecto's own default, for a Repo configured without one.
+  @default_pool_size 10
 
-  @enforce_keys [:supervisor]
-  defstruct [:supervisor, handlers: %{}, timeout: @default_timeout]
+  @enforce_keys [:supervisor, :max_concurrency]
+  defstruct [:supervisor, :max_concurrency, handlers: %{}, timeout: @default_timeout]
 
   @doc """
   Starts the bus's `Task.Supervisor` and makes the bus available to
@@ -84,7 +88,7 @@ defmodule Server.DomainEvents.Bus do
       loaded or does not export `handle/1`.
     * `:name`: the atom `fetch/1` finds the bus by, and its supervisor's
       registered name. Defaults to this module.
-    * `:timeout`: as in `new/2`.
+    * `:timeout` and `:max_concurrency`: as in `new/2`.
   """
   @spec start_link(keyword()) :: Supervisor.on_start()
   def start_link(opts) do
@@ -142,13 +146,28 @@ defmodule Server.DomainEvents.Bus do
   Options:
 
     * `:timeout`: how long each handler may run before it is killed and
-      reported as failed, in milliseconds. Defaults to 5 seconds. All the
-      handlers of a dispatch start at once, so this also bounds how long
-      the command waits for its whole dispatch.
+      reported as failed, in milliseconds. Defaults to 5 seconds.
+    * `:max_concurrency`: how many handlers of a dispatch run at once; the
+      others wait for a slot. Handlers may use the Repo, so it defaults to
+      half the Repo's pool size (5 with the default pool of 10), leaving
+      connections for the rest of the application.
+
+  A handler's timeout starts when it gets its slot, so a dispatch of `n`
+  deliveries keeps the command waiting at most
+  `ceil(n / max_concurrency) * timeout`.
   """
   @spec new(GenServer.server(), keyword()) :: t()
   def new(supervisor, opts \\ []) do
-    %__MODULE__{supervisor: supervisor, timeout: Keyword.get(opts, :timeout, @default_timeout)}
+    %__MODULE__{
+      supervisor: supervisor,
+      timeout: Keyword.get(opts, :timeout, @default_timeout),
+      max_concurrency: Keyword.get_lazy(opts, :max_concurrency, &default_max_concurrency/0)
+    }
+  end
+
+  defp default_max_concurrency do
+    pool_size = Keyword.get(Server.Repo.config(), :pool_size, @default_pool_size)
+    max(div(pool_size, 2), 1)
   end
 
   @doc "Registers `handler`, named `name`, for the events of `event_module`."
@@ -203,13 +222,13 @@ defmodule Server.DomainEvents.Bus do
     end
   end
 
-  # Every delivery starts at once, each with the bus's timeout from its
-  # start, so the timeout bounds the whole dispatch, however many
-  # deliveries it has; a delivery still running then is killed and reported.
+  # Up to max_concurrency deliveries run at once, each with the bus's
+  # timeout from its own start; a delivery still running then is killed and
+  # reported.
   defp run_deliveries(bus, deliveries) do
     bus.supervisor
     |> Task.Supervisor.async_stream_nolink(deliveries, &run_isolated/1,
-      max_concurrency: length(deliveries),
+      max_concurrency: bus.max_concurrency,
       timeout: bus.timeout,
       on_timeout: :kill_task
     )

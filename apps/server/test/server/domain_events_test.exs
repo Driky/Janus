@@ -338,10 +338,10 @@ defmodule Server.DomainEventsTest do
   end
 
   describe "dispatch latency" do
-    # The command waits for its dispatch, so more deliveries than schedulers
-    # must not queue up behind each other. Each handler blocks until the test
+    # The command waits for its dispatch, so more deliveries than schedulers,
+    # within the bus's max_concurrency, must not queue up behind each other. Each handler blocks until the test
     # releases it, so only deliveries that run at once can all report.
-    test "runs every delivery of a command at once" do
+    test "runs every delivery of a command at once, up to max_concurrency" do
       notebook = Fixture.create_notebook!()
       deliveries = System.schedulers_online() + 1
       bodies = Enum.map(1..deliveries, &"Note #{&1}")
@@ -354,7 +354,7 @@ defmodule Server.DomainEventsTest do
 
       bus =
         tasks
-        |> Bus.new(timeout: handler_timeout)
+        |> Bus.new(timeout: handler_timeout, max_concurrency: deliveries)
         |> Bus.on(NoteWritten, :blocking, fn _published ->
           send(test_pid, {:started, self()})
           receive do: (:release -> :ok)
