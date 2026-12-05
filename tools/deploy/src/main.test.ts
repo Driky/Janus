@@ -59,7 +59,7 @@ describe("run", () => {
     {
       label: "a mistyped option",
       argv: ["deploy-service", "janus-web", "--brnach", "integration"],
-      error: "::error::Unknown option '--brnach'",
+      error: `::error::Unknown option '--brnach'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- "--brnach"`,
     },
   ])("prints the usage and exits with 2 for $label", async ({ argv, error }) => {
     const { io: cli, out } = io();

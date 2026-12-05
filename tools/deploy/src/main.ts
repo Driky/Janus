@@ -67,9 +67,26 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
   try {
     return await runCommand(argv, io);
   } catch (error) {
+    if (isUsageError(error)) {
+      return usageFailure(error.message, io);
+    }
     log.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
+}
+
+// A command line the tool cannot read: an unknown or mistyped option, or an
+// option without its value. It exits with 2 and the usage, like an unknown
+// command, never with 1, the code of a failed deploy.
+function isUsageError(error: unknown): error is Error {
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  return typeof code === "string" && code.startsWith("ERR_PARSE_ARGS_");
+}
+
+function usageFailure(problem: string, io: Io): number {
+  annotationLog(io.out).error(problem);
+  io.out(USAGE);
+  return 2;
 }
 
 async function runCommand(argv: readonly string[], io: Io): Promise<number> {
@@ -88,9 +105,7 @@ async function runCommand(argv: readonly string[], io: Io): Promise<number> {
     return 0;
   }
   const problem = command === undefined ? "No command given." : `Unknown command: ${command}`;
-  io.out(`::error::${problem}`);
-  io.out(USAGE);
-  return 2;
+  return usageFailure(problem, io);
 }
 
 // The named variables' values. Fails naming every variable that is missing
