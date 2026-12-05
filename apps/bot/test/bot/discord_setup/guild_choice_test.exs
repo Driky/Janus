@@ -98,6 +98,16 @@ defmodule Bot.DiscordSetup.GuildChoiceTest do
     assert GuildChoice.choose(source, terminal) == {:ok, nil}
   end
 
+  # Standard input closes at this prompt when only the token was piped in.
+  test "takes the default as for Enter when standard input closes at the guild prompt" do
+    first = %{id: "1100000000000000001", name: "Janus test"}
+    second = %{id: "1100000000000000002", name: "Raid night"}
+    terminal = FakeTerminal.new([])
+    source = source(fn -> {:ok, [first, second]} end, second.id)
+
+    assert GuildChoice.choose(source, terminal) == {:ok, second}
+  end
+
   defp source(fetch_guilds, current_guild_id \\ nil) do
     %{fetch_guilds: fetch_guilds, invite_url: @invite_url, current_guild_id: current_guild_id}
   end
