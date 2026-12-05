@@ -490,6 +490,64 @@ defmodule Server.DomainEventsCommitTest do
     assert second_metadata.xmin <= second_transaction_id
   end
 
+  # A stall the stream warned about ends when its transaction does, even
+  # if a younger one holds the stream back right after: the log says how
+  # long the first stall lasted, before any warning about the next.
+  test "the stream logs at info when the transaction of a stall it warned about ends while a younger one holds it back",
+       %{notebook: notebook, tasks: tasks, test: test} do
+    held_back_warning_after = 100
+    poll_interval = 20
+    held_back_event = [:server, :domain_events, :stream, :held_back]
+    _pubsub = start_supervised!({Phoenix.PubSub, name: test})
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [held_back_event])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    previous_level = Logger.level()
+    Logger.configure(level: :info)
+    on_exit(fn -> Logger.configure(level: previous_level) end)
+    after_position = Fixture.outside_sandbox(tasks, &Feed.last_position/0)
+    expected_position = StreamPosition.event_id(after_position)
+
+    first = hold_open_after(tasks, fn -> Fixture.write_note(notebook, "Bring the tent") end)
+    assert_receive {:held_open, first_pid, _first_note_id}
+    second = hold_open_after(tasks, fn -> Fixture.write_note(notebook, "Bring the map") end)
+    assert_receive {:held_open, second_pid, _second_note_id}
+
+    {:ok, _published} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn -> {:ok, Outbox.append([wire_event(notebook)])} end)
+      end)
+
+    {first_metadata, log} =
+      with_log([level: :info], fn ->
+        _stream =
+          start_stream(tasks, after_position,
+            pubsub: test,
+            poll_interval: poll_interval,
+            keep_alive_interval: 60_000,
+            held_back_warning_after: held_back_warning_after
+          )
+
+        assert_receive {^held_back_event, ^telemetry_ref, _first_measurements, first_metadata},
+                       @horizon_wait
+
+        send(first_pid, :commit)
+        {:ok, _first_note_id} = Task.await(first)
+
+        # Logged by the read that found the younger horizon, before the
+        # warning about it.
+        assert_receive {^held_back_event, ^telemetry_ref, _second_measurements, _second_metadata},
+                       @horizon_wait
+
+        first_metadata
+      end)
+
+    send(second_pid, :commit)
+    {:ok, _second_note_id} = Task.await(second)
+
+    assert log =~
+             ~r/\[info\] domain event stream is no longer held back by the visibility horizon, after \d+ ms, at position #{expected_position}: transaction #{first_metadata.xmin}, which held it back, has ended/
+  end
+
   # The warning of a stall needs its end, so the log shows how long the
   # stream was held back in all.
   test "the stream logs at info when a stall it warned about clears, and how long it lasted",
