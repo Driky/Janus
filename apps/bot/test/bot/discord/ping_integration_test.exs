@@ -1,0 +1,79 @@
+defmodule Bot.Discord.PingIntegrationTest do
+  # The whole bot side of /ping: the consumer, the use case, the server port
+  # over the real generated client and Req, against a local HTTP server that
+  # answers like the server's /api/ping. Only Discord is mocked.
+  #
+  # Not async: it points the application environment at the real server
+  # client and at the local server.
+  use ExUnit.Case, async: false
+
+  import Mox
+
+  alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.ServerClient
+  alias Nostrum.Struct.ApplicationCommandInteractionData
+  alias Nostrum.Struct.Interaction
+  alias Nostrum.Struct.WSState
+
+  setup :verify_on_exit!
+
+  setup do
+    bypass = Bypass.open()
+    Application.put_env(:bot, :server, ServerClient)
+    Application.put_env(:bot, :server_base_url, "http://localhost:#{bypass.port}")
+
+    on_exit(fn ->
+      Application.put_env(:bot, :server, Bot.ServerMock)
+      Application.delete_env(:bot, :server_base_url)
+    end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+    {:ok, bypass: bypass}
+  end
+
+  test "a /ping is answered with the server's pong, fetched through the client", %{
+    bypass: bypass
+  } do
+    interaction = ping_interaction()
+    expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(200, ~s({"message":"pong"}))
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+      ^interaction, ^expected_edit -> {:ok, %{}}
+    end)
+
+    Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+  end
+
+  @tag :capture_log
+  test "a /ping is answered with the failure reply when the server errors", %{bypass: bypass} do
+    interaction = ping_interaction()
+    expected_edit = %{content: "Down: the ping to the server failed."}
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      Plug.Conn.resp(conn, 503, "")
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+      ^interaction, ^expected_edit -> {:ok, %{}}
+    end)
+
+    Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+  end
+
+  defp ping_interaction do
+    %Interaction{
+      id: 1_300_000_000_000_000_001,
+      application_id: 1_200_000_000_000_000_001,
+      type: 2,
+      token: "interaction-token",
+      guild_id: 1_100_000_000_000_000_001,
+      data: %ApplicationCommandInteractionData{name: "ping", type: 1}
+    }
+  end
+end
