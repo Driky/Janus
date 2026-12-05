@@ -5,6 +5,8 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
   # outbox append lock until they end, another reason to run them alone.
   use Server.DataCase, async: false
 
+  import ExUnit.CaptureLog
+
   alias Server.DomainEvents
   alias Server.DomainEventsFixture.WireEvent
   alias ServerWeb.SseClient
@@ -54,6 +56,29 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
     :ok = SseClient.close(client)
 
     assert message["id"] == expected_id
+  end
+
+  # The bot restarting, or a deploy, closes the connection: routine. The
+  # next keep-alive fails to write, and the request ends without a crash
+  # or an error in the log.
+  test "ends the request quietly once the client closes the connection", %{port: port} do
+    request_stop = [:bandit, :request, :stop]
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [request_stop])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+
+    {_result, log} =
+      with_log(fn ->
+        client = SseClient.get(port, @path, request_headers(), @wait)
+
+        {[_retry], client} =
+          SseClient.receive_messages(client, 1, &Map.has_key?(&1, "retry"), @wait)
+
+        :ok = SseClient.close(client)
+
+        assert_receive {^request_stop, ^telemetry_ref, _measurements, _metadata}, @wait
+      end)
+
+    assert log == ""
   end
 
   defp record(events), do: DomainEvents.transact(fn -> {:ok, :recorded, events} end)
