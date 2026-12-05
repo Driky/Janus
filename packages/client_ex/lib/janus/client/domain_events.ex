@@ -26,17 +26,38 @@ defmodule Janus.Client.DomainEvents do
   variant its discriminator names.
 
   A type this client does not know yet returns an error whose reason is
-  `:unknown_event_type` (see `Janus.Client.Error`).
+  `:unknown_event_type` (see `Janus.Client.Error`). An envelope that is not
+  a JSON object, or whose type is missing or not a string, is not a domain
+  event at all: its reason is `:invalid_body`, as is that of an envelope
+  that does not match its variant's schema.
   """
   @spec decode(term()) :: {:ok, Janus.Client.DomainEvent.t()} | {:error, Error.t()}
   def decode(envelope), do: decode(envelope, @union)
 
-  defp decode(envelope, union) do
-    type = Map.fetch!(envelope, union.__discriminator__())
+  defp decode(envelope, union) when is_map(envelope) do
+    property = union.__discriminator__()
 
-    case Map.fetch(union.__variants__(), type) do
-      {:ok, variant} -> Decoder.decode(envelope, {variant, :t})
-      :error -> {:error, %Error{reason: :unknown_event_type, details: %{type: type}}}
+    with {:ok, type} <- fetch_type(envelope, property) do
+      case Map.fetch(union.__variants__(), type) do
+        {:ok, variant} -> Decoder.decode(envelope, {variant, :t})
+        :error -> {:error, %Error{reason: :unknown_event_type, details: %{type: type}}}
+      end
     end
+  end
+
+  defp decode(envelope, _union), do: invalid_body([], :map, envelope)
+
+  defp fetch_type(envelope, property) do
+    case Map.get(envelope, property) do
+      type when is_binary(type) -> {:ok, type}
+      other -> invalid_body([property], :string, other)
+    end
+  end
+
+  # The same error, with the same details, as Janus.Client.Decoder gives a
+  # value that does not match its type.
+  defp invalid_body(path, expected, got) do
+    details = %{path: path, expected: expected, got: got}
+    {:error, %Error{reason: :invalid_body, details: details}}
   end
 end
