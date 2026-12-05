@@ -115,4 +115,15 @@ defmodule Janus.Client.ClientTest do
       assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
     end
   end
+
+  test "reports a body that is not JSON as invalid", %{bypass: bypass, base_url: base_url} do
+    html_body = "<html>pong</html>"
+    expected_reason = :invalid_body
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      Plug.Conn.resp(conn, 200, html_body)
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
+  end
 end
