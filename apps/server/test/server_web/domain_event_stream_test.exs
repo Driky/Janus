@@ -122,6 +122,18 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert Enum.map(receive_events(length(events)), & &1["id"]) == expected_ids
   end
 
+  test "sends an event committed while the stream is open, once the command wakes it",
+       %{pubsub: pubsub, tasks: tasks} do
+    {:ok, _result, [before]} = record([WireEvent.roster_changed()], pubsub)
+    _stream = start_stream(tasks, before.sequence - 1, pubsub: pubsub)
+    [_before_message] = receive_events(1)
+
+    {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+    expected_id = Integer.to_string(later.sequence)
+
+    assert [%{"id" => ^expected_id}] = receive_events(1)
+  end
+
   # A PubSub of the test's own, so no other command wakes its stream.
   defp start_pubsub do
     name = :"#{__MODULE__}.PubSub#{System.unique_integer([:positive])}"
