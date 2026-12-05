@@ -71,6 +71,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   # tie, so its handler never gets one.
   defp check_event_tie(:no_event, nil = _event_id), do: :ok
   defp check_event_tie(:no_event, _event_id), do: {:error, :unexpected_event_id}
+  defp check_event_tie(:event, nil = _event_id), do: {:error, :missing_event_id}
   defp check_event_tie(:event, _event_id), do: :ok
 
   defp answer_no_longer_works(interaction, reason) do
