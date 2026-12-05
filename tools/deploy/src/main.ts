@@ -7,13 +7,16 @@ import { coolifyApi } from "./coolify.ts";
 import { deployService, type DeployOptions } from "./deploy-service.ts";
 import { headSha, localGit } from "./git.ts";
 import { annotationLog, type Log } from "./log.ts";
+import { gitHubApi, type GitHub } from "./github.ts";
 import { buildPlan, formatPlan } from "./plan.ts";
+import { readRecords } from "./release.ts";
 import {
   COOLIFY_BASE_URL,
   findService,
   RELEASE_BRANCH,
   SERVICES,
   watchPathsText,
+  type Service,
 } from "./services.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -112,8 +115,11 @@ type TimingValues = { readonly [Name in keyof typeof TIMING_OPTIONS]?: string };
 async function planCommand(args: readonly string[], io: Io): Promise<number> {
   const { values } = parseArgs({ args: [...args], options: { base: { type: "string" } } });
   const head = await headSha(io.cwd);
-  const base = values.base ?? null;
-  const plan = await buildPlan(SERVICES, head, () => base, localGit(io.cwd));
+  const base = values.base;
+  const records = base === undefined ? await readRecords(SERVICES, gitHub(io)) : null;
+  const previousOf = (service: Service): string | null =>
+    records === null ? (base ?? null) : (records.get(service) ?? null);
+  const plan = await buildPlan(SERVICES, head, previousOf, localGit(io.cwd));
   io.out(formatPlan(plan));
   return 0;
 }
@@ -170,4 +176,18 @@ function duration(
     throw new Error(`--${flag} takes a positive number, not ${value}.`);
   }
   return units * unitMs;
+}
+
+// GitHub's API for this repository, with the run's token.
+function gitHub(io: Io): GitHub {
+  const { GITHUB_TOKEN, GITHUB_REPOSITORY } = requiredEnv(io.env, [
+    "GITHUB_TOKEN",
+    "GITHUB_REPOSITORY",
+  ]);
+  return gitHubApi({
+    apiUrl: io.env["GITHUB_API_URL"] || "https://api.github.com",
+    repository: GITHUB_REPOSITORY,
+    token: GITHUB_TOKEN,
+    fetch: io.fetch,
+  });
 }
