@@ -4,7 +4,9 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
   import Mox
 
   alias Server.Identity.Application.ResolveDiscordPerson
+  alias Server.Identity.Domain.Actor
   alias Server.Identity.Domain.DiscordAccount
+  alias Server.Identity.Domain.DiscordServerId
   alias Server.Identity.Domain.DiscordUserId
   alias Server.Identity.Domain.DisplayName
   alias Server.Identity.Domain.Person
@@ -111,6 +113,33 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
 
     assert {:error, {:invalid, [:display_name], _message}} =
              ResolveDiscordPerson.run(PersonRepositoryMock, input)
+  end
+
+  # Discord states the admin right for this interaction; the role check
+  # turns it into the role, for the Discord server the member acts in.
+  test "returns the server admin role of a member with admin rights in the Discord server they act in" do
+    discord_user_id = "80351110224678912"
+    discord_server_id = "1100000000000000001"
+    existing = person("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", "Ada", discord_user_id)
+    server = %{discord_server_id: discord_server_id, administrator: true}
+
+    expected_actor =
+      Actor.in_server(existing.id, DiscordServerId.new!(discord_server_id), true)
+
+    expected_roles = [:server_admin]
+
+    stub(PersonRepositoryMock, :find_by_discord_user_id, fn _user_id -> {:ok, existing} end)
+
+    result =
+      ResolveDiscordPerson.run(PersonRepositoryMock, %{
+        discord_user_id: discord_user_id,
+        display_name: "Ada",
+        server: server
+      })
+
+    assert result ==
+             {:ok,
+              %{person: existing, created?: false, actor: expected_actor, roles: expected_roles}}
   end
 
   defp person(person_id, display_name, discord_user_id) do
