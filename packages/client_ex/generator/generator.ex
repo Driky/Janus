@@ -95,7 +95,7 @@ defmodule Janus.Client.Generator do
   # `spec`, each answering that schema by reference into `spec_ref`.
   defp supplement(spec, spec_ref) do
     paths =
-      for name <- spec |> get_in(["components", "schemas"]) |> Map.keys(), into: %{} do
+      for name <- spec |> get_in(["components", "schemas"]) |> component_names(), into: %{} do
         {@synthetic_path_prefix <> name, %{"get" => synthetic_operation(name, spec_ref)}}
       end
 
@@ -109,6 +109,10 @@ defmodule Janus.Client.Generator do
       "components" => %{}
     }
   end
+
+  # A spec without component schemas has nothing for the supplement to reach.
+  defp component_names(nil), do: []
+  defp component_names(schemas), do: Map.keys(schemas)
 
   defp synthetic_operation(name, spec_ref) do
     schema = %{"$ref" => "#{spec_ref}#/components/schemas/#{name}"}
