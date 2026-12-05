@@ -75,4 +75,36 @@ describe("gitHubApi", () => {
       await gitHubApi({ apiUrl, repository, token, fetch }).lastDeployedSha("deploy:janus-web"),
     ).toBeNull();
   });
+
+  // required_contexts is empty because this run's own checks are still
+  // running: GitHub's default, every context green, would refuse it.
+  it("creates a production deployment of a commit for a service's task", async () => {
+    const deploymentId = 7;
+    const { fetch, calls } = fakeFetch(
+      { "https://api.github.example/repos/owner/janus/deployments": { id: deploymentId } },
+      201,
+    );
+    const expectedCall = {
+      method: "POST",
+      url: "https://api.github.example/repos/owner/janus/deployments",
+      authorization: "Bearer github-token",
+      body: {
+        ref: newerSha,
+        task: "deploy:janus-server",
+        environment: "production",
+        auto_merge: false,
+        required_contexts: [],
+        production_environment: true,
+        description: "Deploy janus-server",
+      },
+    };
+
+    const id = await gitHubApi({ apiUrl, repository, token, fetch }).createDeployment({
+      ref: newerSha,
+      task: "deploy:janus-server",
+      description: "Deploy janus-server",
+    });
+
+    expect({ id, calls }).toEqual({ id: deploymentId, calls: [expectedCall] });
+  });
 });
