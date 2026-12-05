@@ -48,4 +48,26 @@ defmodule Janus.Client.DecoderTest do
       end
     end
   end
+
+  describe "a primitive" do
+    for {type, value} <- [
+          {:string, "pong"},
+          {{:string, "uuid"}, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"},
+          {:integer, 42},
+          {{:integer, "int64"}, 42},
+          {:number, 4.2},
+          {:number, 42},
+          {{:number, "double"}, 4.2},
+          {:boolean, false},
+          {{:boolean, "flag"}, true},
+          {:null, nil}
+        ] do
+      test "decodes #{inspect(value)} as itself for #{inspect(type)}" do
+        type = unquote(Macro.escape(type))
+        value = unquote(Macro.escape(value))
+
+        assert Decoder.decode(value, type) == {:ok, value}
+      end
+    end
+  end
 end
