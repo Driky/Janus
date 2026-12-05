@@ -4,6 +4,8 @@ import { createServerClient } from "./client";
 import { getServerStatus } from "./server-status";
 
 describe("server status", () => {
+  const apiToken = "status-test-api-token-0123456789abcdef";
+
   beforeEach(() => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
@@ -22,7 +24,7 @@ describe("server status", () => {
       return Response.json({ message: "pong" });
     };
 
-    await getServerStatus(createServerClient(baseUrl, fetch));
+    await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
 
     expect(requests.map(({ method, url }) => ({ method, url }))).toEqual([
       { method: expectedMethod, url: expectedUrl },
@@ -34,7 +36,7 @@ describe("server status", () => {
     const answer = { message: "pong" } as const;
     const fetch = async () => Response.json(answer);
 
-    const status = await getServerStatus(createServerClient(baseUrl, fetch));
+    const status = await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
 
     expect(status).toEqual({ state: "up", message: answer.message });
   });
@@ -44,7 +46,7 @@ describe("server status", () => {
     const errorStatus = 502;
     const fetch = async () => new Response("Bad Gateway", { status: errorStatus });
 
-    const status = await getServerStatus(createServerClient(baseUrl, fetch));
+    const status = await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
 
     expect(status).toEqual({ state: "down" });
   });
@@ -56,7 +58,7 @@ describe("server status", () => {
       throw failure;
     };
 
-    const status = await getServerStatus(createServerClient(baseUrl, fetch));
+    const status = await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
 
     expect(status).toEqual({ state: "down" });
   });
@@ -69,7 +71,7 @@ describe("server status", () => {
         request.signal.addEventListener("abort", () => reject(request.signal.reason));
       });
 
-    const status = await getServerStatus(createServerClient(baseUrl, fetch), timeoutMs);
+    const status = await getServerStatus(createServerClient(baseUrl, apiToken, fetch), timeoutMs);
 
     expect(status).toEqual({ state: "down" });
   });
@@ -92,7 +94,7 @@ describe("server status", () => {
   ])("logs why the server counts as down after $label", async ({ fetch, expectedDetail }) => {
     const baseUrl = "http://server.test:4000";
 
-    await getServerStatus(createServerClient(baseUrl, fetch));
+    await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
 
     expect(console.warn).toHaveBeenCalledWith(expect.any(String), expectedDetail);
   });
@@ -105,7 +107,7 @@ describe("server status", () => {
     const expectedCause = "without a PingResponse body";
     const fetch = async () => new Response(null, { status: emptySuccessStatus });
 
-    await getServerStatus(createServerClient(baseUrl, fetch));
+    await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
 
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining(expectedCause),
@@ -120,7 +122,7 @@ describe("server status", () => {
     const unexpectedBody = { status: "ok" };
     const fetch = async () => Response.json(unexpectedBody);
 
-    const status = await getServerStatus(createServerClient(baseUrl, fetch));
+    const status = await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
 
     expect(status).toEqual({ state: "down" });
   });

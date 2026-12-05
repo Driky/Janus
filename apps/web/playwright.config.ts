@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { serverApiToken } from "./e2e/api-token.ts";
 import { webAppPort } from "./e2e/ports.ts";
 import { serverStubUrl } from "./e2e/server-stub.ts";
 
@@ -30,6 +31,7 @@ export default defineConfig({
       HOST: "127.0.0.1",
       PORT: String(webAppPort),
       SERVER_BASE_URL: serverStubUrl,
+      SERVER_API_TOKEN: serverApiToken,
     },
     reuseExistingServer: false,
   },

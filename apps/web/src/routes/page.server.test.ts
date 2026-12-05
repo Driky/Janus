@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { load } from "./+page.server";
 
-vi.mock("$app/env/private", () => ({ SERVER_BASE_URL: "http://server.test:4000" }));
+vi.mock("$app/env/private", () => ({
+  SERVER_BASE_URL: "http://server.test:4000",
+  SERVER_API_TOKEN: "page-test-api-token-0123456789abcdef",
+}));
 
 type LoadEvent = Parameters<typeof load>[0];
 
