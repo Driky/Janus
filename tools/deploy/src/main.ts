@@ -131,13 +131,27 @@ function deployOptions(io: Io, values: TimingValues, branch: string, log: Log): 
     branch,
     now: io.now,
     sleep: io.sleep,
-    pollIntervalMs: duration(values["poll-interval"], 5, 1_000),
-    deploymentTimeoutMs: duration(values["deployment-timeout"], 25, 60_000),
-    healthTimeoutMs: duration(values["health-timeout"], 3, 60_000),
+    pollIntervalMs: duration(values, "poll-interval", 5, 1_000),
+    deploymentTimeoutMs: duration(values, "deployment-timeout", 25, 60_000),
+    healthTimeoutMs: duration(values, "health-timeout", 3, 60_000),
   };
 }
 
-// A flag's value, in units of `unitMs`, as milliseconds.
-function duration(value: string | undefined, fallback: number, unitMs: number): number {
-  return (value === undefined ? fallback : Number(value)) * unitMs;
+// A timing flag's value, in units of `unitMs`, as milliseconds; `fallback`
+// units when the flag is not given.
+function duration(
+  values: TimingValues,
+  flag: keyof TimingValues,
+  fallback: number,
+  unitMs: number,
+): number {
+  const value = values[flag];
+  if (value === undefined) {
+    return fallback * unitMs;
+  }
+  const units = Number(value);
+  if (!Number.isFinite(units) || units <= 0) {
+    throw new Error(`--${flag} takes a positive number, not ${value}.`);
+  }
+  return units * unitMs;
 }
