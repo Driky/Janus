@@ -182,6 +182,23 @@ defmodule Server.RuntimeConfigTest do
     assert config[:janus_server][:api_tokens] == expected_tokens
   end
 
+  # The same shape rule as in production, so a token that works in
+  # development works once deployed.
+  for {label, token} <- [
+        {"shorter than 32 characters", String.duplicate("s", 31)},
+        {"with a space", String.duplicate("t", 32) <> " "}
+      ] do
+    test "refuses a token #{label} in development" do
+      token = unquote(token)
+      variable = "BOT_API_TOKEN"
+      set_env({variable, token})
+
+      error = assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_config, env: :dev) end
+
+      assert error.message =~ variable
+    end
+  end
+
   defp set_env({name, nil}), do: System.delete_env(name)
   defp set_env({name, value}), do: System.put_env(name, value)
 end
