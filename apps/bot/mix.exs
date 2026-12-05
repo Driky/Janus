@@ -28,9 +28,11 @@ defmodule Bot.MixProject do
       plt_local_path: "_plts/project",
       # Nostrum does not start in tests (see deps/0), so it is not in the test
       # environment's application tree; the bot's code calls it all the same.
-      # The setup task in dev/ calls Mix, and OTP's HTTP client and TLS
+      # gun, Nostrum's websocket client, is left out with it, and the
+      # Nostrum.Struct.WSState type the health check reads names one of its
+      # types. The setup task in dev/ calls Mix, and OTP's HTTP client and TLS
       # certificates, which the bot itself does not depend on.
-      plt_add_apps: [:nostrum, :mix, :inets, :ssl, :public_key],
+      plt_add_apps: [:nostrum, :gun, :mix, :inets, :ssl, :public_key],
       # Beyond the default checks: ignored error returns, functions that can
       # only raise, and specs that disagree with the code in either direction.
       flags: [:error_handling, :extra_return, :missing_return, :underspecs, :unmatched_returns]
