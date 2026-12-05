@@ -4,6 +4,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   import Mox
 
   alias Bot.Discord.Application.SetUpForum
+  alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumLock
   alias Bot.Discord.Domain.ForumTag
@@ -12,6 +13,14 @@ defmodule Bot.Discord.Application.SetUpForumTest do
 
   @guild_id "1100000000000000001"
   @forum_id "1578694137836732426"
+
+  # The member who runs /setup: a server admin of the Discord server.
+  @member %DiscordMember{
+    user_id: "80351110224678912",
+    display_name: "Ada",
+    server_id: @guild_id,
+    server_admin?: true
+  }
 
   @bot_user_id "1578564390074974320"
 
@@ -23,7 +32,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   # the test. Discord offers only forums in the option, but an older client
   # or a crafted request can send another channel.
   test "refuses a picked channel that is not a forum, touching nothing" do
-    request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @text_channel}
+    request = %{member: @member, channel_id: @forum_id, channel_type: @text_channel}
 
     assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == {:not_a_forum, @forum_id}
   end
@@ -36,7 +45,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   # open, then the flag, then the tags again, read back with the IDs
   # Discord gave them, every one moderated.
   test "locks a forum that requires no tag yet, then saves it as the server's forum channel" do
-    request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
     forum = forum()
     {:ok, {:require_tag, opening_tags, expected_flags}} = ForumLock.tag_lock(forum)
     tagged_forum = %Forum{forum | available_tags: created(opening_tags), flags: expected_flags}
@@ -48,7 +57,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
       {:tags, opening_tags},
       {:flags, expected_flags},
       {:tags, expected_tags},
-      {:saved, @guild_id, @forum_id}
+      {:saved, @member, @forum_id}
     ]
 
     test_pid = self()
@@ -71,8 +80,8 @@ defmodule Bot.Discord.Application.SetUpForumTest do
       :ok
     end)
 
-    expect(Bot.ServerMock, :set_forum_channel, fn guild_id, forum_id ->
-      send(test_pid, {:saved, guild_id, forum_id})
+    expect(Bot.ServerMock, :set_forum_channel, fn member, forum_id ->
+      send(test_pid, {:saved, member, forum_id})
       :ok
     end)
 
@@ -85,7 +94,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   # A rerun of /setup: set_flags expects no call, so writing the flags
   # fails the test.
   test "moderates the tags of a forum that already requires a tag in one write, leaving its flags" do
-    request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
     forum = %Forum{forum() | flags: ForumLock.require_tag()}
     {:ok, {:moderate_tags, expected_tags}} = ForumLock.tag_lock(forum)
     test_pid = self()
@@ -99,7 +108,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
       :ok
     end)
 
-    expect(Bot.ServerMock, :set_forum_channel, fn @guild_id, @forum_id -> :ok end)
+    expect(Bot.ServerMock, :set_forum_channel, fn @member, @forum_id -> :ok end)
 
     outcome = SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request)
 
@@ -110,7 +119,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   # No write is expected, so changing the forum or saving it fails the
   # test: a forum the bot cannot fully lock is left as it was.
   test "refuses a forum whose tags would exceed Discord's limit, changing nothing" do
-    request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
     forum = %Forum{forum() | available_tags: admin_tags(14)}
     {:error, {:too_many_tags, expected_count}} = ForumLock.tags(forum)
 
@@ -151,7 +160,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
          ], :set_tags, :missing_permissions, :tags}
       ] do
     test "stops at the step Discord refused, and saves nothing, when it refuses #{label}" do
-      request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+      request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
       refusal = unquote(Macro.escape(refusal))
       expected = {:discord_refused, @forum_id, unquote(expected_step), refusal}
 
@@ -166,7 +175,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   # may not yet: Discord refused nothing, and a moment later it works. No
   # write is expected, so the forum is left as it was.
   test "says the bot is still connecting, touching nothing, when its own user ID is unknown" do
-    request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
     expected = {:still_connecting, @forum_id}
 
     expect_success(:fetch_forum)
@@ -179,12 +188,12 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   # whether running /setup again may help, so the reply can tell.
   for reason <- [:unreachable, :unauthorized, :rejected] do
     test "says the forum is locked but not saved, and why, when the server is #{reason}" do
-      request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+      request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
       expected = {:server_failed, @forum_id, unquote(reason)}
 
       stub_forums(%{})
 
-      expect(Bot.ServerMock, :set_forum_channel, fn @guild_id, @forum_id ->
+      expect(Bot.ServerMock, :set_forum_channel, fn @member, @forum_id ->
         {:error, unquote(reason)}
       end)
 

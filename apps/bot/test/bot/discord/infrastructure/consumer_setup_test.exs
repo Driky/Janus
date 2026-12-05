@@ -63,7 +63,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
       expected_calls = [
         {:deferred, %{type: 5, data: %{flags: 64}}},
         {:resolved, expected_member},
-        {:saved, "1100000000000000001", "1578694137836732426"},
+        {:saved, expected_member, "1578694137836732426"},
         {:edited, expected_edit}
       ]
 
@@ -81,8 +81,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
 
       stub_forum_lock()
 
-      expect(Bot.ServerMock, :set_forum_channel, fn guild_id, forum_id ->
-        send(test_pid, {:saved, guild_id, forum_id})
+      expect(Bot.ServerMock, :set_forum_channel, fn member, forum_id ->
+        send(test_pid, {:saved, member, forum_id})
         :ok
       end)
 
@@ -99,9 +99,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     # Once the response is deferred, Discord shows the bot thinking until it
     # is edited, so a bug in the setup or a port must not leave it there.
     for {label, failing_save} <- [
-          {"raises", quote(do: fn _guild, _forum -> raise ArgumentError, "bad save" end)},
-          {"exits", quote(do: fn _guild, _forum -> exit(:bad_save) end)},
-          {"throws", quote(do: fn _guild, _forum -> throw(:bad_save) end)}
+          {"raises", quote(do: fn _member, _forum -> raise ArgumentError, "bad save" end)},
+          {"exits", quote(do: fn _member, _forum -> exit(:bad_save) end)},
+          {"throws", quote(do: fn _member, _forum -> throw(:bad_save) end)}
         ] do
       test "edits the reply into the crash reply and logs the crash when the setup #{label}" do
         interaction = setup_interaction(@forum_channel)
@@ -178,7 +178,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     end)
 
     stub_forum_lock()
-    expect(Bot.ServerMock, :set_forum_channel, fn _guild, _forum -> :ok end)
+    expect(Bot.ServerMock, :set_forum_channel, fn _member, _forum -> :ok end)
 
     expect(Bot.DiscordApiMock, :edit_interaction_response, fn
       ^interaction, ^expected_edit -> {:ok, %{}}
@@ -225,7 +225,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
     stub_forum_lock()
-    stub(Bot.ServerMock, :set_forum_channel, fn _guild, _forum -> :ok end)
+    stub(Bot.ServerMock, :set_forum_channel, fn _member, _forum -> :ok end)
 
     expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ ->
       {:error, refusal}

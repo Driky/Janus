@@ -9,8 +9,8 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   `Bot.Discord.Application.SetUpForum` went.
 
   Between the two it resolves the Person behind the member who acts,
-  through `Bot.Discord.Infrastructure.ActingPerson`; the setup does not
-  depend on the outcome.
+  through `Bot.Discord.Infrastructure.ActingPerson`, and sets up the forum
+  for the member that step read, whatever the Person's resolution gave.
 
   Once the response is deferred it is always edited: a setup that raises,
   exits or throws is logged as an error, without the arguments its stack
@@ -49,8 +49,8 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   end
 
   defp set_up_and_edit_reply(interaction, subject) do
-    ActingPerson.resolve(interaction)
-    outcome = set_up(interaction, subject)
+    {:ok, member} = ActingPerson.resolve(interaction)
+    outcome = set_up(interaction, member, subject)
     log_failure(outcome, interaction, subject)
 
     edit = %{content: ForumSetup.reply(outcome)}
@@ -66,8 +66,8 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
     end
   end
 
-  defp set_up(interaction, subject) do
-    SetUpForum.run(ForumChannels, server(), SetupCommand.request(interaction))
+  defp set_up(interaction, member, subject) do
+    SetUpForum.run(ForumChannels, server(), SetupCommand.request(interaction, member))
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)

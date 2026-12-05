@@ -381,6 +381,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   describe "set_forum_channel gives a coarse reason and logs why it failed" do
     @timeout_ms 200
     @forum_path "/api/discord-servers/1100000000000000001/forum-channel"
+    @forum_member %DiscordMember{
+      user_id: "80351110224678912",
+      display_name: "Ada",
+      server_id: "1100000000000000001",
+      server_admin?: true
+    }
     @forum_validation_body ~s({"errors":{"detail":"Unprocessable Content","fields":[{"pointer":"/forum_channel_id","message":"must be a snowflake"}]}})
 
     for {label, server_behavior, expected_reason, expected_cause} <- [
@@ -405,7 +411,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         {result, log} =
           with_log(fn ->
             ServerClient.set_forum_channel(
-              "1100000000000000001",
+              @forum_member,
               "1578694137836732426",
               @timeout_ms
             )

@@ -96,19 +96,30 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   @impl true
-  def set_forum_channel(guild_id, forum_id),
-    do: set_forum_channel(guild_id, forum_id, @timeout_ms)
+  def set_forum_channel(member, forum_id),
+    do: set_forum_channel(member, forum_id, @timeout_ms)
 
   @doc """
-  Saves the forum channel of the Discord server `guild_id` like
+  Saves the forum channel of the Discord server `member` acts in like
   `set_forum_channel/2`, giving up after `timeout_ms` milliseconds, with
   `client_options` as for `ping/2`.
   """
-  @spec set_forum_channel(String.t(), String.t(), pos_integer(), keyword()) ::
+  @spec set_forum_channel(DiscordMember.t(), String.t(), pos_integer(), keyword()) ::
           :ok | {:error, ForumSetup.server_failure()}
-  def set_forum_channel(guild_id, forum_id, timeout_ms, client_options \\ []) do
+  def set_forum_channel(
+        %DiscordMember{server_id: guild_id} = member,
+        forum_id,
+        timeout_ms,
+        client_options \\ []
+      ) do
     options = operation_options(timeout_ms, client_options)
-    request = %SetForumChannelRequest{forum_channel_id: forum_id}
+
+    request = %SetForumChannelRequest{
+      forum_channel_id: forum_id,
+      discord_user_id: member.user_id,
+      display_name: member.display_name,
+      server: server_context(member)
+    }
 
     case Operations.set_forum_channel(guild_id, request, options) do
       {:ok, %ForumChannelResponse{}} ->

@@ -25,6 +25,7 @@ defmodule Bot.Discord.Application.SetUpForum do
   both, while the server keeps the one saved last.
   """
 
+  alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.ForumLock
   alias Bot.Discord.Domain.ForumSetup
 
@@ -32,10 +33,16 @@ defmodule Bot.Discord.Application.SetUpForum do
   @forum 15
 
   @typedoc """
-  The channel an admin picked, as the interaction resolved it: its ID and
-  its guild's, as decimal strings, and its Discord channel type.
+  The member who ran `/setup`, and the channel they picked, as the
+  interaction resolved it: its ID, as a decimal string, and its Discord
+  channel type. The forum is saved for the Discord server the member acts
+  in.
   """
-  @type request :: %{guild_id: String.t(), channel_id: String.t(), channel_type: integer()}
+  @type request :: %{
+          member: DiscordMember.t(),
+          channel_id: String.t(),
+          channel_type: integer()
+        }
 
   @doc """
   Sets up the picked forum through `forums`, an implementation of
@@ -47,7 +54,7 @@ defmodule Bot.Discord.Application.SetUpForum do
       when channel_type != @forum,
       do: {:not_a_forum, channel_id}
 
-  def run(forums, server, %{guild_id: guild_id, channel_id: forum_id}) do
+  def run(forums, server, %{member: member, channel_id: forum_id}) do
     with {:ok, forum} <- step(:read, forums.fetch_forum(forum_id)),
          {:ok, bot_user_id} <- forums.bot_user_id(),
          # Checked before any write, so a forum the bot cannot fully lock
@@ -61,7 +68,7 @@ defmodule Bot.Discord.Application.SetUpForum do
          :ok <-
            step(:permissions, forums.put_overwrite(forum_id, ForumLock.everyone_overwrite(forum))),
          :ok <- lock_tags(forums, forum_id, tag_lock) do
-      save(server, guild_id, forum_id)
+      save(server, member, forum_id)
     else
       {:error, :bot_user_unknown} -> {:still_connecting, forum_id}
       {:error, {:too_many_tags, tag_count}} -> {:too_many_tags, forum_id, tag_count}
@@ -86,8 +93,8 @@ defmodule Bot.Discord.Application.SetUpForum do
 
   # The server port has already logged why it failed, and gives the coarse
   # reason the reply needs.
-  defp save(server, guild_id, forum_id) do
-    case server.set_forum_channel(guild_id, forum_id) do
+  defp save(server, member, forum_id) do
+    case server.set_forum_channel(member, forum_id) do
       :ok -> {:locked, forum_id}
       {:error, reason} -> {:server_failed, forum_id, reason}
     end
