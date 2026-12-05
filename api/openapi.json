@@ -2,6 +2,26 @@
   "components": {
     "responses": {},
     "schemas": {
+      "DomainEvent": {
+        "description": "A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.",
+        "discriminator": {
+          "mapping": {
+            "EventCancelled": "#/components/schemas/EventCancelled",
+            "RosterChanged": "#/components/schemas/RosterChanged"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RosterChanged"
+          },
+          {
+            "$ref": "#/components/schemas/EventCancelled"
+          }
+        ],
+        "title": "DomainEvent",
+        "type": "object"
+      },
       "ErrorResponse": {
         "additionalProperties": false,
         "description": "Why the server refused or failed a request.",
@@ -26,6 +46,56 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "EventCancelled": {
+        "additionalProperties": false,
+        "description": "An organizer cancelled an event.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EventCancelledData"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always EventCancelled for this one.",
+            "enum": [
+              "EventCancelled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "EventCancelled",
+        "type": "object"
+      },
+      "EventCancelledData": {
+        "additionalProperties": false,
+        "description": "The payload of an EventCancelled event.",
+        "properties": {
+          "event_id": {
+            "description": "The event that was cancelled.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "EventCancelledData",
+        "type": "object"
+      },
       "PingResponse": {
         "additionalProperties": false,
         "description": "The server's answer to a ping.",
@@ -42,6 +112,56 @@
           "message"
         ],
         "title": "PingResponse",
+        "type": "object"
+      },
+      "RosterChanged": {
+        "additionalProperties": false,
+        "description": "An event's roster changed: someone joined it, or their participation changed.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RosterChangedData"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always RosterChanged for this one.",
+            "enum": [
+              "RosterChanged"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "RosterChanged",
+        "type": "object"
+      },
+      "RosterChangedData": {
+        "additionalProperties": false,
+        "description": "The payload of a RosterChanged event.",
+        "properties": {
+          "event_id": {
+            "description": "The event whose roster changed.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "RosterChangedData",
         "type": "object"
       }
     },

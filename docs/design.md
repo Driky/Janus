@@ -336,6 +336,9 @@ Only the bot talks to Discord; the server publishes domain events and never know
 | Bot → Discord | Discord REST, via Nostrum | Discord's |
 
 - **Event contract:** each event (`RosterChanged`, `EventCancelled`, …) is a schema in the OpenAPI spec, inside a `oneOf` envelope keyed by `type`, so both generators emit typed structs and the drift check covers them. The SSE transport is a thin hand-written layer that decodes into those types.
+- **Envelope:** the `oneOf` is the `DomainEvent` schema (not `Event`, which names the gathering being planned). Every variant has the same four fields: `type`, the discriminator, equal to the schema's name; `id`, the domain event's UUID, which consumers deduplicate on; `occurred_at`; and `data`, the event's own payload schema (`RosterChangedData`). An outbox row's type, ID, time and payload map onto it field for field. Payloads carry IDs and plain facts only, so consumers reload what they need. The SSE sequence number is a transport detail and stays out of the envelope.
+- **Unknown events:** the server deploys before the bot, so a client skips an event type it does not know yet; the Elixir client reports it as `:unknown_event_type` instead of failing the stream.
+- **Generating the Elixir client:** oapi_generator only generates schemas an operation uses, so `packages/client_ex` adds a generation step that makes every component schema reachable and writes the `DomainEvent` union and its type-to-module mapping from the discriminator (see `packages/README.md`).
 - **Delivery:** every outbox row carries a sequence number used as the SSE event ID. The bot reconnects with `Last-Event-ID` and resumes after the last event it handled.
 - **At-least-once:** the bot may see an event twice, so every handler is idempotent; status-card edits already are.
 - **Later:** if AsyncAPI or OpenAPI 3.2 streaming gains Elixir generator support, the description can move there without changing payloads.

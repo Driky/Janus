@@ -14,16 +14,53 @@ defmodule Janus.Client.Generator.Renderer do
         [:message]
       end
 
-  It lives outside `lib/` because it uses oapi_generator, a dev-only
-  dependency: it compiles in dev only (`elixirc_paths/1` in `mix.exs`), so it
-  stays out of the bot.
+  It never writes the module that holds the synthetic operations
+  `Janus.Client.Generator` adds to reach every component schema
+  (`Janus.Client.Generator.synthetic_module/0`), so they appear nowhere in
+  the generated code. It fails instead when the spec files anything else
+  under that module, a schema or a real operation, which would otherwise
+  vanish from the client.
+
+  It lives outside `lib/` because it uses oapi_generator, a dev and test
+  dependency: it compiles in dev and test only (`elixirc_paths/1` in
+  `mix.exs`), so it stays out of the bot.
   """
 
   use OpenAPI.Renderer
 
+  alias Janus.Client.Generator
+  alias OpenAPI.Processor.Operation
   alias OpenAPI.Processor.Schema
   alias OpenAPI.Processor.Schema.Field
+  alias OpenAPI.Renderer.File
   alias OpenAPI.Renderer.Util
+
+  @impl OpenAPI.Renderer
+  def write(state, %File{module: module} = file) do
+    if module == Generator.synthetic_module(),
+      do: ensure_only_synthetic!(file),
+      else: OpenAPI.Renderer.write(state, file)
+  end
+
+  # The synthetic operations' module is never written, so anything else the
+  # spec files under it would vanish from the client without a word.
+  defp ensure_only_synthetic!(%File{module: module, operations: operations, schemas: schemas}) do
+    stray_schemas = Enum.map(schemas, &"the schema #{inspect(module)}.#{&1.type_name}()")
+
+    stray_operations =
+      for %Operation{request_method: method, request_path: path} <- operations,
+          not Generator.synthetic_path?(path),
+          do: "the operation #{method |> Atom.to_string() |> String.upcase()} #{path}"
+
+    case stray_schemas ++ stray_operations do
+      [] ->
+        :ok
+
+      strays ->
+        raise "#{inspect(module)} is reserved for the synthetic operations of " <>
+                "Janus.Client.Generator, yet the spec puts #{Enum.join(strays, ", ")} into it"
+    end
+  end
 
   @impl OpenAPI.Renderer
   def render_schema_field_function(state, schemas) do

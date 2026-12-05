@@ -47,7 +47,7 @@ defmodule Mix.Tasks.Api.Gen.Clients do
   The client generators, in the order they run.
 
   The Elixir client runs in the dev environment whatever `MIX_ENV` this task
-  runs in, because oapi_generator is a dev-only dependency of the client.
+  runs in, because its configuration profile is set in dev only.
   """
   @spec generators() :: [generator()]
   def generators do

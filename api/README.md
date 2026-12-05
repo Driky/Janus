@@ -5,3 +5,36 @@ Holds `openapi.json`, the single contract between the server and both clients. T
 Regenerate it from `apps/server` with `mix api.gen`, which also regenerates both clients in `packages/` (see [API clients](../README.md#api-clients)); `mix api.spec` writes the spec alone. The output is deterministic: keys are sorted at every level, the JSON is indented and ends with a newline, so regenerating an unchanged spec produces no diff. CI relies on that: it runs `mix api.check`, which regenerates the spec and both clients and fails if any of them differs from the commit.
 
 The document declares OpenAPI 3.0.0, the version `open_api_spex` 3.22.4 emits; see [Stack](../docs/design.md#stack).
+
+## Domain events
+
+The server publishes domain events (the bot turns them into Discord messages), and the spec describes them so that both clients get typed versions and the drift check covers them. `components.schemas.DomainEvent` is the envelope: a `oneOf` of one schema per domain event (`RosterChanged`, `EventCancelled`), with a `discriminator` on `type` whose `mapping` names each one's schema. No operation returns it yet, so `ServerWeb.ApiSpec` adds it to the components itself; the stream that will carry domain events comes later. Every domain event has the same shape (`event_id` is the ID of the event being planned, the gathering):
+
+```json
+{
+  "type": "RosterChanged",
+  "id": "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+  "occurred_at": "2026-12-05T10:00:00Z",
+  "data": {"event_id": "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"}
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `type` | Which domain event this is: a single-value enum equal to its schema's name, and the discriminator |
+| `id` | A UUID unique to this domain event and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once |
+| `occurred_at` | When the change happened, an RFC 3339 date-time |
+| `data` | The domain event's payload, a schema of its own (`RosterChangedData`, ...): IDs and plain facts only, since a consumer reloads what it needs |
+
+All four fields are required, and neither the domain event nor its `data` allows other properties. The stream's sequence number, which a consumer resumes from, is not in the envelope: it belongs to the transport (it will be the SSE event ID), while `id` belongs to the domain event.
+
+`type` is the only way to tell domain events apart, and the server deploys before its clients, so a client can receive a type it does not know yet; it skips it. The Elixir client reports one as `:unknown_event_type` (see [packages/README.md](../packages/README.md#domain-events)).
+
+The server's schemas are in `apps/server/lib/server_web/schemas`. `ServerWeb.Schemas.DomainEvent` holds the list of domain events, and the `oneOf`, the discriminator's mapping and the fields they all share derive from it. To add a domain event, say `EventRescheduled`:
+
+1. Write its payload schema, `ServerWeb.Schemas.EventRescheduledData`, with `DomainEvent.data_schema/3`, which requires every property and closes the object: name it after the domain event with `Data` appended, and give it and each property a `description`.
+2. Write its schema, `ServerWeb.Schemas.EventRescheduled`, with `DomainEvent.variant_schema/3`, given its name, a `description` and the payload module. The name is both the schema's title and its `type`.
+3. Add its module to the list in `ServerWeb.Schemas.DomainEvent`.
+4. Run `mix api.gen` from `apps/server` and commit the spec and both clients with the change. Nothing else is edited by hand: the Elixir client's `Janus.Client.DomainEvent` and the TypeScript union are regenerated from the spec.
+
+open_api_spex reads the discriminator only on a schema typed `object`, which is why the envelope declares that type: casting against it then picks the domain event by `type` and rejects an unknown or missing one by name.

@@ -1,21 +1,25 @@
 import Config
 
-# Settings for `mix api.gen default`, which `mix generate` runs. oapi_generator
-# is a dev-only dependency, so it is configured in dev only. A dependency's
-# config is not loaded by the project that depends on it, so none of this
-# reaches the bot.
+# Settings for `mix client.gen default`, which `mix generate` runs in dev. The
+# tests of generator/ pass a profile of their own, so this one is set in dev
+# only. A dependency's config is not loaded by the project that depends on it,
+# so none of this reaches the bot.
 if config_env() == :dev do
   config :oapi_generator,
     default: [
       reader: [
         file: "../../api/openapi.json"
       ],
+      # The default processor, which also files the synthetic operations that
+      # reach unreferenced schemas under a module of their own (see
+      # generator/processor.ex and generator/generator.ex).
+      processor: Janus.Client.Generator.Processor,
       # The default renderer, which also writes each schema's __required__/1
-      # (see generator/renderer.ex).
+      # and never writes the synthetic operations (see generator/renderer.ex).
       renderer: Janus.Client.Generator.Renderer,
       output: [
         base_module: Janus.Client,
-        # Everything under it is generated; `mix generate` empties it first.
+        # Everything under it is generated; `mix generate` replaces it whole.
         location: "lib/generated",
         # Every operation returns {:error, Janus.Client.Error.t()} on failure,
         # the error the hand-written transport (Janus.Client.Client) builds,

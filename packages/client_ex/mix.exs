@@ -15,18 +15,21 @@ defmodule ClientEx.MixProject do
   end
 
   # test/support holds code the tests share, such as the schema modules that
-  # stand in for generated ones. generator/ holds the renderer `mix generate`
-  # uses, which needs oapi_generator, a dev-only dependency.
-  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  # stand in for generated ones. generator/ holds the generation step, the
+  # processor and the renderer `mix generate` uses, which need oapi_generator,
+  # a dev and test dependency: it compiles in test too, for its own tests.
+  defp elixirc_paths(:test), do: ["lib", "test/support", "generator"]
   defp elixirc_paths(:dev), do: ["lib", "generator"]
   defp elixirc_paths(_env), do: ["lib"]
 
   # Dialyzer runs in the test environment (see cli/0), like the bot's, and
   # keeps its PLTs in _plts/ (gitignored) so CI can cache them on their own:
   # core/ holds the Erlang and Elixir PLTs, project/ the one with the
-  # dependencies.
+  # dependencies. generator/ compiles in test, so the PLT also holds Mix and
+  # oapi_generator, which it calls.
   defp dialyzer do
     [
+      plt_add_apps: [:mix, :oapi_generator],
       plt_core_path: "_plts/core",
       plt_local_path: "_plts/project",
       ignore_warnings: ".dialyzer_ignore.exs",
@@ -46,10 +49,10 @@ defmodule ClientEx.MixProject do
 
   defp deps do
     [
-      # Only `mix generate` uses it, through oapi_generator's own Mix task
-      # (`api.gen`). Being dev-only, it will not reach the bot once the bot
-      # takes this package as a path dependency.
-      {:oapi_generator, "0.4.0", only: :dev, runtime: false},
+      # Only `mix generate` uses it, through `mix client.gen` (generator/),
+      # and the tests of generator/. Being dev and test only, it does not
+      # reach the bot, which takes this package as a path dependency.
+      {:oapi_generator, "0.4.0", only: [:dev, :test], runtime: false},
       # The HTTP transport of Janus.Client.Client. A runtime dependency, so the
       # bot gets it through this package.
       {:req, "0.7.5"},
@@ -65,22 +68,13 @@ defmodule ClientEx.MixProject do
   defp aliases do
     [
       # Regenerates the client from api/openapi.json (see config/config.exs),
-      # then formats it so `mix format --check-formatted` passes on it. The
-      # dependency check comes first so that a missing `mix deps.get` fails
-      # before the old client is removed.
-      generate: ["deps.loadpaths", &remove_generated_code/1, "api.gen default", "format"]
+      # then formats it so `mix format --check-formatted` passes on it.
+      # `client.gen` (generator/) runs oapi_generator so that it also reaches
+      # the schemas no operation references, such as the domain events, and
+      # replaces lib/generated whole, so that a schema or operation removed
+      # from the spec leaves no stale module behind, and only once generation
+      # has succeeded, so that a failed run leaves it as it was.
+      generate: ["client.gen default", "format"]
     ]
-  end
-
-  # Empties the folder oapi_generator writes to (`output.location` in
-  # config/config.exs), so that a schema or operation removed from the spec
-  # does not leave a stale module behind. Keep hand-written code out of it.
-  defp remove_generated_code(_args) do
-    generated_path =
-      :oapi_generator
-      |> Application.fetch_env!(:default)
-      |> get_in([:output, :location])
-
-    File.rm_rf!(generated_path)
   end
 end
