@@ -3,7 +3,10 @@ defmodule ServerWeb.DomainEventStreamController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
-  alias ServerWeb.Schemas.DomainEvent
+  alias ServerWeb.Schemas.{DomainEvent, ErrorResponse}
+
+  # The largest sequence number: the outbox's sequence is a Postgres bigint.
+  @max_sequence 9_223_372_036_854_775_807
 
   operation :stream,
     operation_id: "streamDomainEvents",
@@ -22,10 +25,42 @@ defmodule ServerWeb.DomainEventStreamController do
     responses: [
       ok:
         {"A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is the event's sequence number in the server's outbox, the value to send back as `Last-Event-ID`, and its `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. Event types the client does not know yet are skipped, since the server deploys first.",
-         "text/event-stream", DomainEvent}
+         "text/event-stream", DomainEvent},
+      bad_request:
+        {"The Last-Event-ID header is not one sequence number: the stream does not start, rather than start from a position the client did not ask for",
+         "application/json", ErrorResponse}
     ]
 
   def stream(conn, _params) do
-    send_resp(conn, :not_implemented, "")
+    case last_event_id(conn) do
+      {:ok, _after_sequence} ->
+        send_resp(conn, :not_implemented, "")
+
+      :error ->
+        conn
+        |> put_status(:bad_request)
+        |> json(%{
+          errors: %{
+            detail:
+              "Last-Event-ID must be one sequence number: decimal digits, at most #{@max_sequence}"
+          }
+        })
+    end
+  end
+
+  # Absent, the stream starts from the beginning of the outbox: sequence
+  # numbers start at 1.
+  defp last_event_id(conn) do
+    case get_req_header(conn, "last-event-id") do
+      [] -> {:ok, 0}
+      [value] -> sequence(value)
+      _several -> :error
+    end
+  end
+
+  defp sequence(value) do
+    if value =~ ~r/\A[0-9]+\z/ and String.to_integer(value) <= @max_sequence,
+      do: {:ok, String.to_integer(value)},
+      else: :error
   end
 end
