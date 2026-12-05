@@ -26,4 +26,18 @@ describe("home page load", () => {
       requestedUrls: [expectedUrl],
     });
   });
+
+  // The token comes from $app/env/private, which only server code can import.
+  it("sends the configured API token to the server", async () => {
+    const expectedAuthorization = "Bearer page-test-api-token-0123456789abcdef";
+    const authorizations: (string | null)[] = [];
+    const fetch = async (request: Request) => {
+      authorizations.push(request.headers.get("authorization"));
+      return Response.json({ message: "pong" });
+    };
+
+    await load({ fetch } as unknown as LoadEvent);
+
+    expect(authorizations).toEqual([expectedAuthorization]);
+  });
 });
