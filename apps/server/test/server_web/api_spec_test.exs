@@ -31,6 +31,32 @@ defmodule ServerWeb.ApiSpecTest do
     assert actual == expected
   end
 
+  # RequireApiToken answers every refusal with `www-authenticate: Bearer`
+  # (RFC 6750), so the contract describes the header too.
+  test "every operation's 401 documents the WWW-Authenticate header" do
+    header_name = "WWW-Authenticate"
+    unauthorized_status = 401
+    expected_schema = %OpenApiSpex.Schema{type: :string}
+    spec = ApiSpec.spec()
+
+    operations =
+      for {path, %PathItem{} = item} <- spec.paths,
+          {method, %Operation{} = operation} <- Map.from_struct(item) do
+        {"#{method} #{path}", operation}
+      end
+
+    actual =
+      for {name, operation} <- operations do
+        header = (operation.responses[unauthorized_status].headers || %{})[header_name]
+        {name, header && header.schema}
+      end
+
+    expected = for {name, _operation} <- operations, do: {name, expected_schema}
+
+    assert operations != []
+    assert actual == expected
+  end
+
   # The spec documents every operation as protected, but only the router's
   # /api scope checks the API token: an operation elsewhere would be
   # documented as protected and served to anyone.
