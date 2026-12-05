@@ -28,6 +28,28 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     assert envelope.discriminator == expected_discriminator
   end
 
+  # The spec is the clients' only documentation of an event. A property that
+  # references a schema is described by that schema, since OpenAPI 3.0
+  # ignores the siblings of a $ref.
+  test "the envelope, every variant, its data and their properties are described" do
+    schemas = ApiSpec.spec().components.schemas
+    envelope = schemas["DomainEvent"]
+
+    variants =
+      for %Reference{} = ref <- envelope.oneOf, do: Reference.resolve_schema(ref, schemas)
+
+    data = for variant <- variants, do: Reference.resolve_schema(variant.properties.data, schemas)
+
+    undescribed =
+      for schema <- [envelope | variants ++ data],
+          {name, %OpenApiSpex.Schema{} = described} <- [{:schema, schema} | properties(schema)],
+          is_nil(described.description),
+          do: {schema.title, name}
+
+    assert variants != []
+    assert undescribed == []
+  end
+
   # open_api_spex follows the discriminator: it reads `type`, casts the value
   # against the variant the mapping names, and returns that variant's struct.
   for variant <- [RosterChanged, EventCancelled] do
@@ -120,6 +142,8 @@ defmodule ServerWeb.Schemas.DomainEventTest do
                OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec())
     end
   end
+
+  defp properties(schema), do: Map.to_list(schema.properties || %{})
 
   # A RosterChanged envelope that matches the spec, for the rejection tests
   # to break one part of.
