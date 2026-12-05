@@ -28,9 +28,16 @@ defmodule Bot.Discord.Application.SetUpForum do
   the forum partly locked; running `/setup` again redoes every step and
   leaves what is in place as it is.
 
+  Once the server saved the forum, and only then, it posts and pins the
+  Start here post there (`Bot.Discord.Application.PostStartHere`): the
+  outcome then names the post, or, should Discord refuse a step of it,
+  says the forum is saved but the post failed, and where. Running `/setup`
+  again finishes it.
+
   Two things it does not do. Picking a different forum leaves the one
-  picked before locked: nothing unlocks it, so an admin does that by
-  hand. And two setups of one server at once, on different forums, lock
+  picked before locked, with its Start here post: nothing unlocks or
+  cleans it, so an admin does that by hand, and that post's buttons keep
+  working, since they carry no event ID. And two setups of one server at once, on different forums, lock
   both, while the server keeps the one saved last.
   """
 
@@ -86,8 +93,7 @@ defmodule Bot.Discord.Application.SetUpForum do
            step(:permissions, forums.put_overwrite(forum_id, ForumLock.everyone_overwrite(forum))),
          :ok <- lock_tags(forums, forum_id, tag_lock) do
       with :ok <- save(server, member, forum_id) do
-        {:ok, post_id} = PostStartHere.run(forums, posts, forum_id, bot_user_id)
-        {:locked, forum_id, post_id}
+        post_start_here(forums, posts, forum_id, bot_user_id)
       end
     else
       {:error, :bot_user_unknown} ->
@@ -131,6 +137,15 @@ defmodule Bot.Discord.Application.SetUpForum do
     case server.set_forum_channel(member, forum_id) do
       :ok -> :ok
       {:error, reason} -> {:server_failed, forum_id, reason}
+    end
+  end
+
+  # Only once the server saved the forum: a forum it did not save is not
+  # the server's forum.
+  defp post_start_here(forums, posts, forum_id, bot_user_id) do
+    case PostStartHere.run(forums, posts, forum_id, bot_user_id) do
+      {:ok, post_id} -> {:locked, forum_id, post_id}
+      {:refused, step, refusal} -> {:start_here_failed, forum_id, step, refusal}
     end
   end
 

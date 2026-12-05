@@ -63,6 +63,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
           | {:still_connecting, forum_id :: String.t()}
           | {:discord_refused, forum_id :: String.t(), step(), refusal()}
           | {:server_failed, forum_id :: String.t(), server_failure()}
+          | {:start_here_failed, forum_id :: String.t(), start_here_step(), refusal()}
           | :crashed
 
   @doc "The text the bot replies with for the setup's outcome."
