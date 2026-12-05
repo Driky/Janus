@@ -10,6 +10,9 @@ if config_env() == :dev do
       reader: [
         file: "../../api/openapi.json"
       ],
+      # The default renderer, which also writes each schema's __required__/1
+      # (see generator/renderer.ex).
+      renderer: Janus.Client.Generator.Renderer,
       output: [
         base_module: Janus.Client,
         # Everything under it is generated; `mix generate` empties it first.

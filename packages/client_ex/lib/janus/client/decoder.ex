@@ -1,8 +1,16 @@
 defmodule Janus.Client.Decoder do
   @moduledoc """
   Turns a decoded JSON value into the type a generated operation declares for
-  its response, using the type information oapi_generator writes into each
-  schema module's `__fields__/1`.
+  its response, using what oapi_generator writes into each schema module:
+  the fields' types in `__fields__/1`, and the fields the schema requires in
+  `__required__/1`, which the client's renderer adds (see
+  `generator/renderer.ex`).
+
+  A required field must be present and match its type. An optional field
+  may be absent, and then stays nil in the struct; when present it must
+  match its type, so null is accepted only where the type allows it. Fields
+  the schema does not declare are ignored. A `{module, type}` pair whose
+  module lacks either function is reported as an unsupported type.
   """
 
   alias Janus.Client.Error
@@ -75,7 +83,16 @@ defmodule Janus.Client.Decoder do
 
   def decode(_value, type), do: unsupported(type)
 
+  # A required field must be present and match its type, null included. An
+  # optional field that is absent stays nil in the struct; present, it must
+  # match its type, so a null in a field that is not nullable is rejected.
   defp decode_schema(body, {module, type}) when is_map(body) do
+    required_names = module.__required__(type)
+
+    present_or_required = fn {name, _field_type} ->
+      Map.has_key?(body, Atom.to_string(name)) or name in required_names
+    end
+
     decode_field = fn {name, field_type} ->
       key = Atom.to_string(name)
 
@@ -83,16 +100,22 @@ defmodule Janus.Client.Decoder do
            do: {:ok, {name, field_value}}
     end
 
-    with {:ok, fields} <- decode_each(module.__fields__(type), decode_field),
-         do: {:ok, struct(module, fields)}
+    fields = Enum.filter(module.__fields__(type), present_or_required)
+
+    with {:ok, decoded_fields} <- decode_each(fields, decode_field),
+         do: {:ok, struct(module, decoded_fields)}
   end
 
   defp decode_schema(value, schema), do: mismatch(schema, value)
 
-  # A schema module is one the generator wrote, with its `__fields__/1`.
-  # Loading it first matters: `function_exported?/3` does not load modules.
-  defp schema_module?(module),
-    do: Code.ensure_loaded?(module) and function_exported?(module, :__fields__, 1)
+  # A schema module is one the generator wrote with the client's renderer:
+  # `__fields__/1` gives its fields' types and `__required__/1` the fields it
+  # requires. Loading it first matters: `function_exported?/3` does not load
+  # modules.
+  defp schema_module?(module) do
+    Code.ensure_loaded?(module) and function_exported?(module, :__fields__, 1) and
+      function_exported?(module, :__required__, 1)
+  end
 
   # Decodes every item in order, or returns the first item's error.
   defp decode_each(items, decode_item) do

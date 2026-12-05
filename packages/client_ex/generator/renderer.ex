@@ -1,0 +1,71 @@
+defmodule Janus.Client.Generator.Renderer do
+  @moduledoc """
+  The oapi_generator renderer `mix generate` uses (`renderer` in
+  `config/config.exs`): the default renderer, plus a `__required__/1`
+  function beside each schema's `__fields__/1`.
+
+  `__fields__/1` lists every field and its type but not whether the schema
+  requires it, so `Janus.Client.Decoder` could not tell a missing required
+  field from an absent optional one. `__required__/1` returns, for each type
+  `__fields__/1` knows, the names of the fields the schema lists under
+  `required`, sorted:
+
+      def __required__(:t) do
+        [:message]
+      end
+
+  It lives outside `lib/` because it uses oapi_generator, a dev-only
+  dependency: it compiles in dev only (`elixirc_paths/1` in `mix.exs`), so it
+  stays out of the bot.
+  """
+
+  use OpenAPI.Renderer
+
+  alias OpenAPI.Processor.Schema
+  alias OpenAPI.Processor.Schema.Field
+  alias OpenAPI.Renderer.Util
+
+  @impl OpenAPI.Renderer
+  def render_schema_field_function(state, schemas) do
+    fields_function = OpenAPI.Renderer.Schema.render_field_function(state, schemas)
+    Util.clean_list([fields_function, render_required_function(schemas)])
+  end
+
+  defp render_required_function([]), do: []
+
+  defp render_required_function(schemas) do
+    docstring = quote(do: @doc(false))
+    typespec = quote(do: @spec(__required__(atom) :: [atom]))
+
+    header =
+      if Enum.any?(schemas, &(&1.type_name == :t)) do
+        quote(do: def(__required__(type \\ :t)))
+      end
+
+    function_clauses =
+      schemas
+      |> Enum.sort_by(& &1.type_name)
+      |> Enum.map(&render_required_function_clause/1)
+
+    Util.clean_list([docstring, typespec, header, function_clauses])
+  end
+
+  defp render_required_function_clause(%Schema{fields: fields, type_name: type}) do
+    required_names =
+      fields
+      |> Enum.filter(fn %Field{private: private?, required: required?} ->
+        required? and not private?
+      end)
+      # The names come from the committed API spec, at generation time, as in
+      # the default renderer's __fields__/1: never from a server's answer.
+      # credo:disable-for-next-line Credo.Check.Warning.UnsafeToAtom
+      |> Enum.map(&String.to_atom(&1.name))
+      |> Enum.sort()
+
+    quote do
+      def __required__(unquote(type)) do
+        unquote(required_names)
+      end
+    end
+  end
+end

@@ -15,8 +15,10 @@ defmodule ClientEx.MixProject do
   end
 
   # test/support holds code the tests share, such as the schema modules that
-  # stand in for generated ones.
+  # stand in for generated ones. generator/ holds the renderer `mix generate`
+  # uses, which needs oapi_generator, a dev-only dependency.
   defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(:dev), do: ["lib", "generator"]
   defp elixirc_paths(_env), do: ["lib"]
 
   # Dialyzer runs in the test environment (see cli/0), like the bot's, and

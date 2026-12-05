@@ -14,4 +14,12 @@ defmodule Janus.Client.PingResponse do
   def __fields__(:t) do
     [message: {:const, "pong"}]
   end
+
+  @doc false
+  @spec __required__(atom) :: [atom]
+  def __required__(type \\ :t)
+
+  def __required__(:t) do
+    [:message]
+  end
 end

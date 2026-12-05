@@ -10,6 +10,7 @@
       files: %{
         included: [
           "lib/",
+          "generator/",
           "test/",
           "config/",
           "mix.exs",
