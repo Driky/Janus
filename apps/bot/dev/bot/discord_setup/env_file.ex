@@ -94,6 +94,20 @@ defmodule Bot.DiscordSetup.EnvFile do
     end
   end
 
+  @doc """
+  Whether git ignores `path`, asked of the repository that holds it with
+  `git check-ignore`.
+  """
+  @spec git_ignored?(Path.t()) :: boolean()
+  def git_ignored?(path) do
+    {_output, status} =
+      System.cmd("git", ["check-ignore", "--quiet", "--", Path.basename(path)],
+        cd: Path.dirname(path)
+      )
+
+    status == 0
+  end
+
   # The temporary file's name starts with the file's own, so `.env.*` in
   # .gitignore covers it too. :exclusive fails if something, such as a link
   # planted by another user, already has that name.
