@@ -427,7 +427,7 @@
                 }
               }
             },
-            "description": "The member is not a server admin of the Discord server in the path, as the role check of the Identity context decides it from the Discord server they act in (server); nothing is saved"
+            "description": "Nothing is saved: the client is not the bot, which alone may state a Discord server (server), or the member is not a server admin of the Discord server in the path, as the role check of the Identity context decides it from the Discord server they act in"
           },
           "406": {
             "content": {

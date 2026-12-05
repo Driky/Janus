@@ -12,6 +12,9 @@ defmodule ServerWeb.ForumChannelController do
   alias ServerWeb.Schemas.SetForumChannelRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
+  # Before the cast, so a client other than the bot gets 403 for any
+  # Discord server it states, whatever the spec would make of it.
+  plug ServerWeb.RequireBotForDiscordServer
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
   operation :update,
@@ -35,7 +38,7 @@ defmodule ServerWeb.ForumChannelController do
          ForumChannelResponse},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden:
-        {"The member is not a server admin of the Discord server in the path, as the role check of the Identity context decides it from the Discord server they act in (server); nothing is saved",
+        {"Nothing is saved: the client is not the bot, which alone may state a Discord server (server), or the member is not a server admin of the Discord server in the path, as the role check of the Identity context decides it from the Discord server they act in",
          "application/json", ErrorResponse},
       unprocessable_entity:
         {"The Discord server ID in the path, or the body, is not what is described here",
