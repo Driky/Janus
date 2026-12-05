@@ -442,6 +442,54 @@ defmodule Server.DomainEventsCommitTest do
     {:ok, _second_note_id} = Task.await(second)
   end
 
+  # After a stall it warned about, the stream must still warn about the
+  # next one: a session left idle in a transaction can hold it back right
+  # after another transaction did.
+  test "the stream warns again when a younger transaction holds it back after a stall it warned about",
+       %{notebook: notebook, tasks: tasks, test: test} do
+    held_back_warning_after = 100
+    poll_interval = 20
+    held_back_event = [:server, :domain_events, :stream, :held_back]
+    _pubsub = start_supervised!({Phoenix.PubSub, name: test})
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [held_back_event])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    after_position = Fixture.outside_sandbox(tasks, &Feed.last_position/0)
+
+    first = hold_open_after(tasks, fn -> write_note_and_transaction_id(notebook) end)
+    assert_receive {:held_open, first_pid, first_transaction_id}
+    second = hold_open_after(tasks, fn -> write_note_and_transaction_id(notebook) end)
+    assert_receive {:held_open, second_pid, second_transaction_id}
+
+    {:ok, _published} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn -> {:ok, Outbox.append([wire_event(notebook)])} end)
+      end)
+
+    _stream =
+      start_stream(tasks, after_position,
+        pubsub: test,
+        poll_interval: poll_interval,
+        keep_alive_interval: 60_000,
+        held_back_warning_after: held_back_warning_after
+      )
+
+    assert_receive {^held_back_event, ^telemetry_ref, _first_measurements, first_metadata},
+                   @horizon_wait
+
+    send(first_pid, :commit)
+    {:ok, _first_transaction_id} = Task.await(first)
+
+    assert_receive {^held_back_event, ^telemetry_ref, _second_measurements, second_metadata},
+                   @horizon_wait
+
+    send(second_pid, :commit)
+    {:ok, _second_transaction_id} = Task.await(second)
+
+    assert first_metadata.xmin <= first_transaction_id
+    assert first_metadata.xmin < second_metadata.xmin
+    assert second_metadata.xmin <= second_transaction_id
+  end
+
   # The warning of a stall needs its end, so the log shows how long the
   # stream was held back in all.
   test "the stream logs at info when a stall it warned about clears, and how long it lasted",
