@@ -5,15 +5,22 @@ defmodule Server.Identity.Domain.DiscordServerId do
   rule). A server admin is server admin of one Discord server, named by it.
   """
 
+  alias Server.Identity.Domain.DomainError
+  alias Server.Identity.Domain.Snowflake
+
   @enforce_keys [:value]
   defstruct [:value]
 
   @type t :: %__MODULE__{value: String.t()}
 
-  @spec new(String.t()) :: {:ok, t()}
-  def new(value), do: {:ok, %__MODULE__{value: value}}
+  @spec new(term()) :: {:ok, t()} | {:error, DomainError.reason()}
+  def new(value) do
+    if Snowflake.valid?(value), do: {:ok, %__MODULE__{value: value}}, else: invalid()
+  end
 
   @doc "The rule in words: the message a value that breaks it is refused with."
   @spec rule() :: String.t()
   def rule, do: "a Discord server ID is the decimal string of a 64-bit snowflake"
+
+  defp invalid, do: {:error, {:invalid, rule()}}
 end
