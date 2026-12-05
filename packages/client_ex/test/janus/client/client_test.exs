@@ -49,6 +49,21 @@ defmodule Janus.Client.ClientTest do
     assert_received {:authorization, ^expected_authorization}
   end
 
+  test "sends no Authorization header without an API token", %{bypass: bypass, base_url: base_url} do
+    expected_authorization = []
+    ping_body = ~s({"message":"pong"})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, {:authorization, Plug.Conn.get_req_header(conn, "authorization")})
+      Plug.Conn.resp(conn, 200, ping_body)
+    end)
+
+    Operations.ping(base_url: base_url)
+
+    assert_received {:authorization, ^expected_authorization}
+  end
+
   test "refuses to send a request without a base URL" do
     expected_reason = :missing_base_url
 
