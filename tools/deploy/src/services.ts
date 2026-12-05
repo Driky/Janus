@@ -76,3 +76,9 @@ export const SERVICES: readonly Service[] = [
     healthChecked: true,
   },
 ];
+
+// The service's patterns as Coolify's Watch paths setting takes them: one
+// per line.
+export function watchPathsText(service: Service): string {
+  return service.watchPaths.join("\n");
+}
