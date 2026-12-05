@@ -9,6 +9,7 @@ defmodule Janus.Client.ClientTest do
   alias Janus.Client.ErrorResponseErrors
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
+  alias Janus.Client.ResolveDiscordPersonRequest
 
   # The tests that call the transport directly, with responses no operation
   # in the spec lists yet, send it a request to this path.
@@ -33,6 +34,32 @@ defmodule Janus.Client.ClientTest do
     end)
 
     assert Operations.ping(base_url: base_url) == {:ok, expected_response}
+  end
+
+  test "sends the operation's request body as JSON, said to be JSON", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    request = %ResolveDiscordPersonRequest{
+      discord_user_id: "80351110224678912",
+      display_name: "Ada"
+    }
+
+    expected_content_type = ["application/json"]
+    expected_body = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+    person_body = ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":true})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      content_type = Plug.Conn.get_req_header(conn, "content-type")
+      send(test_process, {:request, content_type, JSON.decode!(body)})
+      Plug.Conn.resp(conn, 201, person_body)
+    end)
+
+    Operations.resolve_discord_person(request, base_url: base_url)
+
+    assert_received {:request, ^expected_content_type, ^expected_body}
   end
 
   test "sends the API token as a bearer token", %{bypass: bypass, base_url: base_url} do
