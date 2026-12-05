@@ -102,7 +102,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   `client_options` as for `ping/2`.
   """
   @spec set_forum_channel(String.t(), String.t(), pos_integer(), keyword()) ::
-          :ok | {:error, Error.reason()}
+          :ok | {:error, Server.save_failure()}
   def set_forum_channel(guild_id, forum_id, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
     request = %SetForumChannelRequest{forum_channel_id: forum_id}
@@ -118,9 +118,16 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, reason}
+        {:error, save_failure(reason)}
     end
   end
+
+  # What a rerun of /setup can fix, the server not answering, apart from
+  # what only whoever runs the bot can: a refused token, or a request the
+  # server refused or answered in a way the bot does not expect.
+  defp save_failure(reason) when reason in [:unreachable, :timeout], do: :unreachable
+  defp save_failure({:error_response, 401}), do: :unauthorized
+  defp save_failure(_reason), do: :rejected
 
   # The options every operation gets: where the server is, the bot's API
   # token and the timeout, then the caller's `client_options`.
