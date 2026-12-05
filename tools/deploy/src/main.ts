@@ -116,9 +116,8 @@ async function planCommand(args: readonly string[], io: Io): Promise<number> {
   const { values } = parseArgs({ args: [...args], options: { base: { type: "string" } } });
   const head = await headSha(io.cwd);
   const base = values.base;
-  const records = base === undefined ? await readRecords(SERVICES, gitHub(io)) : null;
-  const previousOf = (service: Service): string | null =>
-    records === null ? (base ?? null) : (records.get(service) ?? null);
+  const previousOf =
+    base === undefined ? await recordedPrevious(gitHub(io)) : (): string | null => base;
   const plan = await buildPlan(SERVICES, head, previousOf, localGit(io.cwd));
   io.out(formatPlan(plan));
   return 0;
@@ -176,6 +175,12 @@ function duration(
     throw new Error(`--${flag} takes a positive number, not ${value}.`);
   }
   return units * unitMs;
+}
+
+// Each service's last recorded deploy, as buildPlan takes it.
+async function recordedPrevious(github: GitHub): Promise<(service: Service) => string | null> {
+  const records = await readRecords(SERVICES, github);
+  return (service) => records.get(service) ?? null;
 }
 
 // GitHub's API for this repository, with the run's token.
