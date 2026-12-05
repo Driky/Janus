@@ -38,17 +38,22 @@ if config_env() != :test do
   end
 
   # The server's base URL. The bot reaches the server only over HTTP, through
-  # the generated client in packages/client_ex.
+  # the generated client in packages/client_ex. In development it falls back
+  # to where `mix phx.server` listens, as the web app does; anywhere else a
+  # missing value is a deployment mistake.
   server_base_url =
-    case System.get_env("SERVER_BASE_URL") do
-      unset when unset in [nil, ""] ->
+    case {System.get_env("SERVER_BASE_URL"), config_env()} do
+      {unset, :dev} when unset in [nil, ""] ->
+        "http://localhost:4000"
+
+      {unset, _env} when unset in [nil, ""] ->
         raise """
         environment variable SERVER_BASE_URL is missing.
         Set it to the server's base URL, for example http://server:4000
         (see apps/bot/README.md).
         """
 
-      url ->
+      {url, _env} ->
         url
     end
 
