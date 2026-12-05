@@ -12,7 +12,15 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
+  alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
+
+  # Discord's interaction type for a slash command.
+  @application_command 2
+
+  # "Thinking...", seen only by the member who ran the command (interaction
+  # response type 5, message flag EPHEMERAL), replaced once the answer is in.
+  @deferred_private_response %{type: 5, data: %{flags: 64}}
 
   @ping_command %{
     name: "ping",
@@ -35,6 +43,14 @@ defmodule Bot.Discord.Infrastructure.Consumer do
       when event_name in [:GUILD_AVAILABLE, :GUILD_CREATE] do
     guild_kind = guild_kind(guild.id, test_guild_id())
     Logger.info("Connected to #{guild_kind} #{guild.name} (#{guild.id}).")
+  end
+
+  def handle_event(
+        {:INTERACTION_CREATE,
+         %Interaction{type: @application_command, data: %{name: "ping"}} =
+           interaction, _ws_state}
+      ) do
+    discord_api().create_interaction_response(interaction, @deferred_private_response)
   end
 
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
