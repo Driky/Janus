@@ -1,6 +1,7 @@
 // The deploy tool's command line. Run it with Node.js from the repository
 // root, for example: node tools/deploy/src/main.ts plan --base <commit>
 
+import { annotationLog } from "./log.ts";
 import { findService, SERVICES, watchPathsText } from "./services.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -45,6 +46,16 @@ Services: ${SERVICES.map((service) => service.name).join(", ")}`;
 // Runs the command in `argv` (the arguments after the script) and returns
 // the exit code.
 export async function run(argv: readonly string[], io: Io): Promise<number> {
+  const log = annotationLog(io.out);
+  try {
+    return await runCommand(argv, io);
+  } catch (error) {
+    log.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+}
+
+async function runCommand(argv: readonly string[], io: Io): Promise<number> {
   const [command, ...args] = argv;
   if (command === "watch-paths") {
     io.out(watchPathsText(findService(SERVICES, args[0] ?? "")));
