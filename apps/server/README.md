@@ -240,7 +240,7 @@ A command records its domain events in the outbox table `domain_events.outbox`, 
   end
   ```
 
-- **React in process, best effort:** write a `Server.DomainEvents.Handler` module in the Infrastructure layer and list it, with a name and the `:best_effort` marker, in `Server.Application.DomainEventHandlers`, under the event's module. Handlers run after the commit, each in its own task, and the command waits for them. A failure (raise, throw, exit, `{:error, reason}` or timeout) never fails the command: it is logged with the handler's name, the event's type, ID and sequence, and counted by the `server.domain_events.handler.failure.count` metric. A handler is lost if the node dies before it runs, so an effect that must survive a crash is not a handler: it reads the outbox.
+- **React in process, best effort:** write a `Server.DomainEvents.Handler` module in the Infrastructure layer and list it, with a name and the `:best_effort` marker, in `Server.Application.DomainEventHandlers`, under the event's module. Handlers run after the commit, each in its own task, and the command waits for them. Only `:ok` is success. A failure (raise, throw, exit, `{:error, reason}`, any other return, or timeout) never fails the command: it is logged with the handler's name, the event's type, ID and sequence, and counted by the `server.domain_events.handler.failure.count` metric. A handler is lost if the node dies before it runs, so an effect that must survive a crash is not a handler: it reads the outbox.
 
 Sequence numbers become visible in commit order: every append takes a transaction-scoped advisory lock first, so appending transactions take turns until they commit. A rolled-back append leaves a gap in the numbers; readers must not wait for it.
 

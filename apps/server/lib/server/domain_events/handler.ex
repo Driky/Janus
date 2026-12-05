@@ -13,6 +13,6 @@ defmodule Server.DomainEvents.Handler do
 
   alias Server.DomainEvents.Published
 
-  @doc "Handles one published event. `{:error, reason}` counts as a failure."
+  @doc "Handles one published event. Only `:ok` is success: `{:error, reason}`, or any other return, counts as a failure."
   @callback handle(Published.t()) :: :ok | {:error, term()}
 end

@@ -5,8 +5,8 @@ defmodule Server.DomainEvents.Bus do
 
   Every handler runs in a task of its own under a `Task.Supervisor`, so it
   is its own failure domain: a raise, throw or exit inside it, an
-  `{:error, reason}` return, or running past the timeout counts as a
-  failure, and the other handlers run all the same. Handlers run in no
+  `{:error, reason}` return, any other return but `:ok`, or running past
+  the timeout counts as a failure, and the other handlers run all the same. Handlers run in no
   particular order, so two steps that must run in sequence belong in one
   handler. A handler failure never
   fails the command, which has already committed. Each failure is logged
@@ -146,8 +146,9 @@ defmodule Server.DomainEvents.Bus do
   # so the task ends normally and its result says what happened.
   defp run_isolated({event, _name, handler}) do
     case handler.(event) do
+      :ok -> :ok
       {:error, reason} -> {:error, reason}
-      _ok -> :ok
+      other -> {:error, {:unexpected_return, other}}
     end
   catch
     kind, reason -> {:error, Exception.format(kind, reason, __STACKTRACE__)}
@@ -171,5 +172,6 @@ defmodule Server.DomainEvents.Bus do
   end
 
   defp describe(reason) when is_binary(reason), do: reason
+  defp describe({:unexpected_return, value}), do: "returned #{inspect(value)} instead of :ok"
   defp describe(reason), do: inspect(reason)
 end
