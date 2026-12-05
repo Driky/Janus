@@ -110,9 +110,18 @@ if config_env() == :prod do
     end
   end
 
-  config :janus_server, :api_tokens,
-    bot: api_token.("BOT_API_TOKEN", "dev-only-bot-api-token-not-for-production"),
-    web: api_token.("WEB_API_TOKEN", "dev-only-web-api-token-not-for-production")
+  bot_api_token = api_token.("BOT_API_TOKEN", "dev-only-bot-api-token-not-for-production")
+  web_api_token = api_token.("WEB_API_TOKEN", "dev-only-web-api-token-not-for-production")
+
+  # Revoking one client's token must not revoke the other's.
+  if bot_api_token == web_api_token do
+    raise """
+    environment variables BOT_API_TOKEN and WEB_API_TOKEN must differ, so that
+    one client's token can be revoked without the other's.
+    """
+  end
+
+  config :janus_server, :api_tokens, bot: bot_api_token, web: web_api_token
 
   # No `https` listener: Coolify's proxy terminates TLS and forwards plain
   # HTTP, and config/prod.exs sets the redirect to HTTPS and HSTS.
