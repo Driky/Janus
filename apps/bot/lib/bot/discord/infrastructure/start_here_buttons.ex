@@ -5,7 +5,9 @@ defmodule Bot.Discord.Infrastructure.StartHereButtons do
   that draft an event and open the to-do list replace it, keeping the
   actions. Each click is answered privately, honestly, that what the
   button opens is not ready yet, rather than that the button no longer
-  works.
+  works; then, like every interaction, it resolves the acting Person
+  (`Bot.Discord.Infrastructure.ActingPerson`). An answer Discord refuses is
+  logged as an error, and the click goes no further.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
@@ -13,21 +15,35 @@ defmodule Bot.Discord.Infrastructure.StartHereButtons do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.ActingPerson
 
-  @not_ready %{
-    "new_event" => "Creating an event is not ready yet. It is coming in a next version of Janus.",
+  require Logger
+
+  # Each action's name for the log, and its answer.
+  @answers %{
+    "new_event" =>
+      {"New event interaction",
+       "Creating an event is not ready yet. It is coming in a next version of Janus."},
     "my_to_do_list" =>
-      "Your to-do list is not ready yet. It is coming in a next version of Janus."
+      {"My to-do list interaction",
+       "Your to-do list is not ready yet. It is coming in a next version of Janus."}
   }
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id) do
+    {subject, content} = Map.fetch!(@answers, ButtonId.action(button_id))
+
     # Seen only by the member who clicked (interaction response type 4,
     # message flag EPHEMERAL).
-    content = Map.fetch!(@not_ready, ButtonId.action(button_id))
     response = %{type: 4, data: %{content: content, flags: 64}}
-    {:ok} = discord_api().create_interaction_response(interaction, response)
-    _resolution = ActingPerson.resolve(interaction)
-    :ok
+
+    case discord_api().create_interaction_response(interaction, response) do
+      {:error, reason} ->
+        Logger.error("Could not answer the #{subject} #{interaction.id}: #{inspect(reason)}")
+
+      # {:ok}, or, with Discord's 200 instead of its usual 204, {:ok, body}.
+      _answered ->
+        _resolution = ActingPerson.resolve(interaction)
+        :ok
+    end
   end
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
