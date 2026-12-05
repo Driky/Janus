@@ -15,8 +15,11 @@ defmodule Bot.Discord.Application.Forums do
   @callback fetch_forum(forum_id :: String.t()) ::
               {:ok, Forum.t()} | {:error, ForumSetup.refusal()}
 
-  @doc "The bot's own Discord user ID, as a decimal string."
-  @callback bot_user_id() :: {:ok, String.t()} | {:error, term()}
+  @doc """
+  The bot's own Discord user ID, as a decimal string, or
+  `:bot_user_unknown` while the bot is still connecting to Discord.
+  """
+  @callback bot_user_id() :: {:ok, String.t()} | {:error, :bot_user_unknown}
 
   @doc "Creates or replaces one permission overwrite on the forum, leaving the others."
   @callback put_overwrite(forum_id :: String.t(), PermissionOverwrite.t()) ::

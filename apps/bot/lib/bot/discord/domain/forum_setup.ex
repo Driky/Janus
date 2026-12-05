@@ -25,6 +25,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
           {:locked, forum_id :: String.t()}
           | {:not_a_forum, channel_id :: String.t()}
           | {:too_many_tags, forum_id :: String.t(), tag_count :: pos_integer()}
+          | {:still_connecting, forum_id :: String.t()}
           | {:discord_refused, forum_id :: String.t(), step(), refusal()}
           | {:server_failed, forum_id :: String.t()}
           | :crashed

@@ -49,7 +49,7 @@ defmodule Bot.Discord.Application.SetUpForum do
 
   def run(forums, server, %{guild_id: guild_id, channel_id: forum_id}) do
     with {:ok, forum} <- step(:read, forums.fetch_forum(forum_id)),
-         {:ok, bot_user_id} <- step(:read, forums.bot_user_id()),
+         {:ok, bot_user_id} <- forums.bot_user_id(),
          # Checked before any write, so a forum the bot cannot fully lock
          # is left as it was.
          {:ok, tag_lock} <- ForumLock.tag_lock(forum),
@@ -63,6 +63,7 @@ defmodule Bot.Discord.Application.SetUpForum do
          :ok <- lock_tags(forums, forum_id, tag_lock) do
       save(server, guild_id, forum_id)
     else
+      {:error, :bot_user_unknown} -> {:still_connecting, forum_id}
       {:error, {:too_many_tags, tag_count}} -> {:too_many_tags, forum_id, tag_count}
       {:refused, step, refusal} -> {:discord_refused, forum_id, step, refusal}
     end
