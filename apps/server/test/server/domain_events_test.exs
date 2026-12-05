@@ -64,8 +64,9 @@ defmodule Server.DomainEventsTest do
       end
     end
 
-    # occurred_at is taken per row, after the append lock, so it rises with
-    # the sequence within a command and across commands.
+    # occurred_at is the time of each row's own insert, so it rises with
+    # the sequence within a transaction (here the test's, which the SQL
+    # sandbox wraps around both commands).
     test "gives each published event its own occurred_at, rising with its sequence" do
       notebook = Fixture.create_notebook!()
 
@@ -376,7 +377,6 @@ defmodule Server.DomainEventsTest do
       handler_name = :send_reminder
       handler_timeout = 100
       report_wait = handler_timeout * 10
-      # The command may first wait for the append lock a concurrent test holds.
       start_wait = 5_000
       test_pid = self()
       telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
@@ -504,7 +504,6 @@ defmodule Server.DomainEventsTest do
       bodies = Enum.map(1..deliveries, &"Note #{&1}")
       # Far beyond start_wait, so no handler is killed to free its slot.
       handler_timeout = 60_000
-      # The command may first wait for the append lock a concurrent test holds.
       start_wait = 5_000
       test_pid = self()
       tasks = start_supervised!(Task.Supervisor)

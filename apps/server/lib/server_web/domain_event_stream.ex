@@ -4,19 +4,21 @@ defmodule ServerWeb.DomainEventStream do
   the client goes.
 
   Each domain event goes out as one message: its `id` is the event's
-  sequence number in the outbox, its `data` the `DomainEvent` envelope as
-  JSON (`ServerWeb.Schemas.DomainEvent`), and it has no `event` field, so
-  an SSE client sees the default `message` event and tells events apart by
-  the envelope's `type`. Events go out in sequence order, each once per
-  connection. The stream starts with a `retry` field, the time a generic SSE
-  client waits before it reconnects.
+  position in the outbox (`Server.DomainEvents.Position`), written as one
+  opaque token by `ServerWeb.StreamPosition`, its `data` the `DomainEvent`
+  envelope as JSON (`ServerWeb.Schemas.DomainEvent`), and it has no `event`
+  field, so an SSE client sees the default `message` event and tells
+  events apart by the envelope's `type`. Events go out in the outbox's
+  reading order, `(transaction_id, sequence)`, each once per connection.
+  The stream starts with a `retry` field, the time a generic SSE client
+  waits before it reconnects.
 
   ## Reading the outbox
 
-  The stream reads the events after the last sequence number it sent (or
-  passed over), a batch at a time until a batch comes back short, so a
-  large backlog is never loaded whole and no database connection is held
-  between reads. It reads when it starts, whenever `Server.DomainEvents.Feed`
+  The stream reads the events past the last position it sent (or passed
+  over), a batch at a time until a batch comes back short, so a large
+  backlog is never loaded whole and no database connection is held between
+  reads. It reads when it starts, whenever `Server.DomainEvents.Feed`
   wakes it after a command committed, and every poll interval with no
   wake-up: a wake-up is best effort, and the poll is what makes the stream
   durable and covers anything else. A wake-up reaches only the nodes
@@ -26,21 +28,29 @@ defmodule ServerWeb.DomainEventStream do
   before its first read, so an event committed in between still wakes it,
   and handles all the wake-ups queued at once with one read.
 
+  `Server.DomainEvents.Feed.list_after/2` only reads rows past the
+  visibility horizon, so a row waits while any older transaction that
+  wrote anything is still open, anywhere on the Postgres cluster. The
+  horizon adds latency, never loss: a wake-up from a commit can find
+  nothing new, and the poll picks the row up once the older transaction
+  has ended.
+
   A read that fails because the database is away for a moment (see
   `Server.DomainEvents.Feed.retryable?/1`) logs a warning and leaves the
   stream open: keep-alives go on, and the next poll reads again from the
-  same sequence. A read that fails for any other reason (a missing table, a
+  same position. A read that fails for any other reason (a missing table, a
   missing grant) raises, which ends the stream with the error in the log,
   rather than keep a stream open that looks healthy and sends nothing. A
-  client that resumes past the outbox's last
-  sequence (the database was restored from a backup) is still served, and
-  a warning names both numbers.
+  client that resumes past the outbox's last position is still served,
+  and a warning names both positions. (A position of another database is
+  refused before the stream starts, by
+  `ServerWeb.DomainEventStreamController`.)
 
   An outbox row whose type has no `DomainEvent` variant is an event no
   client could decode: it is never sent, a warning names its type, event ID
-  and sequence (never its payload), and the stream moves past it. When the
+  and position (never its payload), and the stream moves past it. When the
   last rows of a batch were skipped, the stream then sends a message with
-  only an `id`, their last sequence number: it moves the client's
+  only an `id`, the position of the last of them: it moves the client's
   Last-Event-ID past them without dispatching an event, so a reconnect
   does not read them again.
 
@@ -306,7 +316,7 @@ defmodule ServerWeb.DomainEventStream do
 
   # The database can be away for a moment (Postgres restarting, a pool
   # checkout timing out). The stream stays open, its keep-alives go on, and
-  # the next poll reads again from the same sequence, so the client sees a
+  # the next poll reads again from the same position, so the client sees a
   # healthy connection and nothing is lost. Any other error (the outbox
   # renamed by a migration, a missing grant) would fail every read the same
   # way, while keep-alives made the stream look healthy: it raises, which

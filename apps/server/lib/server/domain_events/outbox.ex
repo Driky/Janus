@@ -3,13 +3,21 @@ defmodule Server.DomainEvents.Outbox do
   Appends domain events to `domain_events.outbox`, inside the caller's
   transaction.
 
-  Appends take no lock: concurrent commands that record events never wait
-  on each other. Each row records the ID of the transaction that wrote it,
-  and the reader of the outbox orders rows by it.
+  ## Order without a lock
+
+  Appends take no lock, so concurrent commands that record events never
+  wait on each other. Each row records the ID of the top-level transaction
+  that wrote it (the column default, `pg_current_xact_id()`, which a
+  savepoint does not change), and its `sequence` orders the rows of one
+  transaction, one insert per event in list order. Readers read the outbox
+  in `(transaction_id, sequence)` order and only past the visibility
+  horizon, the oldest transaction still open: `Server.DomainEvents.Feed`
+  explains why a reader that resumes from its position then never skips
+  an event, and why the horizon adds latency but never loses one.
 
   Gaps are expected: a transaction that appends and then rolls back has
-  used its numbers, and they are never handed out again. A reader must not
-  wait for a missing number.
+  used its sequence numbers, and they are never handed out again. A
+  reader must not wait for a missing number.
   """
 
   require Logger

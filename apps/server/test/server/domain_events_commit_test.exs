@@ -1,7 +1,9 @@
 defmodule Server.DomainEventsCommitTest do
   # These tests commit for real, outside the SQL sandbox, because what they
   # show depends on a real commit. Each one drops its notebook and deletes its
-  # outbox rows afterwards.
+  # outbox rows afterwards. Not async: ExUnit runs these after the async
+  # tests, so no other test's open transaction holds back the visibility
+  # horizon the readers here wait on.
   use Server.DataCase, async: false
 
   alias Ecto.Adapters.SQL.Sandbox

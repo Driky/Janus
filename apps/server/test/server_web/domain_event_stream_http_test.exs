@@ -1,8 +1,7 @@
 defmodule ServerWeb.DomainEventStreamHttpTest do
   # Each test serves the endpoint on a real port, and the request runs in a
   # process of the server's own, which shares the test's sandbox connection
-  # (shared mode, so async: false). The tests record events, which holds the
-  # outbox append lock until they end, another reason to run them alone.
+  # (shared mode, so async: false).
   use Server.DataCase, async: false
 
   import ExUnit.CaptureLog

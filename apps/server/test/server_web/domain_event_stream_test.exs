@@ -1,6 +1,7 @@
 defmodule ServerWeb.DomainEventStreamTest do
-  # Every test records events, which holds the outbox append lock until it
-  # ends, so they run one at a time (see Server.DomainEvents.Outbox).
+  # Not async: some tests assert on the whole captured log, which would
+  # catch other tests' lines, and one renames the outbox, which locks it
+  # until that test ends.
   use Server.DataCase, async: false
 
   import ExUnit.CaptureLog

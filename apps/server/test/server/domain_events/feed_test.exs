@@ -1,7 +1,5 @@
 defmodule Server.DomainEvents.FeedTest do
-  # The tests record events, which holds the outbox append lock until they
-  # end (see Server.DomainEvents.Outbox): running them async gains nothing.
-  use Server.DataCase, async: false
+  use Server.DataCase, async: true
 
   alias Server.DomainEvents
   alias Server.DomainEvents.{Feed, Position, StoredEvent}
