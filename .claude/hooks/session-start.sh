@@ -33,12 +33,16 @@ lock_file=/tmp/janus-session-start.lock
 # The whole run stays inside this many seconds, below the timeout the hook is
 # registered with in .claude/settings.json, so Claude Code never kills it
 # halfway and every outcome still reaches the session as a message. Each wait
-# below takes its bound from what is left of it.
+# below takes its bound from what is left of it, and so does every docker
+# call, so none of them can carry the run more than a second or two past it.
 budget=180
 dockerd_wait=30
-# Seconds timeout(1) allows the compose run after its TERM before it kills,
-# and seconds kept back for the health check after it.
+# Seconds timeout(1) allows the compose run after its TERM before it kills.
 kill_grace=5
+# Seconds kept back for the checks that follow a wait: the lock wait leaves
+# room for the docker info, docker compose ps and docker inspect calls of the
+# fast path, and the compose run leaves room for the health check after it.
+fast_path=20
 final_check=15
 
 # The repository root: Claude Code names it, and the script sits two folders
@@ -55,19 +59,45 @@ if ! { : >>"$log_file"; } 2>/dev/null; then
 fi
 exec >>"$log_file" 2>&1 || exec >/dev/null 2>&1
 
+# To stderr, which goes to the log as well, so a log line written inside a
+# command substitution is not taken for the output being captured.
 log() {
-  printf '%s [%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "$*"
+  printf '%s [%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$$" "$*" >&2
 }
 
 remaining() {
   echo $((budget - SECONDS))
 }
 
+# Runs a command for its own bound or for what is left of the budget,
+# whichever is shorter, and not at all once the budget is spent. timeout puts
+# the command in a process group of its own, which Claude Code does not end
+# with the hook, so the command gets neither the hook's stdout (fd 3), which
+# would keep Claude Code waiting, nor the lock (fd 9), which would block the
+# next hook.
+bounded() {
+  local bound=$1 left
+  shift
+  left=$(remaining)
+  if [ "$left" -lt "$bound" ]; then
+    bound=$left
+  fi
+  if [ "$bound" -le 0 ]; then
+    log "the ${budget}s budget is spent, so this was skipped: $*"
+    return 124
+  fi
+  timeout --kill-after=1 "$bound" "$@" 3>&- 9>&-
+}
+
 manual_steps="Start them by hand: dockerd > $dockerd_log 2>&1 & then, from the repository root, docker compose up -d --wait db"
 
 warn() {
-  log "WARNING: $1"
-  echo "WARNING: $1 The server tests and the pre-push gate need them. $manual_steps (log: $log_file, dockerd log: $dockerd_log)." >&3
+  local message=$1
+  if [ "$(remaining)" -le 0 ]; then
+    message="$message The hook used up its ${budget}s budget."
+  fi
+  log "WARNING: $message"
+  echo "WARNING: $message The server tests and the pre-push gate need them. $manual_steps (log: $log_file, dockerd log: $dockerd_log)." >&3
   exit 0
 }
 
@@ -91,23 +121,27 @@ touch "$lock_file" 2>/dev/null
 if ! exec 9<"$lock_file"; then
   warn "Could not open the lock file $lock_file, so Docker and the compose db service were not checked."
 fi
-log "waiting for the lock $lock_file"
-if ! flock --wait "$(remaining)" 9; then
+lock_wait=$(($(remaining) - fast_path))
+if [ "$lock_wait" -lt 0 ]; then
+  lock_wait=0
+fi
+log "waiting up to ${lock_wait}s for the lock $lock_file"
+if ! flock --wait "$lock_wait" 9; then
   warn "Another session start hook held $lock_file too long, so Docker and the compose db service were not checked."
 fi
 
 # Bounded, because a daemon that hangs would otherwise hang the session too.
 docker_ready() {
-  timeout 5 docker info >/dev/null 2>&1
+  bounded 5 docker info >/dev/null 2>&1
 }
 
 # Healthy means the db container runs and its healthcheck passes, which is
 # what the tests need; a running container may still be initialising.
 compose_db_healthy() {
   local id
-  id=$(timeout 10 docker compose ps --quiet db 2>/dev/null)
+  id=$(bounded 10 docker compose ps --quiet db)
   [ -n "$id" ] || return 1
-  [ "$(timeout 5 docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$id" 2>/dev/null)" = "running healthy" ]
+  [ "$(bounded 5 docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$id")" = "running healthy" ]
 }
 
 success() {
@@ -166,7 +200,9 @@ if [ "$compose_bound" -le 0 ]; then
   warn "The session start hook ran out of time before it could start the compose db service."
 fi
 log "running .lefthook/ensure-postgres.sh with a ${compose_bound}s bound"
-timeout --kill-after="$kill_grace" "$compose_bound" "$root/.lefthook/ensure-postgres.sh"
+# Like the calls in bounded, it and its docker compose children run in a
+# process group of their own, so they get neither fd 3 nor fd 9.
+timeout --kill-after="$kill_grace" "$compose_bound" "$root/.lefthook/ensure-postgres.sh" 3>&- 9>&-
 status=$?
 log ".lefthook/ensure-postgres.sh exited with $status after ${SECONDS}s in total"
 if [ "$status" -ne 0 ]; then
