@@ -11,10 +11,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   stream that keeps crashing is restarted here, with the default intensity
   (3 restarts in 5 seconds), before this supervisor gives up and
   `Bot.Supervisor` restarts it, which counts as one restart there. The
-  coupling that remains is deliberate: a stream that crashes again at once
-  on every start, as on an event it cannot get past, still exhausts
-  `Bot.Supervisor` after four rounds and stops the bot, Discord connection
-  included, rather than leave the bot up without the server's events.
+  coupling that remains is deliberate: a stream that crashes within moments
+  of every start, as on an event near the start of the outbox it cannot get
+  past, still exhausts `Bot.Supervisor` after four rounds and stops the bot,
+  Discord connection included, rather than leave the bot up without the
+  server's events. Restarts only count within 5 seconds, though: a stream
+  that crashes only after a long replay, as on an event deep in the outbox,
+  never exhausts either supervisor. It keeps restarting and replaying the
+  outbox to the handlers, which are idempotent, and each crash is logged.
   """
 
   use Supervisor
