@@ -1,0 +1,12 @@
+defmodule Bot.DiscordSetup.HttpcTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.DiscordSetup.Httpc
+
+  test "sends requests through the proxy HTTPS_PROXY names, except to the hosts in NO_PROXY" do
+    env = %{"HTTPS_PROXY" => "http://127.0.0.1:3128", "NO_PROXY" => "localhost,.internal"}
+    expected = [https_proxy: {{~c"127.0.0.1", 3128}, [~c"localhost", ~c".internal"]}]
+
+    assert Httpc.proxy_options(env) == expected
+  end
+end
