@@ -69,11 +69,20 @@ export async function release(options: ReleaseOptions): Promise<number> {
     // take SHA-256 IDs), so once the branch moved on, a deploy would ship
     // commits whose checks have not passed. The newer push's run deploys
     // them: the records still lag behind, so nothing is lost.
-    const tip = await readRetrying(
-      () => github.branchSha(options.branch),
-      `Reading ${options.branch} on GitHub`,
-      { log, now: options.now, sleep: options.sleep, intervalMs: options.retryIntervalMs },
-    );
+    let tip: string;
+    try {
+      tip = await readRetrying(
+        () => github.branchSha(options.branch),
+        `Reading ${options.branch} on GitHub`,
+        { log, now: options.now, sleep: options.sleep, intervalMs: options.retryIntervalMs },
+      );
+    } catch (error) {
+      log.error(
+        `Could not read ${options.branch} on GitHub before stage ${stage.number} (${stageNames(stage)}), so it was not deployed: ${messageOf(error)}`,
+      );
+      skipStages(plan.stages.slice(index + 1), `${options.branch} could not be read`, log);
+      return 1;
+    }
     if (tip !== head) {
       const newer = shortSha(tip);
       log.warning(
