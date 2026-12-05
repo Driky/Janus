@@ -90,11 +90,23 @@ defmodule Bot.Discord.Application.PostStartHere do
     end
   end
 
-  defp put_in_place(posts, _forum_id, _bot_user_id, _tag_id, %ForumPost{} = post) do
+  defp put_in_place(posts, forum_id, bot_user_id, tag_id, %ForumPost{} = post) do
     with :ok <- step(:reopen, reopen(posts, post)),
-         :ok <- step(:edit_post, retitle(posts, post)),
-         :ok <- step(:edit_message, posts.edit_first_message(post.id, StartHere.message())) do
-      {:ok, post}
+         :ok <- step(:edit_post, retitle(posts, post)) do
+      case posts.edit_first_message(post.id, StartHere.message()) do
+        :ok -> {:ok, post}
+        {:error, :unknown_message} -> replace(posts, forum_id, bot_user_id, tag_id, post)
+        {:error, refusal} -> {:refused, :edit_message, refusal}
+      end
+    end
+  end
+
+  # A moderator can delete the post's first message and keep the post, and
+  # that message can never be edited again, so every rerun would fail on
+  # it: the post is deleted and a new one created in its place.
+  defp replace(posts, forum_id, bot_user_id, tag_id, %ForumPost{} = post) do
+    with :ok <- step(:delete, posts.delete_post(post.id)) do
+      put_in_place(posts, forum_id, bot_user_id, tag_id, nil)
     end
   end
 
