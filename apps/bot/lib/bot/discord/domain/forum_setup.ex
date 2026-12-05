@@ -62,7 +62,14 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "Threads and Embed Links, which I give myself there, then run /setup again."
   end
 
-  def reply({:discord_refused, forum_id, _step, :missing_permissions}) do
+  def reply({:discord_refused, forum_id, :read, :missing_permissions}) do
+    "Discord would not let me read #{mention(forum_id)}. Give my role View Channel " <>
+      "there, then run /setup again."
+  end
+
+  # Editing the forum's tags and flags takes Manage Channels.
+  def reply({:discord_refused, forum_id, step, :missing_permissions})
+      when step in [:tags, :flags] do
     "Discord would not let me edit #{mention(forum_id)}. Give my role Manage Channels, " <>
       "then run /setup again."
   end
