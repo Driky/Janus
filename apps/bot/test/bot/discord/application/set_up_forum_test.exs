@@ -409,7 +409,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
         available_tags: [
           %ForumTag{
             id: @start_here_tag_id,
-            name: "Start here",
+            name: ForumLock.start_here_tag(),
             moderated: true,
             emoji_id: nil,
             emoji_name: nil
