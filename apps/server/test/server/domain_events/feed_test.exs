@@ -30,7 +30,7 @@ defmodule Server.DomainEvents.FeedTest do
           }
         end
 
-      assert Feed.list_after(just_before(first), limit) == expected
+      assert Feed.list_after(just_before(first), limit) == {expected, :clear}
     end
 
     # A reader orders the outbox by the transaction that wrote each row, so
@@ -46,7 +46,7 @@ defmodule Server.DomainEvents.FeedTest do
       # The SQL sandbox runs the whole test in one transaction.
       %{rows: [[transaction_id]]} = Repo.query!("SELECT pg_current_xact_id()")
 
-      listed = Feed.list_after(just_before(first), limit)
+      {listed, _horizon} = Feed.list_after(just_before(first), limit)
 
       assert Enum.map(listed, & &1.transaction_id) == [transaction_id, transaction_id]
     end
@@ -59,7 +59,7 @@ defmodule Server.DomainEvents.FeedTest do
       {:ok, _note_ids, [first, second, _third]} =
         DomainEvents.transact(Fixture.write_notes(notebook, bodies))
 
-      listed = Feed.list_after(just_before(first), limit)
+      {listed, _horizon} = Feed.list_after(just_before(first), limit)
 
       assert Enum.map(listed, & &1.sequence) == [first.sequence, second.sequence]
     end

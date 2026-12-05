@@ -258,7 +258,7 @@ defmodule ServerWeb.DomainEventStream do
   @spec catch_up(state()) :: step()
   defp catch_up(state) do
     case list_after(state) do
-      {:ok, events} -> send_batch(state, events)
+      {:ok, {events, _horizon}} -> send_batch(state, events)
       :error -> {:ok, state}
     end
   end

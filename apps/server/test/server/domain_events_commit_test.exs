@@ -373,9 +373,10 @@ defmodule Server.DomainEventsCommitTest do
 
   # The notebook's events a reader outside the sandbox gets after `position`.
   defp read_notebook(tasks, notebook, position) do
-    tasks
-    |> Fixture.outside_sandbox(fn -> Feed.list_after(position, @read_limit) end)
-    |> Enum.filter(&(&1.payload["notebook"] == notebook))
+    {events, _horizon} =
+      Fixture.outside_sandbox(tasks, fn -> Feed.list_after(position, @read_limit) end)
+
+    Enum.filter(events, &(&1.payload["notebook"] == notebook))
   end
 
   # Every transaction still open on the Postgres cluster, from any database
