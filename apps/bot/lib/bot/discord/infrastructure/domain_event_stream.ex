@@ -518,8 +518,20 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp get(request) do
     Req.get(request)
   catch
-    kind, reason -> {:crashed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
+    kind, reason -> {:crashed, format_crash(kind, reason, __STACKTRACE__)}
   end
+
+  # Finch's connection pool exits with the error a request raised in it and
+  # that error's stack, as on a port out of range: it is told as the error
+  # it is, where it happened.
+  defp format_crash(
+         :exit,
+         {error, [{_module, _function, _arity, _location} | _] = stack},
+         _stack
+       ),
+       do: Crash.format_without_arguments(:error, error, stack)
+
+  defp format_crash(kind, reason, stack), do: Crash.format_without_arguments(kind, reason, stack)
 
   # The media type decides, whatever its parameters and letter case.
   defp event_stream?(response) do
