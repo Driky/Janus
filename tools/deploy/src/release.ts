@@ -3,6 +3,7 @@ import type { GitHub } from "./github.ts";
 import { HttpError } from "./http.ts";
 import type { Log } from "./log.ts";
 import { buildPlan, formatPlan, planMarkdown, shortSha, type Git, type Stage } from "./plan.ts";
+import { readRetrying } from "./retry.ts";
 import type { Service } from "./services.ts";
 
 export type ReleaseOptions = {
@@ -68,7 +69,11 @@ export async function release(options: ReleaseOptions): Promise<number> {
     // take SHA-256 IDs), so once the branch moved on, a deploy would ship
     // commits whose checks have not passed. The newer push's run deploys
     // them: the records still lag behind, so nothing is lost.
-    const tip = await github.branchSha(options.branch);
+    const tip = await readRetrying(
+      () => github.branchSha(options.branch),
+      `Reading ${options.branch} on GitHub`,
+      { log, now: options.now, sleep: options.sleep, intervalMs: options.retryIntervalMs },
+    );
     if (tip !== head) {
       const newer = shortSha(tip);
       log.warning(
