@@ -62,7 +62,7 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
   defp read_connected(state) do
     case state.gateway_sessions.list() do
       {:ok, sessions} ->
-        {GatewayHealth.connected?(sessions, DateTime.utc_now()), state}
+        {GatewayHealth.connected?(sessions, DateTime.utc_now()), %{state | read_error: nil}}
 
       {:error, reason} ->
         log_read_error(reason, state.read_error)
@@ -72,6 +72,7 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
 
   # The same error check after check, such as a session waiting in Nostrum's
   # connection queue, is logged once: the missing health file shows it lasts.
+  # A successful read ends the episode, so the next error is logged again.
   defp log_read_error(reason, reason), do: :ok
 
   defp log_read_error(reason, _previous_reason) do

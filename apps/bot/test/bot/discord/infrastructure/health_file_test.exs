@@ -104,8 +104,8 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     path = Path.join(tmp_dir, "healthy")
     warning = "[warning] Could not read the Discord gateway sessions: :timeout"
 
-    {:ok, results} =
-      Agent.start_link(fn -> [{:error, :timeout}, {:ok, []}, {:error, :timeout}] end)
+    results =
+      start_supervised!({Agent, fn -> [{:error, :timeout}, {:ok, []}, {:error, :timeout}] end})
 
     stub(Bot.GatewaySessionsMock, :list, fn ->
       Agent.get_and_update(results, fn [result | rest] -> {result, rest} end)
