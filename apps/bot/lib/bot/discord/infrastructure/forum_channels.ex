@@ -68,13 +68,16 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
   defp written({:ok, _channel}), do: :ok
   defp written({:error, error}), do: {:error, refusal(error)}
 
+  # Discord's channel object marks the flags, the overwrites and the tags
+  # optional: one it leaves out has none.
   defp to_forum(channel) do
     %Forum{
       id: channel["id"],
       guild_id: channel["guild_id"],
-      flags: channel["flags"],
-      permission_overwrites: Enum.map(channel["permission_overwrites"], &to_overwrite/1),
-      available_tags: Enum.map(channel["available_tags"], &to_tag/1)
+      flags: Map.get(channel, "flags", 0),
+      permission_overwrites:
+        Enum.map(Map.get(channel, "permission_overwrites", []), &to_overwrite/1),
+      available_tags: Enum.map(Map.get(channel, "available_tags", []), &to_tag/1)
     }
   end
 
