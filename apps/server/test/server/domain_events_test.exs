@@ -175,15 +175,19 @@ defmodule Server.DomainEventsTest do
 
     # The outer transaction could still roll back after the inner one had
     # dispatched its events, so the handlers would act on a phantom fact.
-    test "refuses to run inside another transaction" do
-      notebook = Fixture.create_notebook!()
-      work = Fixture.write_notes(notebook, ["Bring the tent"])
+    test "refuses to run inside another transaction, before running the command" do
+      test_pid = self()
+
+      work = fn ->
+        send(test_pid, :work_ran)
+        {:ok, :done, []}
+      end
 
       assert_raise ArgumentError, ~r/inside a transaction/, fn ->
         Repo.transact(fn -> {:ok, DomainEvents.transact(work)} end)
       end
 
-      assert Fixture.notes(notebook) == []
+      refute_received :work_ran
     end
   end
 
