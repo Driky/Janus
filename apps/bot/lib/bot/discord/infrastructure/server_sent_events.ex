@@ -68,4 +68,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
       do: {[{:retry, String.to_integer(value)}], parser},
       else: {[], parser}
   end
+
+  # The event field included: the envelope's type tells events apart.
+  defp field(_name, _value, parser), do: {[], parser}
 end
