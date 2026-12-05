@@ -15,6 +15,26 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     {:ok, for(%{"parent_id" => ^forum_id} = thread <- threads, do: to_post(thread))}
   end
 
+  def list_closed_posts(forum_id), do: list_closed_posts(String.to_integer(forum_id), nil, [])
+
+  # Discord answers a page of at most 100, newest archived first, and says
+  # whether older ones remain: the next page asks for those archived before
+  # the last post of this one. An empty page ends the listing, whatever it
+  # says, since it gives no timestamp to go on from.
+  defp list_closed_posts(forum_id, before, pages) do
+    {:ok, %{"threads" => threads, "has_more" => has_more}} =
+      discord_api().list_public_archived_threads(forum_id, before)
+
+    pages = [threads | pages]
+
+    if has_more and threads != [] do
+      last_timestamp = List.last(threads)["thread_metadata"]["archive_timestamp"]
+      list_closed_posts(forum_id, last_timestamp, pages)
+    else
+      {:ok, pages |> Enum.reverse() |> Enum.concat() |> Enum.map(&to_post/1)}
+    end
+  end
+
   # Discord's channel object marks a thread's flags and tags optional: one
   # it leaves out has none.
   defp to_post(thread) do
