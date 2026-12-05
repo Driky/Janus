@@ -26,6 +26,18 @@ defmodule ServerWeb.RequestLogTest do
     assert log =~ expected_line
   end
 
+  for client <- [:bot, :web] do
+    test "tags the request's log lines after the token check with the #{client}", %{conn: conn} do
+      client = unquote(client)
+      expected_tag = "api_client=#{client}"
+      conn = put_api_token(conn, client)
+
+      log = capture_log([level: :info], fn -> get(conn, ~p"/api/ping") end)
+
+      assert log =~ expected_tag
+    end
+  end
+
   # Coolify's health check calls /health every few seconds, which would bury
   # the production log under its request lines. Both lines ("GET /health"
   # and "Sent 200 in ...") carry the request's id, so finding it nowhere in
