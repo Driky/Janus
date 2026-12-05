@@ -184,6 +184,18 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     assert items == []
   end
 
+  # A stream that never ends its line would grow the parser without bound;
+  # cutting the line short would hand on a truncated event.
+  test "fails once an incomplete line passes the size it may hold" do
+    max_pending_bytes = 16
+    first_chunk = "data: 0123456789"
+    second_chunk = "abcdef"
+
+    {[], parser} = ServerSentEvents.parse(ServerSentEvents.new(max_pending_bytes), first_chunk)
+
+    assert ServerSentEvents.parse(parser, second_chunk) == {:error, :too_large}
+  end
+
   # Every line end, a comment, a retry and a split CRLF, cut into chunks of
   # any size.
   @mixed_stream "retry: 3000\r\n\r\n: keep-alive\n\nid: 1\rdata: a\rdata: b\r\rid: 2\r\n\r\n"
