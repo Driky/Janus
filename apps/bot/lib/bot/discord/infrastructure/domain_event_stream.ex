@@ -342,9 +342,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp why_invalid(%Error{
          reason: :invalid_body,
          details: %{path: path, expected: expected, got: got}
-       }),
-       do:
-         "invalid_body at #{inspect(path)}, expected #{inspect(expected)}, got #{Crash.shape(got)}"
+       }) do
+    got_shape = Crash.shape(got)
+    "invalid_body at #{inspect(path)}, expected #{inspect(expected)}, got #{got_shape}"
+  end
 
   # Any other mismatch the client reports: its reason, without the details.
   defp why_invalid(%Error{reason: reason}), do: inspect(reason)
