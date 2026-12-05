@@ -15,4 +15,12 @@ defmodule Bot.DiscordSetup.HttpcTest do
 
     assert Httpc.proxy_options(env) == []
   end
+
+  # Many Linux tools set only the lowercase names, and need no NO_PROXY.
+  test "reads the lowercase proxy variables as well" do
+    env = %{"https_proxy" => "http://proxy.internal:8080"}
+    expected = [https_proxy: {{~c"proxy.internal", 8080}, []}]
+
+    assert Httpc.proxy_options(env) == expected
+  end
 end
