@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Domain.ButtonId
@@ -54,6 +55,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
         {"an event ID that is not a UUID", "interested:42"},
         {"a third segment", "interested:0193f1a2-7b3c-7def-8123-456789abcdef:extra"}
       ] do
+    @tag :capture_log
     test "answers privately that the button no longer works: #{label}" do
       custom_id = unquote(custom_id)
       routes = %{"interested" => UnexpectedHandler, "ping" => UnexpectedHandler}
@@ -70,6 +72,22 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
 
       ButtonRouter.route(interaction, routes)
     end
+  end
+
+  test "logs a warning naming the interaction and the custom ID of an unknown button" do
+    custom_id = "rsvp"
+    routes = %{"ping" => UnexpectedHandler}
+    interaction = button_interaction(custom_id)
+
+    expected_line =
+      "[warning] Answered the button interaction 1300000000000000002 that the button " <>
+        ~s(no longer works: custom ID "rsvp" \(unknown_action\).\n)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+    assert log =~ expected_line
   end
 
   # A button click as Nostrum hands it to consumers: a message component
