@@ -62,14 +62,19 @@ defmodule Janus.Client.Decoder do
       when primitive in [:string, :integer, :number, :boolean] and is_binary(format),
       do: mismatch(type, value)
 
-  def decode(values, [element_type]) when is_list(values),
-    do: decode_each(values, fn value -> decode(value, element_type) end)
+  def decode(values, [element_type]) when is_list(values) do
+    values
+    |> Enum.with_index()
+    |> decode_each(fn {value, index} -> value |> decode(element_type) |> at(index) end)
+  end
 
   def decode(value, [_element_type] = type), do: mismatch(type, value)
 
   def decode(body, {module, type}) when is_map(body) and is_atom(module) and is_atom(type) do
     decode_field = fn {name, field_type} ->
-      with {:ok, field_value} <- decode(Map.get(body, Atom.to_string(name)), field_type),
+      key = Atom.to_string(name)
+
+      with {:ok, field_value} <- body |> Map.get(key) |> decode(field_type) |> at(key),
            do: {:ok, {name, field_value}}
     end
 
@@ -98,6 +103,14 @@ defmodule Janus.Client.Decoder do
   defp parsed_or_mismatch({:ok, parsed}, _type, _value), do: {:ok, parsed}
   defp parsed_or_mismatch({:error, _parse_error}, type, value), do: mismatch(type, value)
 
-  defp mismatch(expected_type, value),
-    do: {:error, %Error{reason: :invalid_body, details: %{expected: expected_type, got: value}}}
+  # Prefixes the path of a mismatch found inside the value at `key`.
+  defp at({:error, %Error{details: %{path: path} = details} = error}, key),
+    do: {:error, %{error | details: %{details | path: [key | path]}}}
+
+  defp at(result, _key), do: result
+
+  defp mismatch(expected_type, value) do
+    details = %{path: [], expected: expected_type, got: value}
+    {:error, %Error{reason: :invalid_body, details: details}}
+  end
 end
