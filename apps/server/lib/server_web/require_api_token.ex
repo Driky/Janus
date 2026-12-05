@@ -20,8 +20,8 @@ defmodule ServerWeb.RequireApiToken do
   def call(conn, _opts) do
     with [header] <- get_req_header(conn, "authorization"),
          {:ok, token} <- bearer_token(header),
-         {:ok, _client} <- client_for(token) do
-      conn
+         {:ok, client} <- client_for(token) do
+      assign(conn, :api_client, client)
     else
       _refused -> refuse(conn)
     end
