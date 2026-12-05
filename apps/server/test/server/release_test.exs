@@ -76,6 +76,15 @@ defmodule Server.ReleaseTest do
     assert_raise DBConnection.ConnectionError, fn -> Release.migrate() end
   end
 
+  @tag :tmp_dir
+  test "migrate raises when a migration fails", %{migrations: migrations} do
+    version = 20_260_101_000_000
+    failing_change = ~s[execute "SELECT * FROM no_such_table"]
+    write_migration(migrations, version, "select_missing_table", failing_change)
+
+    assert_raise Postgrex.Error, fn -> Release.migrate() end
+  end
+
   defp migrated_versions do
     {:ok, versions, _started} =
       Ecto.Migrator.with_repo(ReleaseTestRepo, &Ecto.Migrator.migrated_versions/1)
