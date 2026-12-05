@@ -195,6 +195,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     assert_received {:telemetry, ^telemetry_event, %{count: 1}, ^expected_metadata}
   end
 
+  test "names the telemetry event of a handler failure" do
+    assert DomainEventDispatcher.failure_telemetry_event() ==
+             [:bot, :domain_events, :handler, :failure]
+  end
+
   defp attach_telemetry(telemetry_event) do
     handler_id = make_ref()
     test_process = self()
