@@ -25,4 +25,12 @@ defmodule Bot.DiscordSetup.TokenPromptTest do
 
     assert TokenPrompt.read(existing_token, terminal) == {:ok, existing_token}
   end
+
+  test "asks for a new token, hidden, when the developer replaces the one in .env" do
+    existing_token = "token-in-env"
+    new_token = "new-token"
+    terminal = FakeTerminal.new(["n"], secrets: [new_token])
+
+    assert TokenPrompt.read(existing_token, terminal) == {:ok, new_token}
+  end
 end
