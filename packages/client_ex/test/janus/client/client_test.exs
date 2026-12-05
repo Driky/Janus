@@ -62,6 +62,40 @@ defmodule Janus.Client.ClientTest do
     assert_received {:request, ^expected_content_type, ^expected_body}
   end
 
+  # No operation in the spec sends a nested body yet; TestEvent stands in
+  # for one that would.
+  test "sends a request body that nests schemas as nested JSON objects", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    event = %Janus.Client.TestEvent{
+      title: "Picnic",
+      guests: [%Janus.Client.TestGuest{name: "Ada"}]
+    }
+
+    expected_body = %{"title" => "Picnic", "guests" => [%{"name" => "Ada"}]}
+    test_process = self()
+
+    request =
+      base_url
+      |> request_to([{201, :map}])
+      |> Map.merge(%{
+        method: :post,
+        body: event,
+        request: [{"application/json", {Janus.Client.TestEvent, :t}}]
+      })
+
+    Bypass.expect_once(bypass, "POST", @path, fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:body, JSON.decode!(body)})
+      Plug.Conn.resp(conn, 201, "{}")
+    end)
+
+    Client.request(request)
+
+    assert_received {:body, ^expected_body}
+  end
+
   test "sends the API token as a bearer token", %{bypass: bypass, base_url: base_url} do
     api_token = "client-test-api-token-0123456789abcdef"
     expected_authorization = ["Bearer " <> api_token]
