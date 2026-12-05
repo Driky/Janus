@@ -174,6 +174,15 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
       assert ForumLock.tag_lock(forum) == {:ok, {:require_tag, expected_tags, expected_flags}}
     end
+
+    # A rerun of /setup: Discord keeps the flag when every tag turns
+    # moderated, so one write of the tags does it and the flags stay.
+    test "on a forum that already requires a tag, moderates every tag and leaves the flags" do
+      forum = forum(available_tags: [], flags: ForumLock.require_tag())
+      {:ok, expected_tags} = ForumLock.tags(forum)
+
+      assert ForumLock.tag_lock(forum) == {:ok, {:moderate_tags, expected_tags}}
+    end
   end
 
   # A second lock on post creation: with every tag moderated, a member
