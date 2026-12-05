@@ -1,9 +1,33 @@
 defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   @moduledoc """
-  Parses a `text/event-stream` body, as the server's event stream sends it.
-  Bytes arrive in whatever chunks the connection makes, so the parser
-  keeps an incomplete line, and the fields of an incomplete message, for
-  the next chunk.
+  Parses a `text/event-stream` body, as the server's event stream
+  (`GET /api/domain-events`) sends it, following the parsing rules of the
+  HTML standard's server-sent events. It is pure: the caller feeds it the
+  body's chunks and keeps the parser between them.
+
+  Bytes arrive in whatever chunks the connection makes, so the parser keeps
+  an incomplete line, and the fields of an incomplete message, for the next
+  chunk; a message incomplete when the stream ends is never returned.
+
+  - A line ends with a carriage return and line feed pair, a line feed or a
+    carriage return, including a pair split between two chunks.
+  - A line that starts with a colon is a comment, such as the server's
+    `: keep-alive`, and is ignored.
+  - A field's name runs up to the first colon, and its value follows, less
+    one leading space; a line without a colon is a field with an empty
+    value.
+  - `data` adds a line to the message's data, joined with line feeds.
+  - `id` sets the message's ID, unless it holds a NUL character.
+  - `retry`, when only ASCII digits, is returned at once as `{:retry, ms}`.
+  - `event` and any other field are ignored: the envelope's type tells the
+    server's events apart.
+  - A blank line ends the message: it is returned as `{:message, id, data}`
+    when it had an `id` or a `data` field, where either is `nil` when the
+    message had none. Unlike a browser's `EventSource`, which keeps the last
+    ID for the messages without one, an `id` of `nil` means this message
+    carried none, so the caller moves its position only on a message that
+    names one. A message with an ID and no data is how the server moves the
+    client past rows it skipped.
   """
 
   @opaque t :: %__MODULE__{
@@ -71,6 +95,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   end
 
   defp field("data", value, parser), do: {[], %{parser | data: [value | parser.data || []]}}
+
   # The SSE spec ignores a retry field that is not only ASCII digits.
   defp field("retry", value, parser) do
     if value =~ ~r/\A[0-9]+\z/,
