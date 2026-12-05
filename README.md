@@ -408,17 +408,19 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix dialyzer
    ```
 
-10. To connect to Discord, set the bot token and, optionally, the ID of your test guild:
+10. To connect to Discord, create a Discord application, its bot and a test server as [the bot's README](apps/bot/README.md#create-a-bot-and-a-test-guild) explains, then store the bot token and the test guild's ID in `apps/bot/.env` with `mix discord.setup`. It asks for the token without showing it, checks it with Discord, helps you add the bot to your test server and writes the file, which git ignores:
 
    ```bash
-   export DISCORD_BOT_TOKEN=your-bot-token
+   mise exec -- mix discord.setup
    ```
+
+11. Load `apps/bot/.env` into your shell:
 
    ```bash
-   export DISCORD_TEST_GUILD_ID=your-test-guild-id
+   set -a; . ./.env; set +a
    ```
 
-11. Start the bot:
+12. Start the bot:
 
    ```bash
    mise exec -- mix run --no-halt
