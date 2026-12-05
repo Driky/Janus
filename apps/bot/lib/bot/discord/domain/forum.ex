@@ -14,7 +14,7 @@ defmodule Bot.Discord.Domain.Forum do
           id: String.t(),
           guild_id: String.t(),
           permission_overwrites: [PermissionOverwrite.t()],
-          available_tags: list(),
+          available_tags: [Bot.Discord.Domain.ForumTag.t()],
           flags: non_neg_integer()
         }
 end

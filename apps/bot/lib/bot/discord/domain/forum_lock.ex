@@ -8,6 +8,7 @@ defmodule Bot.Discord.Domain.ForumLock do
   import Bitwise
 
   alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.PermissionOverwrite
 
   # SEND_MESSAGES, which in a forum is the permission to create a post.
@@ -24,6 +25,18 @@ defmodule Bot.Discord.Domain.ForumLock do
   """
   @spec bot_permissions() :: pos_integer()
   def bot_permissions, do: @bot_permissions
+
+  # The status tags of event posts, and the pinned post's own, since a
+  # forum that requires a tag requires one on every post.
+  @tag_names [
+    "Gauging interest",
+    "Picking a date",
+    "Scheduled",
+    "Settling up",
+    "Done",
+    "Cancelled",
+    "Start here"
+  ]
 
   @doc "The Send Messages permission bit, which in a forum lets one create a post."
   @spec send_messages() :: pos_integer()
@@ -53,6 +66,19 @@ defmodule Bot.Discord.Domain.ForumLock do
     forum
     |> overwrite(bot_user_id, :member)
     |> allowing(@bot_permissions)
+  end
+
+  @doc """
+  The forum's tags once locked: the bot's tags, every one moderated, so
+  only the bot and moderators set them.
+  """
+  @spec tags(Forum.t()) :: {:ok, [ForumTag.t()]}
+  def tags(%Forum{}) do
+    {:ok,
+     for(
+       name <- @tag_names,
+       do: %ForumTag{id: nil, name: name, moderated: true, emoji_id: nil, emoji_name: nil}
+     )}
   end
 
   defp overwrite(%Forum{permission_overwrites: overwrites}, id, type) do

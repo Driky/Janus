@@ -8,5 +8,13 @@ defmodule Bot.Discord.Domain do
   use Boundary,
     type: :strict,
     deps: [],
-    exports: [ButtonId, DiscordMember, Forum, ForumLock, PermissionOverwrite, ServerPing]
+    exports: [
+      ButtonId,
+      DiscordMember,
+      Forum,
+      ForumLock,
+      ForumTag,
+      PermissionOverwrite,
+      ServerPing
+    ]
 end
