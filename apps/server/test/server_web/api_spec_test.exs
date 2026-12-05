@@ -31,6 +31,21 @@ defmodule ServerWeb.ApiSpecTest do
     assert actual == expected
   end
 
+  # The spec documents every operation as protected, but only the router's
+  # /api scope checks the API token: an operation elsewhere would be
+  # documented as protected and served to anyone.
+  test "every path in the spec is under /api, the one scope that checks the API token" do
+    api_prefix = "/api/"
+
+    paths_outside_api =
+      for {path, _item} <- ApiSpec.spec().paths,
+          not String.starts_with?(path, api_prefix),
+          do: path
+
+    assert paths_outside_api == [],
+           "only the /api scope checks the API token, so these paths would be documented as protected but served to anyone: #{inspect(paths_outside_api)}"
+  end
+
   defp json_schema_ref(%Response{content: %{"application/json" => media_type}}) do
     case media_type.schema do
       %Reference{"$ref": schema_ref} -> schema_ref
