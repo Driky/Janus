@@ -131,12 +131,12 @@ defmodule Bot.Discord.Domain.ForumLock do
   """
   @spec tag_lock(Forum.t()) :: {:ok, tag_lock()} | {:error, {:too_many_tags, pos_integer()}}
   def tag_lock(%Forum{flags: flags} = forum) do
-    {:ok, tags} = tags(forum)
-
-    if (flags &&& @require_tag) == @require_tag do
-      {:ok, {:moderate_tags, tags}}
-    else
-      {:ok, {:require_tag, Enum.map(tags, &open_start_here/1), flags(forum)}}
+    with {:ok, tags} <- tags(forum) do
+      if (flags &&& @require_tag) == @require_tag do
+        {:ok, {:moderate_tags, tags}}
+      else
+        {:ok, {:require_tag, Enum.map(tags, &open_start_here/1), flags(forum)}}
+      end
     end
   end
 
