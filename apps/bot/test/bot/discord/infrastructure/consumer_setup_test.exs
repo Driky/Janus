@@ -196,6 +196,29 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     assert log =~ expected_line
   end
 
+  # The forum is saved by then; the reply names the permission to grant,
+  # and the log keeps what Discord said.
+  test "logs a Start here post Discord refused as a warning with Discord's error" do
+    interaction = setup_interaction(@forum_channel)
+    refusal = %ApiError{status_code: 500, response: "upstream connect error"}
+
+    expected_line =
+      "[warning] Setting up forum 1578694137836732426 for the /setup interaction " <>
+        "1300000000000000003 failed: {:start_here_failed, \"1578694137836732426\", " <>
+        ":create, " <> inspect(refusal)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+    stub_forum_lock()
+    stub(Bot.ServerMock, :set_forum_channel, fn _member, _forum -> :ok end)
+    stub(Bot.DiscordApiMock, :create_forum_thread, fn _forum, _thread -> {:error, refusal} end)
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+    log =
+      capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+
+    assert log =~ expected_line
+  end
+
   # The channel type comes from the interaction's resolved channel, which
   # Discord fills in for the option. Nothing on the forum or the server is
   # expected, so touching either fails the test.
