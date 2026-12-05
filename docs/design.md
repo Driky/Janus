@@ -20,7 +20,7 @@ A Discord bot and a web app let a group of friends plan an event together: find 
 | Money | One ledger per event. Dropouts owe their share by default; the organizer can remove people and reassign shares. Every expense change is audited. |
 | Payment confirmation | Marking a transfer as sent is enough by default. An event can require the creditor to confirm. |
 | Roles | Organizer plus named co-organizers, server admins, and the bot admin as last resort. |
-| Discord permission | The bot requests the Server Members permission so it can notice when someone leaves an event post. The feature can be switched off. |
+| Discord permission | No privileged intent. The bot notices that someone left an event post by checking each participant's post membership on demand, which does not need the Server Members permission ([finding](spikes/server-members-intent-review.md)). The feature can be switched off. |
 
 ## Event timeline
 
@@ -215,7 +215,7 @@ Cancelled is reachable from any state before Took place. Other state sets: parti
 ### Architecture
 
 - **Modular monolith:** one module per bounded context, talking through in-process domain events backed by an outbox table.
-- **Bot process:** keeps a permanent connection to Discord, needed to see people leaving posts, and holds no state of its own.
+- **Bot process:** keeps a permanent connection to Discord and holds no state of its own. It sees people leaving posts by asking Discord whether each participant still follows the post (before mentioning them in it, before the digest, and once a day per active event), not from gateway events.
 - **Scheduler:** poll and commitment deadlines, digests, "event took place".
 - **Storage:** one relational database, one schema per module. Ledger and roster changes are append-only for the audit trail.
 - **Email:** a transactional mail provider for sign-in links and web-only notifications.
@@ -387,7 +387,7 @@ The decisions taken so far are in the Overview table; these are the questions st
 ### To verify in a prototype
 
 - [ ] Whether Discord posts a visible system line each time the bot makes someone follow a post.
-- [ ] The exact server count at which Discord reviews the Server Members permission.
+- [x] The exact server count at which Discord reviews the Server Members permission: none since June 10, 2026; review starts at 10,000 unique users, and leave-the-post detection does not need the permission ([finding](spikes/server-members-intent-review.md)).
 - [ ] That the forum can be locked so only the bot creates posts and sets tags while members still reply.
 - [ ] Dropdowns and user pickers inside pop-up forms, for the expense form's "shared by" field.
 - [ ] Rate limits when the status card is edited often during a busy poll.
