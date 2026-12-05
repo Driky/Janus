@@ -68,9 +68,10 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
 
   # The Install Link setting of the Installation page: Discord Provided Link
   # sets install_params, Custom URL sets custom_install_url, None neither.
-  # Discord leaves out the key of a setting that is not chosen.
-  defp install_link(%{"custom_install_url" => _url}), do: "custom URL"
-  defp install_link(%{"install_params" => _params}), do: "Discord provided"
+  # Discord leaves out the key of a setting that is not chosen, or answers
+  # it as null.
+  defp install_link(%{"custom_install_url" => url}) when not is_nil(url), do: "custom URL"
+  defp install_link(%{"install_params" => params}) when not is_nil(params), do: "Discord provided"
   defp install_link(_application), do: "none"
 
   defp privileged_intents(flags) do
