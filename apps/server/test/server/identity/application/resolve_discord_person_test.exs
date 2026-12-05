@@ -34,7 +34,14 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
         display_name: name_on_discord_today
       })
 
-    assert result == {:ok, %{person: existing, created?: false}}
+    assert result ==
+             {:ok,
+              %{
+                person: existing,
+                created?: false,
+                actor: Actor.outside_server(existing.id),
+                roles: []
+              }}
   end
 
   # The display name is used only to register a Person, so a name that
@@ -52,7 +59,14 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
         display_name: blank_display_name
       })
 
-    assert result == {:ok, %{person: existing, created?: false}}
+    assert result ==
+             {:ok,
+              %{
+                person: existing,
+                created?: false,
+                actor: Actor.outside_server(existing.id),
+                roles: []
+              }}
   end
 
   test "registers a Person with a new ID, the display name and the Discord account on first sight" do
@@ -71,7 +85,14 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
         display_name: display_name
       })
 
-    assert result == {:ok, %{person: expected, created?: true}}
+    assert result ==
+             {:ok,
+              %{
+                person: expected,
+                created?: true,
+                actor: Actor.outside_server(expected.id),
+                roles: []
+              }}
   end
 
   # Two first interactions of the same member at once (two clicks): both
@@ -94,7 +115,14 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
         display_name: "Ada"
       })
 
-    assert result == {:ok, %{person: winner, created?: false}}
+    assert result ==
+             {:ok,
+              %{
+                person: winner,
+                created?: false,
+                actor: Actor.outside_server(winner.id),
+                roles: []
+              }}
   end
 
   # The repository mock expects nothing, so any call to it fails the test.
