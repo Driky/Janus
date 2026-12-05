@@ -28,7 +28,7 @@ defmodule ServerWeb.DiscordPersonController do
       })
 
     conn
-    |> put_status(:created)
+    |> put_status(if created?, do: :created, else: :ok)
     |> json(%{person_id: person.id.value, created: created?})
   end
 end
