@@ -96,6 +96,21 @@ defmodule Bot.RuntimeConfigTest do
       end
     end
 
+    # URI.new/1 accepts any port number, and the client would then crash on
+    # every ping for the life of the deploy.
+    for value <- ["http://server:0", "http://server:99999"] do
+      test "refuses #{inspect(value)}, whose port is out of range" do
+        value = unquote(value)
+        expected_message = ~r/SERVER_BASE_URL must have a port from 1 to 65535/
+
+        System.put_env("SERVER_BASE_URL", value)
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
+
     # The boot error goes to stdout and the deploy logs, so it leaves the
     # value out, whichever check refuses it.
     for value <- [
