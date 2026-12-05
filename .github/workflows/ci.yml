@@ -1,15 +1,27 @@
-# Builds and tests every app on each push and pull request.
+# Builds and tests every app on each push and pull request, and releases
+# main to production once everything passed.
 #
 # One job per app, so each app is one required status check (server, bot,
-# web). Each job runs its app's group of the lefthook pre-push gate defined
-# in lefthook.yml, the same commands a developer's push runs, because local
-# hooks can be skipped with --no-verify. Outside a `git push`, every check
-# of the group runs whatever the commit changed; --force also tells lefthook
-# to ignore the changed files. The steps around the gate install the
-# toolchain, restore and save caches, start services and, in the bot and web
-# jobs, build and run the production image. lefthook prints each check's
-# output under its name and ends with a summary that marks the failing
-# check, so the gate step's log names what failed.
+# web), and one for the release tool in tools/deploy (deploy). Each job runs
+# its group of the lefthook pre-push gate defined in lefthook.yml, the same
+# commands a developer's push runs, because local hooks can be skipped with
+# --no-verify. Outside a `git push`, every check of the group runs whatever
+# the commit changed; --force also tells lefthook to ignore the changed
+# files. The steps around the gate install the toolchain, restore and save
+# caches, start services and, in the bot and web jobs, build and run the
+# production image.
+# lefthook prints each check's output under its name and ends with a summary
+# that marks the failing check, so the gate step's log names what failed.
+#
+# The release job runs on a push to main only, once all four jobs passed:
+# it deploys the services whose paths changed since their last recorded
+# deploy through Coolify, server first (tools/deploy/README.md). It is a job
+# of this workflow rather than a separate workflow started by `workflow_run`:
+# it then runs in the same run, on the same commit, as the checks it waits
+# for, and `needs` names exactly those checks. This file is also linted
+# (actionlint, in the deploy job) and its dry run runs on every branch,
+# while a `workflow_run` workflow only ever runs from the default branch's
+# copy, so it could not be tried before it is merged.
 #
 # Every job runs on every change, without path filters: a required check
 # skipped by a filter stays pending forever, and the generated API clients
@@ -26,7 +38,13 @@ on:
   pull_request:
 
 # A newer push to the same branch or pull request supersedes the running one,
-# except on main, where every commit keeps its own result.
+# except on main, where every commit keeps its own result: a run on main is
+# never cancelled while it runs. GitHub keeps at most one pending run per
+# group, though, so when main gets several pushes while a run is going, a
+# newer pending run replaces the older one, whose commit then gets no run
+# of its own. Its changes still deploy: the release diffs against each
+# service's last recorded deploy, not against the previous push, so the
+# newer run's release picks them up.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -322,3 +340,110 @@ jobs:
             exit 1
           fi
           echo "/health answered 200 ok; the home page answered 200 and shows the server as down."
+
+  # The release tool's own checks (format, lint, types and tests of
+  # tools/deploy) and actionlint on the workflows, then, except on main,
+  # the release's dry run. Its own job, run on every change like the app
+  # jobs, so a broken tool or workflow fails before it reaches main.
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The full history: the dry run diffs against main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # The same setup as in the web job: Vite+, the Node.js and pnpm pinned
+      # in the root package.json, and the workspace dependencies, lefthook
+      # included.
+      - name: Install Vite+, Node.js, pnpm and the dependencies
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          cache: true
+          cache-toolchain: true
+          run-install: |
+            args: ['--frozen-lockfile']
+
+      # vp check and vp test in tools/deploy, then actionlint, with
+      # shellcheck on every `run:` block, in its pinned Docker image: the
+      # `deploy` group in lefthook.yml.
+      - name: Gate (lefthook pre-push, deploy)
+        run: vp exec lefthook run pre-push --force --job deploy
+
+      # Prints, and adds to the job summary, which services merging this
+      # commit into main would deploy and in which stages, diffing against
+      # where it leaves main. A dry run: it neither calls Coolify nor records
+      # anything, and needs no token. Skipped on main, where the release job
+      # does the real thing. `node` is the shim Vite+ installs on CI, which
+      # runs the Node.js pinned in the root package.json; Node.js 26 runs
+      # the TypeScript sources as they are. The merge base is computed on
+      # its own line, so a failing git merge-base (unrelated histories, no
+      # origin/main) fails the step under bash -e; inside the argument its
+      # failure would pass an empty base, which the tool refuses anyway.
+      - name: Plan the deploy (dry run)
+        if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+        run: |
+          base="$(git merge-base HEAD origin/main)"
+          node tools/deploy/src/main.ts plan --base "$base"
+
+  # Deploys main to production through Coolify once every check passed: the
+  # services whose paths changed since their last recorded deploy, the
+  # server first, then the bot and the web app. Each deploy is recorded as
+  # a GitHub deployment in the production environment, which the next
+  # release diffs against. See tools/deploy/README.md.
+  release:
+    needs: [server, bot, web, deploy]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    # A server deploy may take up to 25 minutes and its health wait 5 more
+    # (for the bot, which has no health check, that wait holds its 2 minute
+    # window of running reads), then the bot and the web app deploy side by
+    # side within as long again: 60 minutes. Before each stage the read of
+    # main, and before each deploy the read of its Coolify application, may
+    # retry a transient error for up to a minute: 4 more over two stages.
+    # Each wait can overrun by one request timeout (30 seconds) and a poll
+    # interval, and checkout, setup and the GitHub record writes take time
+    # too, hence the remaining 11 minutes of margin.
+    # A job killed midway leaves its records in progress, which the next
+    # release redeploys.
+    timeout-minutes: 75
+    # The environment's secret holds the Coolify token, and its deployment
+    # branch rule lets only main use it.
+    environment: production
+    permissions:
+      contents: read
+      # Reads and writes the deployment records.
+      deployments: write
+    # One release at a time, never cancelled midway, since a deploy cut
+    # short leaves Coolify building without a record of the outcome. The
+    # workflow's group already keeps runs on main apart, but it is keyed on
+    # the event and the branch and serves the checks; this group names
+    # production itself, so two releases never overlap whatever starts
+    # them, such as a re-run of an older run. A pending release replaced by
+    # a newer one loses nothing, for the same reason as above: each release
+    # diffs against the records.
+    concurrency:
+      group: production-release
+      cancel-in-progress: false
+    steps:
+      # The full history: the release diffs each service's last recorded
+      # deploy against this commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # Vite+ and the pinned Node.js only. The release tool has no runtime
+      # dependency (it uses Node.js's own fetch, child_process and path), so
+      # the workspace install is skipped.
+      - name: Install Vite+ and Node.js
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          cache-toolchain: true
+          run-install: false
+
+      - name: Release
+        run: node tools/deploy/src/main.ts release
+        env:
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_DEPLOY_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}

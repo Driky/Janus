@@ -1,6 +1,7 @@
 packages:
   - apps/web
   - packages/client_ts
+  - tools/deploy
 
 # Vite+ (`vp env`) selects Node.js and pnpm from the root package.json, so pnpm
 # must not download or switch versions on its own.

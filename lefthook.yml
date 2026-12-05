@@ -78,12 +78,17 @@ pre-commit:
       root: packages/client_ts/
       run: vp fmt --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
+    - name: format-deploy
+      root: tools/deploy/
+      run: vp fmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
 
-# The full gate, on the working tree, before a push. The three apps run in
-# parallel, and each app's checks one after the other: they share the app's
-# _build (Elixir) or apps/web/build, and the first failure skips the rest of
-# that app. Contract drift runs once all three passed, because it rewrites
-# api/ and packages/, which the bot and web checks read.
+# The full gate, on the working tree, before a push. The three apps and the
+# deploy tool run in parallel, and each one's checks one after the other:
+# they share the app's _build (Elixir) or apps/web/build, and the first
+# failure skips the rest of that group. Contract drift runs once all four
+# passed, because it rewrites api/ and packages/, which the bot and web
+# checks read.
 #
 # Every job runs on every push, whatever the pushed commits change. That is
 # why each job is a lefthook script, .lefthook/pre-push/run-in.sh, given the
@@ -278,6 +283,28 @@ pre-push:
                 # web-build and never beside it.
                 - name: web-e2e
                   script: web-e2e.sh
+
+          # The release tool in tools/deploy, which CI's release job runs on
+          # main, and the workflows that run it. CI's deploy job runs this
+          # group.
+          - name: deploy
+            group:
+              piped: true
+              jobs:
+                # Oxfmt, Oxlint and the TypeScript type check, with the
+                # settings in tools/deploy/vite.config.ts.
+                - name: deploy-check
+                  script: run-in.sh
+                  args: tools/deploy vp check
+                # Unit tests, with Coolify, GitHub and the clock faked, and
+                # the git calls against throwaway repositories.
+                - name: deploy-test
+                  script: run-in.sh
+                  args: tools/deploy vp test
+                # actionlint on .github/workflows, shellcheck on their `run:`
+                # blocks included (.lefthook/pre-push/workflows-lint.sh).
+                - name: workflows-lint
+                  script: workflows-lint.sh
 
     # Regenerates api/openapi.json and both clients, then fails if any of them
     # differs from the last commit, printing the diff and any new file. Needs
