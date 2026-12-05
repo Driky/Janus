@@ -1,0 +1,33 @@
+defmodule Bot.Discord.Domain.StartHere do
+  @moduledoc """
+  The Start here post the bot pins in the server's forum: its title, its
+  message and the two buttons under it, New event and My to-do list.
+  """
+
+  alias Bot.Discord.Domain.ButtonId
+
+  @typedoc "A button under the post's message: its label and the ID it carries."
+  @type button :: %{label: String.t(), button_id: ButtonId.t()}
+
+  @typedoc "The post's first message: its text and its buttons."
+  @type message :: %{content: String.t(), buttons: [button(), ...]}
+
+  # Never renamed: the posts already pinned carry them (see the README's
+  # "Buttons"), and the later stories route exactly these.
+  @new_event "new_event"
+  @my_to_do_list "my_to_do_list"
+
+  @doc "The post's first message, with its New event and My to-do list buttons."
+  @spec message() :: message()
+  def message do
+    %{
+      content: "",
+      buttons: [button("New event", @new_event), button("My to-do list", @my_to_do_list)]
+    }
+  end
+
+  defp button(label, action) do
+    {:ok, button_id} = ButtonId.new(action)
+    %{label: label, button_id: button_id}
+  end
+end

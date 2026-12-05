@@ -16,6 +16,7 @@ defmodule Bot.Discord.Domain do
       ForumSetup,
       ForumTag,
       PermissionOverwrite,
-      ServerPing
+      ServerPing,
+      StartHere
     ]
 end
