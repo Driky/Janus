@@ -215,6 +215,37 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       assert ServerClient.resolve_person(member) == expected
     end
+
+    # The server ships a new role before the bot learns it, so a bot still
+    # on the previous build gets a role it does not know.
+    test "the bot knows, leaving out a role it does not know", %{bypass: bypass} do
+      member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001",
+        server_admin?: true
+      }
+
+      person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+      unknown_role = "role_from_a_later_server"
+
+      body =
+        JSON.encode!(%{
+          "person_id" => person_id,
+          "created" => false,
+          "roles" => ["server_admin", unknown_role]
+        })
+
+      expected = {:ok, %{person_id: person_id, created?: false, roles: [:server_admin]}}
+
+      Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(200, body)
+      end)
+
+      assert ServerClient.resolve_person(member) == expected
+    end
   end
 
   describe "resolve_person sends" do
