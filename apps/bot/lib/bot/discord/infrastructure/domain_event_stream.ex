@@ -521,6 +521,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     kind, reason -> {:crashed, format_crash(kind, reason, __STACKTRACE__)}
   end
 
+  # A base URL whose scheme is not http or https. Finch's message names the
+  # scheme and the URL, which every line of the stream names already, so it
+  # holds no secret, and it tells the operator what to fix.
+  defp format_crash(:error, %ArgumentError{} = error, [{Finch.Request, :parse_url, _, _} | _]) do
+    Exception.message(error) <>
+      "; check that SERVER_BASE_URL starts with http:// or https://."
+  end
+
   # Finch's connection pool exits with the error a request raised in it and
   # that error's stack, as on a port out of range: it is told as the error
   # it is, where it happened.
