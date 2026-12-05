@@ -9,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   an incomplete line, and the fields of an incomplete message, for the next
   chunk; a message incomplete when the stream ends is never returned.
 
+  - A UTF-8 byte order mark at the start of the stream is skipped.
   - A line ends with a carriage return and line feed pair, a line feed or a
     carriage return, including a pair split between two chunks.
   - A line that starts with a colon is a comment, such as the server's
@@ -33,13 +34,18 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   @opaque t :: %__MODULE__{
             buffer: binary(),
             after_cr: boolean(),
+            at_start: boolean(),
             id: String.t() | nil,
             data: [String.t()] | nil
           }
 
   # `after_cr` says the last chunk ended a line with a carriage return, so
   # a line feed that starts the next one completes that line end.
-  defstruct buffer: "", after_cr: false, id: nil, data: nil
+  # `at_start` says no byte of the stream was read yet, so a byte order
+  # mark may still come.
+  defstruct buffer: "", after_cr: false, at_start: true, id: nil, data: nil
+
+  @byte_order_mark <<0xEF, 0xBB, 0xBF>>
 
   # A line ends with a carriage return and line feed pair, a line feed, or a
   # carriage return alone.
@@ -59,12 +65,18 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   @spec parse(t(), binary()) :: {[item()], t()}
   def parse(%__MODULE__{} = parser, ""), do: {[], parser}
 
+  def parse(%__MODULE__{at_start: true} = parser, chunk),
+    do: parse(%{parser | at_start: false}, skip_byte_order_mark(chunk))
+
   def parse(%__MODULE__{} = parser, chunk) do
     input = parser.buffer <> skip_line_feed(parser.after_cr, chunk)
     {lines, [rest]} = input |> String.split(@line_end) |> Enum.split(-1)
     {items, parser} = Enum.flat_map_reduce(lines, parser, &line/2)
     {items, %{parser | buffer: rest, after_cr: String.ends_with?(input, "\r")}}
   end
+
+  defp skip_byte_order_mark(@byte_order_mark <> chunk), do: chunk
+  defp skip_byte_order_mark(chunk), do: chunk
 
   defp skip_line_feed(true = _after_cr, "\n" <> chunk), do: chunk
   defp skip_line_feed(_after_cr, chunk), do: chunk
