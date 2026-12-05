@@ -5,7 +5,7 @@ defmodule Server.DomainEventsTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Bus, StoredEvent}
+  alias Server.DomainEvents.{Bus, Feed}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.{NoteWithoutContract, NoteWithUnencodablePayload, NoteWritten}
 
@@ -197,27 +197,27 @@ defmodule Server.DomainEventsTest do
     end
   end
 
-  describe "subscribe/1" do
+  describe "waking the Feed" do
     test "wakes a subscriber once a command that recorded events has committed", %{test: test} do
       notebook = Fixture.create_notebook!()
       pubsub = start_pubsub(test)
-      :ok = DomainEvents.subscribe(pubsub: pubsub)
+      :ok = Feed.subscribe(pubsub: pubsub)
 
       {:ok, _note_ids, _published} =
         DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), pubsub: pubsub)
 
-      assert_receive {DomainEvents, :appended}
+      assert_receive {Feed, :appended}
     end
 
     # Nothing new is in the outbox, so a woken reader would read for nothing.
     test "does not wake a subscriber for a command that recorded no events", %{test: test} do
       result = :nothing_to_record
       pubsub = start_pubsub(test)
-      :ok = DomainEvents.subscribe(pubsub: pubsub)
+      :ok = Feed.subscribe(pubsub: pubsub)
 
       {:ok, ^result, []} = DomainEvents.transact(fn -> {:ok, result, []} end, pubsub: pubsub)
 
-      refute_received {DomainEvents, :appended}
+      refute_received {Feed, :appended}
     end
 
     # The PubSub can be down for a moment (restarting under its supervisor)
@@ -262,47 +262,6 @@ defmodule Server.DomainEventsTest do
                            %{type: ^expected_type, event_id: ^event_id, sequence: ^sequence}
                          ]
                        }}
-    end
-  end
-
-  describe "list_after/2" do
-    test "returns the events recorded after a sequence number, in sequence order" do
-      notebook = Fixture.create_notebook!()
-      bodies = ["Bring the tent", "Bring the stove"]
-      limit = 100
-
-      {:ok, _note_ids, [first, second]} =
-        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
-
-      expected =
-        for published <- [first, second] do
-          %StoredEvent{
-            sequence: published.sequence,
-            event_id: published.event_id,
-            type: published.type,
-            occurred_at: published.occurred_at,
-            payload: %{
-              "notebook" => notebook,
-              "note_id" => published.event.note_id,
-              "body" => published.event.body
-            }
-          }
-        end
-
-      assert DomainEvents.list_after(first.sequence - 1, limit) == expected
-    end
-
-    test "returns at most limit events, the first ones after the sequence number" do
-      notebook = Fixture.create_notebook!()
-      bodies = ["Bring the tent", "Bring the stove", "Bring the map"]
-      limit = 2
-
-      {:ok, _note_ids, [first, second, _third]} =
-        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
-
-      listed = DomainEvents.list_after(first.sequence - 1, limit)
-
-      assert Enum.map(listed, & &1.sequence) == [first.sequence, second.sequence]
     end
   end
 

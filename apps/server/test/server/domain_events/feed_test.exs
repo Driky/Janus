@@ -1,0 +1,50 @@
+defmodule Server.DomainEvents.FeedTest do
+  # The tests record events, which holds the outbox append lock until they
+  # end (see Server.DomainEvents.Outbox): running them async gains nothing.
+  use Server.DataCase, async: false
+
+  alias Server.DomainEvents
+  alias Server.DomainEvents.{Feed, StoredEvent}
+  alias Server.DomainEventsFixture, as: Fixture
+
+  describe "list_after/2" do
+    test "returns the events recorded after a sequence number, in sequence order" do
+      notebook = Fixture.create_notebook!()
+      bodies = ["Bring the tent", "Bring the stove"]
+      limit = 100
+
+      {:ok, _note_ids, [first, second]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      expected =
+        for published <- [first, second] do
+          %StoredEvent{
+            sequence: published.sequence,
+            event_id: published.event_id,
+            type: published.type,
+            occurred_at: published.occurred_at,
+            payload: %{
+              "notebook" => notebook,
+              "note_id" => published.event.note_id,
+              "body" => published.event.body
+            }
+          }
+        end
+
+      assert Feed.list_after(first.sequence - 1, limit) == expected
+    end
+
+    test "returns at most limit events, the first ones after the sequence number" do
+      notebook = Fixture.create_notebook!()
+      bodies = ["Bring the tent", "Bring the stove", "Bring the map"]
+      limit = 2
+
+      {:ok, _note_ids, [first, second, _third]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      listed = Feed.list_after(first.sequence - 1, limit)
+
+      assert Enum.map(listed, & &1.sequence) == [first.sequence, second.sequence]
+    end
+  end
+end

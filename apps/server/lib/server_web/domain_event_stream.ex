@@ -16,7 +16,7 @@ defmodule ServerWeb.DomainEventStream do
   The stream reads the events after the last sequence number it sent (or
   passed over), a batch at a time until a batch comes back short, so a
   large backlog is never loaded whole and no database connection is held
-  between reads. It reads when it starts, whenever `Server.DomainEvents`
+  between reads. It reads when it starts, whenever `Server.DomainEvents.Feed`
   wakes it after a command committed, and every poll interval with no
   wake-up: a wake-up is best effort (lost while the PubSub restarts, never
   sent by another node), the poll is what makes the stream durable. It
@@ -44,13 +44,12 @@ defmodule ServerWeb.DomainEventStream do
       sends a keep-alive, in milliseconds, 15000 by default.
     * `:retry`: the `retry` field, in milliseconds, 3000 by default.
     * `:pubsub`: the `Phoenix.PubSub` to be woken on, as in
-      `Server.DomainEvents.subscribe/1`.
+      `Server.DomainEvents.Feed.subscribe/1`.
   """
 
   require Logger
 
-  alias Server.DomainEvents
-  alias Server.DomainEvents.StoredEvent
+  alias Server.DomainEvents.{Feed, StoredEvent}
   alias ServerWeb.Schemas.DomainEvent
 
   @default_batch_size 100
@@ -84,7 +83,7 @@ defmodule ServerWeb.DomainEventStream do
 
     # Before the first read, so an event committed between that read and
     # the subscription still wakes the stream.
-    :ok = DomainEvents.subscribe(Keyword.take(opts, [:pubsub]))
+    :ok = Feed.subscribe(Keyword.take(opts, [:pubsub]))
 
     conn =
       conn
@@ -123,7 +122,7 @@ defmodule ServerWeb.DomainEventStream do
   @spec loop(state()) :: {:closed, Plug.Conn.t()}
   defp loop(state) do
     receive do
-      {DomainEvents, :appended} ->
+      {Feed, :appended} ->
         :ok = drain_wake_ups()
         with {:ok, state} <- read(state), do: loop(state)
     after
@@ -138,7 +137,7 @@ defmodule ServerWeb.DomainEventStream do
   # behind the one being handled have nothing left to announce.
   defp drain_wake_ups do
     receive do
-      {DomainEvents, :appended} -> drain_wake_ups()
+      {Feed, :appended} -> drain_wake_ups()
     after
       0 -> :ok
     end
@@ -172,7 +171,7 @@ defmodule ServerWeb.DomainEventStream do
   # A batch at a time, until a batch comes back short.
   @spec catch_up(state()) :: step()
   defp catch_up(state) do
-    events = DomainEvents.list_after(state.after_sequence, state.batch_size)
+    events = Feed.list_after(state.after_sequence, state.batch_size)
 
     sent =
       Enum.reduce_while(events, {:ok, state}, fn event, {:ok, state} ->

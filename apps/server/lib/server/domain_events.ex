@@ -10,26 +10,21 @@ defmodule Server.DomainEvents do
 
   The outbox (`domain_events.outbox`) is the durable record of every event:
   durable consumers, such as the event stream the bot reads
-  (`ServerWeb.DomainEventStream`), read it by sequence number with
-  `list_after/2`, and `subscribe/1` wakes them once a command has committed
-  new events. The wake-up is best effort, so a reader polls too. The in-process handlers of `Server.DomainEvents.Bus`
-  are best effort: they run after the commit, the command's process waits
-  for them (so they add to its latency), and they are lost if the node dies
-  between the commit and the dispatch.
+  (`ServerWeb.DomainEventStream`), read it through
+  `Server.DomainEvents.Feed`, which `transact/2` wakes once a command has
+  committed new events. The in-process handlers of
+  `Server.DomainEvents.Bus` are best effort: they run after the commit, the
+  command's process waits for them (so they add to its latency), and they
+  are lost if the node dies between the commit and the dispatch.
   """
 
-  use Boundary, deps: [Server.Repo], exports: [Contract, Handler, Published, StoredEvent]
-
-  import Ecto.Query
+  use Boundary, deps: [Server.Repo], exports: [Contract, Feed, Handler, Published, StoredEvent]
 
   require Logger
 
-  alias Server.DomainEvents.{Bus, Outbox, OutboxRow, Published, StoredEvent}
+  alias Server.DomainEvents.{Bus, Feed, Outbox, Published}
   alias Server.Repo
 
-  # Where transact/2 announces new outbox rows, and subscribe/1 listens.
-  @pubsub Server.PubSub
-  @topic "domain_events:appended"
   # Emitted once per wake-up that failed; ServerWeb.Telemetry counts it.
   @wake_failure_event [:server, :domain_events, :wake, :failure]
 
@@ -64,8 +59,8 @@ defmodule Server.DomainEvents do
 
     * `:bus`: the `Server.DomainEvents.Bus` to dispatch to. Defaults to
       the application's bus, which `Server.Application` starts.
-    * `:pubsub`: the `Phoenix.PubSub` to wake subscribers on (see
-      `subscribe/1`). Defaults to `Server.PubSub`.
+    * `:pubsub`: the `Phoenix.PubSub` to wake the readers of
+      `Server.DomainEvents.Feed` on. Defaults to `Server.PubSub`.
   """
   @spec transact(work(result, reason), keyword()) ::
           {:ok, result, [Published.t()]} | {:error, reason}
@@ -78,11 +73,11 @@ defmodule Server.DomainEvents do
     end
 
     bus = Keyword.get_lazy(opts, :bus, &Bus.fetch/0)
-    pubsub = Keyword.get(opts, :pubsub, @pubsub)
+    feed_opts = Keyword.take(opts, [:pubsub])
 
     case Repo.transact(fn -> record(work) end) do
       {:ok, {result, published}} ->
-        :ok = wake(pubsub, published)
+        :ok = wake(feed_opts, published)
         :ok = Bus.dispatch(bus, published)
         {:ok, result, published}
 
@@ -91,60 +86,14 @@ defmodule Server.DomainEvents do
     end
   end
 
-  @doc """
-  Subscribes the calling process to the wake-up `transact/2` sends once a
-  command has committed: the message `{Server.DomainEvents, :appended}`.
-
-  Options:
-
-    * `:pubsub`: the `Phoenix.PubSub` to listen on. Defaults to
-      `Server.PubSub`.
-  """
-  @spec subscribe(keyword()) :: :ok
-  def subscribe(opts \\ []) do
-    :ok = Phoenix.PubSub.subscribe(Keyword.get(opts, :pubsub, @pubsub), @topic)
-  end
-
-  @doc """
-  The events the outbox recorded after `sequence`, in sequence order, at
-  most `limit` of them.
-
-  It only sees committed rows, and appends become visible in sequence
-  order, so a reader that resumes after the last sequence it handled never
-  misses an event. Numbers can be missing (a rolled-back append), and a
-  reader must not wait for them.
-  """
-  @spec list_after(non_neg_integer(), pos_integer()) :: [StoredEvent.t()]
-  def list_after(sequence, limit) do
-    query =
-      from row in OutboxRow,
-        where: row.sequence > ^sequence,
-        order_by: row.sequence,
-        limit: ^limit
-
-    query
-    |> Repo.all()
-    |> Enum.map(&stored_event/1)
-  end
-
-  defp stored_event(%OutboxRow{} = row) do
-    %StoredEvent{
-      sequence: row.sequence,
-      event_id: row.event_id,
-      type: row.type,
-      occurred_at: row.occurred_at,
-      payload: row.payload
-    }
-  end
-
   # Best effort, after the commit: a reader also polls the outbox, so a
   # lost wake-up only delays it. Whatever goes wrong here (the PubSub
   # restarting, for example) is logged and never reaches the command, which
   # has committed.
-  defp wake(_pubsub, []), do: :ok
+  defp wake(_feed_opts, []), do: :ok
 
-  defp wake(pubsub, published) do
-    case Phoenix.PubSub.broadcast(pubsub, @topic, {__MODULE__, :appended}) do
+  defp wake(feed_opts, published) do
+    case Feed.announce(feed_opts) do
       :ok -> :ok
       {:error, reason} -> report_wake_failure(published, inspect(reason))
     end
