@@ -219,6 +219,31 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "set_forum_channel" do
+    test "saves the forum channel with a PUT to the server's Discord server", %{bypass: bypass} do
+      guild_id = "1100000000000000001"
+      forum_id = "1578694137836732426"
+      path = "/api/discord-servers/#{guild_id}/forum-channel"
+      expected_request = %{"forum_channel_id" => forum_id}
+      body = JSON.encode!(%{"discord_server_id" => guild_id, "forum_channel_id" => forum_id})
+      test_pid = self()
+
+      Bypass.expect_once(bypass, "PUT", path, fn conn ->
+        {:ok, request, conn} = Plug.Conn.read_body(conn)
+        send(test_pid, {:request, JSON.decode!(request)})
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(200, body)
+      end)
+
+      result = ServerClient.set_forum_channel(guild_id, forum_id)
+
+      assert_received {:request, ^expected_request}
+      assert result == :ok
+    end
+  end
+
   defp arrange(:refuses_connections, bypass), do: Bypass.down(bypass)
   # The runtime configuration refuses this port, and Finch exits on it.
   defp arrange(:crashes, _bypass),
