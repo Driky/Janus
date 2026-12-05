@@ -10,6 +10,11 @@ defmodule ServerWeb.DomainEventStream do
   field, so an SSE client sees the default `message` event and tells
   events apart by the envelope's `type`. Events go out in the outbox's
   reading order, `(transaction_id, sequence)`, each once per connection.
+  Across transactions that is the order in which they took their IDs,
+  not the order in which they committed, so an event can go out before
+  an event that caused it; the events of one transaction keep their order
+  (see `Server.DomainEvents.Feed`). A client must not infer cause from the
+  order of events of different transactions.
   The stream starts with a `retry` field, the time a generic SSE client
   waits before it reconnects.
 
@@ -30,10 +35,15 @@ defmodule ServerWeb.DomainEventStream do
 
   `Server.DomainEvents.Feed.list_after/2` only reads rows past the
   visibility horizon, so a row waits while any older transaction that
-  wrote anything is still open, anywhere on the Postgres cluster. The
-  horizon adds latency, never loss: a wake-up from a commit can find
-  nothing new, and the poll picks the row up once the older transaction
-  has ended.
+  wrote anything is still open, anywhere on the Postgres cluster: any
+  write transaction that overlaps a commit, however short. The horizon
+  adds latency, never loss: a wake-up from a commit can find nothing new,
+  and nothing wakes the stream when the older transaction ends unless it
+  recorded events. So while a read finds rows held back, the stream reads
+  again soon, after `:held_back_retry`, then twice as long each time it
+  is still held back, up to the poll interval; once a read finds nothing
+  held back, it waits for the poll interval again. A read that fails
+  because the database is away waits for the poll interval too.
 
   ## Held back by the horizon
 
@@ -44,14 +54,20 @@ defmodule ServerWeb.DomainEventStream do
   the keep-alives make the stream look healthy. Each read also says
   whether committed rows past the stream's position wait behind the
   horizon (`t:Server.DomainEvents.Feed.horizon/0`), in the same
-  statement, so watching for it costs no query. When the last read of a
-  catch-up has been held back for `:held_back_warning_after`, the stream
-  logs one warning per stall, naming its position, the horizon's
-  transaction ID and how long it has been held, and emits the
+  statement, so watching for it costs no query. A stall is one
+  transaction holding the stream back: when a read finds a younger
+  horizon, that transaction has ended and a new stall starts, with its
+  own clock, so steady load, where each read is held back by a different
+  short transaction, does not warn, and a real stall after a warned one
+  warns again. When the last read of a catch-up has been held back by
+  one transaction for `:held_back_warning_after`, the stream logs one
+  warning per stall, naming its position, the horizon's transaction ID
+  and how long it has been held, and emits the
   `[:server, :domain_events, :stream, :held_back]` telemetry event, with
   the `duration` in milliseconds and the `position` and `xmin` as
-  metadata. Once a read finds nothing held back any more, it logs at info
-  how long the stall lasted. Setting `idle_in_transaction_session_timeout` on the
+  metadata. Once that transaction has ended (a read finds nothing held
+  back any more, or a younger horizon), it logs at info how long the
+  stall lasted. Setting `idle_in_transaction_session_timeout` on the
   database's roles ends sessions left idle in a transaction; a prepared
   transaction must be ended by hand (`COMMIT PREPARED` or
   `ROLLBACK PREPARED`, see `pg_prepared_xacts`).
@@ -101,6 +117,10 @@ defmodule ServerWeb.DomainEventStream do
     * `:held_back_warning_after`: how long the visibility horizon may hold
       the stream back before it warns, in milliseconds, 30000 by default
       (see "Held back by the horizon").
+    * `:held_back_retry`: how long the stream waits before it reads again
+      after a read held back by the horizon, in milliseconds, 50 by
+      default; it doubles while the stream stays held back, up to the
+      poll interval (see "Reading the outbox").
     * `:pubsub`: the `Phoenix.PubSub` to be woken on, as in
       `Server.DomainEvents.Feed.subscribe/1`.
   """

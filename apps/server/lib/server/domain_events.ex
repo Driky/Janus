@@ -101,7 +101,10 @@ defmodule Server.DomainEvents do
   has not handed out yet, every row moves into transaction 0, in one
   statement: all of them are committed, they keep their order by sequence
   within transaction 0, and they come before anything this database
-  records. A warning names how many rows moved.
+  records. A warning names how many rows moved. After a fold, a fresh read
+  sees the restored rows in sequence order, which can differ from the
+  order they were first served in across transactions; the rows of one
+  transaction keep their order.
 
   When no row comes from another database, it changes nothing, so it is
   safe to run at every start: `Server.Release.migrate/0` runs it after the

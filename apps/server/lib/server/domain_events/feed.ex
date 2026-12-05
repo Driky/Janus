@@ -13,6 +13,16 @@ defmodule Server.DomainEvents.Feed do
   `(transaction_id, sequence)` order: the transaction first, then the
   order of its rows, which is the order its events were recorded in.
 
+  Across transactions, that is the order in which they took their IDs,
+  at their first write, not the order in which they committed: an event
+  can come before an event that caused it, when its transaction took its
+  ID before the other one committed (a command that wrote first, then read
+  what another command committed and recorded an event because of it).
+  The events of one transaction keep their order. A consumer must not
+  infer cause from the order of events of different transactions; the
+  bot's handlers redraw the current state and deduplicate on the envelope
+  ID, so they are unaffected.
+
   A reader only gets rows past the visibility horizon: rows whose
   transaction ID is below the `xmin` of the reading statement's own
   snapshot. Every transaction ID below `xmin` belongs to a transaction that
@@ -28,8 +38,10 @@ defmodule Server.DomainEvents.Feed do
 
   The horizon adds latency, never loss: a row is held back while any older
   transaction that wrote anything is still open, anywhere on the Postgres
-  cluster (any database), so a long transaction delays the stream for as
-  long as it stays open. `xmin` comes from the snapshot of the server the
+  cluster (any database), so any write transaction that overlaps a commit
+  delays its rows until it ends, however short, and a long one for as
+  long as it stays open. `list_after/2` says when committed rows wait
+  behind the horizon, so a reader can read again soon. `xmin` comes from the snapshot of the server the
   query runs on, so the outbox must be read from the primary: a replica's
   snapshot does not give the primary's horizon.
 
