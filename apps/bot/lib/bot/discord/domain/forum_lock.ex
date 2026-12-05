@@ -104,7 +104,7 @@ defmodule Bot.Discord.Domain.ForumLock do
   @spec tags(Forum.t()) ::
           {:ok, [ForumTag.t()]} | {:error, {:too_many_tags, pos_integer()}}
   def tags(%Forum{available_tags: available_tags}) do
-    existing = Enum.map(available_tags, &spelled_as_the_bot/1)
+    existing = spelled_as_the_bot(available_tags)
     existing_names = MapSet.new(existing, &tag_key(&1.name))
 
     missing =
@@ -152,9 +152,17 @@ defmodule Bot.Discord.Domain.ForumLock do
   # so an admin's "done " counts as Done.
   defp tag_key(name), do: name |> String.trim() |> String.downcase()
 
-  defp spelled_as_the_bot(%ForumTag{name: name} = tag) do
-    bot_name = Enum.find(@tag_names, name, &(tag_key(&1) == tag_key(name)))
-    %{tag | name: bot_name}
+  # A tag named like one of the bot's takes the bot's spelling, unless a
+  # tag already has it: two tags of one name could be refused.
+  defp spelled_as_the_bot(tags) do
+    taken = MapSet.new(tags, & &1.name)
+
+    Enum.map(tags, fn %ForumTag{name: name} = tag ->
+      case Enum.find(@tag_names, &(tag_key(&1) == tag_key(name))) do
+        nil -> tag
+        bot_name -> if bot_name in taken, do: tag, else: %{tag | name: bot_name}
+      end
+    end)
   end
 
   defp open_start_here(%ForumTag{name: name} = tag),
