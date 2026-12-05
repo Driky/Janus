@@ -170,6 +170,49 @@ defmodule Bot.Discord.Application.PostStartHereTest do
     end
   end
 
+  # A moderator can delete the post's first message and keep the post, and
+  # that message can never be edited again: the post is replaced by a new
+  # one, which is then pinned.
+  test "replaces the bot's Start here post whose first message was deleted, and pins the new one" do
+    new_post_id = "1578694137836750009"
+    post = %ForumPost{our_post() | flags: @pinned}
+
+    expected_calls = [
+      {:edit_message, @post_id},
+      {:delete, @post_id},
+      {:create, @forum_id, StartHere.title(), [@start_here_tag_id], StartHere.message()},
+      {:flags, new_post_id, @pinned}
+    ]
+
+    expect_listing([post], [])
+    test_pid = self()
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn post_id, _message ->
+      send(test_pid, {:edit_message, post_id})
+      {:error, :unknown_message}
+    end)
+
+    expect(Bot.ForumPostsMock, :delete_post, fn post_id ->
+      send(test_pid, {:delete, post_id})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn forum_id, title, tag_ids, message ->
+      send(test_pid, {:create, forum_id, title, tag_ids, message})
+      {:ok, new_post_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :set_post_flags, fn post_id, flags ->
+      send(test_pid, {:flags, post_id, flags})
+      :ok
+    end)
+
+    outcome = PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id)
+
+    assert {outcome, received_in_order(length(expected_calls))} ==
+             {{:ok, new_post_id}, expected_calls}
+  end
+
   # A rerun that raced another, or a post an admin had unpinned, leaves
   # several of the bot's: only the one kept stays.
   test "deletes the bot's other Start here posts, open or closed, before updating the one kept" do
