@@ -16,8 +16,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   ## Position and replay
 
-  The process keeps, in memory only, the position: the ID (the outbox
-  sequence) of the last message it dealt with. A message moves it once it
+  The process keeps, in memory only, the position: the ID of the last
+  message it dealt with, an opaque token the server sends as the SSE
+  event ID and the bot sends back as it got it, never parsing or
+  comparing it. A message moves it once it
   is fully dealt with, whatever happened to it:
 
   - an event, once its handlers ran, whether they succeeded or not;
@@ -33,8 +35,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   the server sends one with every message.
 
   Every reconnect sends the position as `Last-Event-ID`, so the stream
-  resumes after it. Gaps in the sequence are expected (a rolled-back
-  append, rows skipped) and never waited on. The bot holds no state of its
+  resumes after it. The server sends only what is past it, and the bot
+  never waits for anything in between (a rolled-back append, rows
+  skipped). The bot holds no state of its
   own, so nothing is written to disk: a restart of the bot, or of this
   process, starts with no position, sends no `Last-Event-ID`, and the server
   replays the whole outbox from the start. Replaying beats losing events,
@@ -47,21 +50,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   it handled recently (`Bot.Discord.Infrastructure.RecentEventIds`, at
   most `:recent_event_ids` of them, the oldest forgotten first), and an
   event whose envelope ID it holds is not dispatched again, logged at
-  debug, while its sequence still moves the position. The envelope ID
-  decides, as the design prescribes, never the sequence: the server sends
-  only the rows past `Last-Event-ID`, in the order of their sequences, so
-  a filter on the sequence would skip nothing the server sends, while the
-  IDs catch an event read again while the process still remembers it, as
-  when it reads from the start after a `400`. The set is empty after a
+  debug, while its SSE event ID still moves the position. The envelope ID
+  decides, as the design prescribes, never the position: the server sends
+  only the events past `Last-Event-ID`, in order, so a filter on the
+  position would skip nothing the server sends, while the IDs catch an
+  event read again while the process still remembers it, as when it reads
+  from the start after a `400`. The set is empty after a
   restart, which is why handlers must be idempotent on their own.
 
-  Neither the position nor the IDs cover a restored database. The server
-  numbers new events on from the restored outbox's last sequence, which
-  can be below the position, and sends a bot that reconnects only the rows
-  past its `Last-Event-ID`: the bot misses them until the outbox passes
-  its position again. After restoring
-  the database from a backup, restart the bot, which then reads from the
-  start of the outbox.
+  After the server's database is restored from a backup, the operator
+  restarts the bot, so it reads from the start of the outbox: its position
+  in memory may point past events the restored outbox now holds, or sort
+  after them, and a bot that only reconnects would skip them for good.
+  The server cannot always tell: it folds an outbox restored into a new
+  Postgres cluster into transaction 0, which reorders the restored history
+  against the positions the old database handed out, and transaction IDs
+  of another cluster, or of an earlier point in time of the same one,
+  cannot always be told from its own. It answers a `Last-Event-ID` whose
+  transaction ID it has not reached with `400`, and the bot then reads
+  from the start (see below), but that is a safety net for the case it
+  can see, not a replacement for the restart. The same goes after the
+  server is rolled back to a version that read the outbox by sequence.
 
   ## Reconnecting
 
@@ -307,18 +316,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp handle_item({:retry, retry}, state), do: %{state | retry: min(retry, state.max_backoff)}
 
   # No data: the server moves the position past rows it skipped.
-  defp handle_item({:message, sequence, nil = _data}, state) when is_binary(sequence),
-    do: %{state | position: sequence}
+  defp handle_item({:message, position, nil = _data}, state) when is_binary(position),
+    do: %{state | position: position}
 
-  defp handle_item({:message, sequence, data}, state) when is_binary(data) do
+  defp handle_item({:message, position, data}, state) when is_binary(data) do
     state =
       case decode(data) do
         {:ok, event} ->
-          handle_event(event, sequence, state)
+          handle_event(event, position, state)
 
         {:unknown_type, envelope_id, type} ->
           Logger.info(
-            "Skipped the domain event #{envelope_id} (sequence #{sequence}) of type " <>
+            "Skipped the domain event #{envelope_id} (position #{position}) of type " <>
               "#{type}, which this bot does not know yet."
           )
 
@@ -326,14 +335,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
         {:invalid, reason} ->
           Logger.warning(
-            "Skipped the message at sequence #{sequence} of the domain event stream: its data " <>
+            "Skipped the message at position #{position} of the domain event stream: its data " <>
               "is not a DomainEvent envelope: #{why_invalid(reason)}"
           )
 
           state
       end
 
-    move_position(state, sequence)
+    move_position(state, position)
   end
 
   # The value that did not match can be the whole envelope or its whole
@@ -356,8 +365,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp why_invalid({error, offset, _bytes}), do: "it is not JSON (#{error} at byte #{offset})"
 
   # A message without an ID keeps the position, as SSE keeps the last ID.
-  defp move_position(state, nil = _sequence), do: state
-  defp move_position(state, sequence), do: %{state | position: sequence}
+  defp move_position(state, nil = _position), do: state
+  defp move_position(state, position), do: %{state | position: position}
 
   defp decode(data) do
     case JSON.decode(data) do
@@ -384,16 +393,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp envelope_id(%{"id" => id}) when is_binary(id), do: id
   defp envelope_id(envelope), do: inspect(envelope["id"])
 
-  defp handle_event(event, sequence, state) do
+  defp handle_event(event, position, state) do
     if RecentEventIds.member?(state.handled, event.id) do
       Logger.debug(
-        "Skipped the domain event #{event.id} (sequence #{sequence}), " <>
+        "Skipped the domain event #{event.id} (position #{position}), " <>
           "which this bot handled already."
       )
 
       state
     else
-      :ok = DomainEventDispatcher.dispatch(event, sequence, state.dispatch_options)
+      :ok = DomainEventDispatcher.dispatch(event, position, state.dispatch_options)
       %{state | handled: RecentEventIds.put(state.handled, event.id)}
     end
   end
@@ -512,7 +521,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   defp resume_point(nil = _position), do: "reading from the start of the outbox"
-  defp resume_point(position), do: "resuming after sequence #{position}"
+  defp resume_point(position), do: "resuming after position #{position}"
 
   # The first chunk of a 200's body: the connection works.
   defp note_connected(%{connected?: true} = state), do: state

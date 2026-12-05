@@ -13,10 +13,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   whatever the others do, and a failure never reaches the stream.
 
   Each failure is logged as an error that names the handler, the event's
-  type, its envelope ID and the sequence the stream delivered it at, such
-  as `The domain event handler Bot.StatusCards failed on RosterChanged
-  0193... (sequence 42): it did not finish within 5000 ms`, and emits the
-  `:telemetry` event `failure_telemetry_event/0`. A crash is logged without
+  type, its envelope ID and the stream position it was delivered at (the
+  SSE message's ID), such as `The domain event handler Bot.StatusCards
+  failed on RosterChanged 0193... (position 7421-3): it did not finish
+  within 5000 ms`, and emits the `:telemetry` event
+  `failure_telemetry_event/0`. A crash is logged without
   the arguments of its stack frames, and what a handler returned, or the
   reason a linked process exited with, only by its shape, such as
   `{:error, a binary}` (see `Bot.Discord.Infrastructure.Crash`), so no
@@ -48,18 +49,19 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   @doc """
   The `:telemetry` event emitted once per handler failure, with the
   measurement `count` (1) and the metadata `handler`, `event_type`,
-  `event_id` and `sequence`.
+  `event_id` and `position`.
   """
   @spec failure_telemetry_event() :: [:bot | :domain_events | :handler | :failure, ...]
   def failure_telemetry_event, do: @failure_telemetry_event
 
   @doc """
-  Runs every handler on `event`, which the stream delivered at `sequence`
-  (the SSE message's ID, `nil` for a message that carried none), and
+  Runs every handler on `event`, which the stream delivered at `position`
+  (the SSE message's ID, an opaque token, `nil` for a message that carried
+  none), and
   returns once all of them finished or were stopped.
   """
   @spec dispatch(DomainEvent.t(), String.t() | nil, [option()]) :: :ok
-  def dispatch(event, sequence, options) do
+  def dispatch(event, position, options) do
     handlers = Keyword.fetch!(options, :handlers)
     timeout = Keyword.fetch!(options, :timeout)
     # Every task starts at once, after this, so none is stopped for its
@@ -75,7 +77,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
       ordered: false,
       zip_input_on_exit: true
     )
-    |> Enum.each(&report(&1, event, sequence, timeout, deadline))
+    |> Enum.each(&report(&1, event, position, timeout, deadline))
   end
 
   # Inside the handler's task: a raise, throw or exit becomes a result, so
@@ -88,40 +90,40 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
     kind, reason -> {:crashed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
 
-  defp report({:ok, {_handler, {:returned, :ok}}}, _event, _sequence, _timeout, _deadline),
+  defp report({:ok, {_handler, {:returned, :ok}}}, _event, _position, _timeout, _deadline),
     do: :ok
 
-  defp report({:ok, {handler, {:returned, returned}}}, event, sequence, _timeout, _deadline),
-    do: log_failure(handler, event, sequence, "it returned #{Crash.shape(returned)}")
+  defp report({:ok, {handler, {:returned, returned}}}, event, position, _timeout, _deadline),
+    do: log_failure(handler, event, position, "it returned #{Crash.shape(returned)}")
 
-  defp report({:ok, {handler, {:crashed, crash}}}, event, sequence, _timeout, _deadline),
-    do: log_failure(handler, event, sequence, crash)
+  defp report({:ok, {handler, {:crashed, crash}}}, event, position, _timeout, _deadline),
+    do: log_failure(handler, event, position, crash)
 
   # The task stopped for its timeout, or taken down by a linked process that
   # exited with :timeout, as a GenServer.call/3 that timed out does: only
   # the time tells them apart, since the task cannot have timed out before
   # the deadline.
-  defp report({:exit, {handler, :timeout}}, event, sequence, timeout, deadline) do
+  defp report({:exit, {handler, :timeout}}, event, position, timeout, deadline) do
     if System.monotonic_time(:millisecond) >= deadline,
-      do: log_failure(handler, event, sequence, "it did not finish within #{timeout} ms"),
-      else: log_failure(handler, event, sequence, "it exited: :timeout")
+      do: log_failure(handler, event, position, "it did not finish within #{timeout} ms"),
+      else: log_failure(handler, event, position, "it exited: :timeout")
   end
 
   # An exit signal from a process linked to the task, which no catch sees.
-  defp report({:exit, {handler, reason}}, event, sequence, _timeout, _deadline),
-    do: log_failure(handler, event, sequence, "it exited: #{Crash.shape(reason)}")
+  defp report({:exit, {handler, reason}}, event, position, _timeout, _deadline),
+    do: log_failure(handler, event, position, "it exited: #{Crash.shape(reason)}")
 
-  defp log_failure(handler, event, sequence, why) do
+  defp log_failure(handler, event, position, why) do
     Logger.error(
       "The domain event handler #{inspect(handler)} failed on #{event.type} #{event.id} " <>
-        "(sequence #{sequence}): #{why}"
+        "(position #{position}): #{why}"
     )
 
     :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{
       handler: handler,
       event_type: event.type,
       event_id: event.id,
-      sequence: sequence
+      position: position
     })
   end
 end

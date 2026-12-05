@@ -41,7 +41,11 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
         {"a negative number", ["-1"]},
         {"a fraction", ["12.5"]},
         {"spaces around the digits", [" 12"]},
-        {"a number past the largest sequence number", ["9223372036854775808"]},
+        {"a bare sequence past the largest sequence", ["9223372036854775808"]},
+        {"a transaction ID past the largest transaction ID", ["18446744073709551616-1"]},
+        {"a sequence past the largest sequence", ["1-9223372036854775808"]},
+        {"a third part", ["1-2-3"]},
+        {"a missing sequence", ["742-"]},
         {"the header twice", ["12", "13"]}
       ] do
     test "refuses a Last-Event-ID with #{label} with the 400 the API spec describes", %{
@@ -51,7 +55,10 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
       expected_status = 400
 
       expected_detail =
-        "Last-Event-ID must be one sequence number: decimal digits, at most 9223372036854775807"
+        "Last-Event-ID must be one position the stream sent, <transaction>-<sequence> " <>
+          "(a transaction ID of at most 18446744073709551615 and a sequence of at most " <>
+          "9223372036854775807, in decimal digits), or a bare sequence of at most " <>
+          "9223372036854775807 that an earlier server sent"
 
       # put_req_header/3 would keep one value; a client can send several.
       conn = put_api_token(conn, :bot)
@@ -68,6 +75,37 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
         expected_status
       )
     end
+  end
+
+  # A restore into a new Postgres cluster restarts transaction IDs low, so
+  # a bot that kept its position holds one this database has not reached:
+  # served, it would hear nothing for possibly millions of transactions.
+  # The bot answers a 400 by reading from the start of the outbox.
+  test "refuses a Last-Event-ID from another database with the 400 the API spec describes", %{
+    conn: conn
+  } do
+    foreign_last_event_id = "18446744073709551615-1"
+    expected_status = 400
+
+    expected_detail =
+      "Last-Event-ID 18446744073709551615-1 is a position of another database: " <>
+        "its transaction ID is one this database has not handed out yet " <>
+        "(was the database restored?), so read from the start of the stream"
+
+    conn =
+      conn
+      |> put_api_token(:bot)
+      |> put_req_header("last-event-id", foreign_last_event_id)
+      |> get(~p"/api/domain-events")
+
+    assert %{"errors" => %{"detail" => ^expected_detail}} = json_response(conn, expected_status)
+
+    assert_error_body_described(
+      response(conn, expected_status),
+      :get,
+      "/api/domain-events",
+      expected_status
+    )
   end
 
   # OpenAPI 3.0 cannot describe a stream of messages, so the 200 names the

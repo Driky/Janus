@@ -3,11 +3,11 @@ defmodule ServerWeb.DomainEventStreamController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
-  alias ServerWeb.DomainEventStream
-  alias ServerWeb.Schemas.{DomainEvent, ErrorResponse}
+  require Logger
 
-  # The largest sequence number: the outbox's sequence is a Postgres bigint.
-  @max_sequence 9_223_372_036_854_775_807
+  alias Server.DomainEvents.{Feed, Position}
+  alias ServerWeb.{DomainEventStream, StreamPosition}
+  alias ServerWeb.Schemas.{DomainEvent, ErrorResponse}
 
   operation :stream,
     operation_id: "streamDomainEvents",
@@ -19,54 +19,84 @@ defmodule ServerWeb.DomainEventStreamController do
         in: :header,
         required: false,
         description:
-          "The sequence number of the last event the client handled, as an SSE client sends it when it reconnects: the stream resumes after it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). Decimal digits only, at most 9223372036854775807; anything else gets `400`.",
-        schema: %Schema{type: :string, pattern: "^[0-9]*$"}
+          "The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615 and 20 digits, the sequence at most 9223372036854775807 and 19 digits; leading zeros are read, and count toward the digits), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). A bare sequence of decimal digits (at most 9223372036854775807 and 20 digits, leading zeros included), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the events recorded before positions were tokens, then sends every event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start.",
+        schema: %Schema{type: :string, pattern: "^([0-9]{1,20}(-[0-9]{1,19})?)?$"}
       ]
     ],
     responses: [
       ok:
-        {"A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is the event's sequence number in the server's outbox, the value to send back as `Last-Event-ID`, and its `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first.",
+        {"A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first.",
          "text/event-stream", DomainEvent},
       bad_request:
-        {"The Last-Event-ID header is not one sequence number: the stream does not start, rather than start from a position the client did not ask for",
+        {"The Last-Event-ID header is not one position the stream sent (nor a bare sequence an earlier server sent), or it is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster): the stream does not start, rather than start from a position the client did not ask for or wait for one it may never reach. A client then reads from the start of the stream, without the header.",
          "application/json", ErrorResponse}
     ]
 
   def stream(conn, _params) do
-    case last_event_id(conn) do
-      {:ok, after_sequence} ->
-        DomainEventStream.serve(conn, after_sequence, stream_options())
-
+    with {:ok, position} <- last_event_id(conn),
+         :ok <- refuse_foreign(position) do
+      DomainEventStream.serve(conn, position, stream_options())
+    else
       :error ->
-        conn
-        |> put_status(:bad_request)
-        |> json(%{
-          errors: %{
-            detail:
-              "Last-Event-ID must be one sequence number: decimal digits, at most #{@max_sequence}"
-          }
-        })
+        bad_request(conn, "Last-Event-ID must be " <> StreamPosition.accepted_forms())
+
+      {:foreign, position} ->
+        bad_request(
+          conn,
+          "Last-Event-ID #{StreamPosition.event_id(position)} is a position of another " <>
+            "database: its transaction ID is one this database has not handed out yet " <>
+            "(was the database restored?), so read from the start of the stream"
+        )
     end
+  end
+
+  defp bad_request(conn, detail) do
+    conn
+    |> put_status(:bad_request)
+    |> json(%{errors: %{detail: detail}})
   end
 
   # The poll and keep-alive intervals, which config/test.exs shortens.
   defp stream_options, do: Application.get_env(:janus_server, DomainEventStream, [])
 
-  # Absent or empty, the stream starts from the beginning of the outbox:
-  # sequence numbers start at 1. Some SSE libraries send the header empty
-  # on their first connect, and an empty last event ID is no position.
+  # Absent or empty, the stream starts from the beginning of the outbox.
+  # Some SSE libraries send the header empty on their first connect, and an
+  # empty last event ID is no position.
   defp last_event_id(conn) do
     case get_req_header(conn, "last-event-id") do
-      [] -> {:ok, 0}
-      [""] -> {:ok, 0}
-      [value] -> sequence(value)
+      [] -> {:ok, Position.start()}
+      [""] -> {:ok, Position.start()}
+      [value] -> StreamPosition.parse(value)
       _several -> :error
     end
   end
 
-  defp sequence(value) do
-    if value =~ ~r/\A[0-9]+\z/ and String.to_integer(value) <= @max_sequence,
-      do: {:ok, String.to_integer(value)},
-      else: :error
+  # A position from another database (a restore into a new Postgres
+  # cluster, another environment) would be served nothing until this
+  # database's transaction IDs pass it, possibly millions of transactions
+  # later: refused, so the client reads from the start. A safety net only:
+  # it cannot catch every restore (see Feed.foreign?/1), so the operator
+  # still restarts the bot after one. The check reads the
+  # database, which can be away for a moment; the stream is then served, as
+  # the safe default, since the stream itself waits for the database and a
+  # later reconnect checks again. Any other failure raises, as a read of
+  # the stream would. A position in transaction 0 (the start, a bare
+  # sequence an earlier server sent) is never another database's, since no
+  # transaction has ID 0, so a fresh connect costs no query.
+  defp refuse_foreign(%Position{transaction_id: 0}), do: :ok
+
+  defp refuse_foreign(position) do
+    if Feed.foreign?(position), do: {:foreign, position}, else: :ok
+  rescue
+    error ->
+      if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+
+      Logger.warning(
+        "domain event stream could not check whether position " <>
+          "#{StreamPosition.event_id(position)} comes from another database, " <>
+          "so it serves it: " <> Exception.message(error)
+      )
+
+      :ok
   end
 end

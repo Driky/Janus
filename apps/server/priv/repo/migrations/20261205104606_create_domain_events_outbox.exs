@@ -2,17 +2,15 @@ defmodule Server.Repo.Migrations.CreateDomainEventsOutbox do
   use Ecto.Migration
 
   # The outbox of domain events, in the schema of the module that owns it
-  # (one schema per module). sequence is the stream position that the SSE
-  # stream will send as the event ID; event_id is a UUIDv7 that Postgres
-  # generates. occurred_at is clock_timestamp(), the time of the row's own
-  # insert, not now(), the start of its transaction: rows are inserted one
-  # by one after the append lock, so it rises with sequence.
-  # Server.DomainEvents.Outbox explains why sequence numbers become visible
-  # in commit order and why gaps are expected. That order holds only while
-  # every insert goes through Server.DomainEvents.Outbox.append/1, which
-  # takes the append lock first; nothing here enforces it, so never insert
-  # into this table any other way (raw SQL or a later data migration
-  # included), or a reader can skip an event for good.
+  # (one schema per module). event_id is a UUIDv7 that Postgres generates.
+  # occurred_at is clock_timestamp(), the time of the row's own insert, not
+  # now(), the start of its transaction: rows are inserted one by one, so
+  # it rises with sequence within a transaction, but not across
+  # transactions, which commit in any order.
+  # AddTransactionIdToDomainEventsOutbox adds transaction_id, and readers
+  # order the outbox by (transaction_id, sequence) (see
+  # Server.DomainEvents.Feed); a row must take that column's default, so
+  # never set it in raw SQL or a later data migration.
   def up do
     execute "CREATE SCHEMA domain_events"
 

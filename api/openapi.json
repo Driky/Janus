@@ -104,7 +104,7 @@
             "$ref": "#/components/schemas/EventCancelledData"
           },
           "id": {
-            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number.",
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
             "format": "uuid",
             "type": "string"
           },
@@ -218,7 +218,7 @@
             "$ref": "#/components/schemas/RosterChangedData"
           },
           "id": {
-            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number.",
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
             "format": "uuid",
             "type": "string"
           },
@@ -474,12 +474,12 @@
         "operationId": "streamDomainEvents",
         "parameters": [
           {
-            "description": "The sequence number of the last event the client handled, as an SSE client sends it when it reconnects: the stream resumes after it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). Decimal digits only, at most 9223372036854775807; anything else gets `400`.",
+            "description": "The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615 and 20 digits, the sequence at most 9223372036854775807 and 19 digits; leading zeros are read, and count toward the digits), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). A bare sequence of decimal digits (at most 9223372036854775807 and 20 digits, leading zeros included), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the events recorded before positions were tokens, then sends every event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start.",
             "in": "header",
             "name": "Last-Event-ID",
             "required": false,
             "schema": {
-              "pattern": "^[0-9]*$",
+              "pattern": "^([0-9]{1,20}(-[0-9]{1,19})?)?$",
               "type": "string"
             }
           }
@@ -493,7 +493,7 @@
                 }
               }
             },
-            "description": "A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is the event's sequence number in the server's outbox, the value to send back as `Last-Event-ID`, and its `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first."
+            "description": "A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first."
           },
           "400": {
             "content": {
@@ -503,7 +503,7 @@
                 }
               }
             },
-            "description": "The Last-Event-ID header is not one sequence number: the stream does not start, rather than start from a position the client did not ask for"
+            "description": "The Last-Event-ID header is not one position the stream sent (nor a bare sequence an earlier server sent), or it is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster): the stream does not start, rather than start from a position the client did not ask for or wait for one it may never reach. A client then reads from the start of the stream, without the header."
           },
           "401": {
             "content": {

@@ -18,7 +18,9 @@ defmodule Server.DomainEvents do
   are lost if the node dies between the commit and the dispatch.
   """
 
-  use Boundary, deps: [Server.Repo], exports: [Contract, Feed, Handler, Published, StoredEvent]
+  use Boundary,
+    deps: [Server.Repo],
+    exports: [Contract, Feed, Handler, Position, Published, StoredEvent]
 
   require Logger
 
@@ -86,6 +88,41 @@ defmodule Server.DomainEvents do
     end
   end
 
+  @doc """
+  Adopts the rows a restore brought from another database, and returns how
+  many rows it moved.
+
+  Backups are `pg_dump` dumps, and a restore into a new Postgres cluster
+  keeps the old cluster's transaction IDs on the outbox rows, while the new
+  cluster's IDs start low again. Those rows would sit behind the
+  visibility horizon until the new cluster's IDs pass them, possibly
+  millions of transactions later, and the rows recorded meanwhile would
+  sort before them. So when any row's transaction ID is one this database
+  has not handed out yet, every row moves into transaction 0, in one
+  statement: all of them are committed, they keep their order by sequence
+  within transaction 0, and they come before anything this database
+  records. A warning names how many rows moved. After a fold, a fresh read
+  sees the restored rows in sequence order, which can differ from the
+  order they were first served in across transactions; the rows of one
+  transaction keep their order.
+
+  When no row comes from another database, it changes nothing, so it is
+  safe to run at every start: `Server.Release.migrate/0` runs it after the
+  migrations. A restore done any other way (a development `mix ecto`
+  flow) needs it run by hand, with `bin/server eval` or `mix run -e`.
+
+  It is what makes a restored outbox readable at all, not what keeps a
+  reader from skipping events: the fold reorders the restored history
+  against every position the old database handed out with a transaction
+  ID above 0, so a reader holding one skips the restored rows it had not
+  read yet. And it sees only rows whose transaction ID this database has
+  not reached, which a point-in-time restore of the same cluster never
+  leaves. So after a restore the operator restarts the bot, which then
+  reads from the start.
+  """
+  @spec adopt_restored_rows() :: non_neg_integer()
+  defdelegate adopt_restored_rows, to: Outbox
+
   # Best effort, after the commit: a reader also polls the outbox, so a
   # lost wake-up only delays it. Whatever goes wrong here (the PubSub
   # restarting, for example) is logged and never reaches the command, which
@@ -103,7 +140,7 @@ defmodule Server.DomainEvents do
 
   defp report_wake_failure(published, reason) do
     events =
-      Enum.map_join(published, ", ", &"#{&1.type} #{&1.event_id} at sequence #{&1.sequence}")
+      Enum.map_join(published, ", ", &Published.describe/1)
 
     Logger.warning(
       "domain events wake-up failed after #{events}: #{reason}. " <>
@@ -111,7 +148,7 @@ defmodule Server.DomainEvents do
     )
 
     :telemetry.execute(@wake_failure_event, %{count: 1}, %{
-      events: Enum.map(published, &Map.take(&1, [:type, :event_id, :sequence])),
+      events: Enum.map(published, &Published.metadata/1),
       reason: reason
     })
   end

@@ -1,15 +1,15 @@
 defmodule ServerWeb.DomainEventStreamHttpTest do
   # Each test serves the endpoint on a real port, and the request runs in a
   # process of the server's own, which shares the test's sandbox connection
-  # (shared mode, so async: false). The tests record events, which holds the
-  # outbox append lock until they end, another reason to run them alone.
+  # (shared mode, so async: false).
   use Server.DataCase, async: false
 
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
+  alias Server.DomainEvents.Position
   alias Server.DomainEventsFixture.WireEvent
-  alias ServerWeb.SseClient
+  alias ServerWeb.{SseClient, StreamPosition}
 
   @path "/api/domain-events"
   @wait 2_000
@@ -49,7 +49,7 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
       # Rolled back with the test: only this test's events are left.
       _deleted = Repo.query!("DELETE FROM domain_events.outbox")
       {:ok, _result, published} = record([WireEvent.roster_changed(), WireEvent.roster_changed()])
-      expected_ids = Enum.map(published, &Integer.to_string(&1.sequence))
+      expected_ids = Enum.map(published, &id_of/1)
 
       client = SseClient.get(port, @path, request_headers(position_headers), @wait)
       {messages, client} = SseClient.receive_messages(client, 2, &Map.has_key?(&1, "id"), @wait)
@@ -62,12 +62,12 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
 
   # An SSE client sends the id of the last message it handled when it
   # reconnects, and must not see that message or any before it again.
-  test "resumes after the sequence number the client sends as Last-Event-ID", %{port: port} do
+  test "resumes after the position the client sends as Last-Event-ID", %{port: port} do
     {:ok, _result, [handled, missed]} =
       record([WireEvent.roster_changed(), WireEvent.roster_changed()])
 
-    last_event_id = Integer.to_string(handled.sequence)
-    expected_id = Integer.to_string(missed.sequence)
+    last_event_id = id_of(handled)
+    expected_id = id_of(missed)
 
     client =
       SseClient.get(port, @path, request_headers([{"last-event-id", last_event_id}]), @wait)
@@ -76,6 +76,130 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
     :ok = SseClient.close(client)
 
     assert message["id"] == expected_id
+  end
+
+  # A bot not yet redeployed still holds a bare sequence an earlier server
+  # sent. Every row older than transaction IDs is in transaction 0, so the
+  # stream resumes there: it skips none of the events recorded since, and
+  # the bot deduplicates the ones it already handled on their envelope ID.
+  test "resumes in transaction 0 after a bare sequence an earlier server sent", %{port: port} do
+    {:ok, _result, published} =
+      record([WireEvent.roster_changed(), WireEvent.roster_changed()])
+
+    legacy_last_event_id = Integer.to_string(List.last(published).sequence)
+    expected_ids = Enum.map(published, &id_of/1)
+
+    client =
+      SseClient.get(
+        port,
+        @path,
+        request_headers([{"last-event-id", legacy_last_event_id}]),
+        @wait
+      )
+
+    {messages, client} = SseClient.receive_messages(client, 2, &Map.has_key?(&1, "id"), @wait)
+    :ok = SseClient.close(client)
+
+    assert Enum.map(messages, & &1["id"]) == expected_ids
+  end
+
+  # The rows recorded before transaction IDs were stored sit in transaction
+  # 0, in their old sequence order, and a bot not yet redeployed holds a
+  # bare sequence among them: the stream sends the rows of transaction 0
+  # above it, none at or below it, then every row recorded since.
+  test "resumes after a bare sequence among the rows of transaction 0, then sends the rows recorded since",
+       %{port: port} do
+    # Rolled back with the test: only this test's rows are left.
+    _deleted = Repo.query!("DELETE FROM domain_events.outbox")
+    handled_sequence = insert_legacy_row!()
+    missed_sequence = insert_legacy_row!()
+    {:ok, _result, [recorded]} = record([WireEvent.roster_changed()])
+    legacy_last_event_id = Integer.to_string(handled_sequence)
+    expected_ids = ["0-#{missed_sequence}", id_of(recorded)]
+
+    client =
+      SseClient.get(
+        port,
+        @path,
+        request_headers([{"last-event-id", legacy_last_event_id}]),
+        @wait
+      )
+
+    {messages, client} = SseClient.receive_messages(client, 2, &Map.has_key?(&1, "id"), @wait)
+    :ok = SseClient.close(client)
+
+    assert Enum.map(messages, & &1["id"]) == expected_ids
+  end
+
+  # The check for a position from another database reads the database,
+  # which can be away for a moment (Postgres restarting, a pool checkout
+  # timing out). The stream is served then, as the stream itself waits for
+  # the database, and the client's next reconnect checks again. Here
+  # another process holds the test's connection, so the check waits in the
+  # pool's queue until the pool drops it.
+  test "serves the stream when the database cannot say whether a position is another database's",
+       %{port: port} do
+    expected_status = 200
+    # Past the pool dropping the queued check, about a second.
+    held_wait = 5_000
+    {:ok, _result, [handled]} = record([WireEvent.roster_changed()])
+    last_event_id = id_of(handled)
+
+    {client, log} =
+      with_log(fn ->
+        release = hold_connection()
+
+        client =
+          SseClient.get(
+            port,
+            @path,
+            request_headers([{"last-event-id", last_event_id}]),
+            held_wait
+          )
+
+        :ok = release.()
+        :ok = SseClient.close(client)
+        client
+      end)
+
+    assert client.status == expected_status
+
+    assert log =~
+             "domain event stream could not check whether position #{last_event_id} " <>
+               "comes from another database, so it serves it"
+  end
+
+  # A position in transaction 0 (the start, or a bare sequence an earlier
+  # server sent) can never be another database's: no transaction this
+  # database hands out has ID 0. So the check costs no query on a fresh
+  # connect, and says nothing while the database is away.
+  test "does not ask the database whether a position in transaction 0 is another database's",
+       %{port: port} do
+    expected_status = 200
+    # The start, which the stream never warns is past the outbox's end.
+    start_last_event_id = "0-0"
+    # Past the pool dropping a queued query, about a second.
+    held_wait = 5_000
+
+    {client, log} =
+      with_log(fn ->
+        release = hold_connection()
+
+        client =
+          SseClient.get(
+            port,
+            @path,
+            request_headers([{"last-event-id", start_last_event_id}]),
+            held_wait
+          )
+
+        :ok = release.()
+        :ok = SseClient.close(client)
+        client
+      end)
+
+    assert client.status == expected_status
+    refute log =~ "domain event stream could not check whether position"
   end
 
   # The bot restarting, or a deploy, closes the connection: routine. The
@@ -129,6 +253,55 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
 
     assert div(stop_us, 1_000) < prompt_ms
   end
+
+  # Holds the test's database connection in a process of its own until the
+  # returned function releases it. Meanwhile a query from any other process
+  # waits in the pool's queue, which drops it after about a second. The
+  # holder runs under the test's supervisor, so a test that fails before
+  # releasing it still stops it, and the connection goes back.
+  defp hold_connection do
+    test = self()
+
+    holder =
+      start_supervised!(
+        {Task,
+         fn ->
+           Repo.checkout(fn ->
+             send(test, {:holding, self()})
+
+             receive do
+               :release -> :ok
+             end
+           end)
+
+           send(test, {:released, self()})
+         end}
+      )
+
+    assert_receive {:holding, ^holder}, @wait
+
+    fn ->
+      send(holder, :release)
+      assert_receive {:released, ^holder}, @wait
+      :ok
+    end
+  end
+
+  # The one place this module sets transaction_id by hand: a row as the
+  # migration that added transaction IDs left those recorded before it, in
+  # transaction 0. Returns its sequence.
+  defp insert_legacy_row! do
+    %{rows: [[sequence]]} =
+      Repo.query!(
+        "INSERT INTO domain_events.outbox (transaction_id, type, payload) " <>
+          "VALUES ('0', 'RosterChanged', $1) RETURNING sequence",
+        [%{event_id: Ecto.UUID.generate()}]
+      )
+
+    sequence
+  end
+
+  defp id_of(published), do: StreamPosition.event_id(Position.of(published))
 
   defp record(events), do: DomainEvents.transact(fn -> {:ok, :recorded, events} end)
 

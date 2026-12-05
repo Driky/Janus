@@ -4,6 +4,7 @@ defmodule Server.DomainEventsTest do
 
   import ExUnit.CaptureLog
 
+  alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents
   alias Server.DomainEvents.{Bus, Feed}
   alias Server.DomainEventsFixture, as: Fixture
@@ -64,8 +65,9 @@ defmodule Server.DomainEventsTest do
       end
     end
 
-    # occurred_at is taken per row, after the append lock, so it rises with
-    # the sequence within a command and across commands.
+    # occurred_at is the time of each row's own insert, so it rises with
+    # the sequence within a transaction (here the test's, which the SQL
+    # sandbox wraps around both commands).
     test "gives each published event its own occurred_at, rising with its sequence" do
       notebook = Fixture.create_notebook!()
 
@@ -79,6 +81,35 @@ defmodule Server.DomainEventsTest do
 
       assert DateTime.compare(first.occurred_at, second.occurred_at) == :lt
       assert DateTime.compare(second.occurred_at, third.occurred_at) == :lt
+    end
+
+    # The SQL sandbox runs each test in one transaction, open until the test
+    # ends. Recording events takes no lock, so a test that has recorded
+    # events holds up no other test that records them, async or not. Here
+    # the other test is a process with a sandbox transaction of its own.
+    test "records events while another sandboxed transaction that recorded events is still open" do
+      notebook = Fixture.create_notebook!()
+      other_notebook = Fixture.create_notebook!()
+      # Far longer than recording one event takes.
+      record_limit = 2_000
+
+      {:ok, _note_ids, _published} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]))
+
+      other_test =
+        Task.async(fn ->
+          :ok = Sandbox.checkout(Repo)
+
+          try do
+            DomainEvents.transact(fn ->
+              {:ok, :recorded, [NoteWritten.new(other_notebook, 1, "Bring the stove")]}
+            end)
+          after
+            Sandbox.checkin(Repo)
+          end
+        end)
+
+      assert {:ok, {:ok, :recorded, [_published]}} = Task.yield(other_test, record_limit)
     end
 
     test "gives each published event a UUIDv7 event ID" do
@@ -237,7 +268,7 @@ defmodule Server.DomainEventsTest do
 
       assert log =~
                "domain events wake-up failed after NoteWritten #{published.event_id} " <>
-                 "at sequence #{published.sequence}"
+                 "at position #{published.transaction_id}-#{published.sequence}"
     end
 
     @tag :capture_log
@@ -254,12 +285,17 @@ defmodule Server.DomainEventsTest do
           pubsub: stopped_pubsub
         )
 
-      %{event_id: event_id, sequence: sequence} = published
+      %{event_id: event_id, transaction_id: transaction_id, sequence: sequence} = published
 
       assert_received {^failure_event, ^telemetry_ref, %{count: 1},
                        %{
                          events: [
-                           %{type: ^expected_type, event_id: ^event_id, sequence: ^sequence}
+                           %{
+                             type: ^expected_type,
+                             event_id: ^event_id,
+                             transaction_id: ^transaction_id,
+                             sequence: ^sequence
+                           }
                          ]
                        }}
     end
@@ -292,7 +328,7 @@ defmodule Server.DomainEventsTest do
     end
 
     for kind <- [:raise, :throw, :exit, :error_tuple, :timeout] do
-      test "logs a handler failing with #{kind}, naming the handler, event type, event ID and sequence" do
+      test "logs a handler failing with #{kind}, naming the handler, event type, event ID and position" do
         notebook = Fixture.create_notebook!()
         handler_timeout = 100
 
@@ -308,7 +344,7 @@ defmodule Server.DomainEventsTest do
 
         expected =
           "domain event handler send_reminder failed for NoteWritten #{published.event_id} " <>
-            "at sequence #{published.sequence}"
+            "at position #{published.transaction_id}-#{published.sequence}"
 
         assert log =~ expected
       end
@@ -332,7 +368,7 @@ defmodule Server.DomainEventsTest do
 
       expected =
         "domain event handler send_reminder failed for NoteWritten #{published.event_id} " <>
-          "at sequence #{published.sequence}: " <>
+          "at position #{published.transaction_id}-#{published.sequence}: " <>
           "returned #{inspect(unexpected_return)} instead of :ok"
 
       assert log =~ expected
@@ -354,13 +390,14 @@ defmodule Server.DomainEventsTest do
       {:ok, _note_ids, [published]} =
         DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
 
-      %{event_id: event_id, sequence: sequence} = published
+      %{event_id: event_id, transaction_id: transaction_id, sequence: sequence} = published
 
       assert_received {^failure_event, ^telemetry_ref, %{count: 1},
                        %{
                          handler: ^handler_name,
                          type: ^expected_type,
                          event_id: ^event_id,
+                         transaction_id: ^transaction_id,
                          sequence: ^sequence
                        }}
     end
@@ -376,7 +413,6 @@ defmodule Server.DomainEventsTest do
       handler_name = :send_reminder
       handler_timeout = 100
       report_wait = handler_timeout * 10
-      # The command may first wait for the append lock a concurrent test holds.
       start_wait = 5_000
       test_pid = self()
       telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
@@ -504,7 +540,6 @@ defmodule Server.DomainEventsTest do
       bodies = Enum.map(1..deliveries, &"Note #{&1}")
       # Far beyond start_wait, so no handler is killed to free its slot.
       handler_timeout = 60_000
-      # The command may first wait for the append lock a concurrent test holds.
       start_wait = 5_000
       test_pid = self()
       tasks = start_supervised!(Task.Supervisor)

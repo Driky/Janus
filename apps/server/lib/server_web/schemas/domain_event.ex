@@ -57,7 +57,7 @@ defmodule ServerWeb.Schemas.DomainEvent do
           type: :string,
           format: :uuid,
           description:
-            "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number."
+            "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`."
         },
         occurred_at: %Schema{
           type: :string,

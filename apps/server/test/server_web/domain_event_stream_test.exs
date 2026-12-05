@@ -1,15 +1,16 @@
 defmodule ServerWeb.DomainEventStreamTest do
-  # Every test records events, which holds the outbox append lock until it
-  # ends, so they run one at a time (see Server.DomainEvents.Outbox).
+  # Not async: some tests assert on the whole captured log, which would
+  # catch other tests' lines, and one renames the outbox, which locks it
+  # until that test ends.
   use Server.DataCase, async: false
 
   import ExUnit.CaptureLog
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Announcer, Outbox}
+  alias Server.DomainEvents.{Announcer, Outbox, Position}
   alias Server.DomainEventsFixture.WireEvent
-  alias ServerWeb.{ChunkSpy, DomainEventStream, Sse}
+  alias ServerWeb.{ChunkSpy, DomainEventStream, Sse, StreamPosition}
 
   @path "/api/domain-events"
   # Long enough that a test never sees a poll or a keep-alive it did not ask for.
@@ -20,7 +21,7 @@ defmodule ServerWeb.DomainEventStreamTest do
     %{pubsub: start_pubsub(test), tasks: start_supervised!(Task.Supervisor)}
   end
 
-  test "sends each event after the given sequence as a message with its sequence as id and its envelope as data",
+  test "sends each event past the given position as a message with its position as id and its envelope as data",
        %{pubsub: pubsub, tasks: tasks} do
     events = [WireEvent.roster_changed(), WireEvent.roster_changed()]
     spec = ServerWeb.ApiSpec.spec()
@@ -30,7 +31,7 @@ defmodule ServerWeb.DomainEventStreamTest do
     expected =
       for {published, event} <- [{first, hd(events)}, {second, List.last(events)}] do
         %{
-          "id" => Integer.to_string(published.sequence),
+          "id" => id_of(published),
           "data" => %{
             "type" => event.type,
             "id" => published.event_id,
@@ -40,7 +41,7 @@ defmodule ServerWeb.DomainEventStreamTest do
         }
       end
 
-    _stream = start_stream(tasks, first.sequence - 1, pubsub: pubsub)
+    _stream = start_stream(tasks, just_before(first), pubsub: pubsub)
 
     [first_message, second_message] = messages = receive_events(2)
 
@@ -62,7 +63,7 @@ defmodule ServerWeb.DomainEventStreamTest do
       {"x-accel-buffering", "no"}
     ]
 
-    _stream = start_stream(tasks, 0, pubsub: pubsub)
+    _stream = start_stream(tasks, Position.start(), pubsub: pubsub)
 
     assert_receive {:chunk_spy, :headers, ^expected_status, headers}, @receive_wait
     assert expected_headers -- headers == []
@@ -75,7 +76,7 @@ defmodule ServerWeb.DomainEventStreamTest do
     expected_retry = "3000"
     {:ok, _result, [published]} = record([WireEvent.roster_changed()], pubsub)
 
-    _stream = start_stream(tasks, published.sequence - 1, pubsub: pubsub, retry: retry)
+    _stream = start_stream(tasks, just_before(published), pubsub: pubsub, retry: retry)
 
     assert [%{"retry" => ^expected_retry}, %{"id" => _id}] =
              receive_messages(2, fn _message -> true end)
@@ -83,7 +84,7 @@ defmodule ServerWeb.DomainEventStreamTest do
 
   # A context can record an event before the API spec describes it; a client
   # could not decode it, and the stream must not stall on it.
-  test "skips an event whose type has no DomainEvent variant, logging its type and sequence but not its payload",
+  test "skips an event whose type has no DomainEvent variant, logging its type and position but not its payload",
        %{pubsub: pubsub, tasks: tasks} do
     unknown_type = "GuestTeleported"
     secret = "the guest's home address"
@@ -91,18 +92,18 @@ defmodule ServerWeb.DomainEventStreamTest do
     known = WireEvent.roster_changed()
 
     {:ok, _result, [skipped, sent]} = record([unknown, known], pubsub)
-    expected_id = Integer.to_string(sent.sequence)
+    expected_id = id_of(sent)
 
     {[message], log} =
       with_log(fn ->
-        _stream = start_stream(tasks, skipped.sequence - 1, pubsub: pubsub)
+        _stream = start_stream(tasks, just_before(skipped), pubsub: pubsub)
         receive_events(1)
       end)
 
     assert %{"id" => ^expected_id} = message
 
     assert log =~
-             "skipped domain event #{skipped.event_id} at sequence #{skipped.sequence}: " <>
+             "skipped domain event #{skipped.event_id} at position #{id_of(skipped)}: " <>
                "its type #{unknown_type} has no DomainEvent variant"
 
     refute log =~ secret
@@ -119,27 +120,30 @@ defmodule ServerWeb.DomainEventStreamTest do
     {:ok, _result, [sent, skipped]} =
       record([WireEvent.roster_changed(), unknown], pubsub)
 
-    expected_sent_id = Integer.to_string(sent.sequence)
-    expected_id_only = %{"id" => Integer.to_string(skipped.sequence)}
+    expected_sent_id = id_of(sent)
+    expected_id_only = %{"id" => id_of(skipped)}
 
     {messages, _log} =
       with_log(fn ->
-        _stream = start_stream(tasks, sent.sequence - 1, pubsub: pubsub)
+        _stream = start_stream(tasks, just_before(sent), pubsub: pubsub)
         receive_messages(2, &Map.has_key?(&1, "id"))
       end)
 
     assert [%{"id" => ^expected_sent_id, "data" => _data}, ^expected_id_only] = messages
   end
 
-  # After the database was restored from a backup, a client that kept its
-  # position hears nothing until the outbox passes it again. The stream
-  # still serves it (the outbox catches up), but the log must say why it is
-  # quiet.
-  test "still serves a client that resumes past the outbox's last sequence, warning with both numbers",
+  # A client that resumes past the outbox's last row hears nothing until
+  # the outbox passes its position. The stream still serves it (the outbox
+  # catches up), but the log must say why it is quiet.
+  test "still serves a client that resumes past the outbox's last position, warning with both positions",
        %{pubsub: pubsub, tasks: tasks} do
     ahead_by = 1_000
     {:ok, _result, [latest]} = record([WireEvent.roster_changed()], pubsub)
-    resume_after = latest.sequence + ahead_by
+
+    resume_after = %Position{
+      transaction_id: latest.transaction_id,
+      sequence: latest.sequence + ahead_by
+    }
 
     {[retry_message], log} =
       with_log(fn ->
@@ -150,21 +154,21 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert %{"retry" => _retry} = retry_message
 
     assert log =~
-             "domain event stream resumes after sequence #{resume_after}, " <>
-               "past the outbox's last sequence #{latest.sequence}"
+             "domain event stream resumes after position #{StreamPosition.event_id(resume_after)}, " <>
+               "past the outbox's last position #{id_of(latest)}"
   end
 
   # A backlog is read a batch at a time, so it is never loaded whole.
-  test "sends a backlog larger than one batch, every event in sequence order",
+  test "sends a backlog larger than one batch, every event in reading order",
        %{pubsub: pubsub, tasks: tasks} do
     batch_size = 2
     events = for _event <- 1..5, do: WireEvent.roster_changed()
 
     {:ok, _result, published} = record(events, pubsub)
-    expected_ids = Enum.map(published, &Integer.to_string(&1.sequence))
+    expected_ids = Enum.map(published, &id_of/1)
 
     _stream =
-      start_stream(tasks, hd(published).sequence - 1, pubsub: pubsub, batch_size: batch_size)
+      start_stream(tasks, just_before(hd(published)), pubsub: pubsub, batch_size: batch_size)
 
     assert Enum.map(receive_events(length(events)), & &1["id"]) == expected_ids
   end
@@ -172,11 +176,11 @@ defmodule ServerWeb.DomainEventStreamTest do
   test "sends an event committed while the stream is open, once the command wakes it",
        %{pubsub: pubsub, tasks: tasks} do
     {:ok, _result, [before]} = record([WireEvent.roster_changed()], pubsub)
-    _stream = start_stream(tasks, before.sequence - 1, pubsub: pubsub)
+    _stream = start_stream(tasks, just_before(before), pubsub: pubsub)
     [_before_message] = receive_events(1)
 
     {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
-    expected_id = Integer.to_string(later.sequence)
+    expected_id = id_of(later)
 
     assert [%{"id" => ^expected_id}] = receive_events(1)
   end
@@ -189,14 +193,14 @@ defmodule ServerWeb.DomainEventStreamTest do
     {:ok, _result, [before]} = record([WireEvent.roster_changed()], pubsub)
 
     _stream =
-      start_stream(tasks, before.sequence - 1, pubsub: pubsub, poll_interval: poll_interval)
+      start_stream(tasks, just_before(before), pubsub: pubsub, poll_interval: poll_interval)
 
     [_before_message] = receive_events(1)
 
     {:ok, [unannounced]} =
       Repo.transact(fn -> {:ok, Outbox.append([WireEvent.roster_changed()])} end)
 
-    expected_id = Integer.to_string(unannounced.sequence)
+    expected_id = id_of(unannounced)
 
     assert [%{"id" => ^expected_id}] = receive_events(1)
   end
@@ -210,7 +214,7 @@ defmodule ServerWeb.DomainEventStreamTest do
     {:ok, _result, [latest]} = record([WireEvent.roster_changed()], pubsub)
 
     _stream =
-      start_stream(tasks, latest.sequence,
+      start_stream(tasks, Position.of(latest),
         pubsub: pubsub,
         keep_alive_interval: keep_alive_interval
       )
@@ -232,7 +236,7 @@ defmodule ServerWeb.DomainEventStreamTest do
     :ok = wake_on_every_outbox_read(test, pubsub)
 
     _stream =
-      start_stream(tasks, latest.sequence,
+      start_stream(tasks, Position.of(latest),
         pubsub: pubsub,
         keep_alive_interval: keep_alive_interval
       )
@@ -254,7 +258,12 @@ defmodule ServerWeb.DomainEventStreamTest do
     {[%{"id" => id}], log} =
       with_log(fn ->
         release = hold_connection()
-        _stream = start_stream(tasks, 0, pubsub: pubsub, keep_alive_interval: keep_alive_interval)
+
+        _stream =
+          start_stream(tasks, Position.start(),
+            pubsub: pubsub,
+            keep_alive_interval: keep_alive_interval
+          )
 
         [%{"comment" => ^expected_comment}] = receive_messages(1, &Map.has_key?(&1, "comment"))
         :ok = release.()
@@ -264,9 +273,9 @@ defmodule ServerWeb.DomainEventStreamTest do
       end)
 
     assert_received {:later, later}
-    assert id == Integer.to_string(later.sequence)
+    assert id == id_of(later)
 
-    assert log =~ "domain event stream could not read the outbox after sequence 0"
+    assert log =~ "domain event stream could not read the outbox after position 0-0"
     assert log =~ "connection not available and request was dropped from queue"
   end
 
@@ -283,7 +292,7 @@ defmodule ServerWeb.DomainEventStreamTest do
     {result, _log} =
       with_log(fn ->
         _renamed = Repo.query!("ALTER TABLE domain_events.outbox RENAME TO outbox_away")
-        %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+        %{task: task} = start_stream(tasks, Position.start(), pubsub: pubsub)
         Task.yield(task, end_wait)
       end)
 
@@ -297,13 +306,13 @@ defmodule ServerWeb.DomainEventStreamTest do
   test "keeps streaming after an exit from a linked process that is not its parent",
        %{pubsub: pubsub, tasks: tasks} do
     shutdown = :shutdown
-    %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+    %{task: task} = start_stream(tasks, Position.start(), pubsub: pubsub)
     [_retry] = receive_messages(1, &Map.has_key?(&1, "retry"))
     linked = spawn(fn -> :ok end)
 
     send(task.pid, {:EXIT, linked, shutdown})
     {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
-    expected_id = Integer.to_string(later.sequence)
+    expected_id = id_of(later)
 
     assert [%{"id" => ^expected_id}] = receive_events(1)
   end
@@ -314,7 +323,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   test "drops an exit from a linked process that is not its parent, so none piles up",
        %{pubsub: pubsub, tasks: tasks} do
     reason = :normal
-    %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+    %{task: task} = start_stream(tasks, Position.start(), pubsub: pubsub)
     [_retry] = receive_messages(1, &Map.has_key?(&1, "retry"))
     linked = spawn(fn -> :ok end)
 
@@ -335,7 +344,7 @@ defmodule ServerWeb.DomainEventStreamTest do
        %{pubsub: pubsub, tasks: tasks} do
     crash = :killed
     end_wait = 2_000
-    %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+    %{task: task} = start_stream(tasks, Position.start(), pubsub: pubsub)
     [_retry] = receive_messages(1, &Map.has_key?(&1, "retry"))
 
     send(task.pid, {:EXIT, tasks, crash})
@@ -352,7 +361,7 @@ defmodule ServerWeb.DomainEventStreamTest do
 
     {result, log} =
       with_log(fn ->
-        %{spy: spy, task: task} = start_stream(tasks, before.sequence - 1, pubsub: pubsub)
+        %{spy: spy, task: task} = start_stream(tasks, just_before(before), pubsub: pubsub)
         [_before_message] = receive_events(1)
 
         ChunkSpy.close(spy)
@@ -418,19 +427,26 @@ defmodule ServerWeb.DomainEventStreamTest do
     end
   end
 
+  # The SSE event ID the stream sends for a recorded event.
+  defp id_of(published), do: StreamPosition.event_id(Position.of(published))
+
+  # The position just before a recorded event, so the stream starts with it.
+  defp just_before(published),
+    do: %Position{transaction_id: published.transaction_id, sequence: published.sequence - 1}
+
   defp record(events, pubsub),
     do: DomainEvents.transact(fn -> {:ok, :recorded, events} end, pubsub: pubsub)
 
   # Runs the stream in a task, on a connection that reports to the test, with
   # no poll or keep-alive unless the test asks for one. The task shares the
   # test's sandbox connection through its callers.
-  defp start_stream(tasks, after_sequence, opts) do
+  defp start_stream(tasks, after_position, opts) do
     spy = ChunkSpy.new()
     opts = Keyword.merge([poll_interval: @quiet, keep_alive_interval: @quiet], opts)
 
     task =
       Task.Supervisor.async_nolink(tasks, fn ->
-        spy |> ChunkSpy.conn(@path) |> DomainEventStream.serve(after_sequence, opts)
+        spy |> ChunkSpy.conn(@path) |> DomainEventStream.serve(after_position, opts)
       end)
 
     %{spy: spy, task: task}

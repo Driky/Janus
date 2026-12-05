@@ -18,13 +18,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
   test "hands the event to every configured handler", %{task_supervisor: task_supervisor} do
     event = roster_changed("0193f1a2-0000-7000-8000-000000000001")
-    sequence = 7
+    position = "7421-7"
     handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
     expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event -> :ok end)
     expect(Bot.OtherDomainEventHandlerMock, :handle_event, fn ^event -> :ok end)
 
     :ok =
-      DomainEventDispatcher.dispatch(event, sequence,
+      DomainEventDispatcher.dispatch(event, position,
         handlers: handlers,
         task_supervisor: task_supervisor,
         timeout: 1_000
@@ -39,7 +39,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     } do
       event_id = "0193f1a2-0000-7000-8000-000000000002"
       event = roster_changed(event_id)
-      sequence = "8"
+      position = "7421-8"
       test_process = self()
       handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
       expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event -> fail(unquote(kind)) end)
@@ -51,7 +51,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
       log =
         capture_log(fn ->
-          DomainEventDispatcher.dispatch(event, sequence,
+          DomainEventDispatcher.dispatch(event, position,
             handlers: handlers,
             task_supervisor: task_supervisor,
             timeout: 1_000
@@ -62,7 +62,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
       assert log =~
                "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
-                 "#{event_id} (sequence #{sequence}):"
+                 "#{event_id} (position #{position}):"
     end
   end
 
@@ -74,13 +74,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
   } do
     event = roster_changed("0193f1a2-0000-7000-8000-000000000007")
     payload_value = event.data.event_id
-    sequence = "13"
+    position = "7421-13"
     handlers = [Bot.DomainEventHandlerMock]
     expect(Bot.DomainEventHandlerMock, :handle_event, &only_cancellations/1)
 
     log =
       capture_log(fn ->
-        DomainEventDispatcher.dispatch(event, sequence,
+        DomainEventDispatcher.dispatch(event, position,
           handlers: handlers,
           task_supervisor: task_supervisor,
           timeout: 1_000
@@ -98,7 +98,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     } do
       event_id = "0193f1a2-0000-7000-8000-000000000003"
       event = roster_changed(event_id)
-      sequence = "9"
+      position = "7421-9"
       returned = unquote(Macro.escape(returned))
       test_process = self()
       handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
@@ -111,7 +111,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
       log =
         capture_log(fn ->
-          DomainEventDispatcher.dispatch(event, sequence,
+          DomainEventDispatcher.dispatch(event, position,
             handlers: handlers,
             task_supervisor: task_supervisor,
             timeout: 1_000
@@ -122,7 +122,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
       assert log =~
                "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
-                 "#{event_id} (sequence #{sequence}): it returned #{inspect(returned)}"
+                 "#{event_id} (position #{position}): it returned #{inspect(returned)}"
     end
   end
 
@@ -133,7 +133,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
   } do
     event_id = "0193f1a2-0000-7000-8000-000000000008"
     event = roster_changed(event_id)
-    sequence = "14"
+    position = "7421-14"
     payload_text = "a payload the log must not hold"
     returned = {:error, {:bad_event, payload_text}}
     expected_shape = "it returned {:error, {:bad_event, a binary}}"
@@ -141,7 +141,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
     log =
       capture_log(fn ->
-        DomainEventDispatcher.dispatch(event, sequence,
+        DomainEventDispatcher.dispatch(event, position,
           handlers: [Bot.DomainEventHandlerMock],
           task_supervisor: task_supervisor,
           timeout: 1_000
@@ -160,7 +160,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
   } do
     event_id = "0193f1a2-0000-7000-8000-000000000004"
     event = roster_changed(event_id)
-    sequence = "10"
+    position = "7421-10"
     timeout = 500
     test_process = self()
     handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
@@ -173,7 +173,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
     log =
       capture_log(fn ->
-        DomainEventDispatcher.dispatch(event, sequence,
+        DomainEventDispatcher.dispatch(event, position,
           handlers: handlers,
           task_supervisor: task_supervisor,
           timeout: timeout
@@ -184,7 +184,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
     assert log =~
              "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
-               "#{event_id} (sequence #{sequence}): it did not finish within #{timeout} ms"
+               "#{event_id} (position #{position}): it did not finish within #{timeout} ms"
   end
 
   # A handler that links a process which then crashes is taken down by the
@@ -194,7 +194,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
   } do
     event_id = "0193f1a2-0000-7000-8000-000000000005"
     event = roster_changed(event_id)
-    sequence = "11"
+    position = "7421-11"
     test_process = self()
     handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
 
@@ -210,7 +210,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
     log =
       capture_log(fn ->
-        DomainEventDispatcher.dispatch(event, sequence,
+        DomainEventDispatcher.dispatch(event, position,
           handlers: handlers,
           task_supervisor: task_supervisor,
           timeout: 1_000
@@ -221,7 +221,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
     assert log =~
              "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
-               "#{event_id} (sequence #{sequence}): it exited: :linked_process_broke"
+               "#{event_id} (position #{position}): it exited: :linked_process_broke"
   end
 
   # A linked process can exit with a reason that holds the event.
@@ -230,7 +230,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
   } do
     event_id = "0193f1a2-0000-7000-8000-000000000009"
     event = roster_changed(event_id)
-    sequence = "15"
+    position = "7421-15"
     payload_text = "a payload the log must not hold"
     expected_shape = "it exited: {:bad_event, a binary}"
 
@@ -241,7 +241,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
     log =
       capture_log(fn ->
-        DomainEventDispatcher.dispatch(event, sequence,
+        DomainEventDispatcher.dispatch(event, position,
           handlers: [Bot.DomainEventHandlerMock],
           task_supervisor: task_supervisor,
           timeout: 1_000
@@ -258,8 +258,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
        %{task_supervisor: task_supervisor} do
     event_id = "0193f1a2-0000-7000-8000-000000000010"
     event = roster_changed(event_id)
-    sequence = "16"
-    expected_why = "(sequence #{sequence}): it exited: :timeout"
+    position = "7421-16"
+    expected_why = "(position #{position}): it exited: :timeout"
 
     expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event ->
       spawn_link(fn -> exit(:timeout) end)
@@ -268,7 +268,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
     log =
       capture_log(fn ->
-        DomainEventDispatcher.dispatch(event, sequence,
+        DomainEventDispatcher.dispatch(event, position,
           handlers: [Bot.DomainEventHandlerMock],
           task_supervisor: task_supervisor,
           timeout: @never
@@ -281,7 +281,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
   test "emits a telemetry event for each handler failure", %{task_supervisor: task_supervisor} do
     event_id = "0193f1a2-0000-7000-8000-000000000006"
     event = roster_changed(event_id)
-    sequence = "12"
+    position = "7421-12"
     handlers = [Bot.DomainEventHandlerMock]
     telemetry_event = DomainEventDispatcher.failure_telemetry_event()
 
@@ -289,14 +289,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
       handler: Bot.DomainEventHandlerMock,
       event_type: "RosterChanged",
       event_id: event_id,
-      sequence: sequence
+      position: position
     }
 
     attach_telemetry(telemetry_event)
     expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event -> {:error, :card_gone} end)
 
     capture_log(fn ->
-      DomainEventDispatcher.dispatch(event, sequence,
+      DomainEventDispatcher.dispatch(event, position,
         handlers: handlers,
         task_supervisor: task_supervisor,
         timeout: 1_000

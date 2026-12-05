@@ -3,45 +3,27 @@ defmodule Server.DomainEvents.Outbox do
   Appends domain events to `domain_events.outbox`, inside the caller's
   transaction.
 
-  ## Sequence numbers in commit order
+  ## Order without a lock
 
-  A reader of the outbox (the SSE stream) resumes after the last sequence
-  number it handled, so a number must never become visible after a higher
-  one. An identity column alone does not ensure that: it hands out numbers
-  when a row is inserted, so a transaction that took 5 can commit before
-  one that took 4, and a reader resuming after 5 would skip 4 for good.
-
-  Every append therefore first takes a transaction-scoped advisory lock on
-  one fixed key. Appending transactions take turns from their append until
-  they commit or roll back, so numbers become visible in the order they were
-  handed out. The lock is taken as late as possible, after the command's own
-  work, to keep that window short.
+  Appends take no lock, so concurrent commands that record events never
+  wait on each other. Each row records the ID of the top-level transaction
+  that wrote it (the column default, `pg_current_xact_id()`, which a
+  savepoint does not change), and its `sequence` orders the rows of one
+  transaction, one insert per event in list order. Readers read the outbox
+  in `(transaction_id, sequence)` order and only past the visibility
+  horizon, the oldest transaction still open: `Server.DomainEvents.Feed`
+  explains why a reader that resumes from its position then never skips
+  an event, and why the horizon adds latency but never loses one.
 
   Gaps are expected: a transaction that appends and then rolls back has
-  used its numbers, and they are never handed out again. A reader must not
-  wait for a missing number.
-
-  ## In tests
-
-  The lock is taken in every environment, so tests exercise the real path.
-  It is released when the top-level transaction ends, and under the SQL
-  sandbox that is the rollback at the end of the test, not the end of
-  `Server.DomainEvents.transact/2`. So a test that records events holds the
-  append lock until it ends, and every other test that records events
-  waits for it: such tests run one at a time, even in `async: true`
-  modules. Keep them short, prefer `async: false` for a module whose tests
-  record many events, and never keep a test that has recorded events
-  waiting on another test's appends (a test that waits for another to
-  record an event blocks both until the query times out).
+  used its sequence numbers, and they are never handed out again. A
+  reader must not wait for a missing number.
   """
+
+  require Logger
 
   alias Server.DomainEvents.{Contract, OutboxRow, Published}
   alias Server.Repo
-
-  # The key of the advisory lock that serializes appends until commit. Any
-  # fixed bigint works, as long as nothing else locks it: this one is
-  # "outbox" in ASCII.
-  @append_lock_key 0x6F7574626F78
 
   @doc """
   Inserts one row per event, in list order, and returns the events as
@@ -52,15 +34,46 @@ defmodule Server.DomainEvents.Outbox do
 
   def append(events) do
     rows = Enum.map(events, &%OutboxRow{type: Contract.type(&1), payload: Contract.payload(&1)})
-    _locked = Repo.query!("SELECT pg_advisory_xact_lock($1)", [@append_lock_key])
 
     # One insert per event, in list order, so each row is paired with its
     # own event without relying on the order a multi-row RETURNING gives.
     Enum.zip_with(rows, events, &published(Repo.insert!(&1), &2))
   end
 
+  @doc """
+  Folds the outbox into transaction 0 after a restore, and returns how
+  many rows it moved. See `Server.DomainEvents.adopt_restored_rows/0`.
+  """
+  @spec adopt_restored_rows() :: non_neg_integer()
+  def adopt_restored_rows do
+    # One statement, so the check and the fold share one snapshot. As in
+    # Server.DomainEvents.Feed.foreign?/1, the rows of the running
+    # transaction itself are not another database's: that only happens in
+    # tests, under the SQL sandbox.
+    %{num_rows: moved} =
+      Repo.query!("""
+      UPDATE domain_events.outbox SET transaction_id = '0'
+      WHERE transaction_id <> '0'
+        AND EXISTS (
+          SELECT FROM domain_events.outbox
+          WHERE transaction_id >= pg_snapshot_xmax(pg_current_snapshot())
+            AND transaction_id IS DISTINCT FROM pg_current_xact_id_if_assigned()
+        )
+      """)
+
+    if moved > 0 do
+      Logger.warning(
+        "moved #{moved} outbox rows into transaction 0: the outbox holds rows of another " <>
+          "database (was it restored into a new Postgres cluster?)"
+      )
+    end
+
+    moved
+  end
+
   defp published(%OutboxRow{} = row, event) do
     %Published{
+      transaction_id: row.transaction_id,
       sequence: row.sequence,
       event_id: row.event_id,
       type: row.type,

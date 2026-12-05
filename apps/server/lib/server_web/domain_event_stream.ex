@@ -4,19 +4,26 @@ defmodule ServerWeb.DomainEventStream do
   the client goes.
 
   Each domain event goes out as one message: its `id` is the event's
-  sequence number in the outbox, its `data` the `DomainEvent` envelope as
-  JSON (`ServerWeb.Schemas.DomainEvent`), and it has no `event` field, so
-  an SSE client sees the default `message` event and tells events apart by
-  the envelope's `type`. Events go out in sequence order, each once per
-  connection. The stream starts with a `retry` field, the time a generic SSE
-  client waits before it reconnects.
+  position in the outbox (`Server.DomainEvents.Position`), written as one
+  opaque token by `ServerWeb.StreamPosition`, its `data` the `DomainEvent`
+  envelope as JSON (`ServerWeb.Schemas.DomainEvent`), and it has no `event`
+  field, so an SSE client sees the default `message` event and tells
+  events apart by the envelope's `type`. Events go out in the outbox's
+  reading order, `(transaction_id, sequence)`, each once per connection.
+  Across transactions that is the order in which they took their IDs,
+  not the order in which they committed, so an event can go out before
+  an event that caused it; the events of one transaction keep their order
+  (see `Server.DomainEvents.Feed`). A client must not infer cause from the
+  order of events of different transactions.
+  The stream starts with a `retry` field, the time a generic SSE client
+  waits before it reconnects.
 
   ## Reading the outbox
 
-  The stream reads the events after the last sequence number it sent (or
-  passed over), a batch at a time until a batch comes back short, so a
-  large backlog is never loaded whole and no database connection is held
-  between reads. It reads when it starts, whenever `Server.DomainEvents.Feed`
+  The stream reads the events past the last position it sent (or passed
+  over), a batch at a time until a batch comes back short, so a large
+  backlog is never loaded whole and no database connection is held between
+  reads. It reads when it starts, whenever `Server.DomainEvents.Feed`
   wakes it after a command committed, and every poll interval with no
   wake-up: a wake-up is best effort, and the poll is what makes the stream
   durable and covers anything else. A wake-up reaches only the nodes
@@ -26,21 +33,61 @@ defmodule ServerWeb.DomainEventStream do
   before its first read, so an event committed in between still wakes it,
   and handles all the wake-ups queued at once with one read.
 
+  `Server.DomainEvents.Feed.list_after/2` only reads rows past the
+  visibility horizon, so a row waits while any older transaction that
+  wrote anything is still open, anywhere on the Postgres cluster: any
+  write transaction that overlaps a commit, however short. The horizon
+  adds latency, never loss: a wake-up from a commit can find nothing new,
+  and nothing wakes the stream when the older transaction ends unless it
+  recorded events. So while a read finds rows held back, the stream reads
+  again soon, after `:held_back_retry`, then twice as long each time it
+  is still held back, up to the poll interval; once a read finds nothing
+  held back, it waits for the poll interval again. A read that fails
+  because the database is away waits for the poll interval too.
+
+  ## Held back by the horizon
+
+  A transaction left open anywhere on the cluster (a session idle in a
+  transaction, a prepared transaction never committed nor rolled back, a
+  long `CREATE INDEX CONCURRENTLY`, another application's database on the
+  same Postgres) holds the stream back for as long as it stays open, while
+  the keep-alives make the stream look healthy. Each read also says
+  whether committed rows past the stream's position wait behind the
+  horizon (`t:Server.DomainEvents.Feed.horizon/0`), in the same
+  statement, so watching for it costs no query. A stall is one
+  transaction holding the stream back: when a read finds a younger
+  horizon, that transaction has ended and a new stall starts, with its
+  own clock, so steady load, where each read is held back by a different
+  short transaction, does not warn, and a real stall after a warned one
+  warns again. When the last read of a catch-up has been held back by
+  one transaction for `:held_back_warning_after`, the stream logs one
+  warning per stall, naming its position, the horizon's transaction ID
+  and how long it has been held, and emits the
+  `[:server, :domain_events, :stream, :held_back]` telemetry event, with
+  the `duration` in milliseconds and the `position` and `xmin` as
+  metadata. Once that transaction has ended (a read finds nothing held
+  back any more, or a younger horizon), it logs at info how long the
+  stall lasted. Setting `idle_in_transaction_session_timeout` on the
+  database's roles ends sessions left idle in a transaction; a prepared
+  transaction must be ended by hand (`COMMIT PREPARED` or
+  `ROLLBACK PREPARED`, see `pg_prepared_xacts`).
+
   A read that fails because the database is away for a moment (see
   `Server.DomainEvents.Feed.retryable?/1`) logs a warning and leaves the
   stream open: keep-alives go on, and the next poll reads again from the
-  same sequence. A read that fails for any other reason (a missing table, a
+  same position. A read that fails for any other reason (a missing table, a
   missing grant) raises, which ends the stream with the error in the log,
   rather than keep a stream open that looks healthy and sends nothing. A
-  client that resumes past the outbox's last
-  sequence (the database was restored from a backup) is still served, and
-  a warning names both numbers.
+  client that resumes past the outbox's last position is still served,
+  and a warning names both positions. (A position of another database is
+  refused before the stream starts, by
+  `ServerWeb.DomainEventStreamController`.)
 
   An outbox row whose type has no `DomainEvent` variant is an event no
   client could decode: it is never sent, a warning names its type, event ID
-  and sequence (never its payload), and the stream moves past it. When the
+  and position (never its payload), and the stream moves past it. When the
   last rows of a batch were skipped, the stream then sends a message with
-  only an `id`, their last sequence number: it moves the client's
+  only an `id`, the position of the last of them: it moves the client's
   Last-Event-ID past them without dispatching an event, so a reconnect
   does not read them again.
 
@@ -67,19 +114,31 @@ defmodule ServerWeb.DomainEventStream do
       sends a keep-alive, in milliseconds, 15000 by default. It counts from
       the last write, however often the stream is woken in between.
     * `:retry`: the `retry` field, in milliseconds, 3000 by default.
+    * `:held_back_warning_after`: how long the visibility horizon may hold
+      the stream back before it warns, in milliseconds, 30000 by default
+      (see "Held back by the horizon").
+    * `:held_back_retry`: how long the stream waits before it reads again
+      after a read held back by the horizon, in milliseconds, 50 by
+      default; it doubles while the stream stays held back, up to the
+      poll interval (see "Reading the outbox").
     * `:pubsub`: the `Phoenix.PubSub` to be woken on, as in
       `Server.DomainEvents.Feed.subscribe/1`.
   """
 
   require Logger
 
-  alias Server.DomainEvents.{Feed, StoredEvent}
+  alias Server.DomainEvents.{Feed, Position, StoredEvent}
   alias ServerWeb.Schemas.DomainEvent
+  alias ServerWeb.StreamPosition
 
   @default_batch_size 100
   @default_poll_interval 5_000
   @default_keep_alive_interval 15_000
   @default_retry 3_000
+  @default_held_back_warning_after 30_000
+  @default_held_back_retry 50
+
+  @held_back_event [:server, :domain_events, :stream, :held_back]
 
   @keep_alive ": keep-alive\n\n"
 
@@ -87,25 +146,35 @@ defmodule ServerWeb.DomainEventStream do
            conn: Plug.Conn.t(),
            parent: pid() | :undefined,
            wire_types: MapSet.t(String.t()),
-           after_sequence: non_neg_integer(),
-           client_sequence: non_neg_integer(),
+           after_position: Position.t(),
+           client_position: Position.t(),
            batch_size: pos_integer(),
            poll_interval: pos_integer(),
            keep_alive_interval: pos_integer(),
+           held_back_warning_after: non_neg_integer(),
+           held_back_retry: pos_integer(),
+           retry_after: pos_integer() | nil,
            next_poll_at: integer(),
-           last_sent_at: integer()
+           last_sent_at: integer(),
+           held_back: held_back()
          }
+
+  # Whether the visibility horizon holds the stream back: since when, by
+  # which transaction (the horizon), and whether it warned about it yet,
+  # once per stall.
+  @typep held_back ::
+           :no | {:since, integer(), xmin :: non_neg_integer(), warned? :: boolean()}
 
   # Every step returns the new state, or {:closed, conn} once a write
   # failed, which ends the stream.
   @typep step :: {:ok, state()} | {:closed, Plug.Conn.t()}
 
   @doc """
-  Streams the events recorded after `after_sequence` on `conn`, and returns
-  the conn once the client has gone.
+  Streams the events past `after_position` on `conn`, and returns the conn
+  once the client has gone.
   """
-  @spec serve(Plug.Conn.t(), non_neg_integer(), keyword()) :: Plug.Conn.t()
-  def serve(conn, after_sequence, opts \\ []) do
+  @spec serve(Plug.Conn.t(), Position.t(), keyword()) :: Plug.Conn.t()
+  def serve(conn, %Position{} = after_position, opts \\ []) do
     retry = Keyword.get(opts, :retry, @default_retry)
 
     # Before the first read, so an event committed between that read and
@@ -130,13 +199,18 @@ defmodule ServerWeb.DomainEventStream do
       parent: parent(),
       # Once per stream, not once per event sent.
       wire_types: MapSet.new(DomainEvent.types()),
-      after_sequence: after_sequence,
-      client_sequence: after_sequence,
+      after_position: after_position,
+      client_position: after_position,
       batch_size: Keyword.get(opts, :batch_size, @default_batch_size),
       poll_interval: Keyword.get(opts, :poll_interval, @default_poll_interval),
       keep_alive_interval: Keyword.get(opts, :keep_alive_interval, @default_keep_alive_interval),
+      held_back_warning_after:
+        Keyword.get(opts, :held_back_warning_after, @default_held_back_warning_after),
+      held_back_retry: Keyword.get(opts, :held_back_retry, @default_held_back_retry),
+      retry_after: nil,
       next_poll_at: now,
-      last_sent_at: now
+      last_sent_at: now,
+      held_back: :no
     }
 
     :ok = warn_if_past_end(state)
@@ -193,7 +267,7 @@ defmodule ServerWeb.DomainEventStream do
   # serves it next.
   defp end_for_parent_exit(state, {:EXIT, _parent, reason} = exit) do
     Logger.info(
-      "domain event stream ended after sequence #{state.after_sequence}: " <>
+      "domain event stream ended after position #{event_id(state.after_position)}: " <>
         "the connection's supervisor exited (#{inspect(reason)}), as when the server shuts down"
     )
 
@@ -236,34 +310,123 @@ defmodule ServerWeb.DomainEventStream do
       else: {:ok, state}
   end
 
-  # Sends every event after the last one read, and schedules the next poll.
+  # Sends every event after the last one read, and schedules the next poll:
+  # soon while the last read was held back by the horizon, the poll
+  # interval otherwise.
   @spec read(state()) :: step()
   defp read(state) do
     with {:ok, state} <- catch_up(state),
-         do: {:ok, %{state | next_poll_at: now() + state.poll_interval}}
+         do: {:ok, %{state | next_poll_at: now() + (state.retry_after || state.poll_interval)}}
   end
 
   # A batch at a time, until a batch comes back short or a read fails.
   @spec catch_up(state()) :: step()
   defp catch_up(state) do
     case list_after(state) do
-      {:ok, events} -> send_batch(state, events)
-      :error -> {:ok, state}
+      {:ok, {events, horizon}} -> send_batch(state, events, horizon)
+      # The database is away: reading again soon would only fail again.
+      :error -> {:ok, %{state | retry_after: nil}}
     end
   end
 
-  defp send_batch(state, events) do
+  defp send_batch(state, events, horizon) do
     sent =
       Enum.reduce_while(events, {:ok, state}, fn event, {:ok, state} ->
         case send_event(state, event) do
-          {:ok, state} -> {:cont, {:ok, %{state | after_sequence: event.sequence}}}
+          {:ok, state} -> {:cont, {:ok, %{state | after_position: Position.of(event)}}}
           {:closed, conn} -> {:halt, {:closed, conn}}
         end
       end)
 
     with {:ok, state} <- send_position(sent) do
-      if length(events) == state.batch_size, do: catch_up(state), else: {:ok, state}
+      if length(events) == state.batch_size,
+        do: catch_up(state),
+        else: {:ok, state |> note_horizon(horizon) |> retry_if_held_back(horizon)}
     end
+  end
+
+  # Held back rows wait for an older transaction to end, and nothing wakes
+  # the stream when it does unless it recorded an event: most such
+  # transactions are short, so the stream reads again soon, after a delay
+  # that doubles up to the poll interval while it stays held back.
+  @spec retry_if_held_back(state(), Feed.horizon()) :: state()
+  defp retry_if_held_back(state, :clear), do: %{state | retry_after: nil}
+
+  defp retry_if_held_back(%{retry_after: nil} = state, {:held_back, _xmin}),
+    do: %{state | retry_after: min(state.held_back_retry, state.poll_interval)}
+
+  defp retry_if_held_back(state, {:held_back, _xmin}),
+    do: %{state | retry_after: min(state.retry_after * 2, state.poll_interval)}
+
+  # A stream held back by the horizon looks healthy (its keep-alives go
+  # on) while it sends nothing: an open transaction anywhere on the
+  # Postgres cluster, such as a session idle in a transaction or a
+  # prepared transaction left open, holds it back until it ends. Past the
+  # threshold the stream says so, once per stall. Only the last read of a
+  # catch-up counts: a full batch is followed by another read anyway.
+  @spec note_horizon(state(), Feed.horizon()) :: state()
+  defp note_horizon(%{held_back: :no} = state, :clear), do: state
+
+  defp note_horizon(%{held_back: {:since, _since, _xmin, false}} = state, :clear),
+    do: %{state | held_back: :no}
+
+  defp note_horizon(%{held_back: {:since, _since, _xmin, true} = stall} = state, :clear) do
+    :ok = log_stall_ended(state, stall)
+    %{state | held_back: :no}
+  end
+
+  defp note_horizon(%{held_back: :no} = state, {:held_back, xmin} = horizon),
+    do: note_horizon(%{state | held_back: {:since, now(), xmin, false}}, horizon)
+
+  # The transaction that held the stream back has ended, and a younger
+  # one holds it back now: a new stall, with a clock of its own.
+  defp note_horizon(
+         %{held_back: {:since, _since, stalled_xmin, warned?} = stall} = state,
+         {:held_back, xmin}
+       )
+       when xmin > stalled_xmin do
+    if warned?, do: log_stall_ended(state, stall)
+    note_horizon(%{state | held_back: :no}, {:held_back, xmin})
+  end
+
+  defp note_horizon(
+         %{held_back: {:since, _since, _stalled_xmin, true}} = state,
+         {:held_back, _xmin}
+       ),
+       do: state
+
+  defp note_horizon(%{held_back: {:since, since, _xmin, false}} = state, {:held_back, xmin}) do
+    held_for = now() - since
+
+    if held_for >= state.held_back_warning_after do
+      warn_held_back(state, xmin, held_for)
+      %{state | held_back: {:since, since, xmin, true}}
+    else
+      state
+    end
+  end
+
+  # Only a stall the stream warned about: the log then shows how long it
+  # lasted in all.
+  defp log_stall_ended(state, {:since, since, xmin, true}) do
+    Logger.info(
+      "domain event stream is no longer held back by the visibility horizon, after " <>
+        "#{now() - since} ms, at position #{event_id(state.after_position)}: " <>
+        "transaction #{xmin}, which held it back, has ended"
+    )
+  end
+
+  defp warn_held_back(state, xmin, held_for) do
+    position = event_id(state.after_position)
+
+    Logger.warning(
+      "domain event stream after position #{position} has been held back for #{held_for} ms " <>
+        "by the visibility horizon, transaction #{xmin}: committed events past it wait for " <>
+        "that transaction, the oldest still open on the Postgres cluster, to end (a session " <>
+        "idle in a transaction or a prepared transaction left open holds it until it ends)"
+    )
+
+    :telemetry.execute(@held_back_event, %{duration: held_for}, %{position: position, xmin: xmin})
   end
 
   # After a batch whose last events were skipped, the client's
@@ -271,40 +434,41 @@ defmodule ServerWeb.DomainEventStream do
   # them again: a message with an id and no data moves it past them without
   # dispatching an event.
   @spec send_position(step()) :: step()
-  defp send_position({:ok, %{after_sequence: sequence, client_sequence: sent} = state})
-       when sequence > sent do
-    with {:ok, state} <- write(state, ["id: ", Integer.to_string(sequence), "\n\n"]),
-         do: {:ok, %{state | client_sequence: sequence}}
+  defp send_position({:ok, state} = step) do
+    if Position.compare(state.after_position, state.client_position) == :gt do
+      with {:ok, state} <- write(state, ["id: ", event_id(state.after_position), "\n\n"]),
+           do: {:ok, %{state | client_position: state.after_position}}
+    else
+      step
+    end
   end
 
   defp send_position(step), do: step
 
   defp list_after(state),
-    do: read_outbox(state, fn -> Feed.list_after(state.after_sequence, state.batch_size) end)
+    do: read_outbox(state, fn -> Feed.list_after(state.after_position, state.batch_size) end)
 
-  # A client resuming past the outbox's last event (the database was
-  # restored from a backup) hears nothing until the outbox passes its
-  # position again. It is still served, but the log says why it is quiet.
-  # Without a Last-Event-ID, the stream starts at 0, never past the end.
-  defp warn_if_past_end(%{after_sequence: 0}), do: :ok
-
+  # A client resuming past the outbox's last event hears nothing until the
+  # outbox passes its position. It is still served, but the log says why
+  # it is quiet. Without a Last-Event-ID, the stream starts at the start,
+  # never past the end.
   defp warn_if_past_end(state) do
-    case read_outbox(state, &Feed.last_sequence/0) do
-      {:ok, last_sequence} when state.after_sequence > last_sequence ->
-        Logger.warning(
-          "domain event stream resumes after sequence #{state.after_sequence}, " <>
-            "past the outbox's last sequence #{last_sequence}: it sends nothing " <>
-            "until the outbox passes it (was the database restored?)"
-        )
-
-      _read ->
-        :ok
+    with false <- state.after_position == Position.start(),
+         {:ok, last_position} <- read_outbox(state, &Feed.last_position/0),
+         :gt <- Position.compare(state.after_position, last_position) do
+      Logger.warning(
+        "domain event stream resumes after position #{event_id(state.after_position)}, " <>
+          "past the outbox's last position #{event_id(last_position)}: it sends nothing " <>
+          "until the outbox passes it"
+      )
+    else
+      _not_past_end -> :ok
     end
   end
 
   # The database can be away for a moment (Postgres restarting, a pool
   # checkout timing out). The stream stays open, its keep-alives go on, and
-  # the next poll reads again from the same sequence, so the client sees a
+  # the next poll reads again from the same position, so the client sees a
   # healthy connection and nothing is lost. Any other error (the outbox
   # renamed by a migration, a missing grant) would fail every read the same
   # way, while keep-alives made the stream look healthy: it raises, which
@@ -316,8 +480,8 @@ defmodule ServerWeb.DomainEventStream do
       if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
 
       Logger.warning(
-        "domain event stream could not read the outbox after sequence " <>
-          "#{state.after_sequence}, it reads again at the next poll: " <>
+        "domain event stream could not read the outbox after position " <>
+          "#{event_id(state.after_position)}, it reads again at the next poll: " <>
           Exception.message(error)
       )
 
@@ -330,10 +494,10 @@ defmodule ServerWeb.DomainEventStream do
   defp send_event(state, %StoredEvent{} = event) do
     if MapSet.member?(state.wire_types, event.type) do
       with {:ok, state} <- write(state, message(event)),
-           do: {:ok, %{state | client_sequence: event.sequence}}
+           do: {:ok, %{state | client_position: Position.of(event)}}
     else
       Logger.warning(
-        "skipped domain event #{event.event_id} at sequence #{event.sequence}: " <>
+        "skipped domain event #{event.event_id} at position #{event_id(Position.of(event))}: " <>
           "its type #{event.type} has no DomainEvent variant"
       )
 
@@ -349,8 +513,10 @@ defmodule ServerWeb.DomainEventStream do
       data: event.payload
     }
 
-    ["id: ", Integer.to_string(event.sequence), "\ndata: ", JSON.encode!(envelope), "\n\n"]
+    ["id: ", event_id(Position.of(event)), "\ndata: ", JSON.encode!(envelope), "\n\n"]
   end
+
+  defp event_id(position), do: StreamPosition.event_id(position)
 
   # A write that fails means the client has gone (it closed the connection,
   # or a proxy did). That is routine, so it is logged at info only.
@@ -362,7 +528,7 @@ defmodule ServerWeb.DomainEventStream do
 
       {:error, reason} ->
         Logger.info(
-          "domain event stream ended after sequence #{state.after_sequence}: " <>
+          "domain event stream ended after position #{event_id(state.after_position)}: " <>
             "the client has gone (#{inspect(reason)})"
         )
 

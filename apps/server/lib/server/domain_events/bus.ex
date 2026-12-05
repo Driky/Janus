@@ -15,14 +15,16 @@ defmodule Server.DomainEvents.Bus do
   dispatch carries on. Handlers run in no particular order, so two steps that must run in sequence belong
   in one handler. A handler failure never fails the command, which has
   already committed. Each failure is logged with the handler's name, the
-  event's type, ID and sequence, and emits the
+  event's type, ID and position (`Server.DomainEvents.Published.describe/1`),
+  and emits the
   `[:server, :domain_events, :handler, :failure]` telemetry event with the
-  same metadata.
+  same facts as metadata, the position as its `transaction_id` and
+  `sequence`.
 
   The dispatch itself runs in a dispatcher process the command's process
   monitors. If it cannot run at all (the bus's `Task.Supervisor` is down,
   for example), the command still returns its result: the failure is
-  logged with the type, ID and sequence of every event whose handlers may
+  logged with the type, ID and position of every event whose handlers may
   not have run, and emits the `[:server, :domain_events, :dispatch, :failure]`
   telemetry event with those events. The dispatcher reports a failure it
   meets itself, so it is reported even once the command's process is
@@ -334,22 +336,19 @@ defmodule Server.DomainEvents.Bus do
   # event carries the same facts as structured metadata.
   defp report_failure({%Published{} = event, name, _handler}, reason) do
     Logger.error(
-      "domain event handler #{name} failed for #{event.type} #{event.event_id} " <>
-        "at sequence #{event.sequence}: #{describe(reason)}"
+      "domain event handler #{name} failed for #{Published.describe(event)}: #{describe(reason)}"
     )
 
-    :telemetry.execute(@failure_event, %{count: 1}, %{
-      type: event.type,
-      event_id: event.event_id,
-      sequence: event.sequence,
-      handler: name,
-      reason: reason
-    })
+    :telemetry.execute(
+      @failure_event,
+      %{count: 1},
+      Map.merge(Published.metadata(event), %{handler: name, reason: reason})
+    )
   end
 
   defp report_dispatch_failure(published, reason) do
     events =
-      Enum.map_join(published, ", ", &"#{&1.type} #{&1.event_id} at sequence #{&1.sequence}")
+      Enum.map_join(published, ", ", &Published.describe/1)
 
     Logger.error(
       "domain event dispatch failed for #{events}, so their handlers may not have run: " <>
@@ -357,7 +356,7 @@ defmodule Server.DomainEvents.Bus do
     )
 
     :telemetry.execute(@dispatch_failure_event, %{count: 1}, %{
-      events: Enum.map(published, &Map.take(&1, [:type, :event_id, :sequence])),
+      events: Enum.map(published, &Published.metadata/1),
       reason: reason
     })
   end

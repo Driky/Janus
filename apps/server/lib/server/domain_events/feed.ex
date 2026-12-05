@@ -2,21 +2,134 @@ defmodule Server.DomainEvents.Feed do
   @moduledoc """
   The read side of the outbox, for its durable consumers, such as the event
   stream the bot reads (`ServerWeb.DomainEventStream`): `list_after/2`
-  reads the events by sequence number, and `subscribe/1` wakes a reader
-  once a command has committed new events.
+  reads the events past a `Server.DomainEvents.Position`, and
+  `subscribe/1` wakes a reader once a command has committed new events.
+
+  ## Reading order and the visibility horizon
+
+  Appends take no lock, so commands that record events never wait on each
+  other. Each row records the ID of the top-level transaction that wrote it
+  (`pg_current_xact_id()`), and the outbox is read in
+  `(transaction_id, sequence)` order: the transaction first, then the
+  order of its rows, which is the order its events were recorded in.
+
+  Across transactions, that is the order in which they took their IDs,
+  at their first write, not the order in which they committed: an event
+  can come before an event that caused it, when its transaction took its
+  ID before the other one committed (a command that wrote first, then read
+  what another command committed and recorded an event because of it).
+  The events of one transaction keep their order. A consumer must not
+  infer cause from the order of events of different transactions; the
+  bot's handlers redraw the current state and deduplicate on the envelope
+  ID, so they are unaffected.
+
+  A reader only gets rows past the visibility horizon: rows whose
+  transaction ID is below the `xmin` of the reading statement's own
+  snapshot. Every transaction ID below `xmin` belongs to a transaction that
+  has ended, so its rows are final; any transaction that can still commit
+  has an ID at or above `xmin`, so above every position already served,
+  and `xmin` never goes down. A reader that resumes from its position
+  therefore never skips a row. The horizon is computed in the same
+  statement as the read, from that statement's snapshot, so the rows read
+  and the horizon agree: a horizon read by a separate query would let a
+  transaction commit in between and be skipped. Ordering by `sequence`
+  first would not do: a transaction that took a lower sequence can still
+  be open while a later one is served.
+
+  The horizon adds latency, never loss: a row is held back while any older
+  transaction that wrote anything is still open, anywhere on the Postgres
+  cluster (any database), so any write transaction that overlaps a commit
+  delays its rows until it ends, however short, and a long one for as
+  long as it stays open. `list_after/2` says when committed rows wait
+  behind the horizon, so a reader can read again soon. `xmin` comes from the snapshot of the server the
+  query runs on, so the outbox must be read from the primary: a replica's
+  snapshot does not give the primary's horizon.
+
+  A transaction always sees its own rows, and Postgres counts the reader's
+  own transaction ID in `xmin`, so the rows of the reading transaction
+  itself are read too (`pg_current_xact_id_if_assigned()`). In production
+  the readers never write, so that clause matches nothing. Under the SQL
+  sandbox each test is one transaction, and the clause is what lets a test
+  read back the events it recorded while other tests' transactions are
+  open.
 
   The wake-up is best effort, so a reader polls too. `Server` exports this
-  module and `Server.DomainEvents.StoredEvent` to the web layer, and not
-  the root module, so the web layer reads the outbox but never records an
-  event nor sends a wake-up: `Server.DomainEvents.transact/2` stays with
-  the contexts, and announces its commits through
+  module, `Server.DomainEvents.Position` and
+  `Server.DomainEvents.StoredEvent` to the web layer, and not the root
+  module, so the web layer reads the outbox but never records an event nor
+  sends a wake-up: `Server.DomainEvents.transact/2` stays with the
+  contexts, and announces its commits through
   `Server.DomainEvents.Announcer`, which no other boundary sees.
   """
 
   import Ecto.Query
 
-  alias Server.DomainEvents.{Announcer, OutboxRow, StoredEvent}
+  alias Server.DomainEvents.{Announcer, OutboxRow, Position, StoredEvent}
   alias Server.Repo
+
+  # One statement, so every part of it reads with the same snapshot, and
+  # the horizon agrees with the rows read. Each branch of the page is a
+  # bound on the (transaction_id, sequence) index, so a read walks at most
+  # `limit` rows of each, however many rows the horizon holds back; an OR
+  # of the two would be a filter, and walk every held-back row past the
+  # position. Whether a committed row past the position waits behind the
+  # horizon is one more probe of the same index, stopping at the first
+  # such row, rather than another query.
+  #
+  # The probe starts at the later of the position and the horizon, as one
+  # row bound: with the two as separate bounds the index scan starts at
+  # the position, and walks every row between it and the horizon, the
+  # whole backlog of a reader far behind. When the horizon is past the
+  # position's transaction, every row of the horizon's transaction and
+  # later is past the position, so the bound starts before the horizon's
+  # first row (no sequence is negative); otherwise it is the position
+  # itself. Either way it selects the same rows as the two bounds. The
+  # sequence is cast in the CASE, its first use in the statement: bare,
+  # Postgres would type it as an integer, too small for a bigint.
+  #
+  # The page joins the one row of the horizon, so a read that finds
+  # nothing still returns the horizon. The horizon's column is not named
+  # xmin: every row has a system column of that name.
+  @list_after """
+  WITH horizon AS (
+    SELECT snapshot_xmin,
+      EXISTS (
+        SELECT FROM domain_events.outbox
+        WHERE (transaction_id, sequence) >
+            (GREATEST($1::xid8, snapshot_xmin),
+             CASE WHEN snapshot_xmin > $1::xid8 THEN -1 ELSE $2::bigint END)
+          AND transaction_id >= snapshot_xmin
+          AND transaction_id IS DISTINCT FROM pg_current_xact_id_if_assigned()
+      ) AS held_back
+    FROM (SELECT pg_snapshot_xmin(pg_current_snapshot()) AS snapshot_xmin) AS snapshot
+  ),
+  page AS (
+    (SELECT * FROM domain_events.outbox
+     WHERE (transaction_id, sequence) > ($1::xid8, $2)
+       AND transaction_id < pg_snapshot_xmin(pg_current_snapshot())
+     ORDER BY transaction_id, sequence
+     LIMIT $3)
+    UNION ALL
+    (SELECT * FROM domain_events.outbox
+     WHERE (transaction_id, sequence) > ($1::xid8, $2)
+       AND transaction_id = pg_current_xact_id_if_assigned()
+     ORDER BY transaction_id, sequence
+     LIMIT $3)
+  )
+  SELECT horizon.snapshot_xmin, horizon.held_back,
+    page.transaction_id, page.sequence, page.event_id, page.type, page.occurred_at, page.payload
+  FROM horizon LEFT JOIN page ON true
+  ORDER BY page.transaction_id, page.sequence
+  LIMIT $3
+  """
+
+  @typedoc """
+  What a read says of the visibility horizon: `:clear` when no committed
+  row past the position waits behind it, `{:held_back, xmin}` when one
+  does, with the transaction ID of the horizon (the oldest transaction
+  still open on the Postgres cluster when the read ran).
+  """
+  @type horizon :: :clear | {:held_back, non_neg_integer()}
 
   @typedoc "The message `subscribe/1` delivers once a command has committed new events."
   @type wake_up :: {__MODULE__, :appended}
@@ -35,33 +148,88 @@ defmodule Server.DomainEvents.Feed do
   def subscribe(opts \\ []), do: Announcer.subscribe(opts)
 
   @doc """
-  The events the outbox recorded after `sequence`, in sequence order, at
-  most `limit` of them.
+  The events past `position`, in `(transaction_id, sequence)` order, at
+  most `limit` of them, and only those past the visibility horizon (see
+  the moduledoc), with what the read says of the horizon
+  (`t:horizon/0`).
 
-  It only sees committed rows, and appends become visible in sequence
-  order, so a reader that resumes after the last sequence it handled never
-  misses an event. Numbers can be missing (a rolled-back append), and a
-  reader must not wait for them.
+  A reader that resumes from the position of the last event it handled
+  never misses an event. Sequences can be missing (a rolled-back append),
+  and a reader must not wait for them.
+
+  `{:held_back, xmin}` says that committed rows past `position` wait for
+  an older transaction to end: the reader is not at the end of the
+  outbox, it is stalled behind `xmin`. It costs the read one more probe
+  of the index, in the same statement.
   """
-  @spec list_after(non_neg_integer(), pos_integer()) :: [StoredEvent.t()]
-  def list_after(sequence, limit) do
+  @spec list_after(Position.t(), pos_integer()) :: {[StoredEvent.t()], horizon()}
+  def list_after(%Position{transaction_id: transaction_id, sequence: sequence}, limit) do
+    %{columns: [_xmin, _held_back | columns], rows: rows} =
+      Repo.query!(@list_after, [transaction_id, sequence, limit])
+
+    [[xmin, held_back? | _first_row] | _more_rows] = rows
+
+    # A read that finds nothing still returns the horizon, on a row
+    # without an outbox row.
+    events =
+      for [_xmin, _held_back | [transaction_id | _rest] = row] <- rows,
+          transaction_id != nil,
+          do: stored_event(Repo.load(OutboxRow, {columns, row}))
+
+    {events, horizon(held_back?, xmin)}
+  end
+
+  defp horizon(true, xmin), do: {:held_back, xmin}
+  defp horizon(false, _xmin), do: :clear
+
+  @doc """
+  The position of the last row in the outbox, in reading order, whether
+  past the visibility horizon or not, or `Position.start/0` while the
+  outbox is empty.
+  """
+  @spec last_position() :: Position.t()
+  def last_position do
     query =
       from row in OutboxRow,
-        where: row.sequence > ^sequence,
-        order_by: row.sequence,
-        limit: ^limit
+        order_by: [desc: row.transaction_id, desc: row.sequence],
+        limit: 1,
+        select: %Position{transaction_id: row.transaction_id, sequence: row.sequence}
 
-    query
-    |> Repo.all()
-    |> Enum.map(&stored_event/1)
+    Repo.one(query) || Position.start()
   end
 
   @doc """
-  The highest sequence number in the outbox: the position of the last
-  event recorded, or 0 while the outbox is empty.
+  Whether `position` comes from another database: its transaction ID is
+  one this database has not handed out yet, at or above the `xmax` of the
+  current snapshot. A restore into a new Postgres cluster, whose
+  transaction IDs start low again, or a client of another environment,
+  can send one. Every position this database serves is the position of a
+  transaction that has ended, so below `xmax`.
+
+  This is a safety net for the case it can see, not a way to detect every
+  restore: a position the old database handed out is foreign only while
+  this database's IDs have not reached it, so one close to this
+  database's `xmax` passes as soon as a few transactions have run, and a
+  point-in-time restore of the same cluster rewinds the IDs, leaving
+  positions it cannot tell from its own. After a restore the operator
+  restarts the bot, which then reads from the start.
+
+  The reading transaction's own ID can be at or above `xmax` too, while
+  no later transaction has ended, so a position in it is not foreign: as
+  in `list_after/2`, this only happens in tests, where the SQL sandbox
+  runs each test in one transaction.
   """
-  @spec last_sequence() :: non_neg_integer()
-  def last_sequence, do: Repo.aggregate(OutboxRow, :max, :sequence) || 0
+  @spec foreign?(Position.t()) :: boolean()
+  def foreign?(%Position{transaction_id: transaction_id}) do
+    %{rows: [[foreign]]} =
+      Repo.query!(
+        "SELECT $1::xid8 >= pg_snapshot_xmax(pg_current_snapshot()) " <>
+          "AND $1::xid8 IS DISTINCT FROM pg_current_xact_id_if_assigned()",
+        [transaction_id]
+      )
+
+    foreign
+  end
 
   @doc """
   Whether a read that raised `exception` failed because the database was
@@ -87,6 +255,7 @@ defmodule Server.DomainEvents.Feed do
 
   defp stored_event(%OutboxRow{} = row) do
     %StoredEvent{
+      transaction_id: row.transaction_id,
       sequence: row.sequence,
       event_id: row.event_id,
       type: row.type,
