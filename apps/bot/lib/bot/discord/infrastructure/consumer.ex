@@ -3,6 +3,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   Receives the Discord gateway events Nostrum dispatches: logs the bot's
   connection state, registers the `/ping` slash command, and answers it.
 
+  On READY it also logs the settings of the bot's Discord application (see
+  `Bot.Discord.Infrastructure.ApplicationFacts`), after registering the
+  command, so a failed fetch only logs a warning.
+
   When `:test_guild_id` is set in the `:bot` application environment, the
   logs say whether the bot reached that guild, so a developer can check the
   bot is connected to their test guild, and `/ping` is registered there,
@@ -24,8 +28,8 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   use Nostrum.Consumer
 
   alias Bot.Discord.Application.PingServer
-  alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Bot.Discord.Domain.ServerPing
+  alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
