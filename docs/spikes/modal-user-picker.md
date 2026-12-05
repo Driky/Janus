@@ -21,8 +21,8 @@ control, the bot must check every submitted value against the current
 roster.
 
 Observed on 2026-12-05 against the dev application "Janus dev" in the test
-guild, in the text channel `#general` and in a forum post, from one client
-the human did not name
+guild, in the text channel `#general` and in a forum post, on a device
+(desktop or mobile) the human did not report
 (see [Limits of this test](#limits-of-this-test)). Documentation read on
 2026-12-05.
 
@@ -127,8 +127,10 @@ Personal fields of the owner are replaced by placeholders here.
   defaults in `values`, so the bot cannot tell "kept the defaults" from "picked
   the same people" (observed in the default variant, where every default was
   kept).
-- Removing a pre-filled user works: in a second run the bot was taken out of
-  the user select and only the owner came back (observed).
+- Removing a pre-filled user and searching for one works: in a second run
+  the bot was taken out of the user select and the owner, found through
+  search as the human reported, was the only value that came back
+  (observed, search as reported).
 - The modal's own `custom_id` (100 characters at most) is the only state that
   comes back, so it must carry the event ID, as button IDs already do.
 
@@ -283,11 +285,13 @@ Each probe is a minimal modal breaking one rule; all were refused with HTTP
   user select's behaviour on a large server was not exercised. The
   documentation only says it is "automatically populated based on the
   server's available users"; whether it lists or searches members past a
-  certain size is not documented and not observed. The submissions show the
-  owner did change the optional user select (to the bot) and the 25-option
-  select, so picking works; they do not show whether they used search.
-- **One client.** The human used one client, desktop or mobile, which they
-  did not name, and the interaction payload does not say. Mobile is not
+  certain size is not documented and not observed. Search itself works on
+  this small server: the human reported that in the second default run they
+  removed a pre-filled user and picked a user through search, and the payload
+  of that run holds the searched user only. The payload alone cannot show
+  that search was used.
+- **Device not reported.** The human did not report whether they used
+  desktop or mobile, and the interaction payload does not say. Mobile is not
   verified. The documentation names one platform difference: a Label's
   description "may display above or below the component depending on the
   platform". Checkbox and radio groups are the newest components (February
