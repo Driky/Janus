@@ -157,4 +157,27 @@ describe("release", () => {
       skipped: lines.filter((line) => line.startsWith("Skipped")),
     }).toEqual(expected);
   });
+
+  // Coolify deploys the tip of main, so after a newer push it would ship
+  // commits whose CI has not passed; that push's own run deploys them.
+  it("stops, successfully, when main moved on before a stage", async () => {
+    const newer = "b".repeat(64);
+    const { github } = fakeGitHub({ mainShas: [head, newer] });
+    const { options, events, lines } = releaseOptions(github);
+    const expected = {
+      exitCode: 0,
+      events: ["start janus-server", "end janus-server"],
+      warnings: [
+        "warning: main moved on to bbbbbbbbbbbb before stage 2 (janus-bot, janus-web), so a deploy would ship commits whose checks have not passed. The run of the newer push deploys them.",
+      ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      events,
+      warnings: lines.filter((line) => line.startsWith("warning:")),
+    }).toEqual(expected);
+  });
 });
