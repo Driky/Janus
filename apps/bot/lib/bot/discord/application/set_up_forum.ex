@@ -42,12 +42,12 @@ defmodule Bot.Discord.Application.SetUpForum do
          # is left as it was.
          {:ok, tag_lock} <- ForumLock.tag_lock(forum),
          :ok <-
-           step(:permissions, forums.put_overwrite(forum_id, ForumLock.everyone_overwrite(forum))),
-         :ok <-
            step(
              :permissions,
              forums.put_overwrite(forum_id, ForumLock.bot_overwrite(forum, bot_user_id))
            ),
+         :ok <-
+           step(:permissions, forums.put_overwrite(forum_id, ForumLock.everyone_overwrite(forum))),
          :ok <- lock_tags(forums, forum_id, tag_lock) do
       save(server, guild_id, forum_id)
     else
