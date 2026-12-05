@@ -64,6 +64,23 @@ defmodule Server.DomainEventsTest do
       end
     end
 
+    # occurred_at is taken per row, after the append lock, so it rises with
+    # the sequence within a command and across commands.
+    test "gives each published event its own occurred_at, rising with its sequence" do
+      notebook = Fixture.create_notebook!()
+
+      {:ok, _note_ids, [first, second]} =
+        DomainEvents.transact(
+          Fixture.write_notes(notebook, ["Bring the tent", "Bring the stove"])
+        )
+
+      {:ok, _note_ids, [third]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the map"]))
+
+      assert DateTime.compare(first.occurred_at, second.occurred_at) == :lt
+      assert DateTime.compare(second.occurred_at, third.occurred_at) == :lt
+    end
+
     test "gives each published event a UUIDv7 event ID" do
       notebook = Fixture.create_notebook!()
       uuid_version = 7
