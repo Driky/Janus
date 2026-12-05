@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createServerClient } from "./client";
@@ -110,6 +111,38 @@ describe("server status", () => {
     await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
 
     expect(console.warn).toHaveBeenCalledWith(expectedLine);
+  });
+
+  it("reports the server as down when it rejects the API token", async () => {
+    const baseUrl = "http://server.test:4000";
+    const unauthorizedStatus = 401;
+    const fetch = async () =>
+      Response.json({ errors: { detail: "Unauthorized" } }, { status: unauthorizedStatus });
+
+    const status = await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
+
+    expect(status).toEqual({ state: "down" });
+  });
+
+  it.each([
+    {
+      label: "the server rejects it",
+      fetch: async () => Response.json({ errors: { detail: "Unauthorized" } }, { status: 401 }),
+    },
+    {
+      label: "the request fails",
+      fetch: async () => {
+        throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") });
+      },
+    },
+  ])("keeps the API token out of the log when $label", async ({ fetch }) => {
+    const baseUrl = "http://server.test:4000";
+
+    await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
+
+    expect(inspect(vi.mocked(console.warn).mock.calls, { depth: Infinity })).not.toContain(
+      apiToken,
+    );
   });
 
   // openapi-fetch returns no data for a 204 or an empty success, which is
