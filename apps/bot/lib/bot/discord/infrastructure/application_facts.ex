@@ -32,21 +32,27 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
       "bot_public" => bot_public,
       "bot_require_code_grant" => bot_require_code_grant,
       "flags" => flags,
-      "team" => %{"id" => team_id, "name" => team_name}
+      "team" => team
     } = application
 
     public_bot = on_off(bot_public)
     requires_code_grant = on_off(bot_require_code_grant)
     privileged_intents = privileged_intents(flags)
+    owner = owner(team)
 
     "Discord application #{id} (#{name}): public bot #{public_bot}, " <>
       "requires code grant #{requires_code_grant}, " <>
       "privileged intents #{privileged_intents} (flags #{flags}), " <>
-      "owned by team #{team_id} (#{team_name}), install link none."
+      "owned by #{owner}, install link none."
   end
 
   defp on_off(true), do: "on"
   defp on_off(false), do: "off"
+
+  # The user who owns an application without a team is left out: what the
+  # line shows is that no team owns it.
+  defp owner(nil), do: "a user, not a team"
+  defp owner(%{"id" => team_id, "name" => team_name}), do: "team #{team_id} (#{team_name})"
 
   defp privileged_intents(flags) do
     names =
