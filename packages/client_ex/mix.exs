@@ -27,6 +27,7 @@ defmodule ClientEx.MixProject do
     [
       plt_core_path: "_plts/core",
       plt_local_path: "_plts/project",
+      ignore_warnings: ".dialyzer_ignore.exs",
       flags: [:error_handling, :extra_return, :missing_return, :underspecs, :unmatched_returns]
     ]
   end

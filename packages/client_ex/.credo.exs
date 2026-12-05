@@ -8,7 +8,15 @@
     %{
       name: "default",
       files: %{
-        included: ["lib/", "test/", "config/", "mix.exs", ".formatter.exs", ".credo.exs"],
+        included: [
+          "lib/",
+          "test/",
+          "config/",
+          "mix.exs",
+          ".formatter.exs",
+          ".credo.exs",
+          ".dialyzer_ignore.exs"
+        ],
         excluded: [~r"/_build/", ~r"/deps/", "lib/generated/"]
       },
       # Strict also reports low priority issues, so `mix credo` alone gives
