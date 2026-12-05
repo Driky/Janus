@@ -3,6 +3,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   # ends, so they run one at a time (see Server.DomainEvents.Outbox).
   use Server.DataCase, async: false
 
+  import ExUnit.CaptureLog
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents
@@ -77,6 +78,33 @@ defmodule ServerWeb.DomainEventStreamTest do
 
     assert [%{"retry" => ^expected_retry}, %{"id" => _id}] =
              receive_messages(2, fn _message -> true end)
+  end
+
+  # A context can record an event before the API spec describes it; a client
+  # could not decode it, and the stream must not stall on it.
+  test "skips an event whose type has no DomainEvent variant, logging its type and sequence but not its payload",
+       %{pubsub: pubsub, tasks: tasks} do
+    unknown_type = "GuestTeleported"
+    secret = "the guest's home address"
+    unknown = WireEvent.new(unknown_type, %{"destination" => secret})
+    known = WireEvent.roster_changed()
+
+    {:ok, _result, [skipped, sent]} = record([unknown, known], pubsub)
+    expected_id = Integer.to_string(sent.sequence)
+
+    {[message], log} =
+      with_log(fn ->
+        _stream = start_stream(tasks, skipped.sequence - 1, pubsub: pubsub)
+        receive_events(1)
+      end)
+
+    assert %{"id" => ^expected_id} = message
+
+    assert log =~
+             "skipped domain event #{skipped.event_id} at sequence #{skipped.sequence}: " <>
+               "its type #{unknown_type} has no DomainEvent variant"
+
+    refute log =~ secret
   end
 
   # A PubSub of the test's own, so no other command wakes its stream.
