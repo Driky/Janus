@@ -8,6 +8,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Domain.ButtonId
   alias Nostrum.Struct.Interaction
 
+  require Logger
+
   @typedoc "Which `ButtonHandler` answers the clicks of each action."
   @type routes :: %{String.t() => module()}
 
@@ -24,14 +26,28 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   @spec route(Interaction.t(), routes()) :: :ok
   def route(interaction, routes \\ @routes) do
     with {:ok, button_id} <- ButtonId.decode(interaction.data.custom_id),
-         {:ok, handler} <- Map.fetch(routes, button_id.action) do
+         {:ok, handler} <- fetch_handler(routes, button_id.action) do
       handler.handle(interaction, button_id)
     else
-      _no_route -> answer_no_longer_works(interaction)
+      {:error, reason} -> answer_no_longer_works(interaction, reason)
     end
   end
 
-  defp answer_no_longer_works(interaction) do
+  defp fetch_handler(routes, action) do
+    case Map.fetch(routes, action) do
+      {:ok, handler} -> {:ok, handler}
+      :error -> {:error, :unknown_action}
+    end
+  end
+
+  defp answer_no_longer_works(interaction, reason) do
+    custom_id = inspect(interaction.data.custom_id)
+
+    Logger.warning(
+      "Answered the button interaction #{interaction.id} that the button no longer works: " <>
+        "custom ID #{custom_id} (#{reason})."
+    )
+
     _result = discord_api().create_interaction_response(interaction, @no_longer_works_response)
     :ok
   end
