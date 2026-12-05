@@ -120,5 +120,7 @@ EXPOSE 4000
 # image, or none on the first deploy), so it is left empty; see "Deployment"
 # in README.md. A failed migration exits non-zero, so the new container never
 # turns healthy and Coolify keeps the old one serving. exec hands the shell's
-# PID to the release, so `docker stop`'s SIGTERM reaches the BEAM.
+# PID to the release, so once the server starts, `docker stop`'s SIGTERM
+# reaches the BEAM. While the migrations run, PID 1 is the shell, which
+# ignores SIGTERM; see "Migrations" in README.md.
 CMD ["sh", "-c", "bin/server eval 'Server.Release.migrate()' && exec bin/server start"]

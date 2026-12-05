@@ -52,7 +52,9 @@ The image's start command migrates, then starts the server, in the new container
 bin/server eval 'Server.Release.migrate()' && exec bin/server start
 ```
 
-`Server.Release.migrate()` raises when the database cannot be reached or a migration fails, so the container exits non-zero before the server listens. It never turns healthy, and Coolify's rolling update keeps the old container serving. `exec` replaces the shell with the release, so `docker stop`'s SIGTERM reaches the BEAM and the server shuts down cleanly.
+`Server.Release.migrate()` raises when the database cannot be reached or a migration fails, so the container exits non-zero before the server listens. It never turns healthy, and Coolify's rolling update keeps the old container serving. `exec` replaces the shell with the release, so once the server starts, `docker stop`'s SIGTERM reaches the BEAM and the server shuts down cleanly.
+
+While the migrations run, PID 1 is still `sh`, which ignores SIGTERM. A `docker stop` during a migration waits for Docker's stop timeout, then kills the container. Postgres rolls back a transactional migration whose connection drops, so killing one leaves nothing behind; only a migration with `@disable_ddl_transaction` (a concurrent index, for example) can be left half done, so write those to be safe to run again.
 
 Coolify's pre-deployment command stays empty, because it runs in the wrong container. Coolify 4.7.10 (`app/Jobs/ApplicationDeploymentJob.php`, `run_pre_deployment_command()`) runs it before building the new image, with `docker exec` into the container already running, and skips it when none runs. The first deploy would then run no migration, and every later deploy would run the previous image's migrations, one deploy late. The post-deployment command runs only after traffic has switched, and its failure is only a warning.
 
