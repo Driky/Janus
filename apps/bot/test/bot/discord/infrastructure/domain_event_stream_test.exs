@@ -728,11 +728,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   # While the stream handles a chunk it reads nothing more, so that time is
-  # no silence from the server.
+  # no silence from the server. The stall timeout outlasts a connect on a
+  # loaded machine, and the handler outlasts the stall timeout.
   test "does not count the time its handlers take as silence from the server", context do
     event = roster_changed("0193f1a2-0000-7000-8000-000000001401")
-    stall_timeout = 100
-    handler_time = 300
+    stall_timeout = 1_000
+    handler_time = 1_500
     base_url = "http://localhost:#{context.bypass.port}"
 
     stall_line =
