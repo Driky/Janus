@@ -50,4 +50,10 @@ defmodule ServerWeb.Router do
     get "/ping", PingController, :show
     post "/persons/discord", DiscordPersonController, :resolve
   end
+
+  scope "/api", ServerWeb do
+    pipe_through [:api_spec, :api_token]
+
+    get "/domain-events", DomainEventStreamController, :stream
+  end
 end
