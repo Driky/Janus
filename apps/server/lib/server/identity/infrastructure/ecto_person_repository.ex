@@ -41,14 +41,14 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
   # The Person and their Discord accounts, in one transaction. The Discord
   # user ID is the accounts' key, so it decides a race between two first
   # interactions: the insert that comes second waits for the first one's
-  # transaction, then skips its row, and this one rolls back, so the losing
-  # Person is never stored. ON CONFLICT DO NOTHING rather than catching the
+  # transaction, then skips its row, and this one returns an error, which
+  # rolls its transaction back, so the losing Person is never stored. ON CONFLICT DO NOTHING rather than catching the
   # unique violation keeps the transaction usable until the rollback.
   @impl true
   @spec add(Person.t()) :: :ok | {:error, :discord_account_taken}
   def add(%Person{} = person) do
     result =
-      Repo.transaction(fn ->
+      Repo.transact(fn ->
         now = DateTime.utc_now()
 
         Repo.insert!(%PersonRecord{
@@ -74,13 +74,13 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
                on_conflict: :nothing,
                conflict_target: [:discord_user_id]
              ) do
-          {^linked, nil} -> :ok
-          {_fewer, nil} -> Repo.rollback(:discord_account_taken)
+          {^linked, nil} -> {:ok, :stored}
+          {_fewer, nil} -> {:error, :discord_account_taken}
         end
       end)
 
     case result do
-      {:ok, :ok} -> :ok
+      {:ok, :stored} -> :ok
       {:error, :discord_account_taken} -> {:error, :discord_account_taken}
     end
   end
