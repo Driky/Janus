@@ -120,4 +120,24 @@ describe("planService", () => {
 
     expect(await planService(server, recorded, head, git)).toEqual(expected);
   });
+
+  it("names the first three matching files and counts the rest", async () => {
+    const changed = [
+      "apps/server/lib/a.ex",
+      "apps/server/lib/b.ex",
+      "docs/design.md",
+      "apps/server/lib/c.ex",
+      "apps/server/lib/d.ex",
+      "api/openapi.json",
+    ];
+    const git = fakeGit({ ancestry: [[recorded, head]], changed });
+    const expected = {
+      service: server,
+      deploy: true,
+      reason:
+        "5 changed files since bbbbbbbbbbbb match its paths: apps/server/lib/a.ex, apps/server/lib/b.ex, apps/server/lib/c.ex and 2 more",
+    };
+
+    expect(await planService(server, recorded, head, git)).toEqual(expected);
+  });
 });
