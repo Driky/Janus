@@ -40,4 +40,11 @@ defmodule Bot.DiscordSetup.TokenPromptTest do
     assert {:error, message} = TokenPrompt.read(nil, terminal)
     assert message =~ "No bot token"
   end
+
+  test "stops when standard input closes before a token is piped in" do
+    terminal = FakeTerminal.new([], interactive?: false)
+
+    assert {:error, message} = TokenPrompt.read(nil, terminal)
+    assert message =~ "No bot token"
+  end
 end
