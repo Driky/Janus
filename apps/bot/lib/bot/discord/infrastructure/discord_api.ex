@@ -56,4 +56,33 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
   @doc "Replaces the answer already given to an interaction."
   @callback edit_interaction_response(Interaction.t(), response :: map()) ::
               {:ok, Message.t()} | api_error()
+
+  @doc """
+  A channel as Discord describes it (`GET /channels/{id}`), the JSON object
+  decoded with string keys. Nostrum's channel struct leaves out the
+  channel's flags, which the forum lock reads.
+  """
+  @callback fetch_channel(channel_id :: pos_integer()) :: {:ok, map()} | api_error()
+
+  @doc """
+  Creates or replaces one permission overwrite on a channel (`PUT
+  /channels/{id}/permissions/{overwrite id}`), leaving its others alone.
+  `permission_info` holds the `type`, 0 for a role or 1 for a member, and
+  the `allow` and `deny` bits.
+  """
+  @callback edit_channel_permissions(
+              channel_id :: pos_integer(),
+              overwrite_id :: pos_integer(),
+              permission_info :: map()
+            ) :: {:ok} | api_error()
+
+  @doc "Changes a channel's settings (`PATCH /channels/{id}`) to those in `changes`."
+  @callback modify_channel(channel_id :: pos_integer(), changes :: map()) ::
+              {:ok, Nostrum.Struct.Channel.t()} | api_error()
+
+  @doc """
+  The bot's own user ID, from the user Discord sent on READY, or nil
+  before READY. Not a REST call: Nostrum keeps that user.
+  """
+  @callback bot_user_id() :: pos_integer() | nil
 end

@@ -6,9 +6,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   `config/runtime.exs`), with the API token in its `:server_api_token` (from
   `SERVER_API_TOKEN`).
 
-  A failed call (a ping, or resolving a member's Person) is logged here
-  once, with its cause, as a warning, and only its reason goes back to the
-  use case: members never see why it failed. The line names the Discord
+  A failed call (a ping, resolving a member's Person, or saving a Discord
+  server's forum channel) is logged here once, with its cause, as a
+  warning, and only its reason goes back to the use case: members never
+  see why it failed. The line names the Discord
   user ID of a member whose Person could not be resolved, never their
   display name. A body in the log line is cut short: its first 500
   characters, or the first 50 entries of a decoded one.
@@ -20,12 +21,15 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Domain.ForumSetup
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
   alias Janus.Client.Error
+  alias Janus.Client.ForumChannelResponse
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
   alias Janus.Client.ResolveDiscordPersonRequest
+  alias Janus.Client.SetForumChannelRequest
 
   @ping_call %{action: "Ping to the server", response: "PingResponse"}
 
@@ -90,6 +94,64 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         {:error, reason}
     end
   end
+
+  @impl true
+  def set_forum_channel(member, forum_id),
+    do: set_forum_channel(member, forum_id, @timeout_ms)
+
+  @doc """
+  Saves the forum channel of the Discord server `member` acts in like
+  `set_forum_channel/2`, giving up after `timeout_ms` milliseconds, with
+  `client_options` as for `ping/2`.
+  """
+  @spec set_forum_channel(DiscordMember.t(), String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, ForumSetup.server_failure()}
+  def set_forum_channel(
+        %DiscordMember{server_id: guild_id} = member,
+        forum_id,
+        timeout_ms,
+        client_options \\ []
+      ) do
+    options = operation_options(timeout_ms, client_options)
+
+    request = %SetForumChannelRequest{
+      forum_channel_id: forum_id,
+      discord_user_id: member.user_id,
+      display_name: member.display_name,
+      server: server_context(member)
+    }
+
+    case Operations.set_forum_channel(guild_id, request, options) do
+      {:ok, %ForumChannelResponse{}} ->
+        :ok
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Saving forum channel #{forum_id} of Discord server #{guild_id}",
+          response: "ForumChannelResponse"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, save_failure(reason)}
+    end
+  end
+
+  # What a rerun of /setup can fix, the server not answering, failing on
+  # its side (a 5xx, as during a deploy) or limiting the rate (429), apart
+  # from what only whoever runs the bot can: a refused token, or a request
+  # the server refused or answered in a way the bot does not expect. A 403
+  # is the server's role check, which a server admin's own run settles.
+  defp save_failure(reason) when reason in [:unreachable, :timeout], do: :unreachable
+
+  defp save_failure({:unexpected_status, status}) when status >= 500 or status == 429,
+    do: :unreachable
+
+  defp save_failure({:error_response, status}) when status >= 500 or status == 429,
+    do: :unreachable
+
+  defp save_failure({:error_response, 401}), do: :unauthorized
+  defp save_failure({:error_response, 403}), do: :not_server_admin
+  defp save_failure(_reason), do: :rejected
 
   # The roles this bot knows, one atom each. The server may ship a role
   # before the bot learns it: the bot leaves it out, logged at debug, as it

@@ -15,5 +15,11 @@ defmodule Server do
 
   use Boundary,
     deps: [],
-    exports: [Health, {Identity, :all}, DomainEvents.Feed, DomainEvents.StoredEvent]
+    exports: [
+      Health,
+      {DiscordIntegration, :all},
+      {Identity, :all},
+      DomainEvents.Feed,
+      DomainEvents.StoredEvent
+    ]
 end

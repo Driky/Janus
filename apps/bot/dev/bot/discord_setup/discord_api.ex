@@ -12,6 +12,9 @@ defmodule Bot.DiscordSetup.DiscordApi do
   # reject a request without one.
   @user_agent "DiscordBot (https://github.com/Driky/Janus, #{Mix.Project.config()[:version]})"
 
+  # The bot's install permissions; see invite_url/1.
+  @install_permissions 292_326_231_056
+
   @typedoc "A guild (a Discord server) the bot is in."
   @type guild :: %{id: String.t(), name: String.t()}
 
@@ -64,8 +67,14 @@ defmodule Bot.DiscordSetup.DiscordApi do
   @doc """
   The link that adds the bot to a guild, with the parameters of Discord's
   bot authorization flow: the `bot` scope, and `applications.commands` for
-  the slash commands to come (Discord grants it with `bot` anyway); no
-  permissions, since the bot needs none yet; and `integration_type=0`, a
+  the slash commands (Discord grants it with `bot` anyway); the
+  permissions the bot needs to set up and use the forum,
+  `292326231056`, which are View Channel, Send Messages, Embed Links,
+  Manage Threads and Send Messages in Threads, which it gives itself on
+  the forum and Discord lets it give only when it holds them in the
+  server, plus Manage Channels and Manage Roles, to edit the forum and
+  write its permission overwrites (see
+  `docs/spikes/forum-bot-only-posts.md`); and `integration_type=0`, a
   guild install rather than a user install. It works whatever the Install
   Link setting of the application is, `None` included.
   """
@@ -75,7 +84,7 @@ defmodule Bot.DiscordSetup.DiscordApi do
       URI.encode_query(
         client_id: application_id,
         scope: "bot applications.commands",
-        permissions: 0,
+        permissions: @install_permissions,
         integration_type: 0
       )
 

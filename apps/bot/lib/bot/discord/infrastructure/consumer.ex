@@ -1,7 +1,8 @@
 defmodule Bot.Discord.Infrastructure.Consumer do
   @moduledoc """
   Receives the Discord gateway events Nostrum dispatches: logs the bot's
-  connection state, registers the `/ping` slash command, and answers it.
+  connection state, registers the `/ping` and `/setup` slash commands,
+  and answers them.
 
   On READY it also logs the settings of the bot's Discord application (see
   `Bot.Discord.Infrastructure.ApplicationFacts`), after registering the
@@ -16,7 +17,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   `Bot.Discord.Infrastructure.PingReply`: first with a deferred response,
   then by editing it into the reply, with a Ping again button. Between the
   two it resolves the Person behind the member who acts, through
-  `Bot.Discord.Infrastructure.ActingPerson`. A button click goes to
+  `Bot.Discord.Infrastructure.ActingPerson`. `/setup` is answered the
+  same way through `Bot.Discord.Infrastructure.SetupReply`, which locks
+  the forum the admin picked and saves it on the server. A button click
+  goes to
   `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its custom
   ID alone. Any other interaction, a select menu's included, is ignored. A
   refused Discord call is logged, never raised.
@@ -31,6 +35,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.PingReply
+  alias Bot.Discord.Infrastructure.SetupReply
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
@@ -53,6 +58,32 @@ defmodule Bot.Discord.Infrastructure.Consumer do
     description: "Check that the bot reaches the server",
     type: 1
   }
+
+  # By default only members with Administrator see /setup
+  # (default_member_permissions "8"), and only in a server (context 0). That
+  # is a default: a server admin can give it to others under Server
+  # Settings > Integrations, so the setup checks the member's admin rights
+  # itself, and the server checks them again. Its one option is a channel (option type 7)
+  # among the server's forums (channel type 15).
+  @setup_command %{
+    name: "setup",
+    description: "Pick the forum channel where the bot posts events",
+    type: 1,
+    default_member_permissions: "8",
+    contexts: [0],
+    options: [
+      %{
+        type: 7,
+        name: "forum",
+        description:
+          "The forum where the bot posts events; it gets locked so only the bot creates posts",
+        required: true,
+        channel_types: [15]
+      }
+    ]
+  }
+
+  @commands [@ping_command, @setup_command]
 
   @impl Nostrum.Consumer
   def handle_event({:READY, %Ready{} = ready, _ws_state}) do
@@ -81,6 +112,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   def handle_event(
         {:INTERACTION_CREATE,
+         %Interaction{type: @application_command, data: %{name: "setup"}} = interaction,
+         _ws_state}
+      ),
+      do: SetupReply.answer(interaction, @deferred_private_response, "/setup interaction")
+
+  def handle_event(
+        {:INTERACTION_CREATE,
          %Interaction{type: @message_component, data: %{component_type: @button}} = interaction,
          _ws_state}
       ),
@@ -97,21 +135,24 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # there; without one, as in production, they are global.
   defp register_commands(application_id, nil = _test_guild_id) do
     application_id
-    |> discord_api().bulk_overwrite_global_commands([@ping_command])
+    |> discord_api().bulk_overwrite_global_commands(@commands)
     |> log_registration("globally")
   end
 
   defp register_commands(application_id, test_guild_id) do
     application_id
-    |> discord_api().bulk_overwrite_guild_commands(test_guild_id, [@ping_command])
+    |> discord_api().bulk_overwrite_guild_commands(test_guild_id, @commands)
     |> log_registration("in test guild #{test_guild_id}")
   end
 
   defp log_registration({:ok, _commands}, target),
-    do: Logger.info("Registered the /ping command #{target}.")
+    do: Logger.info("Registered the /ping and /setup commands #{target}.")
 
   defp log_registration({:error, reason}, target),
-    do: Logger.error("Could not register the /ping command #{target}: #{inspect(reason)}")
+    do:
+      Logger.error(
+        "Could not register the /ping and /setup commands #{target}: #{inspect(reason)}"
+      )
 
   # After the command registration, so that a failed fetch never delays it.
   defp log_application do

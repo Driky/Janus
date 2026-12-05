@@ -331,6 +331,103 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "set_forum_channel" do
+    # The server saves the forum only for a server admin of the Discord
+    # server, so the request carries the member who picked it, as
+    # resolve_person sends them.
+    test "saves the forum channel with a PUT to the member's Discord server, sending the member",
+         %{bypass: bypass} do
+      guild_id = "1100000000000000001"
+      forum_id = "1578694137836732426"
+
+      member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: guild_id,
+        server_admin?: true
+      }
+
+      path = "/api/discord-servers/#{guild_id}/forum-channel"
+
+      expected_request = %{
+        "forum_channel_id" => forum_id,
+        "discord_user_id" => "80351110224678912",
+        "display_name" => "Ada",
+        "server" => %{"discord_server_id" => guild_id, "administrator" => true}
+      }
+
+      body = JSON.encode!(%{"discord_server_id" => guild_id, "forum_channel_id" => forum_id})
+      test_pid = self()
+
+      Bypass.expect_once(bypass, "PUT", path, fn conn ->
+        {:ok, request, conn} = Plug.Conn.read_body(conn)
+        send(test_pid, {:request, JSON.decode!(request)})
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(200, body)
+      end)
+
+      result = ServerClient.set_forum_channel(member, forum_id)
+
+      assert_received {:request, ^expected_request}
+      assert result == :ok
+    end
+  end
+
+  # The setup tells the admin what to do from the coarse reason alone: run
+  # it again when the server could not be reached, or ask whoever runs the
+  # bot when the server refused the token or the request.
+  describe "set_forum_channel gives a coarse reason and logs why it failed" do
+    @timeout_ms 200
+    @forum_path "/api/discord-servers/1100000000000000001/forum-channel"
+    @forum_member %DiscordMember{
+      user_id: "80351110224678912",
+      display_name: "Ada",
+      server_id: "1100000000000000001",
+      server_admin?: true
+    }
+    @forbidden_body ~s({"errors":{"detail":"Forbidden"}})
+    @forum_validation_body ~s({"errors":{"detail":"Unprocessable Content","fields":[{"pointer":"/forum_channel_id","message":"must be a snowflake"}]}})
+
+    for {label, server_behavior, expected_reason, expected_cause} <- [
+          {"refuses the connection", :refuses_connections, :unreachable,
+           "the server is unreachable (connection refused)"},
+          {"answers after the timeout", :forum_answers_too_late, :unreachable,
+           "it did not answer within 200 ms"},
+          {"fails with 503", :forum_answers_503, :unreachable, "it answered with status 503"},
+          {"limits the bot's rate with 429", :forum_answers_429, :unreachable,
+           "it answered with status 429"},
+          {"rejects the bot's API token", :forum_answers_401, :unauthorized,
+           "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
+          {"counts the member as no server admin", :forum_answers_403, :not_server_admin,
+           "it answered with status 403: "},
+          {"refuses the request with 422", :forum_answers_422, :rejected,
+           "it answered with status 422: "}
+        ] do
+      test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_reason = unquote(Macro.escape(expected_reason))
+
+        expected_line =
+          "[warning] Saving forum channel 1578694137836732426 of Discord server " <>
+            "1100000000000000001 at #{base_url} failed: " <> unquote(expected_cause)
+
+        arrange(unquote(server_behavior), bypass)
+
+        {result, log} =
+          with_log(fn ->
+            ServerClient.set_forum_channel(
+              @forum_member,
+              "1578694137836732426",
+              @timeout_ms
+            )
+          end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+  end
+
   defp arrange(:refuses_connections, bypass), do: Bypass.down(bypass)
   # The runtime configuration refuses this port, and Finch exits on it.
   defp arrange(:crashes, _bypass),
@@ -368,6 +465,57 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       # The sleep stands in for server latency, not process synchronisation.
       Process.sleep(@timeout_ms * 5)
       Plug.Conn.resp(conn, 201, "{}")
+    end)
+  end
+
+  defp arrange(:forum_answers_422, bypass) do
+    Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(422, @forum_validation_body)
+    end)
+  end
+
+  defp arrange(:forum_answers_503, bypass) do
+    Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(503, @error_body)
+    end)
+  end
+
+  defp arrange(:forum_answers_429, bypass) do
+    Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(429, @error_body)
+    end)
+  end
+
+  defp arrange(:forum_answers_403, bypass) do
+    Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(403, @forbidden_body)
+    end)
+  end
+
+  defp arrange(:forum_answers_401, bypass) do
+    Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(401, @unauthorized_body)
+    end)
+  end
+
+  defp arrange(:forum_answers_too_late, bypass) do
+    # As for the ping: the client gives up while the handler waits.
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, "PUT", @forum_path, fn conn ->
+      # The sleep stands in for server latency, not process synchronisation.
+      Process.sleep(@timeout_ms * 5)
+      Plug.Conn.resp(conn, 200, "{}")
     end)
   end
 

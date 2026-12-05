@@ -34,13 +34,13 @@ defmodule Bot.Discord.Infrastructure.PingReply do
   def answer(interaction, deferred_response, subject) do
     case discord_api().create_interaction_response(interaction, deferred_response) do
       {:ok} ->
-        ActingPerson.resolve(interaction)
+        _resolution = ActingPerson.resolve(interaction)
         ping_and_edit_reply(interaction, subject)
 
       # Nostrum returns the body of a 200, which Discord sends instead of its
       # usual 204 when asked for the created response.
       {:ok, _body} ->
-        ActingPerson.resolve(interaction)
+        _resolution = ActingPerson.resolve(interaction)
         ping_and_edit_reply(interaction, subject)
 
       {:error, reason} ->

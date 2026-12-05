@@ -25,7 +25,7 @@ defmodule ServerWeb.Schemas.ValidationErrorResponse do
                   pointer: %Schema{
                     type: :string,
                     description:
-                      "The JSON pointer to the field in the body, such as /display_name; / for the request as a whole."
+                      "The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. A refused path parameter gets / and its name, such as /discord_server_id."
                   },
                   message: %Schema{type: :string, description: "Why the field was refused."}
                 },
