@@ -80,6 +80,31 @@ defmodule Bot.Discord.Application.SetUpForumTest do
              {{:locked, @forum_id}, expected_calls}
   end
 
+  # A rerun of /setup: set_flags expects no call, so writing the flags
+  # fails the test.
+  test "moderates the tags of a forum that already requires a tag in one write, leaving its flags" do
+    request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+    forum = %Forum{forum() | flags: ForumLock.require_tag()}
+    {:ok, {:moderate_tags, expected_tags}} = ForumLock.tag_lock(forum)
+    test_pid = self()
+
+    expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum} end)
+    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    expect(Bot.ForumsMock, :put_overwrite, 2, fn @forum_id, _overwrite -> :ok end)
+
+    expect(Bot.ForumsMock, :set_tags, fn @forum_id, tags ->
+      send(test_pid, {:tags, tags})
+      :ok
+    end)
+
+    expect(Bot.ServerMock, :set_forum_channel, fn @guild_id, @forum_id -> :ok end)
+
+    outcome = SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request)
+
+    assert {outcome, received_in_order(1)} ==
+             {{:locked, @forum_id}, [{:tags, expected_tags}]}
+  end
+
   # No write is expected, so changing the forum or saving it fails the
   # test: a forum the bot cannot fully lock is left as it was.
   test "refuses a forum whose tags would exceed Discord's limit, changing nothing" do
