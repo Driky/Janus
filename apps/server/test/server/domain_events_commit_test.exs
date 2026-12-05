@@ -645,6 +645,50 @@ defmodule Server.DomainEventsCommitTest do
            ]
   end
 
+  # Any write transaction that overlaps a commit holds the committed rows
+  # back, and when it ends nothing wakes the stream if it recorded no
+  # event. The stream reads again soon while held back, rather than wait
+  # for the poll.
+  test "the stream sends a row held back by a short older transaction soon after it ends, with no wake-up",
+       %{notebook: notebook, tasks: tasks, test: test} do
+    # Long enough that only the retry can explain a prompt send.
+    poll_interval = 30_000
+    sent_within = 2_000
+    held_back_event = [:server, :domain_events, :stream, :held_back]
+    # Nothing announces on this PubSub: the stream is never woken.
+    _pubsub = start_supervised!({Phoenix.PubSub, name: test})
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [held_back_event])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    after_position = Fixture.outside_sandbox(tasks, &Feed.last_position/0)
+    spy = ChunkSpy.new()
+
+    first = hold_open_after(tasks, fn -> Fixture.write_note(notebook, "Bring the tent") end)
+    assert_receive {:held_open, first_pid, _note_id}
+
+    {:ok, [published]} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn -> {:ok, Outbox.append([wire_event(notebook)])} end)
+      end)
+
+    _stream =
+      start_stream(tasks, after_position,
+        spy: spy,
+        pubsub: test,
+        poll_interval: poll_interval,
+        keep_alive_interval: 60_000,
+        # Warns on the first read held back, which tells the test that the
+        # stream has read while the older transaction was open.
+        held_back_warning_after: 0
+      )
+
+    assert_receive {^held_back_event, ^telemetry_ref, _measurements, _metadata}, @horizon_wait
+    send(first_pid, :commit)
+    {:ok, _note_id} = Task.await(first)
+    sent = stream_messages(notebook, 1, sent_within)
+
+    assert Enum.map(sent, & &1["id"]) == [StreamPosition.event_id(Position.of(published))]
+  end
+
   # Serves the stream outside the sandbox, in a task, on a conn whose
   # ChunkSpy (`:spy`, a new one by default, reporting to the caller) gets its
   # chunks; the other options go to DomainEventStream.serve/3.
