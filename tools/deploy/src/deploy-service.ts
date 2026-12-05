@@ -36,8 +36,21 @@ export async function deployService(
       error: `${service.name}'s Coolify resource tracks the branch ${tracked}, not ${branch}, so a deploy would ship ${tracked}. Set its branch to ${branch}.`,
     };
   }
+  if (!samePatterns(application.watchPaths, service.watchPaths)) {
+    const theirs = application.watchPaths.join(", ") || "none";
+    const ours = service.watchPaths.join(", ");
+    options.log.warning(
+      `${service.name}'s Coolify watch paths (${theirs}) differ from tools/deploy's (${ours}). Set them to the output of: node tools/deploy/src/main.ts watch-paths ${service.name}`,
+    );
+  }
   const deploymentUuid = await coolify.deploy(service.coolifyUuid);
   await coolify.deployment(deploymentUuid);
   await coolify.application(service.coolifyUuid);
   return { ok: true };
+}
+
+// The order of the patterns does not matter.
+function samePatterns(first: readonly string[], second: readonly string[]): boolean {
+  const sorted = (patterns: readonly string[]): string => [...patterns].sort().join("\n");
+  return sorted(first) === sorted(second);
 }
