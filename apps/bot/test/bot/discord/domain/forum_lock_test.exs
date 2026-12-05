@@ -37,7 +37,7 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
         expected = %PermissionOverwrite{
           existing
-          | allow: allow &&& ~~~send_messages,
+          | allow: allow &&& bnot(send_messages),
             deny: deny ||| send_messages
         }
 
@@ -73,7 +73,7 @@ defmodule Bot.Discord.Domain.ForumLockTest do
         expected = %PermissionOverwrite{
           existing
           | allow: allow ||| bot_permissions,
-            deny: deny &&& ~~~bot_permissions
+            deny: deny &&& bnot(bot_permissions)
         }
 
         assert ForumLock.bot_overwrite(forum, @bot_user_id) == expected

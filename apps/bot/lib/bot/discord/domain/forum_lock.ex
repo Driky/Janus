@@ -125,8 +125,8 @@ defmodule Bot.Discord.Domain.ForumLock do
   end
 
   defp allowing(%PermissionOverwrite{} = overwrite, bits),
-    do: %{overwrite | allow: overwrite.allow ||| bits, deny: overwrite.deny &&& ~~~bits}
+    do: %{overwrite | allow: overwrite.allow ||| bits, deny: overwrite.deny &&& bnot(bits)}
 
   defp denying(%PermissionOverwrite{} = overwrite, bits),
-    do: %{overwrite | allow: overwrite.allow &&& ~~~bits, deny: overwrite.deny ||| bits}
+    do: %{overwrite | allow: overwrite.allow &&& bnot(bits), deny: overwrite.deny ||| bits}
 end
