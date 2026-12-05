@@ -24,6 +24,38 @@ defmodule ServerWeb.ForumChannelControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  describe "PUT /api/discord-servers/:id/forum-channel with a request the API spec refuses" do
+    for {label, discord_server_id, request, pointer} <- [
+          {"a forum channel ID with a leading zero", "1100000000000000001",
+           %{"forum_channel_id" => "01578694137836732426"}, "/forum_channel_id"},
+          {"a forum channel ID over 64 bits", "1100000000000000001",
+           %{"forum_channel_id" => "18446744073709551616"}, "/forum_channel_id"},
+          {"a forum channel ID sent as a number", "1100000000000000001",
+           %{"forum_channel_id" => 1_578_694_137_836_732_426}, "/forum_channel_id"},
+          {"no forum channel ID", "1100000000000000001", %{}, "/forum_channel_id"},
+          {"a field the spec does not describe", "1100000000000000001",
+           %{"forum_channel_id" => "1578694137836732426", "notice_channel_id" => "1"},
+           "/notice_channel_id"},
+          {"a Discord server ID with a leading zero", "01100000000000000001",
+           %{"forum_channel_id" => "1578694137836732426"}, "/discord_server_id"},
+          {"a Discord server ID that is not a number", "my-server",
+           %{"forum_channel_id" => "1578694137836732426"}, "/discord_server_id"}
+        ] do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+        discord_server_id = unquote(discord_server_id)
+        request = unquote(Macro.escape(request))
+        expected_status = 422
+        expected_pointers = [unquote(pointer)]
+
+        conn = put_json(conn, discord_server_id, request)
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @operation_id)
+      end
+    end
+  end
+
   # As the bot sends it: a JSON body, said to be one.
   defp put_json(conn, discord_server_id, request) do
     conn
