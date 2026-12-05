@@ -40,20 +40,24 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
             after_cr: boolean(),
             at_start: boolean(),
             id: String.t() | nil,
-            data: [String.t()] | nil
+            data: [String.t()] | nil,
+            data_bytes: non_neg_integer()
           }
 
   # `after_cr` says the last chunk ended a line with a carriage return, so
   # a line feed that starts the next one completes that line end.
   # `at_start` says no byte of the stream was read yet, so a byte order
   # mark may still come.
-  # `max_pending_bytes` bounds what waits for the next chunk.
+  # `max_pending_bytes` bounds what waits for the next chunk: the
+  # incomplete line, and the data of the incomplete message, whose size,
+  # line feeds included, `data_bytes` keeps.
   defstruct max_pending_bytes: nil,
             buffer: "",
             after_cr: false,
             at_start: true,
             id: nil,
-            data: nil
+            data: nil,
+            data_bytes: 0
 
   @byte_order_mark <<0xEF, 0xBB, 0xBF>>
 
@@ -105,7 +109,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
     {lines, [rest]} = input |> String.split(@line_end) |> Enum.split(-1)
     {items, parser} = Enum.flat_map_reduce(lines, parser, &line/2)
 
-    if byte_size(rest) > parser.max_pending_bytes,
+    if byte_size(rest) + parser.data_bytes > parser.max_pending_bytes,
       do: {:error, :too_large},
       else: {items, %{parser | buffer: rest, after_cr: String.ends_with?(input, "\r")}}
   end
@@ -120,7 +124,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
 
   defp line("", parser) do
     data = if parser.data, do: parser.data |> Enum.reverse() |> Enum.join("\n")
-    {[{:message, parser.id, data}], %{parser | id: nil, data: nil}}
+    {[{:message, parser.id, data}], %{parser | id: nil, data: nil, data_bytes: 0}}
   end
 
   # A comment, such as the server's keep-alive.
@@ -141,7 +145,10 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
       else: {[], %{parser | id: value}}
   end
 
-  defp field("data", value, parser), do: {[], %{parser | data: [value | parser.data || []]}}
+  defp field("data", value, parser) do
+    data_bytes = parser.data_bytes + byte_size(value) + 1
+    {[], %{parser | data: [value | parser.data || []], data_bytes: data_bytes}}
+  end
 
   # The SSE spec ignores a retry field that is not only ASCII digits.
   defp field("retry", value, parser) do
