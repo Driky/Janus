@@ -22,8 +22,10 @@ defmodule Bot.DiscordSetup.GuildChoice do
   """
   @spec choose(source(), Terminal.t()) :: {:ok, DiscordApi.guild() | nil} | {:error, String.t()}
   def choose(source, terminal) do
-    {:ok, [guild]} = source.fetch_guilds.()
-    confirm(guild, terminal)
+    case source.fetch_guilds.() do
+      {:ok, [guild]} -> confirm(guild, terminal)
+      {:ok, guilds} -> pick(guilds, terminal)
+    end
   end
 
   defp confirm(guild, terminal) do
@@ -31,6 +33,18 @@ defmodule Bot.DiscordSetup.GuildChoice do
       no when no in ["n", "N", "no"] -> {:ok, nil}
       _yes -> {:ok, guild}
     end
+  end
+
+  defp pick(guilds, terminal) do
+    terminal.info.("The bot is in #{length(guilds)} servers:")
+
+    guilds
+    |> Enum.with_index(1)
+    |> Enum.each(fn {guild, number} -> terminal.info.("  #{number}. #{label(guild)}") end)
+
+    answer = terminal.ask.("Test guild number: ")
+    {number, ""} = Integer.parse(answer)
+    {:ok, Enum.at(guilds, number - 1)}
   end
 
   defp label(guild), do: "#{guild.name} (#{guild.id})"
