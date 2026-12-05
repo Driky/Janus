@@ -284,6 +284,21 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         assert log =~ expected_fragment
       end
     end
+
+    # Discord answers team: null for an application that a user owns. The
+    # user's account is left out: it is enough to see that no team owns it.
+    test "say when the application is owned by a user instead of a team" do
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+      application = %{production_application() | "team" => nil}
+      expected_fragment = "owned by a user, not a team,"
+
+      stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, application} end)
+      ready = ready_event(bot_user, [])
+
+      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+      assert log =~ expected_fragment
+    end
   end
 
   describe "on a /ping interaction" do
