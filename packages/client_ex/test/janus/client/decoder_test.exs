@@ -134,5 +134,18 @@ defmodule Janus.Client.DecoderTest do
 
       assert Decoder.decode(value, type) == {:ok, expected}
     end
+
+    for {label, value} <- [
+          {"the value is not a list", "2026-12-05"},
+          {"an element does not match the element type", ["2026-12-05", 20_261_206]}
+        ] do
+      test "is rejected when #{label}" do
+        type = [{:string, "date"}]
+        value = unquote(Macro.escape(value))
+        expected_reason = :invalid_body
+
+        assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
+      end
+    end
   end
 end
