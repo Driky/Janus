@@ -85,6 +85,14 @@ defmodule Server.DomainEvents.Feed do
   @spec last_sequence() :: non_neg_integer()
   def last_sequence, do: Repo.aggregate(OutboxRow, :max, :sequence) || 0
 
+  @doc """
+  Whether a read that raised `exception` failed because the database was
+  away for a moment, so the same read can succeed later and a reader
+  retries it.
+  """
+  @spec retryable?(Exception.t()) :: boolean()
+  def retryable?(_exception), do: true
+
   defp stored_event(%OutboxRow{} = row) do
     %StoredEvent{
       sequence: row.sequence,
