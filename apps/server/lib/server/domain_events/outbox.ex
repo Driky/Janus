@@ -38,15 +38,27 @@ defmodule Server.DomainEvents.Outbox do
   """
   @spec adopt_restored_rows() :: non_neg_integer()
   def adopt_restored_rows do
+    # One statement, so the check and the fold share one snapshot. As in
+    # Server.DomainEvents.Feed.foreign?/1, the rows of the running
+    # transaction itself are not another database's: that only happens in
+    # tests, under the SQL sandbox.
     %{num_rows: moved} =
-      Repo.query!(
-        "UPDATE domain_events.outbox SET transaction_id = '0' WHERE transaction_id <> '0'"
-      )
+      Repo.query!("""
+      UPDATE domain_events.outbox SET transaction_id = '0'
+      WHERE transaction_id <> '0'
+        AND EXISTS (
+          SELECT FROM domain_events.outbox
+          WHERE transaction_id >= pg_snapshot_xmax(pg_current_snapshot())
+            AND transaction_id IS DISTINCT FROM pg_current_xact_id_if_assigned()
+        )
+      """)
 
-    Logger.warning(
-      "moved #{moved} outbox rows into transaction 0: the outbox holds rows of another " <>
-        "database (was it restored into a new Postgres cluster?)"
-    )
+    if moved > 0 do
+      Logger.warning(
+        "moved #{moved} outbox rows into transaction 0: the outbox holds rows of another " <>
+          "database (was it restored into a new Postgres cluster?)"
+      )
+    end
 
     moved
   end
