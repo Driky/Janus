@@ -36,7 +36,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   @spec route(Interaction.t(), routes()) :: :ok
   def route(interaction, routes \\ @routes) do
     with {:ok, button_id} <- ButtonId.decode(interaction.data.custom_id),
-         {:ok, handler} <- fetch_handler(routes, ButtonId.action(button_id)) do
+         {:ok, {handler, event_tie}} <- fetch_route(routes, ButtonId.action(button_id)),
+         :ok <- check_event_tie(event_tie, ButtonId.event_id(button_id)) do
       handle(handler, interaction, button_id)
     else
       {:error, reason} -> answer_no_longer_works(interaction, reason)
@@ -59,12 +60,18 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
       )
   end
 
-  defp fetch_handler(routes, action) do
+  defp fetch_route(routes, action) do
     case Map.fetch(routes, action) do
-      {:ok, {handler, _event_tie}} -> {:ok, handler}
+      {:ok, route} -> {:ok, route}
       :error -> {:error, :unknown_action}
     end
   end
+
+  # The bot never posts a button whose event ID disagrees with its action's
+  # tie, so its handler never gets one.
+  defp check_event_tie(:no_event, nil = _event_id), do: :ok
+  defp check_event_tie(:no_event, _event_id), do: {:error, :unexpected_event_id}
+  defp check_event_tie(:event, _event_id), do: :ok
 
   defp answer_no_longer_works(interaction, reason) do
     # Discord caps a custom ID at 100 characters; the gateway's word is not
