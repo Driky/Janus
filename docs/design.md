@@ -152,10 +152,10 @@ One backend holds all the rules; the bot and the web app are thin clients of it,
 
 | Element | Content |
 | --- | --- |
-| Forum channel | One per server, locked so only the bot creates posts and sets tags; members can reply |
-| Pinned post | "Start here", with New event and My to-do list buttons |
+| Forum channel | One per server, locked so only the bot creates posts and sets tags; members can reply, react, follow posts and add people to them. `@everyone` is denied Send Messages on the forum (no new posts), every tag is moderated, a tag is required on every post, and the bot has its own overwrite allowing View Channel, Send Messages, Send Messages in Threads, Manage Threads and Embed Links ([finding](spikes/forum-bot-only-posts.md)) |
+| Pinned post | "Start here", with New event and My to-do list buttons, tagged Start here since every post needs a tag. A forum pins only one post. |
 | Event post | Title = event name. First message = status card, edited in place. Replies = milestones, digests, mentions and normal chat. |
-| Tags | Gauging interest, Picking a date, Scheduled, Settling up, Done, Cancelled |
+| Tags | Gauging interest, Picking a date, Scheduled, Settling up, Done, Cancelled, plus Start here for the pinned post; all moderated, so only the bot and server moderators set them |
 | Following | Clicking Interested or Going makes the person follow the post, so mentions reach them. The bot does it by editing the status card to mention them, then editing the mention away, never with the add-member call, which leaves a system line per person. Any mention of a person in the post also makes them follow it |
 | Chat-channel notice | Optional one-line "new event" message with a link, in a channel the admin chooses |
 
@@ -388,7 +388,7 @@ The decisions taken so far are in the Overview table; these are the questions st
 
 - [x] Whether Discord posts a visible system line each time the bot makes someone follow a post. It does for the add-member call, and the line cannot be deleted; a mention added to the status card by an edit, then removed, makes the person follow with no trace ([finding](spikes/forum-follow-system-line.md)).
 - [x] The exact server count at which Discord reviews the Server Members permission: none since June 10, 2026; review starts at 10,000 unique users who can see the app, with a yearly reapplication ([finding](spikes/server-members-intent-review.md)).
-- [ ] That the forum can be locked so only the bot creates posts and sets tags while members still reply.
+- [x] That the forum can be locked so only the bot creates posts and sets tags while members still reply ([finding](spikes/forum-bot-only-posts.md)).
 - [ ] Dropdowns and user pickers inside pop-up forms, for the expense form's "shared by" field.
 - [ ] Rate limits when the status card is edited often during a busy poll.
 
