@@ -196,13 +196,29 @@ socket_unreachable() {
   warn "The Docker socket refuses this user (uid $(id -u)): permission denied, so Docker and the compose db service could not be checked. Run the commands as root or as a member of the docker group."
 }
 
+# The ID of the db container while it runs, and nothing while it does not.
+# Fails when docker compose could not tell, so that "not running" is only
+# ever concluded from an answer.
+compose_db_id() {
+  bounded 10 docker compose ps --quiet db
+}
+
 # Healthy means the db container runs and its healthcheck passes, which is
 # what the tests need; a running container may still be initialising.
+db_healthy() {
+  [ "$(bounded 5 docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$1")" = "running healthy" ]
+}
+
 compose_db_healthy() {
   local id
-  id=$(bounded 10 docker compose ps --quiet db)
-  [ -n "$id" ] || return 1
-  [ "$(bounded 5 docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$id")" = "running healthy" ]
+  id=$(compose_db_id) && [ -n "$id" ] && db_healthy "$id"
+}
+
+# The same check .lefthook/ensure-postgres.sh makes: bash opens a TCP
+# connection for the /dev/tcp path, and the bound covers a port that drops
+# packets instead of refusing.
+port_accepts() {
+  bounded 2 "$BASH" -c 'exec 3<>/dev/tcp/127.0.0.1/5432'
 }
 
 success() {
@@ -276,7 +292,16 @@ if [ "$status" -ne 0 ]; then
   warn "Docker runs, but the compose db service did not become healthy."
 fi
 
-if compose_db_healthy; then
-  success "$ready_message"
+# ensure-postgres.sh also succeeds when it leaves the port to another
+# Postgres. That is reported only when it is confirmed: the db container does
+# not run and the port accepts a connection. A docker compose ps that timed
+# out, or a health check that flapped, says nothing either way.
+if db_id=$(compose_db_id); then
+  if [ -n "$db_id" ] && db_healthy "$db_id"; then
+    success "$ready_message"
+  fi
+  if [ -z "$db_id" ] && port_accepts; then
+    success "Docker is ready; another Postgres listens on 127.0.0.1:5432 and the tests use it, so the compose db service was not started"
+  fi
 fi
-success "Docker is ready; another Postgres listens on 127.0.0.1:5432 and the tests use it, so the compose db service was not started"
+warn "Docker runs and .lefthook/ensure-postgres.sh succeeded, but the hook could not confirm that the compose db service is healthy or that another Postgres listens on 127.0.0.1:5432."
