@@ -99,4 +99,20 @@ defmodule Janus.Client.ClientTest do
     # connection.
     Bypass.pass(bypass)
   end
+
+  for status <- [204, 404, 500, 503] do
+    test "reports a #{status} answer, which the operation does not list, with its status", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      status = unquote(status)
+      expected_reason = {:unexpected_status, status}
+
+      Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+        Plug.Conn.resp(conn, status, "")
+      end)
+
+      assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
+    end
+  end
 end
