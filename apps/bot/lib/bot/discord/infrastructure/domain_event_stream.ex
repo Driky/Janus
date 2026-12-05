@@ -32,6 +32,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       ],
       retry: Keyword.fetch!(options, :retry),
       max_backoff: Keyword.fetch!(options, :max_backoff),
+      stall_timeout: Keyword.fetch!(options, :stall_timeout),
+      watchdog: nil,
       failures: 0,
       connected?: false,
       connection: nil,
@@ -49,19 +51,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     owner = self()
     connection = spawn_link(fn -> read(request, owner) end)
 
-    {:noreply,
-     %{state | connection: connection, connected?: false, parser: ServerSentEvents.new()}}
+    state = %{state | connection: connection, connected?: false, parser: ServerSentEvents.new()}
+    {:noreply, rearm_watchdog(state)}
   end
 
   @impl GenServer
   def handle_info({:data, connection, chunk}, %{connection: connection} = state) do
+    state = rearm_watchdog(state)
     {items, parser} = ServerSentEvents.parse(state.parser, chunk)
     state = Enum.reduce(items, %{state | parser: parser}, &handle_item/2)
     {:noreply, state}
   end
 
   def handle_info({:connected, connection}, %{connection: connection} = state),
-    do: {:noreply, %{state | connected?: true, failures: 0}}
+    do: {:noreply, rearm_watchdog(%{state | connected?: true, failures: 0})}
+
+  def handle_info({:stalled, token}, %{watchdog: {token, _timer}} = state) do
+    Logger.warning(
+      "The domain event stream at #{state.base_url} sent nothing for #{state.stall_timeout} ms, " <>
+        "so the bot dropped the connection."
+    )
+
+    Process.exit(state.connection, :kill)
+    {:noreply, %{state | watchdog: nil}}
+  end
+
+  # A watchdog rearmed or dropped since its timer fired.
+  def handle_info({:stalled, _token}, state), do: {:noreply, state}
 
   def handle_info({:EXIT, connection, reason}, %{connection: connection} = state) do
     log_end(reason, state)
@@ -71,7 +87,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     Logger.info("Reconnecting to the domain event stream at #{state.base_url} in #{delay} ms.")
 
     _timer = Process.send_after(self(), :reconnect, delay)
-    {:noreply, %{state | connection: nil, failures: failures}}
+    {:noreply, %{disarm_watchdog(state) | connection: nil, failures: failures}}
   end
 
   def handle_info(:reconnect, state), do: {:noreply, state, {:continue, :connect}}
@@ -100,6 +116,23 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       end
 
     %{state | position: sequence}
+  end
+
+  # Restarts the stall timer: each message from the connection shows it is
+  # alive. The token tells a timer that fired before it was cancelled, its
+  # message already queued, from the current one.
+  defp rearm_watchdog(state) do
+    state = disarm_watchdog(state)
+    token = make_ref()
+    timer = Process.send_after(self(), {:stalled, token}, state.stall_timeout)
+    %{state | watchdog: {token, timer}}
+  end
+
+  defp disarm_watchdog(%{watchdog: nil} = state), do: state
+
+  defp disarm_watchdog(%{watchdog: {_token, timer}} = state) do
+    _remaining = Process.cancel_timer(timer)
+    %{state | watchdog: nil}
   end
 
   # The server's retry time after a connection that worked, doubled for each
