@@ -59,11 +59,7 @@ export async function planService(
     service.watchPaths.some((pattern) => matchesGlob(file, pattern)),
   );
   if (matching.length > 0) {
-    return {
-      service,
-      deploy: true,
-      reason: `${matchingSummary(matching)} since ${last} ${matching.length === 1 ? "matches" : "match"} its paths: ${namedFiles(matching)}`,
-    };
+    return { service, deploy: true, reason: matchingReason(matching, last) };
   }
   return { service, deploy: false, reason: `unchanged since ${last}` };
 }
@@ -76,12 +72,12 @@ function shortSha(sha: string): string {
 // How many files a reason names; the rest are only counted.
 const NAMED_FILES = 3;
 
-function matchingSummary(files: string[]): string {
-  return files.length === 1 ? "1 changed file" : `${files.length} changed files`;
-}
-
-function namedFiles(files: string[]): string {
+// "2 changed files since <commit> match its paths: <first files> and N more"
+function matchingReason(files: string[], since: string): string {
+  const count = files.length === 1 ? "1 changed file" : `${files.length} changed files`;
+  const verb = files.length === 1 ? "matches" : "match";
   const named = files.slice(0, NAMED_FILES).join(", ");
   const rest = files.length - NAMED_FILES;
-  return rest > 0 ? `${named} and ${rest} more` : named;
+  const list = rest > 0 ? `${named} and ${rest} more` : named;
+  return `${count} since ${since} ${verb} its paths: ${list}`;
 }
