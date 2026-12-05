@@ -100,9 +100,13 @@ RUN node_modules/.bin/vp build \
 # root, and a link to each in apps/web/node_modules. `pnpm deploy` was set
 # aside because it resolves dependencies again, asking the registry for
 # metadata instead of trusting the lockfile, and copies the whole web app
-# folder, sources included.
+# folder, sources included. pnpm also links every workspace project into
+# node_modules/.pnpm/node_modules, where nothing resolves them from; both links
+# are removed, since the runner has no packages/client_ts for one to point at
+# and the image keeps only the two packages it runs with.
 FROM pnpm AS production-dependencies
 RUN pnpm install --offline --frozen-lockfile --prod --filter web --ignore-scripts \
+  && rm node_modules/.pnpm/node_modules/client_ts node_modules/.pnpm/node_modules/web \
   && chmod -R a+rX,go-w node_modules apps/web/node_modules
 
 # The same Node.js image as the builder, without pnpm.
