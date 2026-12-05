@@ -242,6 +242,20 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       assert received_in_order(length(expected_calls)) == expected_calls
     end
+
+    test "edits the response into the failure reply when the ping fails" do
+      interaction = ping_interaction()
+      expected_edit = %{content: "Down: the ping to the server failed."}
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :ping, fn -> {:error, :timeout} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+        ^interaction, ^expected_edit -> {:ok, %{}}
+      end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
   end
 
   # Nostrum sends GUILD_AVAILABLE for the guilds READY listed and GUILD_CREATE
