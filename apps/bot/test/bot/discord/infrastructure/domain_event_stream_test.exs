@@ -231,6 +231,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
+  # A retry of 0 would make the stream reconnect in a tight loop.
+  test "never waits less than the minimum delay before it reconnects", context do
+    min_delay = 50
+    first_response = {:end, ["retry: 0\n\n"]}
+    serve_script(context, [first_response])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, min_delay: min_delay)
+        finish(context)
+      end)
+
+    assert List.first(reconnect_delays(log)) == min_delay
+  end
+
   # A fixed token must not need a restart: the stream keeps trying.
   @tag :capture_log
   test "logs a rejected API token as an error naming SERVER_API_TOKEN, without the token, and retries",
@@ -746,6 +761,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       task_supervisor: context.task_supervisor,
       handler_timeout: 1_000,
       retry: @never,
+      min_delay: 1,
       max_backoff: @never,
       stall_timeout: @never,
       recent_event_ids: 100
