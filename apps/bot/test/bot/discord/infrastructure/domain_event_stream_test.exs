@@ -225,6 +225,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     refute log =~ payload_text
   end
 
+  # The JSON parser's error quotes the bytes it could not read, which are
+  # part of the data: the warning says what went wrong and where.
+  test "logs where data is not JSON without the bytes it could not read", context do
+    sequence = "16"
+    unreadable_bytes = ~S(\uSECR)
+    data = ~s({"name":"#{unreadable_bytes}"})
+
+    expected_reason =
+      "its data is not a DomainEvent envelope: it is not JSON (unexpected_sequence at byte 9)"
+
+    stub_handled()
+
+    log =
+      capture_log(fn ->
+        assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+      end)
+
+    assert log =~ expected_reason
+    refute log =~ unreadable_bytes
+  end
+
   test "logs at debug an event it skips as already handled, and still moves its position",
        context do
     event = roster_changed("0193f1a2-0000-7000-8000-000000000601")
