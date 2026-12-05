@@ -113,6 +113,8 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
          "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
         {"the bot may not retitle the post", :edit_post, :missing_permissions,
          "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"another post got pinned meanwhile", :pin, :another_post_pinned,
+         "Another post got pinned there while I set it up, so Discord would not pin mine."},
         {"Discord refuses for another reason", :edit_message, {:status, 500},
          "Discord refused, and the bot's log says why."}
       ] do
