@@ -243,28 +243,21 @@ defmodule ServerWeb.DomainEventStreamTest do
 
   # Postgres restarting, or a pool checkout that times out, must not end the
   # stream with a crash: it keeps the connection, and the events come once
-  # the outbox can be read again. Here the outbox is renamed away for a
-  # moment, inside the test's transaction.
-  test "keeps the stream open through a failed read of the outbox, and sends the events once a read succeeds",
+  # the outbox can be read again. Here another process holds the database
+  # connection, so the stream's read waits in the pool's queue until the
+  # pool drops it with a DBConnection.ConnectionError.
+  test "keeps the stream open through a read the database could not serve, and sends the events once a read succeeds",
        %{pubsub: pubsub, tasks: tasks} do
-    poll_interval = 50
     keep_alive_interval = 50
     expected_comment = "keep-alive"
-    {:ok, _result, [latest]} = record([WireEvent.roster_changed()], pubsub)
 
     {[%{"id" => id}], log} =
       with_log(fn ->
-        _renamed = Repo.query!("ALTER TABLE domain_events.outbox RENAME TO outbox_away")
-
-        _stream =
-          start_stream(tasks, latest.sequence,
-            pubsub: pubsub,
-            poll_interval: poll_interval,
-            keep_alive_interval: keep_alive_interval
-          )
+        release = hold_connection()
+        _stream = start_stream(tasks, 0, pubsub: pubsub, keep_alive_interval: keep_alive_interval)
 
         [%{"comment" => ^expected_comment}] = receive_messages(1, &Map.has_key?(&1, "comment"))
-        _restored = Repo.query!("ALTER TABLE domain_events.outbox_away RENAME TO outbox")
+        :ok = release.()
         {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
         send(self(), {:later, later})
         receive_events(1)
@@ -273,8 +266,8 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert_received {:later, later}
     assert id == Integer.to_string(later.sequence)
 
-    assert log =~
-             "domain event stream could not read the outbox after sequence #{latest.sequence}"
+    assert log =~ "domain event stream could not read the outbox after sequence 0"
+    assert log =~ "connection not available and request was dropped from queue"
   end
 
   # A client that goes away is routine (the bot restarts, a deploy): the
@@ -322,6 +315,34 @@ defmodule ServerWeb.DomainEventStreamTest do
       )
 
     on_exit(fn -> :telemetry.detach(test) end)
+  end
+
+  # Holds the test's database connection in a process of its own until the
+  # returned function releases it. Meanwhile a query from any other process
+  # waits in the pool's queue, which drops it after about a second.
+  defp hold_connection do
+    test = self()
+
+    holder =
+      spawn_link(fn ->
+        Repo.checkout(fn ->
+          send(test, {:holding, self()})
+
+          receive do
+            :release -> :ok
+          end
+        end)
+
+        send(test, {:released, self()})
+      end)
+
+    assert_receive {:holding, ^holder}, @receive_wait
+
+    fn ->
+      send(holder, :release)
+      assert_receive {:released, ^holder}, @receive_wait
+      :ok
+    end
   end
 
   defp record(events, pubsub),
