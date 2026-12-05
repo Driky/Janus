@@ -141,6 +141,23 @@ defmodule Janus.Client.ClientTest do
              Client.request(request)
   end
 
+  # A proxy in front of the server may answer an error status with its own
+  # page: the status is what matters, and the body is kept for the logs.
+  test "reports a listed error status whose body does not match as an error response, with its raw body",
+       %{bypass: bypass, base_url: base_url} do
+    status = 503
+    html_body = "<html>Service Unavailable</html>"
+    request = request_to(base_url, [{200, {PingResponse, :t}}, {status, :map}])
+    expected_reason = {:error_response, status}
+
+    Bypass.expect_once(bypass, "GET", @path, fn conn ->
+      Plug.Conn.resp(conn, status, html_body)
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason, details: ^html_body}} =
+             Client.request(request)
+  end
+
   # oapi_generator declares a response without content, such as a 204, as
   # :null.
   test "decodes an empty body as null against the type the operation declares", %{
