@@ -98,6 +98,21 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     end
   end
 
+  # The usual case while the bot connects or reconnects, checked every
+  # interval, so a warning each time would bury real ones.
+  test "logs nothing when the gateway is not connected and there is no health file", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "healthy")
+
+    stub(Bot.GatewaySessionsMock, :list, fn -> {:ok, []} end)
+    pid = start_health_file(path)
+
+    log = capture_log(fn -> check_now(pid) end)
+
+    assert log == ""
+  end
+
   defp start_health_file(path) do
     start_supervised!(
       {HealthFile,
