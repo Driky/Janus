@@ -55,7 +55,10 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
   end
 
   @impl true
-  def set_flags(_forum_id, _flags), do: {:error, :not_implemented}
+  def set_flags(forum_id, flags) do
+    {:ok, _channel} = discord_api().modify_channel(String.to_integer(forum_id), %{flags: flags})
+    :ok
+  end
 
   defp to_forum(channel) do
     %Forum{
