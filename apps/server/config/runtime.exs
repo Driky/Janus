@@ -24,6 +24,12 @@ end
 config :janus_server, ServerWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+if config_env() == :dev do
+  config :janus_server, :api_tokens,
+    bot: "dev-only-bot-api-token-not-for-production",
+    web: "dev-only-web-api-token-not-for-production"
+end
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||
