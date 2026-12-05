@@ -656,6 +656,26 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_receive {:log, :error, ^expected_start <> _second_crash}, @network_wait
   end
 
+  # A SERVER_BASE_URL without http:// or https:// makes the HTTP client
+  # raise in the connection process. The stream logs it once: the runtime's
+  # own report of a crashed process would print the stack frames with their
+  # arguments, which can hold the request's headers.
+  @tag :capture_log
+  test "logs a stream request that raises once, with no crash report of its own", context do
+    base_url = "ftp://localhost:#{context.bypass.port}"
+    expected_start = "The domain event stream request to #{base_url} crashed: "
+    LogForwarder.forward_to_self()
+
+    start_stream(context, base_url: base_url, retry: 10, max_backoff: 10)
+
+    assert_receive {:log, :error, ^expected_start <> _first_crash}, @network_wait
+    assert_receive {:log, :error, ^expected_start <> _second_crash}, @network_wait
+    # The runtime hands its report of a crashed process to the logger
+    # proxy, which logs it in its own time.
+    _proxy_state = :sys.get_state(:logger_proxy)
+    refute_received {:log, _level, "Process " <> _crash_report}
+  end
+
   # No process sends the stream anything else today, but a crash would cost
   # a replay of the whole outbox, so a stray message must not cause one.
   # The server here takes the request and never answers, so the stream's
