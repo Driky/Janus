@@ -48,4 +48,16 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
   channel's flags, which the forum lock reads.
   """
   @callback fetch_channel(channel_id :: pos_integer()) :: {:ok, map()} | api_error()
+
+  @doc """
+  Creates or replaces one permission overwrite on a channel (`PUT
+  /channels/{id}/permissions/{overwrite id}`), leaving its others alone.
+  `permission_info` holds the `type`, 0 for a role or 1 for a member, and
+  the `allow` and `deny` bits.
+  """
+  @callback edit_channel_permissions(
+              channel_id :: pos_integer(),
+              overwrite_id :: pos_integer(),
+              permission_info :: map()
+            ) :: {:ok} | api_error()
 end

@@ -30,7 +30,22 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
   def bot_user_id, do: {:error, :not_implemented}
 
   @impl true
-  def put_overwrite(_forum_id, _overwrite), do: {:error, :not_implemented}
+  def put_overwrite(forum_id, %PermissionOverwrite{} = overwrite) do
+    permission_info = %{
+      type: discord_overwrite_type(overwrite.type),
+      allow: Integer.to_string(overwrite.allow),
+      deny: Integer.to_string(overwrite.deny)
+    }
+
+    {:ok} =
+      discord_api().edit_channel_permissions(
+        String.to_integer(forum_id),
+        String.to_integer(overwrite.id),
+        permission_info
+      )
+
+    :ok
+  end
 
   @impl true
   def set_tags(_forum_id, _tags), do: {:error, :not_implemented}
@@ -59,6 +74,9 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
 
   defp overwrite_type(0), do: :role
   defp overwrite_type(1), do: :member
+
+  defp discord_overwrite_type(:role), do: 0
+  defp discord_overwrite_type(:member), do: 1
 
   defp to_tag(tag) do
     %ForumTag{
