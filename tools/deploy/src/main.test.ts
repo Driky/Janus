@@ -52,4 +52,18 @@ describe("run", () => {
 
     expect({ exitCode, out }).toEqual(expected);
   });
+
+  it("reports a command that fails as an error annotation and exits with 1", async () => {
+    const { io: cli, out } = io();
+    const expected = {
+      exitCode: 1,
+      out: [
+        "::error::Unknown service janus-worker. Known services: janus-server, janus-bot, janus-web.",
+      ],
+    };
+
+    const exitCode = await run(["watch-paths", "janus-worker"], cli);
+
+    expect({ exitCode, out }).toEqual(expected);
+  });
 });
