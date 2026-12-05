@@ -133,6 +133,36 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
       assert ForumLock.tags(forum) == {:ok, expected_tags}
     end
+
+    # Discord allows a forum at most 20 tags. Deleting an admin's tags
+    # would take them off their posts, so the bot refuses instead.
+    for {label, admin_tag_count, expected} <- [
+          {"fit when they come to 20", 13, {:ok, 20}},
+          {"are refused, with how many they would be, past 20", 14,
+           {:error, {:too_many_tags, 21}}}
+        ] do
+      test "with the bot's missing ones, #{label}" do
+        admin_tags =
+          for n <- 1..unquote(admin_tag_count),
+              do: %ForumTag{
+                id: Integer.to_string(1_578_694_137_836_730_000 + n),
+                name: "Topic #{n}",
+                moderated: false,
+                emoji_id: nil,
+                emoji_name: nil
+              }
+
+        forum = forum(available_tags: admin_tags)
+
+        result =
+          case ForumLock.tags(forum) do
+            {:ok, tags} -> {:ok, length(tags)}
+            error -> error
+          end
+
+        assert result == unquote(Macro.escape(expected))
+      end
+    end
   end
 
   # Discord's permissions fit in 53 bits today.
