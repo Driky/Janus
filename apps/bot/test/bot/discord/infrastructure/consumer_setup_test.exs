@@ -9,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Infrastructure.Consumer
+  alias Nostrum.Error.ApiError
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
   alias Nostrum.Struct.ApplicationCommandInteractionDataResolved
@@ -112,6 +113,29 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
         assert log =~ expected_line
       end
     end
+  end
+
+  # Discord refuses a response that comes too late (10062 Unknown
+  # interaction), and there is then no response to edit. No expectation is
+  # set on the server, the forum or editing, so any of them fails the test.
+  test "logs a refused acknowledgement of /setup and goes no further" do
+    interaction = setup_interaction(@forum_channel)
+
+    refusal = %ApiError{
+      status_code: 404,
+      response: %{code: 10_062, message: "Unknown interaction"}
+    }
+
+    expected_line = "[error] Could not acknowledge the /setup interaction 1300000000000000003: "
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+      {:error, refusal}
+    end)
+
+    log =
+      capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+
+    assert log =~ expected_line
   end
 
   # Discord's answers to the lock's calls, for a forum with nothing set.
