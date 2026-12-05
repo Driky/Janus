@@ -24,10 +24,13 @@ defmodule ServerWeb.DomainEventStream do
   before its first read, so an event committed in between still wakes it,
   and handles all the wake-ups queued at once with one read.
 
-  A read that fails because the database is away for a moment
-  (`DBConnection.ConnectionError`, `Postgrex.Error`) logs a warning and
-  leaves the stream open: keep-alives go on, and the next poll reads again
-  from the same sequence. A client that resumes past the outbox's last
+  A read that fails because the database is away for a moment (see
+  `Server.DomainEvents.Feed.retryable?/1`) logs a warning and leaves the
+  stream open: keep-alives go on, and the next poll reads again from the
+  same sequence. A read that fails for any other reason (a missing table, a
+  missing grant) raises, which ends the stream with the error in the log,
+  rather than keep a stream open that looks healthy and sends nothing. A
+  client that resumes past the outbox's last
   sequence (the database was restored from a backup) is still served, and
   a warning names both numbers.
 
@@ -277,11 +280,16 @@ defmodule ServerWeb.DomainEventStream do
   # The database can be away for a moment (Postgres restarting, a pool
   # checkout timing out). The stream stays open, its keep-alives go on, and
   # the next poll reads again from the same sequence, so the client sees a
-  # healthy connection and nothing is lost.
+  # healthy connection and nothing is lost. Any other error (the outbox
+  # renamed by a migration, a missing grant) would fail every read the same
+  # way, while keep-alives made the stream look healthy: it raises, which
+  # ends the stream where the log shows it, and the client reconnects.
   defp read_outbox(state, read) do
     {:ok, read.()}
   rescue
-    error in [DBConnection.ConnectionError, Postgrex.Error] ->
+    error ->
+      if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+
       Logger.warning(
         "domain event stream could not read the outbox after sequence " <>
           "#{state.after_sequence}, it reads again at the next poll: " <>
