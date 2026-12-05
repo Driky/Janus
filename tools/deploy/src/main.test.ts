@@ -105,4 +105,19 @@ describe("run", () => {
 
     expect({ exitCode, requests }).toEqual(expected);
   });
+
+  it.each(["0", "-5", "soon"])("refuses a poll interval of %s", async (interval) => {
+    const { io: cli, out } = io({ COOLIFY_TOKEN: "coolify-token" });
+    const expected = {
+      exitCode: 1,
+      out: [`::error::--poll-interval takes a positive number, not ${interval}.`],
+    };
+
+    const exitCode = await run(
+      ["deploy-service", "janus-server", `--poll-interval=${interval}`],
+      cli,
+    );
+
+    expect({ exitCode, out }).toEqual(expected);
+  });
 });
