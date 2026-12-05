@@ -15,8 +15,8 @@ defmodule Janus.Client.Decoder do
 
   def decode(value, {:const, _constant} = type), do: mismatch(type, value)
 
-  def decode(value, {:enum, values}) when is_list(values) do
-    if value in values, do: {:ok, value}
+  def decode(value, {:enum, values} = type) when is_list(values) do
+    if value in values, do: {:ok, value}, else: mismatch(type, value)
   end
 
   def decode(value, :string) when is_binary(value), do: {:ok, value}
