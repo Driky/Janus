@@ -176,5 +176,13 @@ defmodule Janus.Client.DecoderTest do
         assert Decoder.decode(value, type) == {:ok, expected}
       end
     end
+
+    test "rejects a value none of its types matches" do
+      type = {:union, [{:string, "date"}, :null]}
+      value = 20_261_205
+      expected_reason = :invalid_body
+
+      assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
+    end
   end
 end
