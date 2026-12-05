@@ -118,6 +118,17 @@ defmodule Bot.Discord.Application.PostStartHereTest do
              {:ok, @post_id}
   end
 
+  # No flags write is expected, so pinning it again fails the test.
+  test "leaves the bot's Start here post pinned when it already is" do
+    post = %ForumPost{our_post() | flags: @pinned}
+
+    expect_listing([post], [])
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    assert PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id) ==
+             {:ok, @post_id}
+  end
+
   # Reading the locked forum and listing its posts, which succeed with
   # `open_posts` and `closed_posts`.
   defp expect_listing(open_posts, closed_posts) do
