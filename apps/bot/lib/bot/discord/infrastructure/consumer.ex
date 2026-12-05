@@ -88,6 +88,22 @@ defmodule Bot.Discord.Infrastructure.Consumer do
       when is_map_key(@handlers_by_name, name),
       do: InteractionHandling.run_command(Map.fetch!(@handlers_by_name, name), interaction)
 
+  # A command the bot no longer registers, such as one an older version
+  # left registered, still reaches it. Discord caps a command's name at 32
+  # characters; the gateway's word is not taken for it.
+  def handle_event(
+        {:INTERACTION_CREATE,
+         %Interaction{type: @application_command, data: %{name: name}} =
+           interaction, _ws_state}
+      ) do
+    command = inspect(name, printable_limit: 32, limit: 10)
+
+    Logger.warning(
+      "The command interaction #{interaction.id} is ignored: the bot has no handler for " <>
+        "the command #{command}."
+    )
+  end
+
   def handle_event(
         {:INTERACTION_CREATE,
          %Interaction{type: @message_component, data: %{component_type: @button}} = interaction,
