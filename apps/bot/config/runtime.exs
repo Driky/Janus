@@ -112,6 +112,15 @@ if config_env() != :test do
         """
 
       {token, _env} ->
+        unless String.match?(token, ~r/\A[\x21-\x7E]+\z/) do
+          raise """
+          environment variable SERVER_API_TOKEN must hold visible ASCII characters only
+          (no spaces, control characters or newlines).
+          Set it to the bot's API token, the server's BOT_API_TOKEN
+          (see apps/bot/README.md).
+          """
+        end
+
         token
     end
 
