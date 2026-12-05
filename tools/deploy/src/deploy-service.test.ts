@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Application, Coolify, Deployment } from "./coolify.ts";
 import { deployService, type DeployOptions } from "./deploy-service.ts";
+import { HttpError } from "./http.ts";
 import type { Service } from "./services.ts";
 
 const server: Service = {
@@ -191,5 +192,28 @@ describe("deployService", () => {
     };
 
     expect(await deployService(server, options(coolify).options)).toEqual(expected);
+  });
+
+  it("retries a poll that got no answer or a server error, with a warning", async () => {
+    const unanswered = new HttpError("GET /deployments/deployment-uuid failed: fetch failed", null);
+    const serverError = new HttpError(
+      "GET /deployments/deployment-uuid answered 502: Bad Gateway",
+      502,
+    );
+    const { coolify } = fakeCoolify({ deployments: [unanswered, serverError, finished] });
+    const { options: deployOptions, lines } = options(coolify);
+    const expected = {
+      result: { ok: true },
+      warnings: [
+        "warning: Reading janus-server's Coolify deployment failed, retrying: GET /deployments/deployment-uuid failed: fetch failed",
+        "warning: Reading janus-server's Coolify deployment failed, retrying: GET /deployments/deployment-uuid answered 502: Bad Gateway",
+      ],
+    };
+
+    const result = await deployService(server, deployOptions);
+
+    expect({ result, warnings: lines.filter((line) => line.startsWith("warning:")) }).toEqual(
+      expected,
+    );
   });
 });
