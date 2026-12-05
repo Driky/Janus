@@ -38,6 +38,24 @@ defmodule ServerWeb.RequestLogTest do
     end
   end
 
+  # Neither the token check nor Phoenix's own request lines (Plug.Telemetry
+  # and Phoenix.Logger, which log the method, path, status, controller and
+  # parameters, at debug included) print the request's headers.
+  for {label, token} <- [
+        {"a refused", "unknown-api-token-0123456789abcdef"},
+        {"an accepted", Application.compile_env!(:janus_server, [:api_tokens, :bot])}
+      ] do
+    test "keeps the token of #{label} request out of the log", %{conn: conn} do
+      token = unquote(token)
+      conn = put_req_header(conn, "authorization", "Bearer " <> token)
+      Logger.configure(level: :debug)
+
+      log = capture_log([level: :debug], fn -> get(conn, ~p"/api/ping") end)
+
+      refute log =~ token
+    end
+  end
+
   # Coolify's health check calls /health every few seconds, which would bury
   # the production log under its request lines. Both lines ("GET /health"
   # and "Sent 200 in ...") carry the request's id, so finding it nowhere in
