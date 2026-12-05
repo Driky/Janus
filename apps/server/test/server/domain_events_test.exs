@@ -372,6 +372,42 @@ defmodule Server.DomainEventsTest do
     end
   end
 
+  describe "dispatch concurrency" do
+    # Handlers may use the Repo, so a command with many deliveries must not
+    # take every connection of the pool at once.
+    test "runs at most max_concurrency deliveries at once, starting the next when one ends" do
+      notebook = Fixture.create_notebook!()
+      max_concurrency = 2
+      bodies = ["Bring the tent", "Bring the stove", "Bring the map"]
+      handler_timeout = 60_000
+      start_wait = 5_000
+      no_start_wait = 200
+      test_pid = self()
+      tasks = start_supervised!(Task.Supervisor)
+
+      bus =
+        tasks
+        |> Bus.new(timeout: handler_timeout, max_concurrency: max_concurrency)
+        |> Bus.on(NoteWritten, :blocking, fn _published ->
+          send(test_pid, {:started, self()})
+          receive do: (:release -> :ok)
+        end)
+
+      command =
+        Task.Supervisor.async(tasks, fn ->
+          DomainEvents.transact(Fixture.write_notes(notebook, bodies), bus: bus)
+        end)
+
+      [first | others] = receive_started(max_concurrency, start_wait)
+      refute_receive {:started, _handler}, no_start_wait
+      send(first, :release)
+      last = receive_started(1, start_wait)
+      Enum.each(others ++ last, &send(&1, :release))
+
+      assert {:ok, _note_ids, _published} = Task.await(command)
+    end
+  end
+
   defp failing_handler(:raise), do: fn _published -> raise "the mail server is down" end
   defp failing_handler(:throw), do: fn _published -> throw(:mail_lost) end
   defp failing_handler(:exit), do: fn _published -> exit(:mail_server_gone) end
