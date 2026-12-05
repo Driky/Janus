@@ -497,6 +497,29 @@ To build and run the production image, and for the settings Coolify deploys it w
 
 `git commit --no-verify` and `git push --no-verify` skip the hooks, but CI runs the same gate on every push.
 
+Claude Code has hooks of its own in `.claude/settings.json`: a guard that runs the process-reference check before Claude commits, and, in cloud sessions only, a session start hook that brings up Docker and Postgres ([Claude Code cloud sessions](#claude-code-cloud-sessions)).
+
+### Claude Code cloud sessions
+
+A Claude Code cloud session (Claude Code on the web) needs Docker and the `db` service of `compose.yaml` for the server tests and the pre-push gate. The environment's setup script cannot start them, because it runs only when the container is built and the Docker daemon does not survive a worker restart. A SessionStart hook, `.claude/hooks/session-start.sh`, does it instead. It runs only when `CLAUDE_CODE_REMOTE` is `true`, so on your own machine it does nothing and Docker stays your business.
+
+The hook also puts the toolchain on PATH for the session. The environment's setup script puts `mix`, `vp` and the Node.js that `vp` pins on PATH through `/etc/profile.d`, which only login shells read, and Claude Code's Bash tool does not start one. So at every session start the hook appends `export PATH="$HOME/.local/share/vite-plus/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"` and `export LANG=C.UTF-8` to the file Claude Code names in `CLAUDE_ENV_FILE`, which applies them to every later Bash command of the session. Each line is added once, and it is written before the Docker work, so the toolchain is on PATH even when Docker fails. No export by hand is needed.
+
+It runs at every session start, including a resume, `/clear` and a compaction, so a container whose daemon died is brought back the next time the session is resumed. When Docker answers and the `db` container is healthy, it only says so. Otherwise, as root, it starts `dockerd` detached (unless one is already starting), waits for it, then runs the pre-push step that brings Postgres up, `.lefthook/ensure-postgres.sh`. A lock keeps two hooks starting at once from starting two daemons. The hook is synchronous, so the first test run does not race it: it can hold session start for up to about three minutes, since every wait and every Docker call is bounded by what is left of a 180 second budget, below the 200 second timeout it is registered with. It never stops the session from starting: when something fails it adds a one-line warning to the session, naming what failed and the commands to run by hand. A failure is also recorded in `/tmp/janus-session-start.failed`. For ten minutes after it, a run that does not find everything ready repeats the warning at once instead of trying again, so a `db` that keeps failing does not hold every resume, `/clear` and compaction for three minutes; a run that finds everything ready deletes the marker. Details go to `/tmp/janus-session-start.log`, and the daemon's own output to `/tmp/dockerd.log`.
+
+It does not run between the turns of a live session. If `dockerd` dies in the middle of one, run the hook by hand from the repository root. Deleting the failure marker first makes it really try again, even within ten minutes of a failed run:
+
+```bash
+rm -f /tmp/janus-session-start.failed && CLAUDE_CODE_REMOTE=true .claude/hooks/session-start.sh
+```
+
+Or start both yourself, from the repository root, with the commands the hook runs:
+
+```bash
+dockerd >> /tmp/dockerd.log 2>&1 &
+docker compose up -d --wait --no-recreate db
+```
+
 ## Property-based tests
 
 Invariants are tested with generated inputs: [StreamData](https://hexdocs.pm/stream_data) in the server and the bot, [fast-check](https://fast-check.dev) in the web app. Properties sit next to the unit tests and run with them in `mix test` and `vp test`, 100 generated cases each, so they need no command of their own.
