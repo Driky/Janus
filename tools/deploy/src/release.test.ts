@@ -76,11 +76,16 @@ function fakeGitHub({
       writes.push(`create ${id} ${task}`);
       return id;
     },
-    setDeploymentStatus: async (id: number, state: DeploymentState, url: string) => {
+    setDeploymentStatus: async (
+      id: number,
+      state: DeploymentState,
+      url: string,
+      description?: string,
+    ) => {
       if (statusError !== null) {
         throw statusError;
       }
-      writes.push(`status ${id} ${state} ${url}`);
+      writes.push([`status ${id} ${state} ${url}`, description].filter(Boolean).join(" "));
     },
     branchSha: async () => (mainShas.length > 1 ? mainShas.shift() : mainShas[0]) ?? head,
   };
@@ -217,6 +222,33 @@ describe("release", () => {
     expect({
       exitCode,
       events,
+      writes,
+      warnings: lines.filter((line) => line.startsWith("warning:")),
+    }).toEqual(expected);
+  });
+
+  // Coolify clones main when the queued deployment starts, which can be
+  // after the check before the stage: it may have shipped the newer commit.
+  it("records a service as not deployed when main moved on during its deploy", async () => {
+    const newer = "b".repeat(64);
+    const { github, writes } = fakeGitHub({ deployedAtHead: [bot, web], mainShas: [head, newer] });
+    const { options, lines } = releaseOptions(github);
+    const expected = {
+      exitCode: 0,
+      writes: [
+        "create 1 deploy:janus-server",
+        `status 1 in_progress ${logUrl}`,
+        `status 1 error ${logUrl} main moved on to bbbbbbbbbbbb during the deploy, so it may have shipped unchecked commits`,
+      ],
+      warnings: [
+        "warning: main moved on to bbbbbbbbbbbb while janus-server deployed, so Coolify may have shipped commits whose checks have not passed. Its record says it was not deployed, and the run of the newer push deploys it again.",
+      ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
       writes,
       warnings: lines.filter((line) => line.startsWith("warning:")),
     }).toEqual(expected);
