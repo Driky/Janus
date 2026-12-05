@@ -136,9 +136,11 @@ defmodule ServerWeb.DomainEventStream do
            held_back: held_back()
          }
 
-  # Whether the visibility horizon holds the stream back: since when, and
-  # whether it warned about it yet, once per stall.
-  @typep held_back :: :no | {:since, integer(), warned? :: boolean()}
+  # Whether the visibility horizon holds the stream back: since when, by
+  # which transaction (the horizon), and whether it warned about it yet,
+  # once per stall.
+  @typep held_back ::
+           :no | {:since, integer(), xmin :: non_neg_integer(), warned? :: boolean()}
 
   # Every step returns the new state, or {:closed, conn} once a write
   # failed, which ends the stream.
@@ -324,10 +326,10 @@ defmodule ServerWeb.DomainEventStream do
   @spec note_horizon(state(), Feed.horizon()) :: state()
   defp note_horizon(%{held_back: :no} = state, :clear), do: state
 
-  defp note_horizon(%{held_back: {:since, _since, false}} = state, :clear),
+  defp note_horizon(%{held_back: {:since, _since, _xmin, false}} = state, :clear),
     do: %{state | held_back: :no}
 
-  defp note_horizon(%{held_back: {:since, since, true}} = state, :clear) do
+  defp note_horizon(%{held_back: {:since, since, _xmin, true}} = state, :clear) do
     Logger.info(
       "domain event stream is no longer held back by the visibility horizon, after " <>
         "#{now() - since} ms, at position #{event_id(state.after_position)}"
@@ -336,17 +338,30 @@ defmodule ServerWeb.DomainEventStream do
     %{state | held_back: :no}
   end
 
-  defp note_horizon(%{held_back: :no} = state, {:held_back, _xmin} = horizon),
-    do: note_horizon(%{state | held_back: {:since, now(), false}}, horizon)
+  defp note_horizon(%{held_back: :no} = state, {:held_back, xmin} = horizon),
+    do: note_horizon(%{state | held_back: {:since, now(), xmin, false}}, horizon)
 
-  defp note_horizon(%{held_back: {:since, _since, true}} = state, {:held_back, _xmin}), do: state
+  defp note_horizon(
+         %{held_back: {:since, _since, _stalled_xmin, true}} = state,
+         {:held_back, _xmin}
+       ),
+       do: state
 
-  defp note_horizon(%{held_back: {:since, since, false}} = state, {:held_back, xmin}) do
+  # The transaction that held the stream back has ended, and a younger
+  # one holds it back now: a new stall, with a clock of its own.
+  defp note_horizon(
+         %{held_back: {:since, _since, stalled_xmin, false}} = state,
+         {:held_back, xmin}
+       )
+       when xmin > stalled_xmin,
+       do: note_horizon(%{state | held_back: :no}, {:held_back, xmin})
+
+  defp note_horizon(%{held_back: {:since, since, _xmin, false}} = state, {:held_back, xmin}) do
     held_for = now() - since
 
     if held_for >= state.held_back_warning_after do
       warn_held_back(state, xmin, held_for)
-      %{state | held_back: {:since, since, true}}
+      %{state | held_back: {:since, since, xmin, true}}
     else
       state
     end
