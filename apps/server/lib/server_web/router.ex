@@ -29,6 +29,8 @@ defmodule ServerWeb.Router do
       json_decoder: Phoenix.json_library()
   end
 
+  # No parser runs here, so not even the query string is parsed: a route in
+  # this scope that needs params must add a pipeline with Plug.Parsers.
   scope "/", ServerWeb do
     pipe_through [:api_spec, :api]
 
@@ -39,6 +41,9 @@ defmodule ServerWeb.Router do
   # valid token gets 401 before `accepts` could answer 406, and before the
   # body is parsed. The spec goes on the conn first, so the 401 can be
   # checked against it like any response.
+  #
+  # `accepts` runs before the params are parsed, so it reads only the Accept
+  # header: the `_format` query parameter does not choose the format here.
   scope "/api", ServerWeb do
     pipe_through [:api_spec, :api_token, :api, :parse_body]
 
