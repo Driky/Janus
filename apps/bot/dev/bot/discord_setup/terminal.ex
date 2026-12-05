@@ -72,11 +72,12 @@ defmodule Bot.DiscordSetup.Terminal do
     end
   end
 
+  # Where raw mode is not available, standard input stays as it was and
+  # :io.get_password/0 reports it.
   defp raw_input do
     case :shell.start_interactive({:noshell, :raw}) do
       :ok -> echo_on()
       {:error, :already_started} -> :ok
-      {:error, reason} -> no_hidden_input(reason)
     end
   end
 
