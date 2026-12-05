@@ -65,9 +65,11 @@ defmodule ServerWeb.RequireApiToken do
   end
 
   # The reason only: never the header or the token, which a client may have
-  # sent by mistake to the wrong server, or nearly right.
+  # sent by mistake to the wrong server, or nearly right. At info, not
+  # warning: the public host gets internet scanners, which would bury real
+  # warnings, and a misconfigured client of our own logs its own warning.
   defp refuse(conn, reason) do
-    Logger.warning("Refused an API request with #{reason_text(reason)}.")
+    Logger.info("Refused an API request with #{reason_text(reason)}.")
 
     conn
     |> put_resp_header("www-authenticate", "Bearer")

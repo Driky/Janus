@@ -3,9 +3,6 @@ defmodule ServerWeb.RequireApiTokenTest do
 
   import OpenApiSpex.TestAssertions
 
-  # Every refusal logs a line; ServerWeb.RequestLogTest checks it.
-  @moduletag :capture_log
-
   test "refuses an API request without a token with 401 and the error body", %{conn: conn} do
     expected_status = 401
     expected_body = %{"errors" => %{"detail" => "Unauthorized"}}
