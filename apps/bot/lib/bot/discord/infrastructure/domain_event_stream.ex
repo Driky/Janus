@@ -104,6 +104,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   defp handle_event(event, sequence, state) do
     if RecentEventIds.member?(state.handled, event.id) do
+      Logger.debug(
+        "Skipped the domain event #{event.id} (sequence #{sequence}), " <>
+          "which this bot handled already."
+      )
+
       state
     else
       :ok = DomainEventDispatcher.dispatch(event, sequence, state.dispatch_options)
