@@ -38,15 +38,12 @@ defmodule Server.DomainEvents.Outbox do
   def append([]), do: []
 
   def append(events) do
-    rows = Enum.map(events, &%{type: Contract.type(&1), payload: Contract.payload(&1)})
+    rows = Enum.map(events, &%OutboxRow{type: Contract.type(&1), payload: Contract.payload(&1)})
     _locked = Repo.query!("SELECT pg_advisory_xact_lock($1)", [@append_lock_key])
 
-    # Postgres inserts the rows of one statement, and returns them, in the
-    # order given, so each returned row lines up with its event.
-    {_count, inserted} =
-      Repo.insert_all(OutboxRow, rows, returning: [:sequence, :event_id, :type, :occurred_at])
-
-    Enum.zip_with(inserted, events, &published/2)
+    # One insert per event, in list order, so each row is paired with its
+    # own event without relying on the order a multi-row RETURNING gives.
+    Enum.zip_with(rows, events, &published(Repo.insert!(&1), &2))
   end
 
   defp published(%OutboxRow{} = row, event) do
