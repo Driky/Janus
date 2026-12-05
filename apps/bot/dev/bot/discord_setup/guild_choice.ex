@@ -48,6 +48,9 @@ defmodule Bot.DiscordSetup.GuildChoice do
       "" ->
         {:ok, default}
 
+      "s" ->
+        {:ok, nil}
+
       answer ->
         {number, ""} = Integer.parse(answer)
         {:ok, Enum.at(guilds, number - 1)}
@@ -55,7 +58,10 @@ defmodule Bot.DiscordSetup.GuildChoice do
   end
 
   defp pick_prompt(nil = _default), do: "Test guild number, or Enter to skip: "
-  defp pick_prompt(default), do: "Test guild number, or Enter for #{label(default)}: "
+
+  defp pick_prompt(default) do
+    "Test guild number, Enter for #{label(default)}, or s to skip: "
+  end
 
   defp label(guild), do: "#{guild.name} (#{guild.id})"
 end
