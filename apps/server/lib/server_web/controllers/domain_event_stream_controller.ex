@@ -19,16 +19,16 @@ defmodule ServerWeb.DomainEventStreamController do
         in: :header,
         required: false,
         description:
-          "The sequence number of the last event the client handled, as an SSE client sends it when it reconnects: the stream resumes after it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). Decimal digits only, at most 9223372036854775807; anything else gets `400`.",
-        schema: %Schema{type: :string, pattern: "^[0-9]*$"}
+          "The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615, the sequence at most 9223372036854775807), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). A bare sequence of decimal digits (at most 9223372036854775807), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the events recorded before positions were tokens, then sends every event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start.",
+        schema: %Schema{type: :string, pattern: "^([0-9]+(-[0-9]+)?)?$"}
       ]
     ],
     responses: [
       ok:
-        {"A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is the event's sequence number in the server's outbox, the value to send back as `Last-Event-ID`, and its `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first.",
+        {"A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first.",
          "text/event-stream", DomainEvent},
       bad_request:
-        {"The Last-Event-ID header is not one sequence number: the stream does not start, rather than start from a position the client did not ask for",
+        {"The Last-Event-ID header is not one position the stream sent (nor a bare sequence an earlier server sent), or it is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster): the stream does not start, rather than start from a position the client did not ask for or wait for one it may never reach. A client then reads from the start of the stream, without the header.",
          "application/json", ErrorResponse}
     ]
 
