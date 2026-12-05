@@ -382,22 +382,39 @@ describe("release", () => {
   // never written redeploys the service on every release.
   it.each([
     {
-      label: "GitHub refused it",
-      refused: new HttpError(
-        "POST /deployments answered 422: not allowed to deploy to production",
-        422,
-      ),
+      label: "GitHub refused to create it",
+      failure: {
+        writeError: new HttpError(
+          "POST /deployments answered 422: not allowed to deploy to production",
+          422,
+        ),
+      },
       cause: "GitHub answered 422",
     },
     {
-      label: "GitHub did not answer",
-      refused: new HttpError("POST /deployments failed: fetch failed", null),
+      label: "GitHub did not answer its creation",
+      failure: { writeError: new HttpError("POST /deployments failed: fetch failed", null) },
       cause: "GitHub did not answer",
     },
+    {
+      label: "GitHub refused its status",
+      failure: {
+        statusError: new HttpError(
+          "POST /deployments/1/statuses answered 403: Resource not accessible",
+          403,
+        ),
+      },
+      cause: "GitHub answered 403",
+    },
+    {
+      label: "GitHub created it for another commit",
+      failure: { createdSha: "b".repeat(64) },
+      cause: "GitHub created it for bbbbbbbbbbbb, not the released aaaaaaaaaaaa",
+    },
   ])(
-    "lists a deployment that was not created ($label) in the job summary",
-    async ({ refused, cause }) => {
-      const { github } = fakeGitHub({ deployedAtHead: [bot, web], writeError: refused });
+    "lists a record that was not written ($label) in the job summary",
+    async ({ failure, cause }) => {
+      const { github } = fakeGitHub({ deployedAtHead: [bot, web], ...failure });
       const { options, summaries } = releaseOptions(github);
       const expectedLine = `- **janus-server**: its deployment record was not written (${cause}), so the next release deploys it again.`;
 
