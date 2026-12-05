@@ -45,7 +45,8 @@ const git: Git = {
 // A GitHub whose records say which services were deployed at head, whose
 // main points at the commits of `mainShas` (one per read, the last one
 // repeating; an Error entry is thrown), whose new deployments resolve main
-// to `createdSha`, and that keeps every write, or refuses the creation of a
+// to `createdSha` (or, for a task of `createdShas`, to its commit), and
+// that keeps every write, or refuses the creation of a
 // deployment with `writeError` and its statuses with `statusError` (only
 // those of `refusedStates` when given). `readError` makes every record read
 // fail.
@@ -53,6 +54,7 @@ function fakeGitHub({
   deployedAtHead = [] as Service[],
   mainShas = [head],
   createdSha = head,
+  createdShas = {} as Record<string, string>,
   writeError = null as Error | null,
   statusError = null as Error | null,
   refusedStates = null as DeploymentState[] | null,
@@ -61,6 +63,7 @@ function fakeGitHub({
   deployedAtHead?: Service[];
   mainShas?: (string | Error)[];
   createdSha?: string;
+  createdShas?: Record<string, string>;
   writeError?: Error | null;
   statusError?: Error | null;
   refusedStates?: DeploymentState[] | null;
@@ -81,7 +84,7 @@ function fakeGitHub({
       }
       const id = nextId++;
       writes.push(`create ${id} ${task} ${ref}`);
-      return { id, sha: createdSha };
+      return { id, sha: createdShas[task] ?? createdSha };
     },
     setDeploymentStatus: async (
       id: number,
@@ -416,6 +419,38 @@ describe("release", () => {
         .join("")
         .split("\n")
         .filter((line) => line.startsWith("- **")),
+    }).toEqual(expected);
+  });
+
+  // The web app's deployment proves main moved on before the bot's deploy
+  // was triggered, so Coolify would clone the newer commit for the bot too.
+  it("deploys neither service of a stage once GitHub created one's deployment for another commit", async () => {
+    const newer = "b".repeat(64);
+    const { github, writes } = fakeGitHub({
+      deployedAtHead: [server],
+      createdShas: { "deploy:janus-web": newer },
+    });
+    const { options, events, lines } = releaseOptions(github);
+    const expected = {
+      exitCode: 0,
+      events: [],
+      outcomes: [
+        `status 1 error ${logUrl} not deployed: main moved on to bbbbbbbbbbbb before the deploy started`,
+        `status 2 error ${logUrl} created for bbbbbbbbbbbb, not the released aaaaaaaaaaaa: main moved on, so it was not deployed`,
+      ],
+      warnings: [
+        "warning: main moved on to bbbbbbbbbbbb before janus-web deployed (GitHub created its deployment for that commit), so a deploy would ship commits whose checks have not passed. The run of the newer push deploys it.",
+        "warning: main moved on to bbbbbbbbbbbb before janus-bot deployed, so a deploy would ship commits whose checks have not passed. The run of the newer push deploys it.",
+      ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      events,
+      outcomes: writes.filter((write) => / (success|failure|error) /.test(write)).toSorted(),
+      warnings: lines.filter((line) => line.startsWith("warning:")),
     }).toEqual(expected);
   });
 
