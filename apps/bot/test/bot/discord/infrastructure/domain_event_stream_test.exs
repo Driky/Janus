@@ -596,6 +596,30 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_receive {:log, :warning, ^expected_start <> _cause}, @network_wait
   end
 
+  # A stream that never ends its line or message would grow the parser
+  # without bound, and cutting it short would hand on a truncated event.
+  @tag :capture_log
+  test "drops a connection that sends more than it may hold without ending a message",
+       context do
+    max_pending_bytes = 16
+    endless_line = "data: " <> String.duplicate("x", 32)
+    base_url = "http://localhost:#{context.bypass.port}"
+
+    expected_line =
+      "The domain event stream at #{base_url} sent more than #{max_pending_bytes} bytes " <>
+        "without ending a message, so the bot dropped the connection."
+
+    serve_script(context, [{:end, [endless_line]}])
+    LogForwarder.forward_to_self()
+
+    start_stream(context, retry: 10, max_pending_bytes: max_pending_bytes)
+
+    assert_receive {:log, :warning, ^expected_line}, @network_wait
+    assert_receive {:request, _first_headers}, @network_wait
+    assert_receive {:request, _second_headers}, @network_wait
+    finish(context)
+  end
+
   # A connection can die without either side closing it (a vanished peer, a
   # proxy that drops it), and a request can hang before any answer. The
   # server writes at least a keep-alive comment every 15 seconds, so
