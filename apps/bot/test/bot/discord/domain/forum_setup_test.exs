@@ -66,6 +66,11 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
          "<#1578694137836732426> is locked, but I could not save it as this server's forum: " <>
            "the Janus server refused the request or answered it in a way I did not expect. " <>
            "Running /setup again will not help; ask whoever runs the bot, whose log says why."},
+        {"the server counts the member as no server admin",
+         {:server_failed, "1578694137836732426", :not_server_admin},
+         "<#1578694137836732426> is locked, but I could not save it as this server's forum: " <>
+           "the Janus server says only server admins can run /setup, and it does not count " <>
+           "you as one here. Ask a server admin to run /setup."},
         {"the setup crashed", :crashed,
          "Setup failed because of an error in the bot. Run /setup again; if it keeps failing, " <>
            "the bot's log says why."}
