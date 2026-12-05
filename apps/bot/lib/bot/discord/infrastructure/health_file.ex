@@ -37,6 +37,7 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
     # container, says nothing about this one, which is not connected yet.
     _result = File.rm(state.path)
 
+    schedule_check(state.interval)
     {:ok, state}
   end
 
@@ -50,6 +51,12 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
       _result = File.rm(state.path)
     end
 
+    schedule_check(state.interval)
     {:noreply, state}
+  end
+
+  defp schedule_check(interval) do
+    _timer = Process.send_after(self(), :check, interval)
+    :ok
   end
 end
