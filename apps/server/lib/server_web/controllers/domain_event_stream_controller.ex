@@ -52,11 +52,13 @@ defmodule ServerWeb.DomainEventStreamController do
   # The poll and keep-alive intervals, which config/test.exs shortens.
   defp stream_options, do: Application.get_env(:janus_server, DomainEventStream, [])
 
-  # Absent, the stream starts from the beginning of the outbox: sequence
-  # numbers start at 1.
+  # Absent or empty, the stream starts from the beginning of the outbox:
+  # sequence numbers start at 1. Some SSE libraries send the header empty
+  # on their first connect, and an empty last event ID is no position.
   defp last_event_id(conn) do
     case get_req_header(conn, "last-event-id") do
       [] -> {:ok, 0}
+      [""] -> {:ok, 0}
       [value] -> sequence(value)
       _several -> :error
     end
