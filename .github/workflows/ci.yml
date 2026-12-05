@@ -340,10 +340,15 @@ jobs:
       # anything, and needs no token. Skipped on main, where the release job
       # does the real thing. `node` is the shim Vite+ installs on CI, which
       # runs the Node.js pinned in the root package.json; Node.js 26 runs
-      # the TypeScript sources as they are.
+      # the TypeScript sources as they are. The merge base is computed on
+      # its own line, so a failing git merge-base (unrelated histories, no
+      # origin/main) fails the step under bash -e; inside the argument its
+      # failure would pass an empty base, which the tool refuses anyway.
       - name: Plan the deploy (dry run)
         if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-        run: node tools/deploy/src/main.ts plan --base "$(git merge-base HEAD origin/main)"
+        run: |
+          base="$(git merge-base HEAD origin/main)"
+          node tools/deploy/src/main.ts plan --base "$base"
 
   # Deploys main to production through Coolify once every check passed: the
   # services whose paths changed since their last recorded deploy, the
