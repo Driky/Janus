@@ -53,6 +53,7 @@ defmodule ServerWeb.RequireApiToken do
 
   defp refuse(conn) do
     conn
+    |> put_resp_header("www-authenticate", "Bearer")
     |> put_status(:unauthorized)
     |> Phoenix.Controller.json(ServerWeb.ErrorJSON.render("401.json", %{}))
     |> halt()
