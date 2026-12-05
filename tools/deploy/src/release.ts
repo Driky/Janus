@@ -115,12 +115,21 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
       `\n- **${service.name}**: its deployment record was not written (${cause}), so the next release deploys it again.\n`,
     );
   };
-  const recording = async <T>(write: () => Promise<T>): Promise<T | null> => {
+  const lags = async (error: unknown): Promise<void> => {
+    const message = messageOf(error);
+    await recordLags(message, shortCause(error, message));
+  };
+  // A write whose failure `onFailure` reports: by default that the record
+  // lags, which only the creation and the outcome written after the deploy
+  // decide.
+  const recording = async <T>(
+    write: () => Promise<T>,
+    onFailure: (error: unknown) => Promise<void> = lags,
+  ): Promise<T | null> => {
     try {
       return await write();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      await recordLags(message, shortCause(error, message));
+      await onFailure(error);
       return null;
     }
   };
@@ -149,7 +158,16 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
     await recording(() => github.setDeploymentStatus(created.id, "error", logUrl, description));
   }
   if (id !== null) {
-    await recording(() => github.setDeploymentStatus(id, "in_progress", logUrl));
+    // The outcome written after the deploy is the record, so a refused
+    // in progress status alone leaves it right.
+    await recording(
+      () => github.setDeploymentStatus(id, "in_progress", logUrl),
+      async (error) => {
+        log.warning(
+          `Could not mark ${service.name}'s deployment as in progress on GitHub; its outcome is recorded after the deploy: ${messageOf(error)}`,
+        );
+      },
+    );
   }
   const result = await options.deploy(service);
   const doubt = result.ok ? await doubtAfterDeploy(service, options) : null;
@@ -168,6 +186,10 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
     await recording(() => github.setDeploymentStatus(id, state, logUrl));
   }
   return result;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 // A failed record write in a few words, for the job summary: GitHub's

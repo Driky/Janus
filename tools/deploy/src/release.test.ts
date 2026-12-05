@@ -458,12 +458,13 @@ describe("release", () => {
     const refused = new Error("POST /deployments/1/statuses answered 403: Resource not accessible");
     const { github } = fakeGitHub({ deployedAtHead: [bot, web], statusError: refused });
     const { options, events, lines } = releaseOptions(github);
-    const warning =
-      "warning: Could not record janus-server's deployment on GitHub, so its record lags and the next release deploys it again: POST /deployments/1/statuses answered 403: Resource not accessible";
     const expected = {
       exitCode: 0,
       events: ["start janus-server", "end janus-server"],
-      warnings: [warning, warning],
+      warnings: [
+        "warning: Could not mark janus-server's deployment as in progress on GitHub; its outcome is recorded after the deploy: POST /deployments/1/statuses answered 403: Resource not accessible",
+        "warning: Could not record janus-server's deployment on GitHub, so its record lags and the next release deploys it again: POST /deployments/1/statuses answered 403: Resource not accessible",
+      ],
     };
 
     const exitCode = await release(options);
