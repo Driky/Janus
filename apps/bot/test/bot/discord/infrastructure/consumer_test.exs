@@ -293,7 +293,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
                "scopes" => ["bot", "applications.commands"],
                "permissions" => "0"
              }
-           }, "install link Discord provided."},
+           }, "install link Discord provided (install_params)."},
           {"Custom URL", %{"custom_install_url" => "https://example.com/install"},
            "install link custom URL."}
         ] do

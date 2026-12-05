@@ -66,13 +66,32 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
   defp owner(nil), do: "a user, not a team"
   defp owner(%{"id" => team_id, "name" => team_name}), do: "team #{team_id} (#{team_name})"
 
-  # The Install Link setting of the Installation page: Discord Provided Link
-  # sets install_params, Custom URL sets custom_install_url, None neither.
-  # Discord leaves out the key of a setting that is not chosen, or answers
-  # it as null.
+  # The Install Link setting of the Installation page: Custom URL sets
+  # custom_install_url; Discord Provided Link sets the default install
+  # settings, in install_params and, per installation context, under
+  # integration_types_config ("0" a guild install, "1" a user install); None
+  # sets neither. Discord leaves out the key of a setting that is not
+  # chosen, or answers it as null. Only where the settings are is named,
+  # never what they hold.
+  @install_settings_places [
+    {"install_params", ["install_params"]},
+    {"guild install", ["integration_types_config", "0", "oauth2_install_params"]},
+    {"user install", ["integration_types_config", "1", "oauth2_install_params"]}
+  ]
+
   defp install_link(%{"custom_install_url" => url}) when not is_nil(url), do: "custom URL"
-  defp install_link(%{"install_params" => params}) when not is_nil(params), do: "Discord provided"
-  defp install_link(_application), do: "none"
+
+  defp install_link(application) do
+    places =
+      for {place, keys} <- @install_settings_places,
+          not is_nil(get_in(application, keys)),
+          do: place
+
+    case places do
+      [] -> "none"
+      places -> "Discord provided (#{Enum.join(places, ", ")})"
+    end
+  end
 
   defp privileged_intents(flags) do
     names =
