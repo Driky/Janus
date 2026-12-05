@@ -588,7 +588,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
           {"raises", quote(do: fn _member -> raise ArgumentError, "bad member" end),
            "** (ArgumentError) bad member"},
           {"exits", quote(do: fn _member -> exit(:bad_member) end), "** (exit) :bad_member"},
-          {"throws", quote(do: fn _member -> throw(:bad_member) end), "** (throw) :bad_member"}
+          {"throws", quote(do: fn _member -> throw(:bad_member) end), "** (throw) an atom"}
         ] do
       test "answers the ping as usual and logs the crash when resolving the Person #{label}" do
         interaction = ping_interaction()

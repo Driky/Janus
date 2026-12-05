@@ -9,7 +9,8 @@ defmodule Bot.Discord.Infrastructure.Crash do
   frame shows its function's arity instead of its arguments: the top frame
   of a FunctionClauseError carries them, and an interaction's holds the
   member's names. For the same reason an exit from a call, such as
-  `GenServer.call/3`'s, names the call by its arity.
+  `GenServer.call/3`'s, names the call by its arity, and a throw says only
+  the type of the value thrown.
   """
   @spec format_without_arguments(Exception.kind(), term(), Exception.stacktrace()) :: String.t()
   def format_without_arguments(kind, reason, stacktrace) do
@@ -32,5 +33,21 @@ defmodule Bot.Discord.Infrastructure.Crash do
       "\n    ** (EXIT) " <> Exception.format_exit(reason)
   end
 
+  defp banner(:throw, value, _frames), do: "** (throw) " <> type_of(value)
+
   defp banner(kind, reason, frames), do: Exception.format_banner(kind, reason, frames)
+
+  defp type_of(term) when is_atom(term), do: "an atom"
+  defp type_of(term) when is_binary(term), do: "a binary"
+  defp type_of(term) when is_bitstring(term), do: "a bitstring"
+  defp type_of(term) when is_integer(term), do: "an integer"
+  defp type_of(term) when is_float(term), do: "a float"
+  defp type_of(term) when is_list(term), do: "a list"
+  defp type_of(term) when is_tuple(term), do: "a tuple of #{tuple_size(term)} elements"
+  defp type_of(%module{}), do: "a #{inspect(module)} struct"
+  defp type_of(term) when is_map(term), do: "a map"
+  defp type_of(term) when is_function(term), do: "a function"
+  defp type_of(term) when is_pid(term), do: "a pid"
+  defp type_of(term) when is_port(term), do: "a port"
+  defp type_of(term) when is_reference(term), do: "a reference"
 end
