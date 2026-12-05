@@ -10,14 +10,15 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   once, with its cause, as a warning, and only its reason goes back to the
   use case: members never see why it failed. The line names the Discord
   user ID of a member whose Person could not be resolved, never their
-  display name. A body in the log line is cut short: its first 500 characters, or
-  the first 50 entries of a decoded one.
+  display name. A body in the log line is cut short: its first 500
+  characters, or the first 50 entries of a decoded one.
   """
 
   @behaviour Bot.Discord.Application.Server
 
   require Logger
 
+  alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.DiscordMember
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.Error
@@ -44,16 +45,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   """
   @spec ping(pos_integer(), keyword()) :: {:ok, String.t()} | {:error, Error.reason()}
   def ping(timeout_ms, client_options \\ []) do
-    base_url = Application.get_env(:bot, :server_base_url)
-    api_token = Application.get_env(:bot, :server_api_token)
-    options = [base_url: base_url, api_token: api_token, timeout: timeout_ms] ++ client_options
+    options = operation_options(timeout_ms, client_options)
 
     case Operations.ping(options) do
       {:ok, %PingResponse{message: message}} ->
         {:ok, message}
 
       {:error, %Error{reason: reason} = error} ->
-        Logger.warning(failure_line(@ping_call, base_url, error, timeout_ms))
+        Logger.warning(failure_line(@ping_call, options[:base_url], error, timeout_ms))
         {:error, reason}
     end
   end
@@ -66,11 +65,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   after `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
   """
   @spec resolve_person(DiscordMember.t(), pos_integer(), keyword()) ::
-          {:ok, %{person_id: String.t(), created?: boolean()}} | {:error, Error.reason()}
+          {:ok, Server.resolved_person()} | {:error, Error.reason()}
   def resolve_person(%DiscordMember{} = member, timeout_ms, client_options \\ []) do
-    base_url = Application.get_env(:bot, :server_base_url)
-    api_token = Application.get_env(:bot, :server_api_token)
-    options = [base_url: base_url, api_token: api_token, timeout: timeout_ms] ++ client_options
+    options = operation_options(timeout_ms, client_options)
 
     request = %ResolveDiscordPersonRequest{
       discord_user_id: member.user_id,
@@ -87,9 +84,17 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           response: "DiscordPersonResponse"
         }
 
-        Logger.warning(failure_line(call, base_url, error, timeout_ms))
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
         {:error, reason}
     end
+  end
+
+  # The options every operation gets: where the server is, the bot's API
+  # token and the timeout, then the caller's `client_options`.
+  defp operation_options(timeout_ms, client_options) do
+    base_url = Application.get_env(:bot, :server_base_url)
+    api_token = Application.get_env(:bot, :server_api_token)
+    [base_url: base_url, api_token: api_token, timeout: timeout_ms] ++ client_options
   end
 
   # One failure line for every call to the server: what was asked (the
