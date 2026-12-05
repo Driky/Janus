@@ -622,21 +622,32 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
+  # The click reaches its handler through the button router, which catches
+  # whatever the handler raises, a mock's unexpected call or unmatched
+  # arguments included. So the mocks send what they get to the test, which
+  # asserts on it there, and every click runs through capture_click_log/1,
+  # which fails on a crashed handler.
   describe "on a Ping again click" do
     # The click updates the private reply the button sits on, rather than
     # posting a new one, and the server may take up to the ping's 3 seconds.
     test "first acknowledges it with a deferred update of the reply it sits on" do
       interaction = button_interaction("ping")
       expected_response = %{type: 6}
+      test_pid = self()
 
-      expect(Bot.DiscordApiMock, :create_interaction_response, fn
-        ^interaction, ^expected_response -> {:ok}
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+        send(test_pid, {:acknowledged, received, response})
+        {:ok}
       end)
 
       stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
       stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
 
-      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      capture_click_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+      assert_received {:acknowledged, ^interaction, ^expected_response}
     end
 
     # The edit carries the button again, so it can be clicked again.
@@ -648,7 +659,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         components: PingButton.components()
       }
 
-      expected_calls = [:deferred, :pinged, {:edited, expected_edit}]
+      expected_calls = [:deferred, :pinged, {:edited, interaction, expected_edit}]
       test_pid = self()
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
@@ -661,12 +672,14 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         {:ok, "pong"}
       end)
 
-      expect(Bot.DiscordApiMock, :edit_interaction_response, fn ^interaction, edit ->
-        send(test_pid, {:edited, edit})
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn received, edit ->
+        send(test_pid, {:edited, received, edit})
         {:ok, %{}}
       end)
 
-      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      capture_click_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
 
       assert received_in_order(length(expected_calls)) == expected_calls
     end
@@ -687,23 +700,28 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         "[error] The ping for the Ping again interaction 1300000000000000002 crashed: " <>
           "** (ArgumentError) #{crash_message}"
 
+      test_pid = self()
+
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
       expect(Bot.ServerMock, :ping, fn -> raise ArgumentError, crash_message end)
 
-      expect(Bot.DiscordApiMock, :edit_interaction_response, fn
-        ^interaction, ^expected_edit -> {:ok, %{}}
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn received, edit ->
+        send(test_pid, {:edited, received, edit})
+        {:ok, %{}}
       end)
 
       log =
-        capture_log(fn ->
+        capture_click_log(fn ->
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
+      assert_received {:edited, ^interaction, ^expected_edit}
       assert log =~ expected_line
     end
 
     # No expectation is set on the server or on editing, so either call
-    # fails the test.
+    # raises inside the handler. The router catches that and logs the
+    # handler as crashed, and capture_click_log/1 fails the test on it.
     test "logs a refused acknowledgement and goes no further" do
       interaction = button_interaction("ping")
 
@@ -720,7 +738,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       end)
 
       log =
-        capture_log(fn ->
+        capture_click_log(fn ->
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
@@ -749,7 +767,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       end)
 
       log =
-        capture_log(fn ->
+        capture_click_log(fn ->
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
@@ -769,11 +787,16 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         data: %{content: "This button no longer works.", flags: 64}
       }
 
-      expect(Bot.DiscordApiMock, :create_interaction_response, fn
-        ^interaction, ^expected_response -> {:ok}
+      test_pid = self()
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+        send(test_pid, {:answered, received, response})
+        {:ok}
       end)
 
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+      assert_received {:answered, ^interaction, ^expected_response}
     end
   end
 

@@ -12,17 +12,36 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   setup :verify_on_exit!
 
   # Nothing but the custom ID on the message decides the route, so a button
-  # posted before a restart reaches the same handler after it.
+  # posted before a restart reaches the same handler after it. The handlers
+  # report their calls by message: the router catches whatever a handler
+  # raises, so an assertion inside one would go unseen.
   test "routes a click to its action's handler, with the event ID from the custom ID" do
     event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
     custom_id = "interested:0193f1a2-7b3c-7def-8123-456789abcdef"
-    routes = %{"interested" => {Bot.ButtonHandlerMock, :event}}
+
+    routes = %{
+      "interested" => {Bot.ButtonHandlerMock, :event},
+      "not_interested" => {Bot.OtherButtonHandlerMock, :event}
+    }
+
     {:ok, expected_button_id} = ButtonId.new("interested", event_id)
     interaction = button_interaction(custom_id)
+    test_pid = self()
 
-    expect(Bot.ButtonHandlerMock, :handle, fn ^interaction, ^expected_button_id -> :ok end)
+    stub(Bot.ButtonHandlerMock, :handle, fn received_interaction, button_id ->
+      send(test_pid, {:handled, received_interaction, button_id})
+      :ok
+    end)
 
-    ButtonRouter.route(interaction, routes)
+    stub(Bot.OtherButtonHandlerMock, :handle, fn received_interaction, button_id ->
+      send(test_pid, {:other_handled, received_interaction, button_id})
+      :ok
+    end)
+
+    capture_click_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+    assert_received {:handled, ^interaction, ^expected_button_id}
+    refute_received {:other_handled, _interaction, _button_id}
   end
 
   # A bug in a handler, or a Discord call that exits, such as a call to
@@ -76,13 +95,18 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
         data: %{content: "This button no longer works.", flags: 64}
       }
 
-      expect(Bot.DiscordApiMock, :create_interaction_response, fn
-        ^interaction, ^expected_response -> {:ok}
+      test_pid = self()
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+        send(test_pid, {:answered, received, response})
+        {:ok}
       end)
 
       expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id -> :ok end)
 
       ButtonRouter.route(interaction, routes)
+
+      assert_received {:answered, ^interaction, ^expected_response}
     end
   end
 
@@ -117,14 +141,18 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     expected_fragment =
       ~s(custom ID "ping:0193f1a2-7b3c-7def-8123-456789abcdef" \(unexpected_event_id\).\n)
 
-    expect(Bot.DiscordApiMock, :create_interaction_response, fn
-      ^interaction, ^expected_response -> {:ok}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+      send(test_pid, {:answered, received, response})
+      {:ok}
     end)
 
     expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id -> :ok end)
 
     log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
 
+    assert_received {:answered, ^interaction, ^expected_response}
     assert log =~ expected_fragment
   end
 
@@ -142,14 +170,18 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
 
     expected_fragment = ~s(custom ID "interested" \(missing_event_id\).\n)
 
-    expect(Bot.DiscordApiMock, :create_interaction_response, fn
-      ^interaction, ^expected_response -> {:ok}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+      send(test_pid, {:answered, received, response})
+      {:ok}
     end)
 
     expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id -> :ok end)
 
     log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
 
+    assert_received {:answered, ^interaction, ^expected_response}
     assert log =~ expected_fragment
   end
 

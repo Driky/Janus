@@ -127,6 +127,8 @@ defmodule Bot.Discord.PingIntegrationTest do
   # ID the message carries, with no state left from the /ping that posted
   # the button, as when the bot restarted between the two. The custom ID
   # alone takes it through the consumer and the button router to the ping.
+  # The router catches whatever the handler raises, so the mocks report
+  # their calls by message and a crashed handler fails the test.
   test "a Ping again click on an earlier reply pings the server and edits that reply", %{
     bypass: bypass
   } do
@@ -146,15 +148,24 @@ defmodule Bot.Discord.PingIntegrationTest do
       |> Plug.Conn.resp(200, ping_body)
     end)
 
-    expect(Bot.DiscordApiMock, :create_interaction_response, fn
-      ^interaction, ^expected_response -> {:ok}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+      send(test_pid, {:acknowledged, received, response})
+      {:ok}
     end)
 
-    expect(Bot.DiscordApiMock, :edit_interaction_response, fn
-      ^interaction, ^expected_edit -> {:ok, %{}}
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn received, edit ->
+      send(test_pid, {:edited, received, edit})
+      {:ok, %{}}
     end)
 
-    Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    capture_click_log(fn ->
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end)
+
+    assert_received {:acknowledged, ^interaction, ^expected_response}
+    assert_received {:edited, ^interaction, ^expected_edit}
   end
 
   defp ping_interaction do

@@ -7,6 +7,9 @@ defmodule Bot.Test.Interactions do
   # Test code, outside the bot's layers, as the server's test support is.
   use Boundary, top_level?: true, check: [in: false, out: false]
 
+  import ExUnit.Assertions
+  import ExUnit.CaptureLog
+
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.Interaction
 
@@ -14,6 +17,9 @@ defmodule Bot.Test.Interactions do
   # component type of a button.
   @message_component 3
   @button 2
+
+  # The start of the line the button router logs when a handler crashes.
+  @handler_crash "The handler of the button interaction"
 
   @doc """
   A click on a button whose custom ID is `custom_id`: a message component
@@ -29,5 +35,19 @@ defmodule Bot.Test.Interactions do
       guild_id: 1_100_000_000_000_000_001,
       data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: @button}
     }
+  end
+
+  @doc """
+  Runs `click`, which hands a button click to the consumer or the button
+  router, and returns what it logged, failing if a button handler crashed.
+  The router catches whatever a handler raises, a mock's unexpected call or
+  unmatched arguments included, so a mistake made inside a handler would
+  otherwise pass unseen. A mock reached through a handler therefore sends
+  what it gets to the test process, which asserts on it there.
+  """
+  def capture_click_log(click) do
+    log = capture_log(click)
+    refute log =~ @handler_crash, "A button handler crashed:\n#{log}"
+    log
   end
 end
