@@ -17,6 +17,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
           | {:task_supervisor, Supervisor.supervisor()}
           | {:timeout, pos_integer()}
 
+  @failure_telemetry_event [:bot, :domain_events, :handler, :failure]
+
+  @doc """
+  The `:telemetry` event emitted once per handler failure, with the
+  measurement `count` (1) and the metadata `handler`, `event_type`,
+  `event_id` and `sequence`.
+  """
+  @spec failure_telemetry_event() :: [atom()]
+  def failure_telemetry_event, do: @failure_telemetry_event
+
   @doc "Runs every handler on `event`, which the stream delivered at `sequence`."
   @spec dispatch(DomainEvent.t(), String.t(), [option()]) :: :ok
   def dispatch(event, sequence, options) do
@@ -58,5 +68,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
       "The domain event handler #{inspect(handler)} failed on #{event.type} #{event.id} " <>
         "(sequence #{sequence}): #{why}"
     )
+
+    :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{
+      handler: handler,
+      event_type: event.type,
+      event_id: event.id,
+      sequence: sequence
+    })
   end
 end
