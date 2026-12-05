@@ -12,16 +12,12 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   bot is connected to their test guild, and `/ping` is registered there,
   where it shows up at once; otherwise it is registered globally.
 
-  `/ping` is answered privately: first with a deferred response, since the
-  server may take up to the ping's timeout and Discord drops an interaction
-  not answered within 3 seconds, then by editing that response into the
-  reply of `Bot.Discord.Application.PingServer`, with the Ping again
-  button of `Bot.Discord.Infrastructure.PingButton`. Once the response is
-  deferred it is always edited: a ping that raises, exits or throws is
-  logged as an error and answered with the failure reply. A button click
-  goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its
-  custom ID alone. Any other interaction is ignored. A refused Discord call
-  is logged, never raised.
+  `/ping` is answered privately through
+  `Bot.Discord.Infrastructure.PingReply`: first with a deferred response,
+  then by editing it into the reply, with a Ping again button. A button
+  click goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it
+  by its custom ID alone. Any other interaction is ignored. A refused
+  Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see
@@ -30,11 +26,9 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   use Nostrum.Consumer
 
-  alias Bot.Discord.Application.PingServer
-  alias Bot.Discord.Domain.ServerPing
   alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Bot.Discord.Infrastructure.ButtonRouter
-  alias Bot.Discord.Infrastructure.PingButton
+  alias Bot.Discord.Infrastructure.PingReply
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
@@ -87,56 +81,8 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
 
-  defp answer_ping(interaction) do
-    case discord_api().create_interaction_response(interaction, @deferred_private_response) do
-      {:ok} ->
-        ping_and_edit_reply(interaction)
-
-      # Nostrum returns the body of a 200, which Discord sends instead of its
-      # usual 204 when asked for the created response.
-      {:ok, _body} ->
-        ping_and_edit_reply(interaction)
-
-      {:error, reason} ->
-        Logger.error(
-          "Could not acknowledge the /ping interaction #{interaction.id}: #{inspect(reason)}"
-        )
-    end
-  end
-
-  defp ping_and_edit_reply(interaction) do
-    reply = ping_reply(interaction)
-    edit_reply(interaction, reply)
-  end
-
-  # Once the response is deferred, Discord shows the bot thinking until it
-  # is edited, so a crash in the use case or the server port still ends in
-  # the failure reply.
-  defp ping_reply(interaction) do
-    PingServer.run(server())
-  catch
-    kind, reason ->
-      crash = Exception.format(kind, reason, __STACKTRACE__)
-      Logger.error("The ping for the /ping interaction #{interaction.id} crashed: #{crash}")
-      ServerPing.reply(:failed)
-  end
-
-  defp edit_reply(interaction, reply) do
-    edit = %{content: reply, components: PingButton.components()}
-
-    case discord_api().edit_interaction_response(interaction, edit) do
-      {:ok, _message} ->
-        :ok
-
-      {:error, reason} ->
-        Logger.error(
-          "Could not edit the response to the /ping interaction #{interaction.id}: " <>
-            inspect(reason)
-        )
-    end
-  end
-
-  defp server, do: Application.fetch_env!(:bot, :server)
+  defp answer_ping(interaction),
+    do: PingReply.answer(interaction, @deferred_private_response, "/ping interaction")
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 

@@ -6,8 +6,8 @@ defmodule Bot.Discord.Infrastructure.PingButton do
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
-  alias Bot.Discord.Application.PingServer
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Infrastructure.PingReply
 
   # The click updates the message the button sits on (interaction response
   # type 6, DEFERRED_UPDATE_MESSAGE) instead of posting a new one.
@@ -35,18 +35,6 @@ defmodule Bot.Discord.Infrastructure.PingButton do
   end
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
-  def handle(interaction, _button_id) do
-    _ack = discord_api().create_interaction_response(interaction, @deferred_update_response)
-    reply = PingServer.run(Application.fetch_env!(:bot, :server))
-
-    _edit =
-      discord_api().edit_interaction_response(interaction, %{
-        content: reply,
-        components: components()
-      })
-
-    :ok
-  end
-
-  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+  def handle(interaction, _button_id),
+    do: PingReply.answer(interaction, @deferred_update_response, "Ping again interaction")
 end
