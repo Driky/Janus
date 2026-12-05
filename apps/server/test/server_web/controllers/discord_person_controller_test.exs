@@ -95,7 +95,7 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
   # The spec bounds the length only; the domain drops the whitespace and
   # refuses what is left when it is empty.
-  test "POST /api/persons/discord answers 422 naming the display name when it is only whitespace",
+  test "POST /api/persons/discord answers 422 naming a first-time display name that is only whitespace",
        %{conn: conn} do
     request = %{"discord_user_id" => "80351110224678912", "display_name" => "   "}
     expected_status = 422
@@ -105,6 +105,24 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
     %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
     assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+  end
+
+  # The display name only registers a Person, so a returning member gets
+  # theirs whatever they send; only the spec's own bounds still refuse it.
+  test "POST /api/persons/discord answers 200 with a linked account's Person for a whitespace display name",
+       %{conn: conn} do
+    discord_user_id = "80351110224678912"
+    first_request = %{"discord_user_id" => discord_user_id, "display_name" => "Ada"}
+    whitespace_request = %{"discord_user_id" => discord_user_id, "display_name" => "   "}
+    expected_status = 200
+
+    first = conn |> post_json(first_request) |> json_response(201)
+    conn = post_json(conn, whitespace_request)
+
+    assert json_response(conn, expected_status) == %{
+             "person_id" => first["person_id"],
+             "created" => false
+           }
   end
 
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
