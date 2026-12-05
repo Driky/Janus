@@ -17,6 +17,12 @@ export type DeployOptions = {
   readonly healthTimeoutMs: number;
 };
 
+// How long a service without a health check must keep reporting running,
+// from its first running read, to count as deployed. Longer than Coolify's
+// refresh of an application's status (a periodic container check), so the
+// reads across it describe the new container, not the old one it replaced.
+export const UNCHECKED_RUNNING_WINDOW_MS = 120_000;
+
 // Deployment statuses that are not final yet.
 const WAITING = new Set(["queued", "in_progress"]);
 
@@ -89,9 +95,10 @@ async function deploySteps(service: Service, options: DeployOptions): Promise<De
       error: `${service.name}'s Coolify deployment ${deploymentUuid} ended as ${deployment.value.status}.`,
     };
   }
+  const isUp = service.healthChecked ? reportsHealthy : keepsRunning(options.now);
   const health = await pollUntil(
     () => coolify.application(service.coolifyUuid),
-    (answer) => isUp(service, answer.status),
+    (answer) => isUp(answer.status),
     `Reading ${service.name}'s Coolify application`,
     options.healthTimeoutMs,
     options,
@@ -169,8 +176,22 @@ async function retrying<T>(read: () => Promise<T>, what: string, log: Log): Prom
   }
 }
 
-// A health-checked service is up once its health check passes; one without
-// a health check never gets past running:unknown, so running is enough.
-function isUp(service: Service, status: string): boolean {
-  return service.healthChecked ? status === "running:healthy" : status.startsWith("running");
+// A health-checked service is up once its health check passes: Coolify only
+// finishes a rolling update once the new container passed it.
+function reportsHealthy(status: string): boolean {
+  return status === "running:healthy";
+}
+
+// A service without a health check never gets past running:unknown, and
+// its first running read may still describe the old container, so it is up
+// once it kept reporting running for the window.
+function keepsRunning(now: () => number): (status: string) => boolean {
+  let firstRunningAt: number | null = null;
+  return (status) => {
+    if (!status.startsWith("running")) {
+      return false;
+    }
+    firstRunningAt ??= now();
+    return now() - firstRunningAt >= UNCHECKED_RUNNING_WINDOW_MS;
+  };
 }

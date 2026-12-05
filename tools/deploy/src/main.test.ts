@@ -321,7 +321,17 @@ describe("run release", () => {
       `https://api.github.com/repos/owner/janus/deployments/7/statuses {"state":"success","log_url":"https://github.com/owner/janus/actions/runs/42"}`,
     ];
 
-    const exitCode = await run(["release"], { ...cli, fetch: services });
+    // A clock that moves only when the release sleeps: the bot, which has no
+    // health check, is read across a window of time.
+    let time = 0;
+    const clock = {
+      now: () => time,
+      sleep: async (ms: number) => {
+        time += ms;
+      },
+    };
+
+    const exitCode = await run(["release"], { ...cli, ...clock, fetch: services });
 
     expect({
       exitCode,
