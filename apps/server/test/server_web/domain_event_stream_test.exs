@@ -270,6 +270,26 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert log =~ "connection not available and request was dropped from queue"
   end
 
+  # A migration that renamed the outbox, or a role that lost its grant,
+  # fails every read the same way. Keep-alives would make such a stream look
+  # healthy while it sends nothing, so it ends with the error, which the
+  # log shows, and the client reconnects. Here the outbox is renamed away,
+  # inside the test's transaction.
+  test "ends with the error when the outbox cannot be read for a reason reading again cannot fix",
+       %{pubsub: pubsub, tasks: tasks} do
+    end_wait = 2_000
+    expected_code = :undefined_table
+
+    {result, _log} =
+      with_log(fn ->
+        _renamed = Repo.query!("ALTER TABLE domain_events.outbox RENAME TO outbox_away")
+        %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+        Task.yield(task, end_wait)
+      end)
+
+    assert {:exit, {%Postgrex.Error{postgres: %{code: ^expected_code}}, _stacktrace}} = result
+  end
+
   # A client that goes away is routine (the bot restarts, a deploy): the
   # stream ends without a crash or an error in the log.
   test "ends normally, logging nothing above info, once a write fails because the client has gone",
