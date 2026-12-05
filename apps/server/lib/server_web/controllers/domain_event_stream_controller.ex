@@ -38,13 +38,7 @@ defmodule ServerWeb.DomainEventStreamController do
       :error ->
         conn
         |> put_status(:bad_request)
-        |> json(%{
-          errors: %{
-            detail:
-              "Last-Event-ID must be one position the stream sent: " <>
-                "<transaction>-<sequence>, in decimal digits"
-          }
-        })
+        |> json(%{errors: %{detail: "Last-Event-ID must be " <> StreamPosition.accepted_forms()}})
     end
   end
 

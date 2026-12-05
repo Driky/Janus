@@ -11,7 +11,9 @@ defmodule ServerWeb.StreamPosition do
 
   alias Server.DomainEvents.Position
 
-  # The largest sequence: the outbox's sequence is a Postgres bigint.
+  # The largest transaction ID (a Postgres xid8) and the largest sequence
+  # (a Postgres bigint).
+  @max_transaction_id 18_446_744_073_709_551_615
   @max_sequence 9_223_372_036_854_775_807
 
   @doc "The SSE event ID of `position`."
@@ -25,17 +27,33 @@ defmodule ServerWeb.StreamPosition do
   """
   @spec parse(String.t()) :: {:ok, Position.t()} | :error
   def parse(value) do
-    case Regex.run(~r/\A([0-9]+)-([0-9]+)\z/, value, capture: :all_but_first) do
-      [transaction_id, sequence] ->
-        {:ok,
-         %Position{
-           transaction_id: String.to_integer(transaction_id),
-           sequence: String.to_integer(sequence)
-         }}
-
-      nil ->
-        legacy(value)
+    # At most as many digits as the largest value has, so a huge header
+    # costs no huge integer.
+    case Regex.run(~r/\A([0-9]{1,20})(?:-([0-9]{1,19}))?\z/, value, capture: :all_but_first) do
+      [transaction_id, sequence] -> position(transaction_id, sequence)
+      [sequence] -> legacy(sequence)
+      nil -> :error
     end
+  end
+
+  @doc """
+  What `parse/1` accepts, in words, for the answer to a client whose
+  `Last-Event-ID` it refused.
+  """
+  @spec accepted_forms() :: String.t()
+  def accepted_forms do
+    "one position the stream sent, <transaction>-<sequence> (a transaction ID of at most " <>
+      "#{@max_transaction_id} and a sequence of at most #{@max_sequence}, in decimal digits), " <>
+      "or a bare sequence of at most #{@max_sequence} that an earlier server sent"
+  end
+
+  defp position(transaction_id, sequence) do
+    transaction_id = String.to_integer(transaction_id)
+    sequence = String.to_integer(sequence)
+
+    if transaction_id <= @max_transaction_id and sequence <= @max_sequence,
+      do: {:ok, %Position{transaction_id: transaction_id, sequence: sequence}},
+      else: :error
   end
 
   # A bare sequence, the event ID an earlier server sent, from a client not
@@ -44,9 +62,11 @@ defmodule ServerWeb.StreamPosition do
   # since has a higher transaction ID: resuming in transaction 0 skips
   # nothing, and at worst sends again the events recorded since, which the
   # client deduplicates on their envelope ID.
-  defp legacy(value) do
-    if value =~ ~r/\A[0-9]+\z/ and String.to_integer(value) <= @max_sequence,
-      do: {:ok, %Position{transaction_id: 0, sequence: String.to_integer(value)}},
+  defp legacy(sequence) do
+    sequence = String.to_integer(sequence)
+
+    if sequence <= @max_sequence,
+      do: {:ok, %Position{transaction_id: 0, sequence: sequence}},
       else: :error
   end
 end
