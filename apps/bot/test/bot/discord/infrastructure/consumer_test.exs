@@ -228,6 +228,26 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       assert log =~ expected_line
     end
+
+    for {setting, overrides, expected_fragment} <- [
+          {"Public Bot", %{"bot_public" => true}, "public bot on, requires code grant off,"},
+          {"Requires OAuth2 Code Grant", %{"bot_require_code_grant" => true},
+           "public bot off, requires code grant on,"}
+        ] do
+      test "say so when #{setting} is on" do
+        overrides = unquote(Macro.escape(overrides))
+        expected_fragment = unquote(expected_fragment)
+        bot_user = %User{username: "Janus", discriminator: "4821"}
+        application = Map.merge(production_application(), overrides)
+
+        stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, application} end)
+        ready = ready_event(bot_user, [])
+
+        log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+        assert log =~ expected_fragment
+      end
+    end
   end
 
   describe "on a /ping interaction" do
