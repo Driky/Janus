@@ -25,6 +25,32 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     ButtonRouter.route(interaction, routes)
   end
 
+  # A bug in a handler, or a Discord call that exits, such as a call to
+  # Nostrum's rate limiter timing out. The router cannot tell whether the
+  # handler answered before it crashed, so it answers nothing more, but the
+  # crash must reach the log and must not take the consumer's task down.
+  for {label, crash, expected_crash} <- [
+        {"raises", quote(do: raise("handler bug")), "** (RuntimeError) handler bug"},
+        {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
+        {"throws", quote(do: throw(:handler_bug)), "** (throw) :handler_bug"}
+      ] do
+    test "logs a handler that #{label} as an error and returns" do
+      custom_id = "ping"
+      routes = %{"ping" => Bot.ButtonHandlerMock}
+      interaction = button_interaction(custom_id)
+
+      expected_line =
+        "[error] The handler of the button interaction 1300000000000000002 (action ping) " <>
+          "crashed: #{unquote(expected_crash)}"
+
+      expect(Bot.ButtonHandlerMock, :handle, fn _interaction, _button_id -> unquote(crash) end)
+
+      log = capture_log(fn -> assert ButtonRouter.route(interaction, routes) == :ok end)
+
+      assert log =~ expected_line
+    end
+  end
+
   # A button whose action was retired, or a custom ID the bot never made.
   # Discord shows "This interaction failed" for a click left unanswered for
   # 3 seconds, so the member who clicked is told, privately, instead.
