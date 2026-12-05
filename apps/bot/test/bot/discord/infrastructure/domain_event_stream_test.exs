@@ -334,6 +334,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
+  # Bypass cannot cut a response short, so a bare TCP server answers here:
+  # it starts a chunked 200, then closes the connection without the last
+  # chunk, as a server that crashes or a network that fails does.
+  @tag :capture_log
+  test "logs a connection that breaks while streaming as a warning and reconnects", context do
+    reconnect_delay = 10
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
+    {:ok, port} = :inet.port(listener)
+    base_url = "http://localhost:#{port}"
+
+    response_start =
+      "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n" <>
+        "transfer-encoding: chunked\r\n\r\n6\r\nid: 1\n\r\n"
+
+    LogForwarder.forward_to_self()
+    start_stream(context, base_url: base_url, retry: reconnect_delay)
+
+    {:ok, socket} = :gen_tcp.accept(listener, 1_000)
+    {:ok, _request} = :gen_tcp.recv(socket, 0, 1_000)
+    :ok = :gen_tcp.send(socket, response_start)
+    :ok = :gen_tcp.close(socket)
+
+    assert_receive {:log, :warning, "The domain event stream at " <> _rest = line}, 1_000
+    assert line =~ "#{base_url} broke while streaming:"
+    assert {:ok, _reconnect} = :gen_tcp.accept(listener, 1_000)
+  end
+
   # The delays the stream logged it would wait before each reconnect. The
   # one after the script's last response may or may not be logged yet.
   defp reconnect_delays(log) do
