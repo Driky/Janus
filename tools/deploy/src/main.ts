@@ -75,9 +75,10 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
   }
 }
 
-// A command line the tool cannot read: an unknown or mistyped option, or an
-// option without its value. It exits with 2 and the usage, like an unknown
-// command, never with 1, the code of a failed deploy.
+// A command line the tool cannot read: an unknown or mistyped option, an
+// option without its value or with a value it refuses, or a service it does
+// not know or a wrong number of them. It exits with 2 and the usage, like an
+// unknown command, never with 1, the code of a failed deploy.
 function isUsageError(error: unknown): error is Error {
   if (error instanceof UsageError) {
     return true;
