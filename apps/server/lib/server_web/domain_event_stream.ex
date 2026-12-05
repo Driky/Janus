@@ -174,11 +174,16 @@ defmodule ServerWeb.DomainEventStream do
          do: {:ok, %{state | next_poll_at: now() + state.poll_interval}}
   end
 
-  # A batch at a time, until a batch comes back short.
+  # A batch at a time, until a batch comes back short or a read fails.
   @spec catch_up(state()) :: step()
   defp catch_up(state) do
-    events = Feed.list_after(state.after_sequence, state.batch_size)
+    case list_after(state) do
+      {:ok, events} -> send_batch(state, events)
+      :error -> {:ok, state}
+    end
+  end
 
+  defp send_batch(state, events) do
     sent =
       Enum.reduce_while(events, {:ok, state}, fn event, {:ok, state} ->
         case send_event(state, event) do
@@ -191,6 +196,23 @@ defmodule ServerWeb.DomainEventStream do
       {:ok, state} when length(events) == state.batch_size -> catch_up(state)
       step -> step
     end
+  end
+
+  # The database can be away for a moment (Postgres restarting, a pool
+  # checkout timing out). The stream stays open, its keep-alives go on, and
+  # the next poll reads again from the same sequence, so the client sees a
+  # healthy connection and nothing is lost.
+  defp list_after(state) do
+    {:ok, Feed.list_after(state.after_sequence, state.batch_size)}
+  rescue
+    error in [DBConnection.ConnectionError, Postgrex.Error] ->
+      Logger.warning(
+        "domain event stream could not read the outbox after sequence " <>
+          "#{state.after_sequence}, it reads again at the next poll: " <>
+          Exception.message(error)
+      )
+
+      :error
   end
 
   # A row whose type has no DomainEvent variant is passed over, its payload
