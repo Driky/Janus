@@ -49,6 +49,8 @@ defmodule Janus.Client.Decoder do
   def decode(values, [element_type]) when is_list(values),
     do: decode_each(values, fn value -> decode(value, element_type) end)
 
+  def decode(value, [_element_type] = type), do: mismatch(type, value)
+
   def decode(body, {module, type}) when is_map(body) and is_atom(module) and is_atom(type) do
     decode_field = fn {name, field_type} ->
       with {:ok, field_value} <- decode(Map.get(body, Atom.to_string(name)), field_type),
