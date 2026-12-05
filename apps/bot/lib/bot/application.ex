@@ -3,7 +3,8 @@ defmodule Bot.Application do
 
   # The composition root: it starts the Discord context, so it sits beside
   # it as a boundary of its own. It names the context's supervised processes
-  # (the consumer and the health file process) without the context exporting
+  # (the guild fetch supervisor, the consumer, the health file process and
+  # the domain event stream's supervisor) without the context exporting
   # them, which only the composition root may do (see Bot.Discord).
   #
   # The adapters the consumer uses (the server port and Discord's REST API)
