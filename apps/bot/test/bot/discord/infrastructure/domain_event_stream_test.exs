@@ -361,6 +361,55 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert {:ok, _reconnect} = :gen_tcp.accept(listener, 1_000)
   end
 
+  # A connection can die without either side closing it (a vanished peer, a
+  # proxy that drops it), and a request can hang before any answer. The
+  # server writes at least a keep-alive comment every 15 seconds, so
+  # silence past the stall timeout means the connection is gone.
+  for {label, sent_before_silence, expected_position} <- [
+        {"before the server answers", "", nil},
+        {"while streaming",
+         "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n" <>
+           "transfer-encoding: chunked\r\n\r\n7\r\nid: 7\n\n\r\n", "7"}
+      ] do
+    @tag :capture_log
+    test "drops a connection that sends nothing for the stall timeout #{label} and reconnects",
+         context do
+      stall_timeout = 100
+      reconnect_delay = 10
+      {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
+      {:ok, port} = :inet.port(listener)
+      base_url = "http://localhost:#{port}"
+
+      expected_line =
+        "The domain event stream at #{base_url} sent nothing for #{stall_timeout} ms, " <>
+          "so the bot dropped the connection."
+
+      LogForwarder.forward_to_self()
+
+      start_stream(context,
+        base_url: base_url,
+        retry: reconnect_delay,
+        stall_timeout: stall_timeout
+      )
+
+      {:ok, socket} = :gen_tcp.accept(listener, 1_000)
+      {:ok, _request} = :gen_tcp.recv(socket, 0, 1_000)
+      :ok = :gen_tcp.send(socket, unquote(sent_before_silence))
+
+      assert_receive {:log, :warning, ^expected_line}, 1_000
+      {:ok, reconnect} = :gen_tcp.accept(listener, 1_000)
+      {:ok, request} = :gen_tcp.recv(reconnect, 0, 1_000)
+      assert last_event_id(request) == unquote(expected_position)
+    end
+  end
+
+  defp last_event_id(raw_request) do
+    case Regex.run(~r/^last-event-id: (.*)\r$/mi, raw_request) do
+      [_line, value] -> value
+      nil -> nil
+    end
+  end
+
   # The delays the stream logged it would wait before each reconnect. The
   # one after the script's last response may or may not be logged yet.
   defp reconnect_delays(log) do
@@ -499,6 +548,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       handler_timeout: 1_000,
       retry: @never,
       max_backoff: @never,
+      stall_timeout: @never,
       recent_event_ids: 100
     ]
 
