@@ -57,8 +57,8 @@ if config_env() != :test do
         case URI.new(url) do
           # User information would be written into every failed ping's log
           # line, and the client appends the operation's path to the base
-          # URL, behind a query or a fragment. The message leaves the value
-          # out, since it may hold a password.
+          # URL, behind a query or a fragment. No message here shows the
+          # value, since it may hold a password.
           {:ok, %URI{scheme: scheme, host: host} = uri}
           when scheme in ["http", "https"] and host not in [nil, ""] and
                  (uri.userinfo != nil or uri.query != nil or uri.fragment != nil) ->
@@ -75,7 +75,7 @@ if config_env() != :test do
           _not_an_http_url ->
             raise """
             environment variable SERVER_BASE_URL must be an absolute http or https URL,
-            for example http://server:4000, got: #{inspect(url)}
+            for example http://server:4000.
             """
         end
     end
