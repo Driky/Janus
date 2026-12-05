@@ -15,14 +15,24 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Consumer
+  alias Nostrum.Struct.ApplicationCommandInteractionDataOption
+  alias Nostrum.Struct.ApplicationCommandInteractionDataResolved
+  alias Nostrum.Struct.Channel
+  alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.WSState
 
   setup :verify_on_exit!
 
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @forum_id 1_578_694_137_836_732_426
+
+  # Discord's option type for a channel, and its channel type for a forum.
+  @channel_option 7
+  @forum_channel 15
 
   # Whatever a handler does after the resolution, its Discord and server
-  # calls answer, so it runs to its end; what it does is its own tests'.
+  # calls answer, and a command carries the options it requires, so it
+  # runs to its end, logging no error; what it does is its own tests'.
   setup do
     stub_guild_without_admin_rights()
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
@@ -78,7 +88,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
     test "a /#{name} command is acknowledged, then resolves the acting Person, then reaches its handler" do
       handler = unquote(handler)
-      interaction = command_interaction(unquote(name))
+      interaction = unquote(name) |> command_interaction() |> with_required_options()
 
       expected_calls = [
         {Bot.DiscordApiMock, :create_interaction_response},
@@ -94,6 +104,26 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       assert calls == expected_calls
     end
   end
+
+  # /setup requires its forum option, the channel the admin picked, which
+  # Discord resolves; the acting member holds no admin rights, so the
+  # setup answers so and touches nothing.
+  defp with_required_options(%Interaction{data: %{name: "setup"} = data} = interaction) do
+    forum = %Channel{id: @forum_id, name: "events", type: @forum_channel}
+
+    options = [
+      %ApplicationCommandInteractionDataOption{
+        name: "forum",
+        type: @channel_option,
+        value: forum.id
+      }
+    ]
+
+    resolved = %ApplicationCommandInteractionDataResolved{channels: %{forum.id => forum}}
+    %{interaction | data: %{data | options: options, resolved: resolved}}
+  end
+
+  defp with_required_options(interaction), do: interaction
 
   defp behaviours(module) do
     module.module_info(:attributes)
@@ -130,10 +160,14 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       assert :trace.process(session, self(), true, [:call]) == 1,
              "Could not start tracing the test process's calls"
 
-      capture_log(fun)
+      log = capture_log(fun)
 
       assert :trace.process(session, self(), false, [:call]) == 1,
              "Could not stop tracing the test process's calls"
+
+      refute log =~ "[error]",
+             "The handler did not run to its end, so the test's stubs or interaction " <>
+               "no longer fit it:\n#{log}"
 
       ref = :trace.delivered(session, self())
 
