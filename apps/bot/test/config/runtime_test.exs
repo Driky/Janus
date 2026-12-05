@@ -201,20 +201,25 @@ defmodule Bot.RuntimeConfigTest do
       end
     end
 
-    # The server refuses this token in production, so a bot deployed with it
-    # would start and then answer Down to every ping; failing the deploy says
-    # what is wrong at once.
-    test "refuses the development token in production" do
-      dev_token = "dev-only-bot-api-token-not-for-production"
-      expected_message = ~r/SERVER_API_TOKEN must not be the development default/
+    # The server refuses either client's development default in production,
+    # so a bot deployed with one would start and then answer Down to every
+    # ping; failing the deploy says what is wrong at once.
+    for {label, dev_token} <- [
+          {"the bot's", "dev-only-bot-api-token-not-for-production"},
+          {"the web app's", "dev-only-web-api-token-not-for-production"}
+        ] do
+      test "refuses #{label} development token in production" do
+        dev_token = unquote(dev_token)
+        expected_message = ~r/SERVER_API_TOKEN must not be the development default/
 
-      System.put_env(%{
-        "SERVER_BASE_URL" => "https://janus.example.com",
-        "SERVER_API_TOKEN" => dev_token
-      })
+        System.put_env(%{
+          "SERVER_BASE_URL" => "https://janus.example.com",
+          "SERVER_API_TOKEN" => dev_token
+        })
 
-      assert_raise RuntimeError, expected_message, fn ->
-        Config.Reader.read!(@runtime_file, env: :prod)
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
       end
     end
 
