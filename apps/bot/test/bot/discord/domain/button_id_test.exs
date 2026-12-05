@@ -59,8 +59,9 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
   property "encodes every button ID it builds in at most 100 characters" do
     max_custom_id_length = 100
 
-    check all action <- action(max_length: 100),
-              event_id <- event_id(),
+    # The filter draws again only the generator just before it: the action.
+    check all event_id <- event_id(),
+              action <- action(max_length: 100),
               match?({:ok, _button_id}, ButtonId.new(action, event_id)) do
       {:ok, button_id} = ButtonId.new(action, event_id)
 
@@ -73,8 +74,11 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
   defp action(opts \\ []) do
     max_length = Keyword.get(opts, :max_length, 63)
 
-    gen all first <- string(?a..?z, length: 1),
-            rest <- string([?a..?z, ?0..?9, ?_], max_length: max_length - 1) do
+    # The length is drawn on its own, evenly, so that long actions come up as
+    # often as short ones whatever the generation size.
+    gen all length <- integer(1..max_length),
+            first <- string(?a..?z, length: 1),
+            rest <- string([?a..?z, ?0..?9, ?_], length: length - 1) do
       first <> rest
     end
   end

@@ -14,8 +14,9 @@ defmodule Bot.Discord.Domain.ButtonId do
   @type error :: :invalid_action
 
   # Lowercase snake case, so an action never holds the colon that separates
-  # it from the event ID.
-  @action_format ~r/\A[a-z][a-z0-9_]*\z/
+  # it from the event ID, of at most 63 characters: with the colon and a
+  # 36-character event ID, a custom ID stays within Discord's 100.
+  @action_format ~r/\A[a-z][a-z0-9_]{0,62}\z/
 
   @doc "A button not tied to an event, such as the pinned post's."
   @spec new(String.t()) :: {:ok, t()} | {:error, error()}
