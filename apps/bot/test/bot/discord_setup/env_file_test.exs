@@ -110,6 +110,20 @@ defmodule Bot.DiscordSetup.EnvFileTest do
     refute File.exists?(path)
   end
 
+  @tag :tmp_dir
+  test "leaves the file readable by its owner only, even one others could read", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, ".env")
+    readable_by_all = 0o644
+    owner_only = 0o600
+    File.write!(path, "OTHER_SETTING=kept\n")
+    File.chmod!(path, readable_by_all)
+
+    assert EnvFile.write(path, "DISCORD_BOT_TOKEN='a-token'\n", fn _path -> true end) == :ok
+    assert Bitwise.band(File.stat!(path).mode, 0o777) == owner_only
+  end
+
   # Letters, digits and every character the shell treats specially.
   defp value_chars do
     shell_special = ~c"'\"$`\\ !*?[]{}()<>|&;#~=%"
