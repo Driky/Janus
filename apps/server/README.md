@@ -12,7 +12,7 @@ It is an HTTP API only: the web UI is the SvelteKit app in `apps/web`, so there 
 
 ## Health
 
-`GET /health` runs `SELECT 1` against the database. It answers `200` with `{"status":"ok"}` when the query succeeds, and `503` with `{"status":"unavailable"}` when it fails, so the container health check marks an instance that cannot reach Postgres as unhealthy. Production reads `DATABASE_URL`, `SECRET_KEY_BASE` and `PHX_HOST` from the environment (see `config/runtime.exs`).
+`GET /health` runs `SELECT 1` against the database. It answers `200` with `{"status":"ok"}` when the query succeeds, and `503` with `{"status":"unavailable"}` when it fails, so the container health check marks an instance that cannot reach Postgres as unhealthy. Production reads `DATABASE_URL`, `SECRET_KEY_BASE` and `PHX_HOST` from the environment (see [Deployment](#deployment)). The endpoint leaves `/health` requests out of the log, since Coolify calls it every few seconds (`ServerWeb.Endpoint.log_level/1`).
 
 ## HTTPS in production
 
@@ -22,6 +22,89 @@ Treating a request without `X-Forwarded-Proto` as internal is safe only while th
 
 - Never publish the server's port: no port mapping on its Coolify resource. A browser reaching `http://<host>:4000` directly would be served plain HTTP, with no redirect and no HSTS.
 - Keep Coolify's Traefik on 2.11.9, 3.1.3 or later. Older releases let a client drop the `X-Forwarded` headers by listing them in its `Connection` header ([CVE-2024-45410](https://nvd.nist.gov/vuln/detail/CVE-2024-45410)).
+
+## Deployment
+
+Coolify builds the server's image from [`Dockerfile`](Dockerfile), with this folder as the build context: the server has no path dependencies, and nothing it compiles for production reads outside the folder. `.dockerignore` keeps the context to `mix.exs`, `mix.lock`, `config/`, `lib/` and `priv/`.
+
+- **Builder:** `erlang:29.0.6-slim`, pinned by tag and digest. No published image pairs Elixir 1.20.3 with OTP 29.0.6, the versions `mise.toml` pins, so the builder installs Elixir 1.20.3 from its official release for OTP 29 and checks the release's published SHA-256. Hex 2.7.0 and rebar3 3.28.0 match CI. It fetches the production dependencies with `mix deps.get --only prod --check-locked`, which fails when `mix.lock` is out of date, then builds the `server` release.
+- **Runner:** `debian:trixie-*-slim`, pinned by tag and digest: Debian 13, the release the Erlang image is built on, so the ERTS shipped in the release finds the same libraries. It adds those libraries, CA certificates and `curl` for Coolify's health check, runs the release as the unprivileged `server` user from `/app`, sets `PHX_SERVER=true` and starts with `bin/server start`. It declares port 4000 with `EXPOSE`, which publishes nothing. It has no `HEALTHCHECK`: Coolify runs its own.
+- **Behind a TLS-intercepting proxy:** the download steps take an optional build secret, `ca_bundle`, mounted over the system CA bundle for that step only. Coolify passes none. Pass a full CA bundle with `--secret id=ca_bundle,src=<path>` when your network re-signs TLS.
+
+The release reads its configuration when it starts (`config/runtime.exs`), so none of it is baked into the image:
+
+| Variable | Required | Use |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | `ecto://USER:PASS@HOST/DATABASE` |
+| `SECRET_KEY_BASE` | Yes | At least 64 bytes; generate one with `openssl rand -base64 48` or `mix phx.gen.secret` |
+| `PHX_HOST` | Yes | The public hostname. The HTTPS redirect goes to it, so leaving it unset sends clients to `example.com` |
+| `PORT` | No | The HTTP port, 4000 by default |
+| `POOL_SIZE` | No | Database connections, 10 by default |
+| `ECTO_IPV6` | No | `true` or `1` to reach the database over IPv6 |
+
+The server listens on every IPv4 address (`0.0.0.0`), not the IPv6 wildcard Phoenix generates: Coolify's default Docker networks have no IPv6, and binding an IPv6 address there makes the release exit with `eafnosupport`.
+
+### Run the image locally
+
+From the repository root, with Postgres up (`docker compose up -d db`):
+
+1. Build the image:
+
+   ```bash
+   docker build -t janus-server apps/server
+   ```
+
+2. Create a database for it on the compose Postgres, and set the variables. The release reads all of them for every command, migrations included:
+
+   ```bash
+   docker compose exec db createdb -U postgres janus_release
+   export SECRET_KEY_BASE="$(openssl rand -base64 48)"
+   export DATABASE_URL=ecto://postgres:postgres@db/janus_release PHX_HOST=localhost
+   ```
+
+3. Run the migrations, as Coolify's pre-deploy command does. `Server.Release.migrate()` raises when the database cannot be reached or a migration fails, so the command exits non-zero:
+
+   ```bash
+   docker run --rm --network janus_default -e DATABASE_URL -e SECRET_KEY_BASE -e PHX_HOST janus-server bin/server eval "Server.Release.migrate()"
+   ```
+
+   `Server.Release.rollback(Server.Repo, <version>)` reverts the migrations down to that version, the same way.
+
+4. Start the server on the compose network. The port is mapped to loopback here only so you can call it; production maps none:
+
+   ```bash
+   docker run -d --name janus-server --network janus_default -p 127.0.0.1:4000:4000 -e DATABASE_URL -e SECRET_KEY_BASE -e PHX_HOST janus-server
+   curl -i http://localhost:4000/health
+   ```
+
+5. Clean up:
+
+   ```bash
+   docker rm -f janus-server
+   docker compose exec db dropdb -U postgres janus_release
+   ```
+
+### Coolify settings
+
+| Setting | Value |
+| --- | --- |
+| Build pack | Dockerfile |
+| Base directory | `/apps/server` |
+| Dockerfile location | `/Dockerfile` |
+| Ports exposes | `4000` |
+| Port mappings | None (see [HTTPS in production](#https-in-production)) |
+| Pre-deployment command | `bin/server eval "Server.Release.migrate()"` |
+| Health check | Path `/health`, port 4000, over HTTP |
+| Environment variables | `DATABASE_URL={{environment.DATABASE_URL}}` (the shared variable), `SECRET_KEY_BASE`, `PHX_HOST`; `POOL_SIZE` if needed |
+
+After a deploy, check the trust model against the real server. A request that claims it came over HTTP still gets HSTS, because Traefik overwrites the header with the real scheme, and a request that asks Traefik to drop the header is still redirected:
+
+```bash
+curl -i -H 'X-Forwarded-Proto: http' https://<host>/api/ping
+curl -i -H 'Connection: X-Forwarded-Proto' http://<host>/api/ping
+```
+
+The first answers `200` with `strict-transport-security`; the second answers `301` to `https://<host>/api/ping`. On the Coolify server, `docker port <container>` must print nothing.
 
 ## API contract
 

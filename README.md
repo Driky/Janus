@@ -192,6 +192,8 @@ The Phoenix server lives in `apps/server`. Run these steps with Postgres up (ste
 
    It should answer `200 OK` with `{"message":"pong"}`.
 
+To build and run the production image, and for the settings Coolify deploys it with, see [Deployment](apps/server/README.md#deployment) in the server's README.
+
 ### Web app (`apps/web`)
 
 The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pins Node.js 26.14.0 and pnpm 12.26.0, and Vite+ downloads and selects both, so you do not install them yourself.
