@@ -185,4 +185,21 @@ defmodule Janus.Client.DecoderTest do
       assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
     end
   end
+
+  # The generator falls back to these when a schema it does not render is
+  # referenced, or when a schema says nothing about its type.
+  describe "an untyped value" do
+    for {type, value} <- [
+          {:map, %{"guests" => 4}},
+          {:any, ["pong", 4]},
+          {:unknown, nil}
+        ] do
+      test "decodes #{inspect(value)} as itself for #{inspect(type)}" do
+        type = unquote(type)
+        value = unquote(Macro.escape(value))
+
+        assert Decoder.decode(value, type) == {:ok, value}
+      end
+    end
+  end
 end
