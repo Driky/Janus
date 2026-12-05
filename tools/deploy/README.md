@@ -36,7 +36,12 @@ The same patterns are each resource's **Watch paths** setting in Coolify, in Coo
 
 ## The record of what is deployed
 
-Each release records every deploy it starts as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) in the `production` environment, with the task `deploy:<service>` (for example `deploy:janus-server`) and the released commit as its ref. It sets the deployment's status to `in_progress` before Coolify starts, then to `success` or `failure`, each with a link to the workflow run. The repository's Deployments page lists them.
+Each release records every deploy it starts as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) in the `production` environment, with the task `deploy:<service>` (for example `deploy:janus-server`). Its ref is `main`, not the released commit, since an environment whose deployment branches are limited to `main` refuses a deployment of a bare commit; GitHub resolves the ref to a commit when it creates the deployment, and the release checks that this commit is the one it releases. It sets the deployment's status to `in_progress` before Coolify starts, then to `success` or `failure`, each with a link to the workflow run. The repository's Deployments page lists them.
+
+A deployment can also end as `error`, with a description saying why, when its record cannot say that the released commit was deployed:
+
+- GitHub created it for another commit, since main moved on between the check before the stage and its creation. The deploy goes on without a record, as after a failed record write.
+- Main moved on while the service deployed, or could not be read once it finished (see [How a release runs](#how-a-release-runs)): Coolify may have shipped the newer commit.
 
 A service was last deployed from the commit of its newest deployment that has a `success` status anywhere in its statuses (a later `inactive` status does not undo it). Only the newest 100 deployments of each service are read: one that failed 100 times in a row counts as never deployed and deploys again. The commit IDs are SHA-256, 64 hex characters, like every commit in this repository.
 
@@ -56,8 +61,8 @@ The record, not the push's `before` commit, is what a release diffs against, so 
 
 - **A failed deploy:** the service's record stays on its previous commit, and the next green push to main deploys it again, whatever that push changes. When the server fails, the bot and the web app are not attempted and keep their old records, so the next release picks them up too.
 - **A run that was cancelled, skipped or superseded:** GitHub keeps at most one pending run of the workflow on main, so a run can be replaced by a newer one before it starts. The newer release diffs against the records and deploys its changes too.
-- **Re-running a failed run** retries the same plan.
-- **A failed record write** (GitHub unavailable): the deploy goes on, with a warning, and the record lags behind, so the next release deploys that service once more. A failure to read the records stops the release before anything is deployed.
+- **Re-running a failed run** retries the same plan, as long as main still points at its commit. Once main moved on, the re-run stops at the check before the first stage, with a warning, and the newer run's release deploys.
+- **A failed record write** (GitHub refused it with an error status such as 403 or 422, or did not answer, or created the deployment for another commit): the deploy goes on, and the record lags behind, so the next release deploys that service once more. Since a run that only warns stays green, the release reports it twice: as a warning annotation, and as a line in the job summary naming the service, GitHub's status code (or that it did not answer) and that the next release deploys it again. A record that is never written redeploys the service on every release, so such a line needs fixing, not ignoring. A failure to read the records, or an answer that is not a list, stops the release before anything is deployed.
 
 ## How a release runs
 
@@ -67,11 +72,14 @@ The record, not the push's `before` commit, is what a release diffs against, so 
    - It reads the Coolify application and fails that service when it tracks another branch than `main`, since a deploy would ship that branch. It warns when its Watch paths differ from the table.
    - It starts a deploy with `POST /api/v1/deploy?uuid=<uuid>&force=true`. Force is required: with SHA-256 commits Coolify tags every image `:HEAD`, so without it Coolify would find the previous image and run the old code again. (Coolify 4.7.10 takes this endpoint as POST only.) An answer without a deployment UUID, or an error status (429 means its queue is full), fails the service.
    - It reads `GET /api/v1/deployments/<uuid>` every 5 seconds until the deployment is `finished`; `failed`, `cancelled-by-user` and `skipped` fail it, and so does taking more than 25 minutes. It prints the deployment's page in the Coolify dashboard, never its build log, which may show secrets the build printed.
-   - Coolify finishes a rolling update only once the new container passes its health check, and keeps the old container otherwise. The release then reads the application until its status is `running:healthy`, or any `running` status for a service without a health check, for up to 3 minutes.
+   - Coolify finishes a rolling update only once the new container passes its health check, and keeps the old container otherwise. For a health-checked service the release then reads the application until its status is `running:healthy`.
+   - A service without a health check (the bot) never gets past `running:unknown`, and Coolify refreshes an application's status from a periodic container check, so the first read after the deploy can still describe the old container. The release therefore waits for the first `running` status, any status before it being possibly the old container on its way out, and then requires `running` on every read for 2 minutes (`UNCHECKED_RUNNING_WINDOW_MS` in `src/deploy-service.ts`, longer than Coolify's refresh), so the last reads describe the new container. Any other status within those 2 minutes fails the service at once: the new container stopped.
+   - Either wait lasts at most 5 minutes from the deployment's end, which covers the 2 minutes plus 3 to start.
+   - After a successful deploy it reads `main` again. Coolify clones the branch when the queued deployment starts, which can be seconds or, behind a busy build queue, minutes after the check before the stage. When main moved on meanwhile, or cannot be read, the service may run a newer commit whose checks have not passed: its deployment ends as `error`, with a warning, so its record lags and the newer push's run deploys it again. The release still succeeds, as when main moved before a stage. This narrows the window rather than closing it: a commit pushed after Coolify cloned and before the read is caught, but nothing undoes the newer commit while it runs, until the newer run deploys or its CI fails and the next green push redeploys. The check before each stage remains the main guard.
    - A read that gets no answer (network error, no answer within 30 seconds) or a server error (5xx) is retried with a warning until the timeout; any other error status, such as 401, 403 or 404, fails the service at once.
 4. A failure in stage 1 stops the release: the later stages are not attempted, and the log says so. In stage 2 both services run to the end, each gets its own record, and the release fails if either failed.
 
-The exit code is 0 when every planned service deployed, or when the release stopped because main moved on, and 1 otherwise. Errors and warnings are GitHub Actions annotations, so the run's summary lists them.
+The exit code is 0 when every planned service deployed, or when main moved on (before a stage or during a deploy), and 1 otherwise. A command line the tool cannot read (an unknown command or option, an option without its value, an empty `--base`) exits with 2 and prints the usage. Errors and warnings are GitHub Actions annotations, so the run's summary lists them.
 
 ## Commands
 
@@ -81,7 +89,7 @@ Run them from the repository root with the Node.js that Vite+ selects (`node --v
 node tools/deploy/src/main.ts plan --base "$(git merge-base HEAD origin/main)"
 ```
 
-Prints which services a release of HEAD would deploy, and in which stages, diffing every service against the given commit. It deploys and records nothing, and needs no token. CI's `deploy` job runs it on every branch as the release's dry run. Without `--base` it diffs against the records instead, which needs `GITHUB_TOKEN` (any token that can read the repository's deployments) and `GITHUB_REPOSITORY` (`Driky/Janus`).
+Prints which services a release of HEAD would deploy, and in which stages, diffing every service against the given commit. It deploys and records nothing, and needs no token. CI's `deploy` job runs it on every branch as the release's dry run, computing the merge base on its own line first, since a failing `git merge-base` inside the argument would pass an empty base; the tool refuses an empty one too. Without `--base` it diffs against the records instead, which needs `GITHUB_TOKEN` (any token that can read the repository's deployments) and `GITHUB_REPOSITORY` (`Driky/Janus`).
 
 ```bash
 node tools/deploy/src/main.ts release
@@ -95,13 +103,17 @@ COOLIFY_TOKEN=... node tools/deploy/src/main.ts deploy-service janus-web
 
 Deploys one service now, the way to deploy by hand: the same branch check, forced deploy, wait and health check as a release, without a plan or a record. Its record then lags, so the next release deploys the service again if its paths changed since its last recorded deploy. `--branch <branch>` deploys a resource that tracks another branch (the default is `main`), for example `--branch integration` while the resources still track it. Never deploy from the Coolify dashboard without force: it would find the `:HEAD` image and redeploy the old code.
 
+Behind an HTTPS proxy, also set `NODE_USE_ENV_PROXY=1`: Node.js's `fetch` ignores `HTTPS_PROXY` otherwise, and the requests fail or reach the wrong place. CI needs nothing.
+
 ```bash
 node tools/deploy/src/main.ts watch-paths janus-server
 ```
 
 Prints the service's paths one per line, as Coolify's Watch paths setting takes them.
 
-`release` and `deploy-service` also take `--poll-interval <seconds>` (default 5), `--deployment-timeout <minutes>` (default 25) and `--health-timeout <minutes>` (default 3).
+`release` and `deploy-service` also take `--poll-interval <seconds>` (default 5), `--deployment-timeout <minutes>` (default 25) and `--health-timeout <minutes>` (default 5; below 2, a service without a health check always fails, since it cannot keep running for its window).
+
+Every request, to Coolify and to GitHub, sends the User-Agent `janus-deploy`: GitHub's API refuses a request without one, and Cloudflare in front of Coolify refuses some clients' own (error 1010).
 
 ### Environment variables
 
@@ -131,11 +143,23 @@ Done once, by the repository's owner:
 
 The first push to main that passes CI releases all three services. Checklist:
 
-1. Right before merging, switch each Coolify resource's branch from `integration` to `main`. A release refuses to deploy a resource that tracks another branch, so a resource left on `integration` fails its service with a message saying so.
-2. Merge into main, then follow the `release` job in the workflow run.
-3. The plan should list all three services as `deploy`, with the reason `no previous deploy recorded`: stage 1 `janus-server`, stage 2 `janus-bot` and `janus-web`.
-4. Afterwards:
-   - The repository's Deployments page (or the `production` environment) shows a successful deployment per service, `deploy:janus-server`, `deploy:janus-bot` and `deploy:janus-web`, on the merged commit.
+1. Before `integration` goes to `main`, the bot's own deploy work, which brings its Dockerfile (`apps/bot/Dockerfile`, built from the repository root), is merged into `integration`, and the `janus-bot` resource runs healthy in Coolify. The bot is in the services table, so a release before that fails at stage 2, and keeps failing on every later push, since the bot never gets a successful record.
+2. Verify that the API token variables are present on each resource, names and flags only, never values: `janus-server` has `BOT_API_TOKEN` and `WEB_API_TOKEN`; `janus-web` and `janus-bot` have `SERVER_API_TOKEN`, available at runtime only (not at buildtime); `janus-bot` also has `DISCORD_BOT_TOKEN`, runtime only. A new server without its two refuses to start, and stage 1 fails (safely: the old container keeps serving). With a token that has the `read` ability, this lists each variable's name and its runtime and buildtime flags, one per line, and nothing else:
+
+   ```bash
+   curl -s -H "Authorization: Bearer $COOLIFY_TOKEN" https://coolify.driky.lol/api/v1/applications/<uuid>/envs \
+     | jq -r '.[] | select(.is_preview | not) | [.key, .is_runtime, .is_buildtime] | @tsv'
+   ```
+
+   (`<uuid>` is the service's Coolify application UUID from the table above.)
+
+3. Right before merging, switch each Coolify resource's branch to `main` (from `integration`, or whichever branch it tracks then). A release refuses to deploy a resource that tracks another branch, so a resource left on another branch fails its service with a message saying so.
+4. Merge into main, then follow the `release` job in the workflow run.
+5. The plan should list all three services as `deploy`, with the reason `no previous deploy recorded`: stage 1 `janus-server`, stage 2 `janus-bot` and `janus-web`.
+6. Afterwards:
+   - The repository's Deployments page (or the `production` environment) shows a successful deployment per service, `deploy:janus-server`, `deploy:janus-bot` and `deploy:janus-web`, with the ref `main` and the merged commit. None ends as `error`, and the job summary lists no record that was not written. A line there with 403 or 422 means GitHub refused the record (the job's token, or the environment's rules): fix it before the next push, or every release redeploys that service.
    - `https://janus-api.driky.lol/health` answers `200` with `{"status":"ok"}`, and `https://janus.driky.lol/health` answers `200` with `ok`.
    - The bot's resource in Coolify is running, and `/ping` in the test guild answers `Up`.
-5. The next push to main should deploy only the services whose paths it changes; a push that changes only `docs/` deploys nothing.
+7. The next push to main should deploy only the services whose paths it changes; a push that changes only `docs/` deploys nothing.
+
+A release always deploys the server first. A change that tightens what the server accepts (a new required header or field) must reach the clients first, so it ships in two pushes to `main`: the clients' change, then the server's (Order in [`docs/design.md`](../../docs/design.md#deployment)).
