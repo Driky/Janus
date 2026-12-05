@@ -331,6 +331,30 @@ describe("deployService", () => {
     }).toEqual(expected);
   });
 
+  // The stale read said running, then the status caught up with a new
+  // container that crashed.
+  it("fails at once when a service without a health check stops running within the window", async () => {
+    const bot: Service = { ...server, name: "janus-bot", healthChecked: false };
+    const running = { ...healthy, status: "running:unknown" };
+    const exited = { ...healthy, status: "exited:unhealthy" };
+    const { coolify, calls } = fakeCoolify({ applications: [healthy, running, exited, running] });
+    const expected = {
+      result: {
+        ok: false,
+        error:
+          "janus-bot stopped running within 2 minutes of first reporting running after its deploy; its status went to exited:unhealthy.",
+      },
+      healthReads: 2,
+    };
+
+    const result = await deployService(bot, options(coolify).options);
+
+    expect({
+      result,
+      healthReads: calls.filter((call) => call.startsWith("application ")).length - 1,
+    }).toEqual(expected);
+  });
+
   it("fails when the service does not report healthy within its timeout", async () => {
     const unhealthy = { ...healthy, status: "running:unhealthy" };
     const { coolify } = fakeCoolify({ applications: [healthy, unhealthy] });
