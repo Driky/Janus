@@ -1,6 +1,7 @@
 import type { Coolify, Deployment } from "./coolify.ts";
 import { HttpError } from "./http.ts";
 import type { Log } from "./log.ts";
+import { readRetrying } from "./retry.ts";
 import type { Service } from "./services.ts";
 
 export type DeployOptions = {
@@ -48,7 +49,16 @@ async function deploySteps(service: Service, options: DeployOptions): Promise<De
   const { coolify, branch } = options;
   // Coolify deploys the tip of the branch its resource tracks, whatever
   // commit this run checked.
-  const application = await coolify.application(service.coolifyUuid);
+  const application = await readRetrying(
+    () => coolify.application(service.coolifyUuid),
+    `Reading ${service.name}'s Coolify application`,
+    {
+      log: options.log,
+      now: options.now,
+      sleep: options.sleep,
+      intervalMs: options.pollIntervalMs,
+    },
+  );
   if (application.gitBranch !== branch) {
     const tracked = application.gitBranch;
     return {
