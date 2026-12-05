@@ -55,10 +55,21 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
   @spec run(module(), input()) :: {:ok, result()} | {:error, error()}
   def run(persons, %{discord_user_id: discord_user_id, display_name: display_name} = input) do
     with {:ok, user_id} <- valid([:discord_user_id], DiscordUserId.new(discord_user_id)),
+         {:ok, acting_in} <- acting_in(Map.get(input, :server)),
          {:ok, resolved} <- find_or_register(persons, user_id, display_name) do
-      actor = actor(resolved.person, Map.get(input, :server))
+      actor = actor(resolved.person, acting_in)
       {:ok, Map.merge(resolved, %{actor: actor, roles: RoleCheck.roles(actor)})}
     end
+  end
+
+  # The Discord server the member acts in, checked before anything is
+  # looked up or stored, with the admin rights Discord states there.
+  defp acting_in(nil), do: {:ok, nil}
+
+  defp acting_in(%{discord_server_id: server_id, administrator: administrator?}) do
+    with {:ok, discord_server_id} <-
+           valid([:server, :discord_server_id], DiscordServerId.new(server_id)),
+         do: {:ok, {discord_server_id, administrator?}}
   end
 
   defp find_or_register(persons, user_id, display_name) do
@@ -70,8 +81,8 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
 
   defp actor(%Person{id: person_id}, nil), do: Actor.outside_server(person_id)
 
-  defp actor(%Person{id: person_id}, %{discord_server_id: server_id, administrator: admin?}),
-    do: Actor.in_server(person_id, DiscordServerId.new!(server_id), admin?)
+  defp actor(%Person{id: person_id}, {discord_server_id, administrator?}),
+    do: Actor.in_server(person_id, discord_server_id, administrator?)
 
   defp valid(_field_path, {:ok, value}), do: {:ok, value}
 
