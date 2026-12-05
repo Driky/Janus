@@ -195,6 +195,36 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  # The value that did not match can be the whole payload: the warning says
+  # where and what was expected, and only the type of what came.
+  test "logs where an envelope does not match and the type of what came, not its value",
+       context do
+    sequence = "15"
+    payload_text = "a payload the log must not hold"
+
+    data =
+      JSON.encode!(%{
+        "type" => "RosterChanged",
+        "id" => "0193f1a2-0000-7000-8000-000000001601",
+        "occurred_at" => "2026-12-01T18:30:00Z",
+        "data" => payload_text
+      })
+
+    expected_reason =
+      ~s(its data is not a DomainEvent envelope: invalid_body at ["data"], ) <>
+        "expected {Janus.Client.RosterChangedData, :t}, got a binary"
+
+    stub_handled()
+
+    log =
+      capture_log(fn ->
+        assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+      end)
+
+    assert log =~ expected_reason
+    refute log =~ payload_text
+  end
+
   test "logs at debug an event it skips as already handled, and still moves its position",
        context do
     event = roster_changed("0193f1a2-0000-7000-8000-000000000601")
