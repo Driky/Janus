@@ -3,6 +3,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
 
   import Mox
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Infrastructure.ForumThreads
 
@@ -95,6 +96,38 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
 
       assert Enum.map(posts, & &1.id) == expected_ids
     end
+  end
+
+  # POST /channels/{forum}/threads creates the post and its first message
+  # in one call; a locked forum refuses one without a tag (40067). The
+  # buttons sit in one action row (type 1), each a primary (style 1)
+  # button (type 2).
+  test "create_post sends the title, the tags and the first message with its buttons, and gives the post's ID" do
+    title = "Start here"
+    content = "Plan an event."
+    {:ok, button_id} = ButtonId.new("new_event")
+    message = %{content: content, buttons: [%{label: "New event", button_id: button_id}]}
+
+    expected_thread = %{
+      name: title,
+      applied_tags: [@start_here_tag_id],
+      message: %{
+        content: content,
+        components: [
+          %{
+            type: 1,
+            components: [%{type: 2, style: 1, label: "New event", custom_id: "new_event"}]
+          }
+        ]
+      }
+    }
+
+    expect(Bot.DiscordApiMock, :create_forum_thread, fn
+      1_578_694_137_836_732_426, ^expected_thread -> {:ok, %{"id" => @post_id}}
+    end)
+
+    assert ForumThreads.create_post(@forum_id, title, [@start_here_tag_id], message) ==
+             {:ok, @post_id}
   end
 
   # A closed post of the forum, archived at `archive_timestamp`.
