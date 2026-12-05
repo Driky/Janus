@@ -48,7 +48,11 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
   end
 
   @impl true
-  def set_tags(_forum_id, _tags), do: {:error, :not_implemented}
+  def set_tags(forum_id, tags) do
+    changes = %{available_tags: Enum.map(tags, &discord_tag/1)}
+    {:ok, _channel} = discord_api().modify_channel(String.to_integer(forum_id), changes)
+    :ok
+  end
 
   @impl true
   def set_flags(_forum_id, _flags), do: {:error, :not_implemented}
@@ -77,6 +81,19 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
 
   defp discord_overwrite_type(:role), do: 0
   defp discord_overwrite_type(:member), do: 1
+
+  # A tag not created yet is sent without an ID, which Discord then gives
+  # it; the emoji goes back as the admin set it.
+  defp discord_tag(%ForumTag{id: nil} = tag),
+    do: %{
+      name: tag.name,
+      moderated: tag.moderated,
+      emoji_id: tag.emoji_id,
+      emoji_name: tag.emoji_name
+    }
+
+  defp discord_tag(%ForumTag{} = tag),
+    do: tag |> Map.put(:id, nil) |> discord_tag() |> Map.put(:id, tag.id)
 
   defp to_tag(tag) do
     %ForumTag{

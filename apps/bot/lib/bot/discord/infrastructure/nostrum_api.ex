@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   @behaviour Bot.Discord.Infrastructure.DiscordApi
 
   alias Nostrum.Api.ApplicationCommand
+  alias Nostrum.Api.Channel
   alias Nostrum.Api.Interaction
 
   # Nostrum.Api.Self.application_information/0 asks /oauth2/applications/@me
@@ -47,6 +48,9 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
       {:error, _reason} = error -> error
     end
   end
+
+  @impl true
+  def modify_channel(channel_id, changes), do: Channel.modify(channel_id, changes)
 
   @impl true
   def bulk_overwrite_guild_commands(application_id, guild_id, commands),

@@ -60,4 +60,8 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
               overwrite_id :: pos_integer(),
               permission_info :: map()
             ) :: {:ok} | api_error()
+
+  @doc "Changes a channel's settings (`PATCH /channels/{id}`) to those in `changes`."
+  @callback modify_channel(channel_id :: pos_integer(), changes :: map()) ::
+              {:ok, Nostrum.Struct.Channel.t()} | api_error()
 end
