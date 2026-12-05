@@ -215,17 +215,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # Proves the Discord Developer Portal settings from the log alone,
     # without anyone handling the token.
     test "are logged in one line with only the facts that show the portal settings" do
-      guild_id = 1_100_000_000_000_000_002
-      bot_user = %User{username: "Janus", discriminator: "4821"}
-
       expected_line =
         "[info] Discord application 1200000000000000001 (Janus): public bot off, " <>
           "requires code grant off, privileged intents none (flags 0), " <>
           "owned by team 1400000000000000001 (Janus team), install link none.\n"
 
-      ready = ready_event(bot_user, [guild_id])
-
-      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+      log = ready_log_with_application({:ok, production_application()})
 
       assert log =~ expected_line
     end
@@ -238,13 +233,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       test "say so when #{setting} is on" do
         overrides = unquote(Macro.escape(overrides))
         expected_fragment = unquote(expected_fragment)
-        bot_user = %User{username: "Janus", discriminator: "4821"}
         application = Map.merge(production_application(), overrides)
 
-        stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, application} end)
-        ready = ready_event(bot_user, [])
-
-        log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+        log = ready_log_with_application({:ok, application})
 
         assert log =~ expected_fragment
       end
@@ -273,13 +264,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       test "name the privileged intents that are on: #{label}" do
         flags = unquote(flags)
         expected_fragment = unquote(expected_fragment)
-        bot_user = %User{username: "Janus", discriminator: "4821"}
         application = %{production_application() | "flags" => flags}
 
-        stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, application} end)
-        ready = ready_event(bot_user, [])
-
-        log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+        log = ready_log_with_application({:ok, application})
 
         assert log =~ expected_fragment
       end
@@ -288,14 +275,10 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # Discord answers team: null for an application that a user owns. The
     # user's account is left out: it is enough to see that no team owns it.
     test "say when the application is owned by a user instead of a team" do
-      bot_user = %User{username: "Janus", discriminator: "4821"}
       application = %{production_application() | "team" => nil}
       expected_fragment = "owned by a user, not a team,"
 
-      stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, application} end)
-      ready = ready_event(bot_user, [])
-
-      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+      log = ready_log_with_application({:ok, application})
 
       assert log =~ expected_fragment
     end
@@ -317,13 +300,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       test "say which install link is set: #{setting}" do
         overrides = unquote(Macro.escape(overrides))
         expected_fragment = unquote(expected_fragment)
-        bot_user = %User{username: "Janus", discriminator: "4821"}
         application = Map.merge(production_application(), overrides)
 
-        stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, application} end)
-        ready = ready_event(bot_user, [])
-
-        log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+        log = ready_log_with_application({:ok, application})
 
         assert log =~ expected_fragment
       end
@@ -332,19 +311,14 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # For example when Discord's API is down. The /ping registration, which
     # comes first, still happens: its expectation is verified on exit.
     test "are replaced by a warning when Discord refuses to give them" do
-      bot_user = %User{username: "Janus", discriminator: "4821"}
       refusal = %ApiError{status_code: 503, response: "upstream connect error"}
       expected_line = "[warning] Could not fetch the Discord application's settings: "
-
-      stub(Bot.DiscordApiMock, :fetch_application, fn -> {:error, refusal} end)
 
       expect(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn _app, _commands ->
         {:ok, []}
       end)
 
-      ready = ready_event(bot_user, [])
-
-      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+      log = ready_log_with_application({:error, refusal})
 
       assert log =~ expected_line
     end
@@ -352,17 +326,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # Discord documents flags as optional, and its API may change. The
     # answer itself is never logged, since it holds more than these facts.
     test "are replaced by a warning when Discord's answer lacks one of them" do
-      bot_user = %User{username: "Janus", discriminator: "4821"}
       application = Map.delete(production_application(), "flags")
 
       expected_line =
         "[warning] Could not read the Discord application's settings: the answer lacks " <>
           "one of id, name, bot_public, bot_require_code_grant, flags and team.\n"
 
-      stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, application} end)
-      ready = ready_event(bot_user, [])
-
-      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+      log = ready_log_with_application({:ok, application})
 
       assert log =~ expected_line
     end
@@ -629,6 +599,15 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     stub(Bot.DiscordApiMock, :bulk_overwrite_guild_commands, fn _app, _guild, _cmds -> result end)
     stub(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn _app, _cmds -> result end)
     :ok
+  end
+
+  # The log of a READY on which fetching the application gives `result`.
+  defp ready_log_with_application(result) do
+    bot_user = %User{username: "Janus", discriminator: "4821"}
+    ready = ready_event(bot_user, [])
+
+    stub(Bot.DiscordApiMock, :fetch_application, fn -> result end)
+    capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
   end
 
   # The application as GET /applications/@me returns it, decoded with string
