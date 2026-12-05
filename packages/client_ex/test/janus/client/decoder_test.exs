@@ -54,6 +54,16 @@ defmodule Janus.Client.DecoderTest do
       assert Decoder.decode(body, {TestRsvp, :t}) == {:ok, expected_rsvp}
     end
 
+    # Optional is not nullable: the field may be left out, but a value it
+    # holds must match its type.
+    test "rejects null in an optional field whose type does not allow it" do
+      body = %{"answer" => "yes", "comment" => nil}
+      expected_details = %{path: ["comment"], expected: :string, got: nil}
+
+      assert {:error, %Error{details: ^expected_details}} =
+               Decoder.decode(body, {TestRsvp, :t})
+    end
+
     # The server deploys before the bot, so a field it adds reaches bots that
     # do not know it yet.
     test "ignores a field it does not declare" do
