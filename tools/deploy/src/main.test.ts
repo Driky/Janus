@@ -181,4 +181,27 @@ describe("run plan", () => {
 
     expect({ exitCode, out }).toEqual(expected);
   });
+
+  it("diffs against each service's last recorded deploy when no base is given", async () => {
+    const { io: cli, out } = io({ GITHUB_TOKEN: "github-token", GITHUB_REPOSITORY: "owner/janus" });
+    const requests: string[] = [];
+    // Every service was last deployed from `base`.
+    const github: typeof fetch = async (input) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      requests.push(url);
+      const answer = url.includes("/statuses") ? [{ state: "success" }] : [{ id: 1, sha: base }];
+      return new Response(JSON.stringify(answer));
+    };
+    const expectedFirstRequest =
+      "https://api.github.com/repos/owner/janus/deployments?environment=production&task=deploy%3Ajanus-server&per_page=100";
+    const expectedDecision = `  janus-web     deploy  1 changed file since ${base.slice(0, 12)} matches its paths: apps/web/src/app.html`;
+
+    const exitCode = await run(["plan"], { ...cli, cwd: repository, fetch: github });
+
+    expect({ exitCode, firstRequest: requests[0], decisions: out.join("\n").split("\n") }).toEqual({
+      exitCode: 0,
+      firstRequest: expectedFirstRequest,
+      decisions: expect.arrayContaining([expectedDecision]),
+    });
+  });
 });
