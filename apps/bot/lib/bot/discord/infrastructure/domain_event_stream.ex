@@ -1,6 +1,79 @@
 defmodule Bot.Discord.Infrastructure.DomainEventStream do
   @moduledoc """
-  Reads the server's event stream, `GET /api/domain-events`.
+  Reads the domain events the server publishes, from its event stream
+  `GET /api/domain-events` (server-sent events, see the server's README,
+  "Event stream"), and hands each one to the configured
+  `Bot.Discord.Infrastructure.DomainEventHandler`s through
+  `Bot.Discord.Infrastructure.DomainEventDispatcher`, one event after the
+  other, in the order of the stream.
+
+  It sends the bot's API token as `Authorization: Bearer <token>` and
+  `Accept: text/event-stream`, parses the body with
+  `Bot.Discord.Infrastructure.ServerSentEvents`, and decodes each message's
+  data with `Janus.Client.DomainEvents.decode/1`. The generated client has
+  no function for this endpoint: this module is the thin SSE transport the
+  design calls for.
+
+  ## Position and replay
+
+  The process keeps, in memory only, the position: the ID (the outbox
+  sequence) of the last message it dealt with. A message moves it once it
+  is fully dealt with, whatever happened to it:
+
+  - an event, once its handlers ran, whether they succeeded or not;
+  - an event skipped as already handled (see below);
+  - a message with an `id` and no data, which the server sends after rows
+    it skipped for good: it is never dispatched;
+  - an event of a type the client does not know yet (the server deploys
+    first), skipped with an info line;
+  - a message whose data is not JSON, or not a `DomainEvent` envelope,
+    skipped with a warning.
+
+  Every reconnect sends the position as `Last-Event-ID`, so the stream
+  resumes after it. Gaps in the sequence are expected (a rolled-back
+  append, rows skipped) and never waited on. The bot holds no state of its
+  own, so nothing is written to disk: a restart of the bot, or of this
+  process, starts with no position, sends no `Last-Event-ID`, and the server
+  replays the whole outbox from the start. Replaying beats losing events,
+  and every handler is idempotent (see `DomainEventHandler`).
+
+  ## Deduplication
+
+  The bot may see an event twice: a replay after a restart, or an event the
+  server sends again after a reconnect. The process remembers the envelope
+  IDs of the events it handled recently (`Bot.Discord.Infrastructure.RecentEventIds`,
+  at most `:recent_event_ids` of them, the oldest forgotten first), and an
+  event whose envelope ID it holds is not dispatched again, logged at
+  debug, while its sequence still moves the position. The envelope ID
+  decides, never the sequence: after a restored database the server can
+  number new events with sequences the bot already passed, so a message is
+  never skipped only because its sequence is not past the position. The
+  set is empty after a restart, which is why handlers must be idempotent on
+  their own.
+
+  ## Reconnecting
+
+  The connection is made by a process of its own, linked to this one, so
+  that this process stays free to notice a stall. Whenever the connection
+  ends, the process connects again after a delay:
+
+  - the stream ended (the server shuts it down on every deploy), or broke
+    while streaming: the `retry` time the server last sent (`:retry` until
+    it sends one; the server sends 3000 ms);
+  - a connect that never got a `200` (the server unreachable, an error
+    status, a crash): that delay, doubled for each such failure in a row
+    after the first, up to `:max_backoff`. A connect that gets a `200`
+    starts it over;
+  - a stall: nothing at all, not even the server's keep-alive comment
+    (every 15 seconds), arrived for `:stall_timeout`, counted from the
+    connect or from the last chunk. The connection is dropped and counts as
+    a failure only if it never got a `200`.
+
+  `401` is logged as an error naming `SERVER_API_TOKEN`, `406` and `400`
+  as errors naming what to fix, and the process keeps trying, so a fixed
+  configuration recovers without a restart. No log line holds the API
+  token, and neither does the process's state when inspected, as in a
+  crash report.
   """
 
   use GenServer
@@ -14,6 +87,28 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   require Logger
 
   @stream_path "/api/domain-events"
+
+  @typedoc """
+  - `:base_url`: the server's base URL (`SERVER_BASE_URL`).
+  - `:api_token`: the bot's API token (`SERVER_API_TOKEN`).
+  - `:handlers`: the `DomainEventHandler` modules each event goes to.
+  - `:task_supervisor`: the `Task.Supervisor` the handlers run under.
+  - `:handler_timeout`: how long each handler may run per event, in ms.
+  - `:retry`: the reconnect delay until the server sends a `retry`, in ms.
+  - `:max_backoff`: the cap on the delay after failed connects, in ms.
+  - `:stall_timeout`: how long a connection may send nothing, in ms.
+  - `:recent_event_ids`: how many handled envelope IDs to remember.
+  """
+  @type option ::
+          {:base_url, String.t()}
+          | {:api_token, String.t()}
+          | {:handlers, [module()]}
+          | {:task_supervisor, Supervisor.supervisor()}
+          | {:handler_timeout, pos_integer()}
+          | {:retry, non_neg_integer()}
+          | {:max_backoff, non_neg_integer()}
+          | {:stall_timeout, pos_integer()}
+          | {:recent_event_ids, pos_integer()}
 
   # A crash report prints the state: the API token stays out of it.
   @derive {Inspect, except: [:api_token]}
@@ -33,11 +128,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     connected?: false
   ]
 
-  @spec start_link(keyword()) :: GenServer.on_start()
+  @spec start_link([option()]) :: GenServer.on_start()
   def start_link(options), do: GenServer.start_link(__MODULE__, options)
 
   @impl GenServer
   def init(options) do
+    # The connection process is linked, and its end is a message here.
     Process.flag(:trap_exit, true)
 
     state = %__MODULE__{
@@ -51,12 +147,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       retry: Keyword.fetch!(options, :retry),
       max_backoff: Keyword.fetch!(options, :max_backoff),
       stall_timeout: Keyword.fetch!(options, :stall_timeout),
-      watchdog: nil,
-      failures: 0,
-      connected?: false,
-      connection: nil,
-      parser: ServerSentEvents.new(),
-      position: nil,
       handled: RecentEventIds.new(Keyword.fetch!(options, :recent_event_ids))
     }
 
@@ -74,19 +164,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   @impl GenServer
-  def handle_info({:data, connection, chunk}, %{connection: connection} = state) do
-    state = rearm_watchdog(state)
-    {items, parser} = ServerSentEvents.parse(state.parser, chunk)
-    state = Enum.reduce(items, %{state | parser: parser}, &handle_item/2)
-    {:noreply, state}
-  end
-
   def handle_info({:connected, connection}, %{connection: connection} = state) do
     Logger.info(
       "Connected to the domain event stream at #{state.base_url}, #{resume_point(state.position)}."
     )
 
     {:noreply, rearm_watchdog(%{state | connected?: true, failures: 0})}
+  end
+
+  def handle_info({:data, connection, chunk}, %{connection: connection} = state) do
+    state = rearm_watchdog(state)
+    {items, parser} = ServerSentEvents.parse(state.parser, chunk)
+    {:noreply, Enum.reduce(items, %{state | parser: parser}, &handle_item/2)}
   end
 
   def handle_info({:stalled, token}, %{watchdog: {token, _timer}} = state) do
@@ -115,21 +204,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   def handle_info(:reconnect, state), do: {:noreply, state, {:continue, :connect}}
 
+  defp handle_item({:retry, retry}, state), do: %{state | retry: retry}
+
+  # No data: the server moves the position past rows it skipped.
+  defp handle_item({:message, sequence, nil = _data}, state) when is_binary(sequence),
+    do: %{state | position: sequence}
+
   defp handle_item({:message, sequence, data}, state) when is_binary(data) do
     state =
-      with {:ok, envelope} <- JSON.decode(data),
-           {:ok, event} <- DomainEvents.decode(envelope) do
-        handle_event(event, sequence, state)
-      else
-        {:error, %Error{reason: :unknown_event_type, details: %{type: type}}} ->
+      case decode(data) do
+        {:ok, event} ->
+          handle_event(event, sequence, state)
+
+        {:unknown_type, envelope_id, type} ->
           Logger.info(
-            "Skipped the domain event #{envelope_id(data)} (sequence #{sequence}) of type " <>
+            "Skipped the domain event #{envelope_id} (sequence #{sequence}) of type " <>
               "#{type}, which this bot does not know yet."
           )
 
           state
 
-        {:error, reason} ->
+        {:invalid, reason} ->
           Logger.warning(
             "Skipped the message at sequence #{sequence} of the domain event stream: its data " <>
               "is not a DomainEvent envelope: #{inspect(reason, limit: 50, printable_limit: 500)}"
@@ -139,6 +234,42 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       end
 
     %{state | position: sequence}
+  end
+
+  defp decode(data) do
+    with {:ok, envelope} <- JSON.decode(data) do
+      case DomainEvents.decode(envelope) do
+        {:ok, event} ->
+          {:ok, event}
+
+        {:error, %Error{reason: :unknown_event_type, details: %{type: type}}} ->
+          {:unknown_type, envelope_id(envelope), type}
+
+        {:error, error} ->
+          {:invalid, error}
+      end
+    else
+      {:error, reason} -> {:invalid, reason}
+    end
+  end
+
+  # An envelope of an unknown type is a JSON object, but its ID may be
+  # anything: the log line shows it as it is.
+  defp envelope_id(%{"id" => id}) when is_binary(id), do: id
+  defp envelope_id(envelope), do: inspect(envelope["id"])
+
+  defp handle_event(event, sequence, state) do
+    if RecentEventIds.member?(state.handled, event.id) do
+      Logger.debug(
+        "Skipped the domain event #{event.id} (sequence #{sequence}), " <>
+          "which this bot handled already."
+      )
+
+      state
+    else
+      :ok = DomainEventDispatcher.dispatch(event, sequence, state.dispatch_options)
+      %{state | handled: RecentEventIds.put(state.handled, event.id)}
+    end
   end
 
   # Restarts the stall timer: each message from the connection shows it is
@@ -164,6 +295,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   defp reconnect_delay(retry, failures, max_backoff),
     do: min(retry * Integer.pow(2, failures - 1), max(max_backoff, retry))
+
+  defp log_end({:shutdown, :ended}, state),
+    do: Logger.info("The server ended the domain event stream at #{state.base_url}.")
 
   defp log_end({:shutdown, {:status, 401}}, state) do
     Logger.error(
@@ -207,9 +341,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
-  defp log_end({:shutdown, :ended}, state),
-    do: Logger.info("The server ended the domain event stream at #{state.base_url}.")
-
   # The stall watchdog killed it, and logged why.
   defp log_end(:killed, _state), do: :ok
 
@@ -223,36 +354,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
-  defp handle_item({:retry, retry}, state), do: %{state | retry: retry}
+  defp resume_point(nil = _position), do: "reading from the start of the outbox"
+  defp resume_point(position), do: "resuming after sequence #{position}"
 
-  # No data: the server moves the position past rows it skipped.
-  defp handle_item({:message, sequence, nil = _data}, state) when is_binary(sequence),
-    do: %{state | position: sequence}
-
-  defp handle_item(_item, state), do: state
-
-  # The envelope's ID, for the log line of an event skipped for its type.
-  defp envelope_id(data) do
-    case JSON.decode!(data) do
-      %{"id" => id} when is_binary(id) -> id
-      envelope -> inspect(envelope["id"])
-    end
-  end
-
-  defp handle_event(event, sequence, state) do
-    if RecentEventIds.member?(state.handled, event.id) do
-      Logger.debug(
-        "Skipped the domain event #{event.id} (sequence #{sequence}), " <>
-          "which this bot handled already."
-      )
-
-      state
-    else
-      :ok = DomainEventDispatcher.dispatch(event, sequence, state.dispatch_options)
-      %{state | handled: RecentEventIds.put(state.handled, event.id)}
-    end
-  end
-
+  # Req retries nothing on its own: this process owns reconnecting. No
+  # receive timeout either, since the stream stays open for as long as the
+  # server runs: the stall watchdog notices a dead connection instead.
   defp request(state) do
     Req.new(
       base_url: state.base_url,
@@ -265,22 +372,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
-  defp resume_point(nil = _position), do: "reading from the start of the outbox"
-  defp resume_point(position), do: "resuming after sequence #{position}"
-
   defp last_event_id(nil = _position), do: []
   defp last_event_id(position), do: [{"last-event-id", position}]
 
-  # The connection process: it sends the request, then hands every chunk of
-  # the body to the stream process.
+  # The connection process: it sends the request, tells the stream process
+  # once the server answered 200, then hands it every chunk of the body. It
+  # ends with `{:shutdown, cause}`, which the stream process logs, so a
+  # connection that ends as connections do writes no crash report.
   defp read(request, owner) do
-    request
-    |> Req.get()
-    |> handle_response(owner)
-  end
-
-  defp handle_response(result, owner) do
-    case result do
+    case Req.get(request) do
       {:ok, %Req.Response{status: 200} = response} ->
         send(owner, {:connected, self()})
         forward(response, owner)
