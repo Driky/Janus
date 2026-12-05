@@ -90,9 +90,10 @@ export function planMarkdown(plan: Plan): string {
 }
 
 // Text that stays in one Markdown table cell: a reason names changed files,
-// and a file name may hold a pipe, which would end the cell.
+// and a file name may hold a pipe, which would end the cell, or a line
+// break, which would end the row; the break shows as `\n`, as git quotes it.
 function tableCell(text: string): string {
-  return text.replaceAll("|", "\\|");
+  return text.replaceAll("|", "\\|").replaceAll("\n", "\\n");
 }
 
 // Decides whether `service` deploys at `head`, given the commit it was last
