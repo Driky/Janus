@@ -195,6 +195,42 @@ defmodule ServerWeb.DomainEventStreamTest do
              receive_messages(1, &Map.has_key?(&1, "comment"))
   end
 
+  # Postgres restarting, or a pool checkout that times out, must not end the
+  # stream with a crash: it keeps the connection, and the events come once
+  # the outbox can be read again. Here the outbox is renamed away for a
+  # moment, inside the test's transaction.
+  test "keeps the stream open through a failed read of the outbox, and sends the events once a read succeeds",
+       %{pubsub: pubsub, tasks: tasks} do
+    poll_interval = 50
+    keep_alive_interval = 50
+    expected_comment = "keep-alive"
+    {:ok, _result, [latest]} = record([WireEvent.roster_changed()], pubsub)
+
+    {[%{"id" => id}], log} =
+      with_log(fn ->
+        _renamed = Repo.query!("ALTER TABLE domain_events.outbox RENAME TO outbox_away")
+
+        _stream =
+          start_stream(tasks, latest.sequence,
+            pubsub: pubsub,
+            poll_interval: poll_interval,
+            keep_alive_interval: keep_alive_interval
+          )
+
+        [%{"comment" => ^expected_comment}] = receive_messages(1, &Map.has_key?(&1, "comment"))
+        _restored = Repo.query!("ALTER TABLE domain_events.outbox_away RENAME TO outbox")
+        {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+        send(self(), {:later, later})
+        receive_events(1)
+      end)
+
+    assert_received {:later, later}
+    assert id == Integer.to_string(later.sequence)
+
+    assert log =~
+             "domain event stream could not read the outbox after sequence #{latest.sequence}"
+  end
+
   # A client that goes away is routine (the bot restarts, a deploy): the
   # stream ends without a crash or an error in the log.
   test "ends normally, logging nothing above info, once a write fails because the client has gone",
