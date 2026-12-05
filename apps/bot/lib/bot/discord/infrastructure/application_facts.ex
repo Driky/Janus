@@ -6,6 +6,20 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
   verify key and the owner's account.
   """
 
+  import Bitwise
+
+  # The application flags behind the Privileged Gateway Intents switches of
+  # the Developer Portal's Bot page, under Discord's names: the full intent
+  # once the bot is verified, the limited one before.
+  @privileged_intent_flags [
+    GATEWAY_PRESENCE: 1 <<< 12,
+    GATEWAY_PRESENCE_LIMITED: 1 <<< 13,
+    GATEWAY_GUILD_MEMBERS: 1 <<< 14,
+    GATEWAY_GUILD_MEMBERS_LIMITED: 1 <<< 15,
+    GATEWAY_MESSAGE_CONTENT: 1 <<< 18,
+    GATEWAY_MESSAGE_CONTENT_LIMITED: 1 <<< 19
+  ]
+
   @doc """
   Describes the application `GET /applications/@me` returned, decoded with
   string keys.
@@ -34,5 +48,15 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
   defp on_off(true), do: "on"
   defp on_off(false), do: "off"
 
-  defp privileged_intents(0), do: "none"
+  defp privileged_intents(flags) do
+    names =
+      for {name, flag} <- @privileged_intent_flags,
+          (flags &&& flag) != 0,
+          do: Atom.to_string(name)
+
+    case names do
+      [] -> "none"
+      names -> Enum.join(names, ", ")
+    end
+  end
 end
