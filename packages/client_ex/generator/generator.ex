@@ -29,8 +29,9 @@ defmodule Janus.Client.Generator do
   Each variant's module is the one oapi_generator wrote for the schema the
   mapping names, found through that schema's synthetic operation. The run
   fails when a mapping is missing or names something other than a
-  component schema, or when a variant does not fix the discriminator
-  property to its mapping value, so the module cannot drift from the spec.
+  component schema, when the mapping and the `oneOf` name different
+  schemas, or when a variant does not fix the discriminator property to its
+  mapping value, so the module cannot drift from the spec.
 
   It lives outside `lib/` because it uses oapi_generator, a dev and test
   dependency, like the renderer.
@@ -125,9 +126,10 @@ defmodule Janus.Client.Generator do
     output = profile |> config() |> Keyword.fetch!(:output)
     schemas_by_component = schemas_by_component(operations, schemas)
 
-    for {name, %SchemaSpec{one_of: [_ | _], discriminator: %Discriminator{} = discriminator}} <-
+    for {name,
+         %SchemaSpec{one_of: [_ | _] = one_of, discriminator: %Discriminator{} = discriminator}} <-
           spec.components.schemas do
-      variants = variants(name, discriminator, schemas_by_component, output[:base_module])
+      variants = variants(name, discriminator, one_of, schemas_by_component, output[:base_module])
       write_union(name, discriminator.property_name, variants, output)
     end
   end
@@ -149,14 +151,17 @@ defmodule Janus.Client.Generator do
 
   # The variants of the union `name`, as {discriminator value, module} pairs
   # sorted by value.
-  defp variants(name, %Discriminator{mapping: mapping}, _schemas, _base) when mapping == %{},
-    do: raise("#{name}: its discriminator needs a mapping for the client to be generated")
+  defp variants(name, %Discriminator{mapping: mapping}, _one_of, _schemas, _base)
+       when mapping == %{},
+       do: raise("#{name}: its discriminator needs a mapping for the client to be generated")
 
-  defp variants(name, discriminator, schemas_by_component, base_module) do
+  defp variants(name, discriminator, one_of, schemas_by_component, base_module) do
     %Discriminator{property_name: property, mapping: mapping} = discriminator
+    components = Map.new(mapping, fn {value, target} -> {value, component!(name, target)} end)
+    ensure_same_members!(name, one_of, Map.values(components))
 
-    for {value, target} <- Enum.sort(mapping) do
-      schema = variant_schema!(name, target, schemas_by_component)
+    for {value, component} <- Enum.sort(components) do
+      schema = variant_schema!(name, component, schemas_by_component)
       ensure_fixes_discriminator!(name, schema, property, value)
       # As in the renderer, module names come from the committed API spec, at
       # generation time, never from a server's answer.
@@ -165,7 +170,43 @@ defmodule Janus.Client.Generator do
     end
   end
 
-  defp variant_schema!(name, "#/components/schemas/" <> component, schemas_by_component) do
+  # The name of the component schema a mapping value targets.
+  defp component!(_name, "#/components/schemas/" <> component), do: component
+
+  defp component!(name, target),
+    do: raise("#{name}: its discriminator maps to #{target}, not to a component schema")
+
+  # The mapping must name exactly the schemas of the oneOf: a member it left
+  # out would be missing from __variants__/0, so the client would skip that
+  # event as unknown.
+  defp ensure_same_members!(name, one_of, mapped_components) do
+    members = MapSet.new(one_of, &member_name/1)
+    mapped = MapSet.new(mapped_components)
+
+    if members != mapped do
+      only_in_one_of = names_or_none(MapSet.difference(members, mapped))
+      only_in_mapping = names_or_none(MapSet.difference(mapped, members))
+
+      raise "#{name}: its oneOf and its discriminator mapping name different schemas " <>
+              "(only in the oneOf: #{only_in_one_of}; only in the mapping: #{only_in_mapping})"
+    end
+  end
+
+  # oapi_generator records where it read each schema: a member referencing a
+  # component was read at that component, an inline one inside the union.
+  defp member_name(%SchemaSpec{"$oag_last_ref_path": ["components", "schemas", component]}),
+    do: component
+
+  defp member_name(%SchemaSpec{"$oag_last_ref_path": path}), do: Enum.join(path, "/")
+
+  defp names_or_none(names) do
+    case Enum.sort(names) do
+      [] -> "none"
+      sorted -> Enum.join(sorted, ", ")
+    end
+  end
+
+  defp variant_schema!(name, component, schemas_by_component) do
     case Map.fetch(schemas_by_component, component) do
       {:ok, schema} ->
         schema
@@ -174,9 +215,6 @@ defmodule Janus.Client.Generator do
         raise "#{name}: its discriminator maps to #{component}, which is not an object schema"
     end
   end
-
-  defp variant_schema!(name, target, _schemas_by_component),
-    do: raise("#{name}: its discriminator maps to #{target}, not to a component schema")
 
   defp ensure_fixes_discriminator!(name, %Schema{fields: fields}, property, value) do
     case Enum.find(fields, &(&1.name == property)) do
