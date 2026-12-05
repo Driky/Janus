@@ -60,6 +60,18 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     refute File.exists?(path)
   end
 
+  test "logs why the gateway sessions could not be read", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, "healthy")
+    expected_line = "[warning] Could not read the Discord gateway sessions: :timeout"
+
+    stub(Bot.GatewaySessionsMock, :list, fn -> {:error, :timeout} end)
+    pid = start_health_file(path)
+
+    log = capture_log(fn -> check_now(pid) end)
+
+    assert log =~ expected_line
+  end
+
   # Docker restarts a container whose bot crashed with the same file system,
   # /tmp included, and the bot is not connected until Nostrum reconnects.
   test "removes a health file left by an earlier run when it starts", %{tmp_dir: tmp_dir} do
