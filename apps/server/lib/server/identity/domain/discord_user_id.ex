@@ -5,10 +5,12 @@ defmodule Server.Identity.Domain.DiscordUserId do
   number). Digits only, no leading zero, at most 2^64 - 1.
 
   `pattern/0` spells that rule as one regular expression, which the API
-  spec checks requests with, so the API, the domain and the database
-  (a check constraint on `identity.discord_accounts`) hold the same rule.
-  `new/1` checks it by comparing numbers instead, so a test can hold the
-  pattern against it.
+  spec checks requests with, and the database holds it too (a check
+  constraint on `identity.discord_accounts`). `new/1` checks it by
+  comparing numbers instead, so a test can hold the pattern against it.
+  The three agree on every string but one kind: the pattern lets a valid ID
+  followed by one final newline through (see `pattern/0`), which `new/1`
+  then refuses, so the API answers it with the same 422.
   """
 
   alias Server.Identity.Domain.DomainError
@@ -44,6 +46,11 @@ defmodule Server.Identity.Domain.DiscordUserId do
   The rule as a regular expression in the form JSON Schema's `pattern`
   takes: `^` and `$` anchors, no flags.
   """
+  # JSON Schema means `$` as in ECMA-262, the end of input, but
+  # OpenApiSpex compiles the pattern with PCRE, where `$` also matches
+  # before a final newline. So "80351110224678912\n" passes the API spec's
+  # check, and new/1, which anchors with \z, refuses it: the client still
+  # gets a 422 with the pointer /discord_user_id, from the domain instead.
   @spec pattern() :: String.t()
   def pattern, do: "^(?:#{@alternatives})$"
 
