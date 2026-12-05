@@ -280,11 +280,22 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp build
     ```
 
-12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` and `SERVER_API_TOKEN` are required, read when the app starts, and the app refuses to start without them or with the development token, which a production server refuses. To run it against the development server, generate a token with `openssl rand -hex 32`, restart the server ([Server](#server), step 11) with it set as `WEB_API_TOKEN`, then pass the same token to the built app:
+12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` and `SERVER_API_TOKEN` are required, read when the app starts, and the app refuses to start without them or with the development token, which a production server refuses. To run it against the development server, give the server and the built app the same new token. In the server's terminal, stop the server ([Server](#server), step 11) and start it again from `apps/server` with a generated `WEB_API_TOKEN`:
 
     ```bash
-    SERVER_BASE_URL=http://localhost:4000 SERVER_API_TOKEN=<the same token> node build
+    export WEB_API_TOKEN="$(openssl rand -hex 32)"
+    echo "$WEB_API_TOKEN"
+    mix phx.server
     ```
+
+    Then, in this terminal, export the same value, pasting the token the server's terminal printed between the quotes, and start the built app with it:
+
+    ```bash
+    export WEB_API_TOKEN='<the token the server terminal printed>'
+    SERVER_BASE_URL=http://localhost:4000 SERVER_API_TOKEN="$WEB_API_TOKEN" node build
+    ```
+
+    Afterwards, restart the server without `WEB_API_TOKEN` (`unset WEB_API_TOKEN`, then `mix phx.server`) before going back to `vp dev` (step 5): `vp dev` sends the web app's development token, which a server holding another `WEB_API_TOKEN` refuses, so the page would show the server as down.
 
 13. Install the Chromium build that Playwright 1.65.2 drives, once and again whenever the Playwright version changes. On Linux, add `--with-deps` to also install the system libraries Chromium needs (it runs `apt-get` through `sudo`):
 
