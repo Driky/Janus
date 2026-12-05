@@ -25,6 +25,10 @@ defmodule Bot.Discord.Infrastructure.GatewayHealth do
   @spec connected?([session()], DateTime.t()) :: boolean()
   def connected?(sessions, now), do: Enum.any?(sessions, &session_connected?(&1, now))
 
+  # Nostrum enters the connected state on the websocket upgrade, before
+  # Discord's HELLO gives the heartbeat interval.
+  defp session_connected?({:connected, %WSState{heartbeat_interval: nil}}, _now), do: false
+
   defp session_connected?({:connected, %WSState{} = ws_state}, now) do
     ack_age_ms = DateTime.diff(now, ws_state.last_heartbeat_ack, :millisecond)
     ack_age_ms <= 2 * ws_state.heartbeat_interval
