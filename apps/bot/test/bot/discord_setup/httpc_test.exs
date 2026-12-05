@@ -23,4 +23,11 @@ defmodule Bot.DiscordSetup.HttpcTest do
 
     assert Httpc.proxy_options(env) == expected
   end
+
+  # Mix ignores such a value too, rather than fail.
+  test "connects directly when HTTPS_PROXY is not a URL with a host" do
+    env = %{"HTTPS_PROXY" => "proxy-without-scheme"}
+
+    assert Httpc.proxy_options(env) == []
+  end
 end
