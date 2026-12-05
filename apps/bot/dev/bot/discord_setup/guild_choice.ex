@@ -63,7 +63,7 @@ defmodule Bot.DiscordSetup.GuildChoice do
 
   defp ask_number(guilds, default, terminal) do
     case terminal.ask.(pick_prompt(default)) do
-      "" ->
+      enter when enter in ["", :eof] ->
         {:ok, default}
 
       "s" ->
