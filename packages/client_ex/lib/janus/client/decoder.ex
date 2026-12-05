@@ -16,12 +16,11 @@ defmodule Janus.Client.Decoder do
   def decode(value, {:const, _constant} = type), do: mismatch(type, value)
 
   def decode(value, {:union, types} = union) when is_list(types) do
-    Enum.find_value(types, mismatch(union, value), fn type ->
-      case decode(value, type) do
-        {:ok, _decoded} = decoded -> decoded
-        {:error, _error} -> nil
-      end
-    end)
+    results = Enum.map(types, &decode(value, &1))
+
+    Enum.find(results, &match?({:ok, _decoded}, &1)) ||
+      Enum.find(results, &match?({:error, %Error{reason: :unsupported_type}}, &1)) ||
+      mismatch(union, value)
   end
 
   def decode(value, {:enum, values} = type) when is_list(values) do
