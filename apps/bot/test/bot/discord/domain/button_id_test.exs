@@ -43,6 +43,25 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
     end
   end
 
+  # The server sends event IDs in this one form, so any other is not one of
+  # its IDs.
+  for {label, event_id} <- [
+        {"no character", ""},
+        {"uppercase hex", "0193F1A2-7B3C-7DEF-8123-456789ABCDEF"},
+        {"braces", "{0193f1a2-7b3c-7def-8123-456789abcdef}"},
+        {"no hyphens", "0193f1a27b3c7def8123456789abcdef"},
+        {"a missing digit", "0193f1a2-7b3c-7def-8123-456789abcde"},
+        {"a character that is not hex", "0193f1a2-7b3c-7def-8123-456789abcdeg"},
+        {"a trailing newline", "0193f1a2-7b3c-7def-8123-456789abcdef\n"}
+      ] do
+    test "rejects an event ID with #{label}" do
+      action = "interested"
+      event_id = unquote(event_id)
+
+      assert ButtonId.new(action, event_id) == {:error, :invalid_event_id}
+    end
+  end
+
   # A button posted before a restart is routed from its custom ID alone.
   property "decodes every custom ID it encodes back into the same button ID" do
     check all action <- action(),
