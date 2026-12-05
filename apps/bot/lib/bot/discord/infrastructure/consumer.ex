@@ -100,7 +100,16 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # 3 seconds are no longer running: the Person behind the member who acts.
   defp resolve_acting_person(interaction) do
     member = ActingMember.from_interaction(interaction)
-    ResolveActingPerson.run(server(), member)
+
+    case ResolveActingPerson.run(server(), member) do
+      {:ok, %{person_id: person_id, created?: true}} ->
+        Logger.info(
+          "Registered Person #{person_id} for the member acting in interaction #{interaction.id}."
+        )
+
+      {:ok, %{created?: false}} ->
+        :ok
+    end
   end
 
   defp ping_and_edit_reply(interaction) do
