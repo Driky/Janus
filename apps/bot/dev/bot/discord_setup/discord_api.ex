@@ -43,6 +43,14 @@ defmodule Bot.DiscordSetup.DiscordApi do
     {:error, "Discord answered GET #{path} with status #{status}#{discord_message(body)}"}
   end
 
+  # The reason comes from the HTTP client and never holds the request, so
+  # the token stays out of the message.
+  defp answer({:error, reason}, path) do
+    {:error,
+     "Could not reach Discord for GET #{path}: #{inspect(reason)}. " <>
+       "Check your network connection, and HTTPS_PROXY if you use a proxy."}
+  end
+
   # Discord's error bodies are JSON with a message; one from a proxy or
   # Cloudflare in front of it may be anything, so it is left out.
   defp discord_message(body) do
