@@ -169,6 +169,38 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
                "comes from another database, so it serves it"
   end
 
+  # A position in transaction 0 (the start, or a bare sequence an earlier
+  # server sent) can never be another database's: no transaction this
+  # database hands out has ID 0. So the check costs no query on a fresh
+  # connect, and says nothing while the database is away.
+  test "does not ask the database whether a position in transaction 0 is another database's",
+       %{port: port} do
+    expected_status = 200
+    legacy_last_event_id = "1"
+    # Past the pool dropping a queued query, about a second.
+    held_wait = 5_000
+
+    {client, log} =
+      with_log(fn ->
+        release = hold_connection()
+
+        client =
+          SseClient.get(
+            port,
+            @path,
+            request_headers([{"last-event-id", legacy_last_event_id}]),
+            held_wait
+          )
+
+        :ok = release.()
+        :ok = SseClient.close(client)
+        client
+      end)
+
+    assert client.status == expected_status
+    refute log =~ "domain event stream could not check whether position"
+  end
+
   # The bot restarting, or a deploy, closes the connection: routine. The
   # next keep-alive fails to write, and the request ends without a crash
   # or an error in the log.
