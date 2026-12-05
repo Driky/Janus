@@ -52,7 +52,9 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
     assert callers(calls, &handler_callback?(&1, handlers)) == []
   end
 
-  defp acting_person_resolution?({module, :resolve, 1}), do: module in [ActingPerson, :dynamic]
+  defp acting_person_resolution?({module, :resolve, arity}),
+    do: module in [ActingPerson, :dynamic] and arity in [1, :unknown]
+
   defp acting_person_resolution?(_call), do: false
 
   defp interaction_response?({_module, function, _arity})
@@ -81,7 +83,8 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
 
   # Every call each of the bot's modules makes, as {caller, {module,
   # function, arity}}, the module being :dynamic when the code holds it in
-  # a variable.
+  # a variable, and the arity :unknown when `apply/3` gets an argument list
+  # the code builds.
   defp bot_calls do
     {:ok, modules} = :application.get_key(:bot, :modules)
     Enum.flat_map(modules, fn module -> Enum.map(module_calls(module), &{module, &1}) end)
@@ -93,6 +96,18 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
 
     {:ok, forms} = backend.debug_info(:erlang_v1, module, data, [])
     collect_calls(forms, [])
+  end
+
+  # `apply/3` with a literal function name is read as a call to that
+  # function as well, its arity the length of a literal argument list, or
+  # :unknown. Its module, as any call's, is :dynamic when not literal.
+  defp collect_calls(
+         {:call, _anno, {:remote, _, {:atom, _, :erlang}, {:atom, _, :apply}},
+          [module, {:atom, _, function}, arguments]} = call,
+         calls
+       ) do
+    collected = [{:erlang, :apply, 3}, {called_module(module), function, arity(arguments)}]
+    call |> Tuple.to_list() |> collect_calls(collected ++ calls)
   end
 
   defp collect_calls(
@@ -120,4 +135,9 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
 
   defp called_module({:atom, _anno, module}), do: module
   defp called_module(_module_expression), do: :dynamic
+
+  defp arity(arguments, counted \\ 0)
+  defp arity({nil, _anno}, counted), do: counted
+  defp arity({:cons, _anno, _argument, more}, counted), do: arity(more, counted + 1)
+  defp arity(_arguments_expression, _counted), do: :unknown
 end
