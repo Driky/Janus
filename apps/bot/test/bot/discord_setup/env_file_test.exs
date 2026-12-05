@@ -135,10 +135,25 @@ defmodule Bot.DiscordSetup.EnvFileTest do
     assert File.ls!(tmp_dir) == [".env"]
   end
 
+  # Each of these tests runs git in a repository of its own, made in its
+  # temporary folder.
+  @tag :tmp_dir
+  test "finds a path that .gitignore lists ignored by git", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, ".env")
+    git_repository!(tmp_dir)
+    File.write!(Path.join(tmp_dir, ".gitignore"), ".env\n")
+
+    assert EnvFile.git_ignored?(path)
+  end
+
   # Letters, digits and every character the shell treats specially.
   defp value_chars do
     shell_special = ~c"'\"$`\\ !*?[]{}()<>|&;#~=%"
     Enum.concat([?a..?z, ?A..?Z, ?0..?9, ~c"._-", shell_special, ~c"é€"])
+  end
+
+  defp git_repository!(folder) do
+    {_output, 0} = System.cmd("git", ["init", "--quiet", folder])
   end
 
   defp sourced(path, name) do
