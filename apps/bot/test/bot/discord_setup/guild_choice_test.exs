@@ -108,6 +108,14 @@ defmodule Bot.DiscordSetup.GuildChoiceTest do
     assert GuildChoice.choose(source, terminal) == {:ok, second}
   end
 
+  test "stops with the error when the guilds cannot be listed" do
+    error = {:error, "Could not reach Discord for GET /users/@me/guilds: :timeout."}
+    terminal = FakeTerminal.new([])
+    source = source(fn -> error end)
+
+    assert GuildChoice.choose(source, terminal) == error
+  end
+
   defp source(fetch_guilds, current_guild_id \\ nil) do
     %{fetch_guilds: fetch_guilds, invite_url: @invite_url, current_guild_id: current_guild_id}
   end
