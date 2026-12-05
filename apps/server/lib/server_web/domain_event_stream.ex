@@ -50,7 +50,8 @@ defmodule ServerWeb.DomainEventStream do
   transaction ID and how long it has been held, and emits the
   `[:server, :domain_events, :stream, :held_back]` telemetry event, with
   the `duration` in milliseconds and the `position` and `xmin` as
-  metadata. Setting `idle_in_transaction_session_timeout` on the
+  metadata. Once a read finds nothing held back any more, it logs at info
+  how long the stall lasted. Setting `idle_in_transaction_session_timeout` on the
   database's roles ends sessions left idle in a transaction; a prepared
   transaction must be ended by hand (`COMMIT PREPARED` or
   `ROLLBACK PREPARED`, see `pg_prepared_xacts`).
@@ -323,7 +324,17 @@ defmodule ServerWeb.DomainEventStream do
   @spec note_horizon(state(), Feed.horizon()) :: state()
   defp note_horizon(%{held_back: :no} = state, :clear), do: state
 
-  defp note_horizon(state, :clear), do: %{state | held_back: :no}
+  defp note_horizon(%{held_back: {:since, _since, false}} = state, :clear),
+    do: %{state | held_back: :no}
+
+  defp note_horizon(%{held_back: {:since, since, true}} = state, :clear) do
+    Logger.info(
+      "domain event stream is no longer held back by the visibility horizon, after " <>
+        "#{now() - since} ms, at position #{event_id(state.after_position)}"
+    )
+
+    %{state | held_back: :no}
+  end
 
   defp note_horizon(%{held_back: :no} = state, {:held_back, _xmin} = horizon),
     do: note_horizon(%{state | held_back: {:since, now(), false}}, horizon)
