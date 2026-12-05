@@ -132,6 +132,32 @@ defmodule Server.RuntimeConfigTest do
     assert error.message =~ expected_message
   end
 
+  # The boot error goes to the deploy logs, so it never shows the value, even
+  # a refused one, which may be a real token pasted with a stray character.
+  for {label, variables, value} <- [
+        {"too short", %{"BOT_API_TOKEN" => "sentinel-short-token"}, "sentinel-short-token"},
+        {"with a space", %{"BOT_API_TOKEN" => "sentinel-token-0123456789abcdef 0123456789"},
+         "sentinel-token-0123456789abcdef"},
+        {"its development default",
+         %{"WEB_API_TOKEN" => "dev-only-web-api-token-not-for-production"},
+         "dev-only-web-api-token-not-for-production"},
+        {"shared by both clients",
+         %{
+           "BOT_API_TOKEN" => "sentinel-shared-token-0123456789abcdef",
+           "WEB_API_TOKEN" => "sentinel-shared-token-0123456789abcdef"
+         }, "sentinel-shared-token-0123456789abcdef"}
+      ] do
+    test "keeps the value out of the message when it refuses a token #{label}" do
+      value = unquote(value)
+      System.put_env(unquote(Macro.escape(variables)))
+
+      error =
+        assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_config, env: :prod) end
+
+      refute error.message =~ value
+    end
+  end
+
   defp set_env({name, nil}), do: System.delete_env(name)
   defp set_env({name, value}), do: System.put_env(name, value)
 end
