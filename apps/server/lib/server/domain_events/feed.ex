@@ -78,6 +78,13 @@ defmodule Server.DomainEvents.Feed do
     |> Enum.map(&stored_event/1)
   end
 
+  @doc """
+  The highest sequence number in the outbox: the position of the last
+  event recorded.
+  """
+  @spec last_sequence() :: non_neg_integer()
+  def last_sequence, do: Repo.aggregate(OutboxRow, :max, :sequence)
+
   defp stored_event(%OutboxRow{} = row) do
     %StoredEvent{
       sequence: row.sequence,
