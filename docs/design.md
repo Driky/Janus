@@ -180,7 +180,7 @@ One backend holds all the rules; the bot and the web app are thin clients of it,
 | Organizer tab | Private, organizers only | People interested but not confirmed, unclaimed tasks, unanswered questions, people who left the post | Pick date, Set deadlines, Ask a question, Co-organizers, Invite link, Remove participants, Settle up, Reschedule, Cancel |
 | Action list | Private | One line per pending action | The matching button on each line |
 
-Private cards are snapshots: they can vanish and the bot can edit them only for about 15 minutes. Each has a Refresh button, and every click is checked against current state. Lists longer than a dropdown's 25 options are paged, and always carry a link to the same view in the web app.
+Private cards are snapshots: they can vanish and the bot can edit them only for about 15 minutes. Each has a Refresh button, and every click is checked against current state. Lists longer than a dropdown's 25 options are paged, and always carry a link to the same view in the web app. A pop-up form holds at most five fields and cannot page a list: its "shared by" is a dropdown of the participants with everyone selected, and past 25 participants it offers only "everyone going" and leaves other splits to the web app.
 
 ### Notifications
 
@@ -389,7 +389,7 @@ The decisions taken so far are in the Overview table; these are the questions st
 - [ ] Whether Discord posts a visible system line each time the bot makes someone follow a post.
 - [ ] The exact server count at which Discord reviews the Server Members permission.
 - [ ] That the forum can be locked so only the bot creates posts and sets tags while members still reply.
-- [ ] Dropdowns and user pickers inside pop-up forms, for the expense form's "shared by" field.
+- [x] Dropdowns and user pickers inside pop-up forms, for the expense form's "shared by" field: [finding](spikes/modal-user-picker.md). A user picker works but offers the whole server, so "shared by" is a dropdown of the event's participants.
 - [ ] Rate limits when the status card is edited often during a busy poll.
 
 ## Suggested build order
