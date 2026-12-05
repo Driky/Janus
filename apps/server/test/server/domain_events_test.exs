@@ -202,6 +202,33 @@ defmodule Server.DomainEventsTest do
         assert log =~ expected
       end
     end
+
+    test "emits a telemetry event for each handler failure" do
+      notebook = Fixture.create_notebook!()
+      failure_event = [:server, :domain_events, :handler, :failure]
+      handler_name = :send_reminder
+      expected_type = "NoteWritten"
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+
+      bus =
+        start_supervised!(Task.Supervisor)
+        |> Bus.new()
+        |> Bus.on(NoteWritten, handler_name, failing_handler(:raise))
+
+      {:ok, _note_ids, [published]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
+
+      %{event_id: event_id, sequence: sequence} = published
+
+      assert_received {^failure_event, ^telemetry_ref, %{count: 1},
+                       %{
+                         handler: ^handler_name,
+                         type: ^expected_type,
+                         event_id: ^event_id,
+                         sequence: ^sequence
+                       }}
+    end
   end
 
   defp failing_handler(:raise), do: fn _published -> raise "the mail server is down" end
