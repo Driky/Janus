@@ -113,11 +113,12 @@ async function deploySteps(service: Service, options: DeployOptions): Promise<De
   }
   if (health.state === "timedOut") {
     const limit = minutes(options.healthTimeoutMs);
-    const wanted = service.healthChecked ? "running:healthy" : "running";
+    const window = minutes(UNCHECKED_RUNNING_WINDOW_MS);
+    const wanted = service.healthChecked ? "report running:healthy" : `keep running for ${window}`;
     const status = health.last?.status ?? "unknown";
     return {
       ok: false,
-      error: `${service.name} did not report ${wanted} within ${limit} of its deploy; its last status was ${status}.`,
+      error: `${service.name} did not ${wanted} within ${limit} of its deploy; its last status was ${status}.`,
     };
   }
   return { ok: true };
