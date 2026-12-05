@@ -246,6 +246,22 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert List.first(reconnect_delays(log)) == min_delay
   end
 
+  # A retry past what a timer can hold would crash the stream, and a crash
+  # replays the whole outbox.
+  test "never waits more than the backoff cap before it reconnects", context do
+    max_backoff = 50
+    first_response = {:end, ["retry: 99999999999\n\n"]}
+    serve_script(context, [first_response])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert List.first(reconnect_delays(log)) == max_backoff
+  end
+
   # A fixed token must not need a restart: the stream keeps trying.
   @tag :capture_log
   test "logs a rejected API token as an error naming SERVER_API_TOKEN, without the token, and retries",
