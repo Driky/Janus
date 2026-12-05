@@ -1,0 +1,56 @@
+defmodule Server.DomainEventsFixture do
+  @moduledoc """
+  A tiny command for the `Server.DomainEvents` tests: it writes notes to a
+  notebook, a table the test creates, and records a `NoteWritten` event for
+  each note. No production migration exists for it.
+
+  Every notebook has a name of its own, and the events carry it, so a test
+  only ever reads its own notes and outbox rows, even beside tests that
+  really commit.
+  """
+
+  # Test support, so its checks are off like the other case templates.
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
+  alias Server.Repo
+
+  @doc "Creates an empty notebook table and returns its name."
+  @spec create_notebook!() :: String.t()
+  def create_notebook! do
+    notebook = "notebook_#{System.unique_integer([:positive])}"
+
+    Repo.query!(
+      "CREATE TABLE #{notebook} (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, body text NOT NULL)"
+    )
+
+    notebook
+  end
+
+  @doc "Writes a note and returns its ID."
+  @spec write_note(String.t(), String.t()) :: pos_integer()
+  def write_note(notebook, body) do
+    %{rows: [[note_id]]} =
+      Repo.query!("INSERT INTO #{notebook} (body) VALUES ($1) RETURNING id", [body])
+
+    note_id
+  end
+
+  @doc "The bodies of the notebook's notes, in the order they were written."
+  @spec notes(String.t()) :: [String.t()]
+  def notes(notebook) do
+    %{rows: rows} = Repo.query!("SELECT body FROM #{notebook} ORDER BY id")
+    Enum.map(rows, fn [body] -> body end)
+  end
+
+  @doc "The outbox rows of the notebook's events, in sequence order."
+  @spec outbox(String.t()) :: [%{type: String.t(), payload: map()}]
+  def outbox(notebook) do
+    %{rows: rows} =
+      Repo.query!(
+        "SELECT type, payload FROM domain_events.outbox WHERE payload->>'notebook' = $1 ORDER BY sequence",
+        [notebook]
+      )
+
+    Enum.map(rows, fn [type, payload] -> %{type: type, payload: payload} end)
+  end
+end
