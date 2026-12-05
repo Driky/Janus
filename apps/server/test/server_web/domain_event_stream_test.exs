@@ -1,0 +1,93 @@
+defmodule ServerWeb.DomainEventStreamTest do
+  # Every test records events, which holds the outbox append lock until it
+  # ends, so they run one at a time (see Server.DomainEvents.Outbox).
+  use Server.DataCase, async: false
+
+  import OpenApiSpex.TestAssertions
+
+  alias Server.DomainEvents
+  alias Server.DomainEventsFixture.WireEvent
+  alias ServerWeb.{ChunkSpy, DomainEventStream, Sse}
+
+  @path "/api/domain-events"
+  # Long enough that a test never sees a poll or a keep-alive it did not ask for.
+  @quiet 60_000
+  @receive_wait 2_000
+
+  setup do
+    %{pubsub: start_pubsub(), tasks: start_supervised!(Task.Supervisor)}
+  end
+
+  test "sends each event after the given sequence as a message with its sequence as id and its envelope as data",
+       %{pubsub: pubsub, tasks: tasks} do
+    events = [WireEvent.roster_changed(), WireEvent.roster_changed()]
+    spec = ServerWeb.ApiSpec.spec()
+
+    {:ok, _result, [first, second]} = record(events, pubsub)
+
+    expected =
+      for {published, event} <- [{first, hd(events)}, {second, List.last(events)}] do
+        %{
+          "id" => Integer.to_string(published.sequence),
+          "data" => %{
+            "type" => event.type,
+            "id" => published.event_id,
+            "occurred_at" => DateTime.to_iso8601(published.occurred_at),
+            "data" => event.payload
+          }
+        }
+      end
+
+    _stream = start_stream(tasks, first.sequence - 1, pubsub: pubsub)
+
+    [first_message, second_message] = messages = receive_events(2)
+
+    assert messages == expected
+    assert_schema(first_message["data"], "DomainEvent", spec)
+    assert_schema(second_message["data"], "DomainEvent", spec)
+  end
+
+  # A PubSub of the test's own, so no other command wakes its stream.
+  defp start_pubsub do
+    name = :"#{__MODULE__}.PubSub#{System.unique_integer([:positive])}"
+    _pid = start_supervised!({Phoenix.PubSub, name: name})
+    name
+  end
+
+  defp record(events, pubsub),
+    do: DomainEvents.transact(fn -> {:ok, :recorded, events} end, pubsub: pubsub)
+
+  # Runs the stream in a task, on a connection that reports to the test, with
+  # no poll or keep-alive unless the test asks for one. The task shares the
+  # test's sandbox connection through its callers.
+  defp start_stream(tasks, after_sequence, opts) do
+    spy = ChunkSpy.new()
+    opts = Keyword.merge([poll_interval: @quiet, keep_alive_interval: @quiet], opts)
+
+    task =
+      Task.Supervisor.async_nolink(tasks, fn ->
+        spy |> ChunkSpy.conn(@path) |> DomainEventStream.serve(after_sequence, opts)
+      end)
+
+    %{spy: spy, task: task}
+  end
+
+  # The next `count` messages that carry an event, their data decoded.
+  defp receive_events(count) do
+    count
+    |> receive_messages(&Map.has_key?(&1, "data"))
+    |> Enum.map(&Map.update!(&1, "data", fn data -> JSON.decode!(data) end))
+  end
+
+  # The next `count` messages that satisfy `keep?`, in order.
+  defp receive_messages(count, keep?), do: receive_messages(count, keep?, "", [])
+
+  defp receive_messages(count, _keep?, _buffer, kept) when length(kept) >= count,
+    do: Enum.take(kept, count)
+
+  defp receive_messages(count, keep?, buffer, kept) do
+    assert_receive {:chunk_spy, :chunk, data}, @receive_wait
+    {messages, rest} = Sse.parse(buffer <> data)
+    receive_messages(count, keep?, rest, kept ++ Enum.filter(messages, keep?))
+  end
+end
