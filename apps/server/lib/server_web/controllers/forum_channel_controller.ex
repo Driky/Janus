@@ -92,12 +92,17 @@ defmodule ServerWeb.ForumChannelController do
   end
 
   # The member who picked the forum, as the Identity context resolves them,
-  # with the Discord server they act in, which the spec requires here.
-  defp member(%{server: server} = request) do
+  # with the Discord server they act in, which the spec requires here. The
+  # body is read by field, not matched: Plug types body_params with string
+  # keys, so Dialyzer refuses a pattern with an atom key.
+  defp member(request) do
     %{
       discord_user_id: request.discord_user_id,
       display_name: request.display_name,
-      server: %{discord_server_id: server.discord_server_id, administrator: server.administrator}
+      server: %{
+        discord_server_id: request.server.discord_server_id,
+        administrator: request.server.administrator
+      }
     }
   end
 
