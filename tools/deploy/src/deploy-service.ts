@@ -44,7 +44,11 @@ export async function deployService(
     );
   }
   const deploymentUuid = await coolify.deploy(service.coolifyUuid);
-  await coolify.deployment(deploymentUuid);
+  let deployment = await coolify.deployment(deploymentUuid);
+  while (deployment.status === "queued" || deployment.status === "in_progress") {
+    await options.sleep(options.pollIntervalMs);
+    deployment = await coolify.deployment(deploymentUuid);
+  }
   await coolify.application(service.coolifyUuid);
   return { ok: true };
 }
