@@ -153,4 +153,32 @@ describe("coolifyApi", () => {
       coolifyApi({ baseUrl, token, fetch: hanging, requestTimeoutMs }).deploy(applicationUuid),
     ).rejects.toMatchObject(expected);
   });
+
+  it("reads an application's branch, watch paths and status", async () => {
+    const answer = {
+      uuid: applicationUuid,
+      git_branch: "main",
+      watch_paths: "apps/server/**\r\napi/openapi.json\n",
+      status: "running:healthy",
+    };
+    const { fetch, calls } = fakeFetch(200, answer);
+    const expected = {
+      application: {
+        gitBranch: "main",
+        watchPaths: ["apps/server/**", "api/openapi.json"],
+        status: "running:healthy",
+      },
+      calls: [
+        {
+          url: "https://coolify.example.com/api/v1/applications/server-uuid",
+          method: "GET",
+          authorization: "Bearer coolify-token",
+        },
+      ],
+    };
+
+    const application = await coolifyApi({ baseUrl, token, fetch }).application(applicationUuid);
+
+    expect({ application, calls }).toEqual(expected);
+  });
 });
