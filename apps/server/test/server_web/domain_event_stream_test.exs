@@ -66,6 +66,19 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert expected_headers -- headers == []
   end
 
+  # A generic SSE client waits this long before it reconnects, instead of
+  # its own default.
+  test "starts with the retry field, before any event", %{pubsub: pubsub, tasks: tasks} do
+    retry = 3_000
+    expected_retry = "3000"
+    {:ok, _result, [published]} = record([WireEvent.roster_changed()], pubsub)
+
+    _stream = start_stream(tasks, published.sequence - 1, pubsub: pubsub, retry: retry)
+
+    assert [%{"retry" => ^expected_retry}, %{"id" => _id}] =
+             receive_messages(2, fn _message -> true end)
+  end
+
   # A PubSub of the test's own, so no other command wakes its stream.
   defp start_pubsub do
     name = :"#{__MODULE__}.PubSub#{System.unique_integer([:positive])}"
