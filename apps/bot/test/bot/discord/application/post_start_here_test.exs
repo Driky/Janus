@@ -202,6 +202,48 @@ defmodule Bot.Discord.Application.PostStartHereTest do
              {{:ok, @post_id}, expected_calls}
   end
 
+  # Discord refuses to pin a second post in a forum (30047), so the pinned
+  # post of someone else, such as a moderator's, is unpinned first, its
+  # other flags kept. It is not the bot's, so nothing else touches it.
+  test "unpins another pinned post, keeping its other flags, before pinning the Start here post" do
+    other_flags = 4
+    other_post_id = "1578694137836760001"
+
+    pinned_post = %ForumPost{
+      id: other_post_id,
+      owner_id: "80351110224678912",
+      name: "Rules",
+      applied_tag_ids: [@other_tag_id],
+      flags: other_flags + @pinned,
+      archived?: false,
+      locked?: false
+    }
+
+    expected_calls = [
+      {:create, @forum_id},
+      {:flags, other_post_id, other_flags},
+      {:flags, @post_id, @pinned}
+    ]
+
+    expect_listing([pinned_post], [])
+    test_pid = self()
+
+    expect(Bot.ForumPostsMock, :create_post, fn forum_id, _title, _tag_ids, _message ->
+      send(test_pid, {:create, forum_id})
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :set_post_flags, 2, fn post_id, flags ->
+      send(test_pid, {:flags, post_id, flags})
+      :ok
+    end)
+
+    outcome = PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id)
+
+    assert {outcome, received_in_order(length(expected_calls))} ==
+             {{:ok, @post_id}, expected_calls}
+  end
+
   # Reading the locked forum and listing its posts, which succeed with
   # `open_posts` and `closed_posts`.
   defp expect_listing(open_posts, closed_posts) do
