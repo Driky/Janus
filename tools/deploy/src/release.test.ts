@@ -264,4 +264,14 @@ describe("release", () => {
       expected,
     );
   });
+
+  it("adds the plan to the job summary", async () => {
+    const { github } = fakeGitHub({ deployedAtHead: [bot, web] });
+    const { options, summaries } = releaseOptions(github);
+    const expectedRow = "| janus-server | 1 | deploy | no previous deploy recorded |";
+
+    await release(options);
+
+    expect(summaries.join("")).toContain(expectedRow);
+  });
 });
