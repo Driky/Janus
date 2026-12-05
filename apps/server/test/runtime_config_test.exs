@@ -158,6 +158,22 @@ defmodule Server.RuntimeConfigTest do
     end
   end
 
+  # The bot's and the web app's development defaults for SERVER_API_TOKEN, so
+  # the three apps work together in development with nothing set.
+  test "falls back to the development tokens in development" do
+    expected_tokens = [
+      bot: "dev-only-bot-api-token-not-for-production",
+      web: "dev-only-web-api-token-not-for-production"
+    ]
+
+    System.delete_env("BOT_API_TOKEN")
+    System.delete_env("WEB_API_TOKEN")
+
+    config = Config.Reader.read!(@runtime_config, env: :dev)
+
+    assert config[:janus_server][:api_tokens] == expected_tokens
+  end
+
   defp set_env({name, nil}), do: System.delete_env(name)
   defp set_env({name, value}), do: System.put_env(name, value)
 end
