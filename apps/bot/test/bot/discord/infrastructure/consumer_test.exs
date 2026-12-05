@@ -46,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # about something else find one already registered.
   setup do
     stub(Bot.ServerMock, :resolve_person, fn _member ->
-      {:ok, %{person_id: @person_id, created?: false}}
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
     end)
 
     :ok
@@ -472,7 +472,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expect(Bot.ServerMock, :resolve_person, fn member ->
         send(test_pid, {:resolved, member})
-        {:ok, %{person_id: @person_id, created?: false}}
+        {:ok, %{person_id: @person_id, created?: false, roles: []}}
       end)
 
       expect(Bot.ServerMock, :ping, fn ->
@@ -498,7 +498,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
 
       expect(Bot.ServerMock, :resolve_person, fn _member ->
-        {:ok, %{person_id: new_person_id, created?: true}}
+        {:ok, %{person_id: new_person_id, created?: true, roles: []}}
       end)
 
       stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
@@ -868,7 +868,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expect(Bot.ServerMock, :resolve_person, fn member ->
         send(test_pid, {:resolved, member})
-        {:ok, %{person_id: @person_id, created?: false}}
+        {:ok, %{person_id: @person_id, created?: false, roles: []}}
       end)
 
       expect(Bot.ServerMock, :ping, fn ->

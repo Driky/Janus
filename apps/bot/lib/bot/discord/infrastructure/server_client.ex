@@ -77,8 +77,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     }
 
     case Operations.resolve_discord_person(request, options) do
-      {:ok, %DiscordPersonResponse{person_id: person_id, created: created?}} ->
-        {:ok, %{person_id: person_id, created?: created?}}
+      {:ok, %DiscordPersonResponse{person_id: person_id, created: created?, roles: roles}} ->
+        {:ok, %{person_id: person_id, created?: created?, roles: Enum.map(roles, &role/1)}}
 
       {:error, %Error{reason: reason} = error} ->
         call = %{
@@ -90,6 +90,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         {:error, reason}
     end
   end
+
+  # The roles the API spec names, one atom each. The client refuses an
+  # answer with a role the spec does not name, so no other string gets here.
+  defp role("server_admin"), do: :server_admin
 
   # Absent, not null, when the member acts outside any Discord server: the
   # encoder leaves out an optional field that is nil.
