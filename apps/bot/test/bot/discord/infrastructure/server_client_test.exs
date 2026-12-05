@@ -191,6 +191,32 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "resolve_person returns the roles" do
+    test "the server gives the member in the Discord server they act in", %{bypass: bypass} do
+      member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001",
+        server_admin?: true
+      }
+
+      person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+
+      body =
+        JSON.encode!(%{"person_id" => person_id, "created" => false, "roles" => ["server_admin"]})
+
+      expected = {:ok, %{person_id: person_id, created?: false, roles: [:server_admin]}}
+
+      Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(200, body)
+      end)
+
+      assert ServerClient.resolve_person(member) == expected
+    end
+  end
+
   describe "resolve_person sends" do
     test "the Discord server the member acts in, with their admin rights there", %{
       bypass: bypass
