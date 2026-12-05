@@ -16,4 +16,15 @@ defmodule Bot.Discord.Domain.StartHereTest do
 
     assert buttons == expected_buttons
   end
+
+  test "the post is titled Start here and says what its buttons do, privately" do
+    expected_title = "Start here"
+
+    expected_content =
+      "Plan an event with the people in this server. New event starts one; My to-do list " <>
+        "shows what is waiting on you: votes, answers, tasks and payments. Only you see " <>
+        "what these buttons open."
+
+    assert {StartHere.title(), StartHere.message().content} == {expected_title, expected_content}
+  end
 end
