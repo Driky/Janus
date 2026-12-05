@@ -114,9 +114,7 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
         {"the bot may not retitle the post", :edit_post, :missing_permissions,
          "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
         {"Discord refuses for another reason", :edit_message, {:status, 500},
-         "Discord refused, and the bot's log says why."},
-        {"the forum lost its Start here tag", :read, :no_start_here_tag,
-         "Someone renamed or deleted its Start here tag, which /setup puts back."}
+         "Discord refused, and the bot's log says why."}
       ] do
     test "replies that the forum is saved but its Start here post failed when #{label}" do
       outcome = {:start_here_failed, @forum_id, unquote(step), unquote(Macro.escape(refusal))}

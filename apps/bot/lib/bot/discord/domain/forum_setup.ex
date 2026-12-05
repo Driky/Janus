@@ -36,11 +36,9 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   @typedoc """
   Why Discord refused a step: the bot cannot see the channel, lacks a
-  permission, or something else, which the reply does not detail, such as
-  `:no_start_here_tag` for a forum read whose Start here tag an admin
-  renamed or deleted after the lock.
+  permission, or something else, which the reply does not detail.
   """
-  @type refusal :: :missing_access | :missing_permissions | :no_start_here_tag | term()
+  @type refusal :: :missing_access | :missing_permissions | term()
 
   @typedoc """
   Why the server could not save the locked forum: `:unreachable` when it
@@ -200,9 +198,6 @@ defmodule Bot.Discord.Domain.ForumSetup do
   defp start_here_fix(_step, :missing_access), do: "Give me View Channel there."
 
   defp start_here_fix(:read, :missing_permissions), do: "Give my role View Channel there."
-
-  defp start_here_fix(_step, :no_start_here_tag),
-    do: "Someone renamed or deleted its Start here tag, which /setup puts back."
 
   defp start_here_fix(:create, :missing_permissions),
     do: "Give my role Send Messages there, which I need to create the post."
