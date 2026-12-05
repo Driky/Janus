@@ -139,4 +139,18 @@ describe("coolifyApi", () => {
       coolifyApi({ baseUrl, token, fetch: dropping }).deploy(applicationUuid),
     ).rejects.toMatchObject(expected);
   });
+
+  // A request that hangs would otherwise outlive every timeout of the deploy.
+  it("gives up on a request that gets no answer in time, without a status", async () => {
+    const requestTimeoutMs = 1;
+    const hanging: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+      });
+    const expected = { status: null };
+
+    await expect(
+      coolifyApi({ baseUrl, token, fetch: hanging, requestTimeoutMs }).deploy(applicationUuid),
+    ).rejects.toMatchObject(expected);
+  });
 });
