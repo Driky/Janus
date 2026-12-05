@@ -153,16 +153,26 @@ defmodule Bot.Discord.Domain.ForumLock do
   defp tag_key(name), do: name |> String.trim() |> String.downcase()
 
   # A tag named like one of the bot's takes the bot's spelling, unless a
-  # tag already has it: two tags of one name could be refused.
+  # tag already has it, an admin's own or one renamed before it: two tags
+  # of one name could be refused.
   defp spelled_as_the_bot(tags) do
     taken = MapSet.new(tags, & &1.name)
 
-    Enum.map(tags, fn %ForumTag{name: name} = tag ->
-      case Enum.find(@tag_names, &(tag_key(&1) == tag_key(name))) do
-        nil -> tag
-        bot_name -> if bot_name in taken, do: tag, else: %{tag | name: bot_name}
-      end
-    end)
+    {spelled, _taken} =
+      Enum.map_reduce(tags, taken, fn %ForumTag{name: name} = tag, taken ->
+        case Enum.find(@tag_names, &(tag_key(&1) == tag_key(name))) do
+          nil -> {tag, taken}
+          bot_name -> spelled_unless_taken(tag, bot_name, taken)
+        end
+      end)
+
+    spelled
+  end
+
+  defp spelled_unless_taken(tag, bot_name, taken) do
+    if bot_name in taken,
+      do: {tag, taken},
+      else: {%{tag | name: bot_name}, MapSet.put(taken, bot_name)}
   end
 
   defp open_start_here(%ForumTag{name: name} = tag),
