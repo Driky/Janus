@@ -6,8 +6,8 @@ import Config
 # public request over HTTP is redirected. Two kinds of request are left
 # alone: the container health check, which calls /health over plain HTTP from
 # inside the container, and requests from the container network (the web app
-# and the bot call http://server:4000 directly), which never pass the proxy
-# and so carry no X-Forwarded-Proto header (see ServerWeb.ForceSSL).
+# and the bot call http://janus-server:4000 directly), which never pass the
+# proxy and so carry no X-Forwarded-Proto header (see ServerWeb.ForceSSL).
 # A missing header is trusted to mean "internal", which holds only while the
 # proxy is the one way in from outside: never publish the server's port (no
 # Coolify port mapping), and keep Coolify's Traefik on 2.11.9, 3.1.3 or
