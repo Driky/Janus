@@ -65,11 +65,20 @@ defmodule Bot.MixProject do
       # in tests: they need no bot token and no network.
       {:nostrum, "0.10.4", runtime: Mix.env() != :test},
       {:boundary, "0.12.0", runtime: false},
+      # The generated Elixir client, the bot's only way to the server. It
+      # brings Req, its HTTP transport.
+      {:client_ex, path: "../../packages/client_ex"},
       {:credo, "1.7.19", only: [:dev, :test], runtime: false},
       # Property-based tests. Also in dev, so `mix format` can import its
       # formatter rules (`check all` and `property` without parentheses).
       {:stream_data, "1.4.0", only: [:dev, :test]},
-      {:dialyxir, "1.4.9", only: [:dev, :test], runtime: false}
+      {:dialyxir, "1.4.9", only: [:dev, :test], runtime: false},
+      # Stands in for Discord's API and for the server in the consumer's
+      # tests, with expectations checked per test process.
+      {:mox, "1.3.2", only: :test},
+      # A real HTTP server on a local port, standing in for the server in the
+      # test that pings it through the real client.
+      {:bypass, "2.1.0", only: :test}
     ]
   end
 
