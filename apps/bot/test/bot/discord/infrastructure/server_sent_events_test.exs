@@ -196,6 +196,17 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     assert ServerSentEvents.parse(parser, second_chunk) == {:error, :too_large}
   end
 
+  # Each line is short, but the message they build never ends.
+  test "fails once the data of an incomplete message passes the size it may hold" do
+    max_pending_bytes = 16
+    first_chunk = "data: 0123456789\n"
+    second_chunk = "data: abcdef\n"
+
+    {[], parser} = ServerSentEvents.parse(ServerSentEvents.new(max_pending_bytes), first_chunk)
+
+    assert ServerSentEvents.parse(parser, second_chunk) == {:error, :too_large}
+  end
+
   # Every line end, a comment, a retry and a split CRLF, cut into chunks of
   # any size.
   @mixed_stream "retry: 3000\r\n\r\n: keep-alive\n\nid: 1\rdata: a\rdata: b\r\rid: 2\r\n\r\n"
