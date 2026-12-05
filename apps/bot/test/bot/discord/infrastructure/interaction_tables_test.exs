@@ -1,8 +1,10 @@
 defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   # Every handler the button router and the consumer register is built on
   # the enforced path: it implements its table's behaviour, and the click
-  # or command reaches it only once acknowledged and once the acting Person
-  # is resolved. A handler added to a table later is checked here too.
+  # or command, fed to the consumer as Nostrum delivers it, reaches it only
+  # once acknowledged and once the acting Person is resolved. A handler
+  # added to a table later is checked here too, and so is a consumer clause
+  # that would take a click or a command away from its table.
   use ExUnit.Case, async: true
 
   import Bot.Test.Interactions
@@ -48,7 +50,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
     test "a #{action} click is acknowledged, then resolves the acting Person, then reaches its handler" do
       handler = unquote(handler)
-      custom_id = unquote(custom_id)
+      interaction = button_interaction(unquote(custom_id))
 
       expected_calls = [
         {Bot.DiscordApiMock, :create_interaction_response},
@@ -58,7 +60,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
       calls =
         traced_calls(handler, fn ->
-          ButtonRouter.route(button_interaction(custom_id))
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
       assert calls == expected_calls
