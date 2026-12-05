@@ -59,11 +59,12 @@ if config_env() == :prod do
   config :janus_server, ServerWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],
     http: [
-      # Enable IPv6 and bind on all interfaces.
-      # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.
-      # See the documentation on https://bandit.hexdocs.pm/Bandit.html#t:options/0
-      # for details about using IPv6 vs IPv4 and loopback vs public addresses.
-      ip: {0, 0, 0, 0, 0, 0, 0, 0}
+      # Every IPv4 address, not the IPv6 wildcard the generator binds:
+      # Coolify's default Docker networks have no IPv6, and binding an IPv6
+      # address there fails with :eafnosupport, so the release would not
+      # start. Coolify's proxy and the other containers reach the server
+      # over IPv4 on that network.
+      ip: {0, 0, 0, 0}
     ],
     secret_key_base: secret_key_base
 
