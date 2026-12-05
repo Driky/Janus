@@ -4,6 +4,7 @@ defmodule Server.DomainEventsTest do
 
   import ExUnit.CaptureLog
 
+  alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents
   alias Server.DomainEvents.{Bus, Feed}
   alias Server.DomainEventsFixture, as: Fixture
@@ -80,6 +81,35 @@ defmodule Server.DomainEventsTest do
 
       assert DateTime.compare(first.occurred_at, second.occurred_at) == :lt
       assert DateTime.compare(second.occurred_at, third.occurred_at) == :lt
+    end
+
+    # The SQL sandbox runs each test in one transaction, open until the test
+    # ends. Recording events takes no lock, so a test that has recorded
+    # events holds up no other test that records them, async or not. Here
+    # the other test is a process with a sandbox transaction of its own.
+    test "records events while another sandboxed transaction that recorded events is still open" do
+      notebook = Fixture.create_notebook!()
+      other_notebook = Fixture.create_notebook!()
+      # Far longer than recording one event takes.
+      record_limit = 2_000
+
+      {:ok, _note_ids, _published} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]))
+
+      other_test =
+        Task.async(fn ->
+          :ok = Sandbox.checkout(Repo)
+
+          try do
+            DomainEvents.transact(fn ->
+              {:ok, :recorded, [NoteWritten.new(other_notebook, 1, "Bring the stove")]}
+            end)
+          after
+            Sandbox.checkin(Repo)
+          end
+        end)
+
+      assert {:ok, {:ok, :recorded, [_published]}} = Task.yield(other_test, record_limit)
     end
 
     test "gives each published event a UUIDv7 event ID" do
