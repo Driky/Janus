@@ -9,6 +9,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   alias Bot.Discord.Infrastructure.RecentEventIds
   alias Bot.Discord.Infrastructure.ServerSentEvents
   alias Janus.Client.DomainEvents
+  alias Janus.Client.Error
+
+  require Logger
 
   @stream_path "/api/domain-events"
 
@@ -61,8 +64,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   defp handle_item({:message, sequence, data}, state) when is_binary(data) do
     {:ok, envelope} = JSON.decode(data)
-    {:ok, event} = DomainEvents.decode(envelope)
-    state = handle_event(event, sequence, state)
+
+    state =
+      case DomainEvents.decode(envelope) do
+        {:ok, event} ->
+          handle_event(event, sequence, state)
+
+        {:error, %Error{reason: :unknown_event_type, details: %{type: type}}} ->
+          Logger.info(
+            "Skipped the domain event #{envelope["id"]} (sequence #{sequence}) of type " <>
+              "#{type}, which this bot does not know yet."
+          )
+
+          state
+      end
+
     %{state | position: sequence}
   end
 
