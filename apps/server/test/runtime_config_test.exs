@@ -50,6 +50,21 @@ defmodule Server.RuntimeConfigTest do
     assert config[:janus_server][:api_tokens] == expected_tokens
   end
 
+  for variable <- ["BOT_API_TOKEN", "WEB_API_TOKEN"],
+      {label, value} <- [{"unset", nil}, {"empty", ""}] do
+    test "refuses to read the production config when #{variable} is #{label}" do
+      variable = unquote(variable)
+      value = unquote(value)
+      expected_message = "environment variable #{variable} is missing"
+      restore_env({variable, value})
+
+      error =
+        assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_config, env: :prod) end
+
+      assert error.message =~ expected_message
+    end
+  end
+
   defp restore_env({name, nil}), do: System.delete_env(name)
   defp restore_env({name, value}), do: System.put_env(name, value)
 end
