@@ -33,10 +33,7 @@ ENV NODE_USE_SYSTEM_CA=1 \
 # binary from the per-platform package @pnpm/exe.linux-<arch>. That binary is
 # installed here directly, the way Vite+ installs it for development, checked
 # against the SHA-512 the npm registry publishes for that package (its
-# dist.integrity, in hex). npm pack only downloads the tarball. TARGETARCH is
-# set by BuildKit, which this image needs (as it does for RUN --mount); an
-# empty value means another builder, so the step says that instead of
-# reporting an unknown architecture.
+# dist.integrity, in hex). npm pack only downloads the tarball.
 ARG TARGETARCH
 ENV PNPM_VERSION=12.26.0 \
   PNPM_SHA512_X64=31988c493902f1bb87dc419f903a28b5cd96bc4ff9b54cd786b33a855702803592ed66d4ec079f8cb029ee1123070ef813cf095e0969eddf80d0149b46df75c8 \
@@ -45,7 +42,6 @@ RUN --mount=type=secret,id=ca_bundle,target=/etc/ssl/certs/ca-certificates.crt,r
   case "${TARGETARCH}" in \
     amd64) arch=x64 sha512="${PNPM_SHA512_X64}" ;; \
     arm64) arch=arm64 sha512="${PNPM_SHA512_ARM64}" ;; \
-    "") echo "TARGETARCH is not set: build this image with BuildKit, which sets it" >&2; exit 1 ;; \
     *) echo "No pinned pnpm build for ${TARGETARCH}" >&2; exit 1 ;; \
   esac \
   && cd /tmp \
