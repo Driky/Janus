@@ -5,5 +5,7 @@ defmodule Server.DiscordIntegration.Domain do
   `Server.Layer`.
   """
 
-  use Server.Layer, layer: :domain, exports: [ChannelId, DiscordServerId, ServerSettings]
+  use Server.Layer,
+    layer: :domain,
+    exports: [ChannelId, DiscordServerId, ServerSettings, ServerSettingsRepository]
 end
