@@ -5,31 +5,32 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
   alias Bot.Discord.Infrastructure.ActingMember
   alias Nostrum.Struct.Interaction
 
-  # Interactions built from the payloads Discord sends, the way Nostrum
-  # builds them: in a guild the user comes under member, in a DM on its own.
+  # Interactions built the way Nostrum builds them from Discord's payloads,
+  # decoded with atom keys: in a guild the user comes under member, in a DM
+  # on its own.
   for {label, payload} <- [
         {"in a guild",
          %{
-           "id" => "1300000000000000001",
-           "type" => 2,
-           "guild_id" => "1100000000000000001",
-           "member" => %{
-             "nick" => "Ada at the club",
-             "user" => %{
-               "id" => "18446744073709551615",
-               "username" => "ada",
-               "global_name" => "Ada Lovelace"
+           id: "1300000000000000001",
+           type: 2,
+           guild_id: "1100000000000000001",
+           member: %{
+             nick: "Ada at the club",
+             user: %{
+               id: "18446744073709551615",
+               username: "ada",
+               global_name: "Ada Lovelace"
              }
            }
          }},
         {"in a DM",
          %{
-           "id" => "1300000000000000001",
-           "type" => 2,
-           "user" => %{
-             "id" => "18446744073709551615",
-             "username" => "ada",
-             "global_name" => "Ada Lovelace"
+           id: "1300000000000000001",
+           type: 2,
+           user: %{
+             id: "18446744073709551615",
+             username: "ada",
+             global_name: "Ada Lovelace"
            }
          }}
       ] do
