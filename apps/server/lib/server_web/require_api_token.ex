@@ -20,13 +20,21 @@ defmodule ServerWeb.RequireApiToken do
 
   @impl Plug
   def call(conn, _opts) do
-    with [header] <- get_req_header(conn, "authorization"),
+    with {:ok, header} <- authorization_header(conn),
          {:ok, token} <- bearer_token(header),
          {:ok, client} <- client_for(token) do
       Logger.metadata(api_client: client)
       assign(conn, :api_client, client)
     else
-      _refused -> refuse(conn)
+      {:refused, reason} -> refuse(conn, reason)
+    end
+  end
+
+  defp authorization_header(conn) do
+    case get_req_header(conn, "authorization") do
+      [] -> {:refused, :no_header}
+      [header] -> {:ok, header}
+      _several -> {:refused, :malformed}
     end
   end
 
@@ -35,30 +43,40 @@ defmodule ServerWeb.RequireApiToken do
   defp bearer_token(header) do
     case String.split(header, " ") do
       [scheme, token] when token != "" ->
-        if String.downcase(scheme) == "bearer", do: {:ok, token}, else: :error
+        if String.downcase(scheme) == "bearer", do: {:ok, token}, else: {:refused, :malformed}
 
       _malformed ->
-        :error
+        {:refused, :malformed}
     end
   end
 
   # Compares the token with every client's, without stopping at a match, so
   # the time taken does not tell which client's token it is close to.
   defp client_for(token) do
-    :janus_server
-    |> Application.fetch_env!(:api_tokens)
-    |> Enum.reduce(:error, fn {client, client_token}, found ->
-      if Plug.Crypto.secure_compare(token, client_token) and found == :error,
-        do: {:ok, client},
-        else: found
-    end)
+    matches =
+      for {client, client_token} <- Application.fetch_env!(:janus_server, :api_tokens),
+          Plug.Crypto.secure_compare(token, client_token),
+          do: client
+
+    case matches do
+      [client | _same_token] -> {:ok, client}
+      [] -> {:refused, :unknown_token}
+    end
   end
 
-  defp refuse(conn) do
+  # The reason only: never the header or the token, which a client may have
+  # sent by mistake to the wrong server, or nearly right.
+  defp refuse(conn, reason) do
+    Logger.warning("Refused an API request with #{reason_text(reason)}.")
+
     conn
     |> put_resp_header("www-authenticate", "Bearer")
     |> put_status(:unauthorized)
     |> Phoenix.Controller.json(ServerWeb.ErrorJSON.render("401.json", %{}))
     |> halt()
   end
+
+  defp reason_text(:no_header), do: "no Authorization header"
+  defp reason_text(:malformed), do: "a malformed Authorization header"
+  defp reason_text(:unknown_token), do: "an unknown token"
 end
