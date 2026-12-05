@@ -83,26 +83,40 @@ defmodule Bot.Discord.Application.SetUpForum do
          :ok <- lock_tags(forums, forum_id, tag_lock) do
       save(server, member, forum_id)
     else
-      {:error, :bot_user_unknown} -> {:still_connecting, forum_id}
-      {:error, {:too_many_tags, tag_count}} -> {:too_many_tags, forum_id, tag_count}
-      {:refused, step, refusal} -> {:discord_refused, forum_id, step, refusal}
+      {:error, :bot_user_unknown} ->
+        {:still_connecting, forum_id}
+
+      {:error, {:too_many_tags, tag_count}} ->
+        {:too_many_tags, forum_id, tag_count}
+
+      {:partly_locked, {:too_many_tags, tag_count}} ->
+        {:too_many_tags_partly_locked, forum_id, tag_count}
+
+      {:refused, step, refusal} ->
+        {:discord_refused, forum_id, step, refusal}
     end
   end
 
   # The tags Discord created in the first write have IDs only Discord
   # knows, so the forum is read again before every tag turns moderated:
-  # tags sent without their IDs would be created anew.
+  # tags sent without their IDs would be created anew. Should someone have
+  # added tags in between so the bot's no longer fit, the overwrites, the
+  # opening tags and the flag are already written: the forum is partly
+  # locked, unlike when the first read finds too many tags.
   defp lock_tags(forums, forum_id, {:require_tag, opening_tags, flags}) do
     with :ok <- step(:tags, forums.set_tags(forum_id, opening_tags)),
          :ok <- step(:flags, forums.set_flags(forum_id, flags)),
          {:ok, tagged_forum} <- step(:read, forums.fetch_forum(forum_id)),
-         {:ok, tags} <- ForumLock.tags(tagged_forum) do
+         {:ok, tags} <- partly_locked(ForumLock.tags(tagged_forum)) do
       step(:tags, forums.set_tags(forum_id, tags))
     end
   end
 
   defp lock_tags(forums, forum_id, {:moderate_tags, tags}),
     do: step(:tags, forums.set_tags(forum_id, tags))
+
+  defp partly_locked({:ok, tags}), do: {:ok, tags}
+  defp partly_locked({:error, too_many_tags}), do: {:partly_locked, too_many_tags}
 
   # The server port has already logged why it failed, and gives the coarse
   # reason the reply needs.
