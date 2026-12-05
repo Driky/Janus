@@ -65,10 +65,15 @@ defmodule Server.ReleaseTest do
     # Nothing listens on port 1, so every connection attempt is refused. The
     # short queue settings make a checkout give up within milliseconds.
     closed_port = 1
+    fast_give_up_ms = 10
     version = 20_260_101_000_000
 
     unreachable =
-      Keyword.merge(repo_config, port: closed_port, queue_target: 10, queue_interval: 10)
+      Keyword.merge(repo_config,
+        port: closed_port,
+        queue_target: fast_give_up_ms,
+        queue_interval: fast_give_up_ms
+      )
 
     write_migration(migrations, version, "create_first", ~s[create table("first")])
     Application.put_env(@app, ReleaseTestRepo, unreachable)
