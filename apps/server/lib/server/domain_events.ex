@@ -19,7 +19,9 @@ defmodule Server.DomainEvents do
 
   @doc """
   Runs `work` in one transaction and appends one outbox row per event it
-  returns, in list order, before the transaction commits. Once it has
+  returns, in list order, before the transaction commits. When `work`
+  returns `{:error, reason}`, the transaction rolls back, nothing is
+  dispatched and `transact/2` returns `{:error, reason}`. Once it has
   committed, dispatches the published events to the in-process handlers,
   and returns them too, so the command can use their identity (the event
   IDs, for example).
@@ -34,13 +36,21 @@ defmodule Server.DomainEvents do
   def transact(work, opts \\ []) when is_function(work, 0) do
     bus = Keyword.get_lazy(opts, :bus, &Bus.new/0)
 
-    {:ok, {result, published}} =
-      Repo.transact(fn ->
-        {:ok, result, events} = work.()
-        {:ok, {result, Outbox.append(events)}}
-      end)
+    case Repo.transact(fn -> record(work) end) do
+      {:ok, {result, published}} ->
+        :ok = Bus.dispatch(bus, published)
+        {:ok, result, published}
 
-    :ok = Bus.dispatch(bus, published)
-    {:ok, result, published}
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  # Repo.transact/1 rolls back when this returns {:error, reason}.
+  defp record(work) do
+    case work.() do
+      {:ok, result, events} -> {:ok, {result, Outbox.append(events)}}
+      {:error, reason} -> {:error, reason}
+    end
   end
 end
