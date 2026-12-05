@@ -20,13 +20,7 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
   # a guild fetch that crashes, as Nostrum's REST call can, leaves them
   # with no admin rights, and the Person is resolved all the same.
   test "resolves the Person as no server admin when fetching the guild raises" do
-    interaction =
-      Interaction.to_struct(%{
-        id: "1300000000000000001",
-        type: 2,
-        guild_id: Integer.to_string(@guild_id),
-        member: %{roles: [], user: %{id: Integer.to_string(@user_id), username: "ada"}}
-      })
+    interaction = guild_interaction()
 
     expected_member = %DiscordMember{
       user_id: Integer.to_string(@user_id),
