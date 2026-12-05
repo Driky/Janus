@@ -5,9 +5,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
   import Bitwise
   import ExUnit.CaptureLog
+  import Bot.Test.Interactions
   import Mox
 
   alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.PingButton
   alias Nostrum.Error.ApiError
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.Event.PartialApplication
@@ -32,15 +34,6 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   end
 
   @application_id 1_200_000_000_000_000_001
-
-  # The Ping again button every /ping reply carries: one action row (type 1)
-  # holding one secondary (style 2) button (type 2).
-  @ping_again_components [
-    %{
-      type: 1,
-      components: [%{type: 2, style: 2, label: "Ping again", custom_id: "ping"}]
-    }
-  ]
 
   @ping_command %{
     name: "ping",
@@ -444,7 +437,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expected_edit = %{
         content: ~s(Up: the server answered "pong" to a ping.),
-        components: @ping_again_components
+        components: PingButton.components()
       }
 
       expected_calls = [:deferred, :pinged, {:edited, expected_edit}]
@@ -479,7 +472,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expected_edit = %{
         content: ~s(Up: the server answered "pong" to a ping.),
-        components: @ping_again_components
+        components: PingButton.components()
       }
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
@@ -500,7 +493,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expected_edit = %{
         content: "Down: the ping to the server failed.",
-        components: @ping_again_components
+        components: PingButton.components()
       }
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
@@ -527,7 +520,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
         expected_edit = %{
           content: "Down: the ping to the server failed.",
-          components: @ping_again_components
+          components: PingButton.components()
         }
 
         stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
@@ -652,7 +645,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expected_edit = %{
         content: ~s(Up: the server answered "pong" to a ping.),
-        components: @ping_again_components
+        components: PingButton.components()
       }
 
       expected_calls = [:deferred, :pinged, {:edited, expected_edit}]
@@ -687,7 +680,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expected_edit = %{
         content: "Down: the ping to the server failed.",
-        components: @ping_again_components
+        components: PingButton.components()
       }
 
       expected_line =
@@ -840,19 +833,6 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
       data: %ApplicationCommandInteractionData{name: "ping", type: 1}
-    }
-  end
-
-  # A button click as Nostrum hands it to consumers: a message component
-  # interaction (type 3) on a button (component type 2).
-  defp button_interaction(custom_id) do
-    %Interaction{
-      id: 1_300_000_000_000_000_002,
-      application_id: @application_id,
-      type: 3,
-      token: "button-interaction-token",
-      guild_id: 1_100_000_000_000_000_001,
-      data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: 2}
     }
   end
 

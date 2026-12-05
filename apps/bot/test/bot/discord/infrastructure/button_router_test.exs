@@ -2,13 +2,12 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   use ExUnit.Case, async: true
 
   import ExUnit.CaptureLog
+  import Bot.Test.Interactions
   import Mox
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Nostrum.Error.ApiError
-  alias Nostrum.Struct.ApplicationCommandInteractionData
-  alias Nostrum.Struct.Interaction
 
   setup :verify_on_exit!
 
@@ -112,18 +111,5 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
 
     assert log =~ expected_line
-  end
-
-  # A button click as Nostrum hands it to consumers: a message component
-  # interaction (type 3) on a button (component type 2).
-  defp button_interaction(custom_id) do
-    %Interaction{
-      id: 1_300_000_000_000_000_002,
-      application_id: 1_200_000_000_000_000_001,
-      type: 3,
-      token: "interaction-token",
-      guild_id: 1_100_000_000_000_000_001,
-      data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: 2}
-    }
   end
 end

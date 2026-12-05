@@ -8,24 +8,17 @@ defmodule Bot.Discord.PingIntegrationTest do
   # client and at the local server.
   use ExUnit.Case, async: false
 
+  import Bot.Test.Interactions
   import Mox
 
   alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.ServerClient
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.WSState
 
   setup :verify_on_exit!
-
-  # The Ping again button every /ping reply carries: one action row (type 1)
-  # holding one secondary (style 2) button (type 2).
-  @ping_again_components [
-    %{
-      type: 1,
-      components: [%{type: 2, style: 2, label: "Ping again", custom_id: "ping"}]
-    }
-  ]
 
   setup do
     bypass = Bypass.open()
@@ -49,7 +42,7 @@ defmodule Bot.Discord.PingIntegrationTest do
 
     expected_edit = %{
       content: ~s(Up: the server answered "pong" to a ping.),
-      components: @ping_again_components
+      components: PingButton.components()
     }
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
@@ -71,7 +64,7 @@ defmodule Bot.Discord.PingIntegrationTest do
 
     expected_edit = %{
       content: "Down: the ping to the server failed.",
-      components: @ping_again_components
+      components: PingButton.components()
     }
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
@@ -96,7 +89,7 @@ defmodule Bot.Discord.PingIntegrationTest do
 
     expected_edit = %{
       content: "Down: the ping to the server failed.",
-      components: @ping_again_components
+      components: PingButton.components()
     }
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
@@ -144,7 +137,7 @@ defmodule Bot.Discord.PingIntegrationTest do
 
     expected_edit = %{
       content: ~s(Up: the server answered "pong" to a ping.),
-      components: @ping_again_components
+      components: PingButton.components()
     }
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
@@ -162,20 +155,6 @@ defmodule Bot.Discord.PingIntegrationTest do
     end)
 
     Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
-  end
-
-  # A click on a button, as the gateway delivers it: a message component
-  # interaction (type 3) on a button (component type 2) whose data holds
-  # the button's custom ID.
-  defp button_interaction(custom_id) do
-    %Interaction{
-      id: 1_300_000_000_000_000_002,
-      application_id: 1_200_000_000_000_000_001,
-      type: 3,
-      token: "button-interaction-token",
-      guild_id: 1_100_000_000_000_000_001,
-      data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: 2}
-    }
   end
 
   defp ping_interaction do
