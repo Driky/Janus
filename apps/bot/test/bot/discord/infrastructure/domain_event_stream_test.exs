@@ -57,6 +57,85 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_receive :served
   end
 
+  test "resumes after the last event it handled with Last-Event-ID when the stream ends",
+       context do
+    first_id = "0193f1a2-0000-7000-8000-000000000201"
+    second_id = "0193f1a2-0000-7000-8000-000000000203"
+    last_sequence = "3"
+    reconnect_delay = 10
+
+    first_response =
+      {:end,
+       [message("1", roster_changed_json(first_id)), message("3", roster_changed_json(second_id))]}
+
+    serve_script(context, [first_response])
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> :ok end)
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+    assert_receive {:request, first_headers}
+    refute List.keymember?(first_headers, "last-event-id", 0)
+    assert_receive {:request, second_headers}
+    assert {"last-event-id", last_sequence} in second_headers
+    finish(context)
+  end
+
+  defp message(id, data), do: "id: #{id}\ndata: #{data}\n\n"
+
+  # Answers the requests in turn with the responses in `responses`, then
+  # holds the next one open until `finish/1`:
+  #
+  # - `{:end, chunks}`: a 200 that writes the chunks, then ends, as the
+  #   server's stream does when it shuts down.
+  #
+  # Each request is reported to the test process as `{:request, headers}`.
+  defp serve_script(context, responses) do
+    test_process = self()
+    script = start_supervised!({Agent, fn -> responses end})
+
+    Bypass.expect(context.bypass, "GET", @stream_path, fn conn ->
+      send(test_process, {:request, conn.req_headers})
+      response = Agent.get_and_update(script, &next_response/1)
+      respond(conn, response, test_process)
+    end)
+  end
+
+  defp next_response([response | rest]), do: {response, rest}
+  defp next_response([]), do: {:hold, []}
+
+  defp respond(conn, {:end, chunks}, test_process) do
+    conn = write_chunks(conn, chunks)
+    send(test_process, :served)
+    conn
+  end
+
+  defp respond(conn, :hold, test_process) do
+    conn = Plug.Conn.send_chunked(conn, 200)
+    send(test_process, {:holding, self()})
+    receive do: (:release -> :ok)
+    send(test_process, :served)
+    conn
+  end
+
+  defp write_chunks(conn, chunks) do
+    conn = Plug.Conn.send_chunked(conn, 200)
+
+    Enum.reduce(chunks, conn, fn chunk, conn ->
+      {:ok, conn} = Plug.Conn.chunk(conn, chunk)
+      conn
+    end)
+  end
+
+  # Waits for the response held open after the script, stops the stream so
+  # that it sends no more requests, then lets the held response end: the
+  # test then ends with no response Bypass still serves.
+  defp finish(_context) do
+    assert_receive {:holding, held_response}
+    stop_supervised!(DomainEventStream)
+    send(held_response, :release)
+    assert_receive :served
+  end
+
   # Answers like the server: a chunked 200 that writes each chunk, then
   # ends, as the server's stream does when it shuts down. It tells the test
   # process once it wrote them all: a test waits for it before it ends, so
