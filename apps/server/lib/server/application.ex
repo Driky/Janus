@@ -12,13 +12,15 @@ defmodule Server.Application do
 
   use Application
 
+  alias Server.Application.DomainEventHandlers
+
   @impl true
   def start(_type, _args) do
     children = [
       ServerWeb.Telemetry,
       Server.Repo,
       # Runs the in-process handlers of domain events after commit.
-      {Server.DomainEvents.Bus, handlers: Server.Application.DomainEventHandlers.wiring()},
+      {Server.DomainEvents.Bus, handlers: DomainEventHandlers.wiring()},
       {Phoenix.PubSub, name: Server.PubSub},
       # Start a worker by calling: Server.Worker.start_link(arg)
       # {Server.Worker, arg},

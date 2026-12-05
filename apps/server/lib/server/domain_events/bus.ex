@@ -153,14 +153,12 @@ defmodule Server.DomainEvents.Bus do
     kind, reason -> {:error, Exception.format(kind, reason, __STACKTRACE__)}
   end
 
+  # The message names everything needed to find the failure; the telemetry
+  # event carries the same facts as structured metadata.
   defp report_failure({%Published{} = event, name, _handler}, reason) do
     Logger.error(
       "domain event handler #{name} failed for #{event.type} #{event.event_id} " <>
-        "at sequence #{event.sequence}: #{describe(reason)}",
-      event_type: event.type,
-      event_id: event.event_id,
-      sequence: event.sequence,
-      handler: name
+        "at sequence #{event.sequence}: #{describe(reason)}"
     )
 
     :telemetry.execute(@failure_event, %{count: 1}, %{

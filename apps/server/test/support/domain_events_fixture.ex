@@ -12,6 +12,7 @@ defmodule Server.DomainEventsFixture do
   # Test support, so its checks are off like the other case templates.
   use Boundary, top_level?: true, check: [in: false, out: false]
 
+  alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEventsFixture.NoteWritten
   alias Server.Repo
 
@@ -44,7 +45,7 @@ defmodule Server.DomainEventsFixture do
   """
   @spec outside_sandbox((-> result)) :: result when result: term()
   def outside_sandbox(fun) do
-    fn -> Ecto.Adapters.SQL.Sandbox.unboxed_run(Repo, fun) end
+    fn -> Sandbox.unboxed_run(Repo, fun) end
     |> Task.async()
     |> Task.await()
   end
