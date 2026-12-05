@@ -9,3 +9,16 @@ config :nostrum,
   streamlink: nil
 
 config :bot, connect_to_discord: config_env() != :test
+
+# The adapters the Discord consumer reaches the outside world through: the
+# server port and Discord's REST API. Nostrum calls the consumer without
+# arguments, in a new process for each event, so they cannot be passed to it
+# and are wired here. The tests replace both with the mocks defined in
+# test/test_helper.exs.
+if config_env() == :test do
+  config :bot, server: Bot.ServerMock, discord_api: Bot.DiscordApiMock
+else
+  config :bot,
+    server: Bot.Discord.Infrastructure.ServerClient,
+    discord_api: Bot.Discord.Infrastructure.NostrumApi
+end

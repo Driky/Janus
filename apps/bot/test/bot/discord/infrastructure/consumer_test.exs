@@ -4,16 +4,47 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   use ExUnitProperties
 
   import ExUnit.CaptureLog
+  import Mox
 
   alias Bot.Discord.Infrastructure.Consumer
+  alias Nostrum.Struct.Event.PartialApplication
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.UnavailableGuild
   alias Nostrum.Struct.User
   alias Nostrum.Struct.WSState
 
+  setup :verify_on_exit!
+
   setup do
     on_exit(fn -> Application.delete_env(:bot, :test_guild_id) end)
+  end
+
+  @application_id 1_200_000_000_000_000_001
+
+  @ping_command %{
+    name: "ping",
+    description: "Check that the bot reaches the server",
+    type: 1
+  }
+
+  describe "on READY, the /ping command" do
+    # Guild commands show up at once, so a developer can try a change
+    # straight away.
+    test "is registered in the test guild when one is configured" do
+      test_guild_id = 1_100_000_000_000_000_001
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+      expected_commands = [@ping_command]
+
+      Application.put_env(:bot, :test_guild_id, test_guild_id)
+      ready = ready_event(bot_user, [test_guild_id])
+
+      expect(Bot.DiscordApiMock, :bulk_overwrite_guild_commands, fn
+        @application_id, ^test_guild_id, ^expected_commands -> {:ok, []}
+      end)
+
+      capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+    end
   end
 
   describe "on READY" do
@@ -135,7 +166,15 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # guilds are listed as unavailable until their own guild event arrives.
   defp ready_event(bot_user, guild_ids) do
     guilds = Enum.map(guild_ids, &%UnavailableGuild{id: &1, unavailable: true})
-    %Ready{v: 10, user: bot_user, guilds: guilds, session_id: "session", shard: {0, 1}}
+
+    %Ready{
+      v: 10,
+      user: bot_user,
+      guilds: guilds,
+      session_id: "session",
+      shard: {0, 1},
+      application: %PartialApplication{id: @application_id, flags: 0}
+    }
   end
 
   # Discord IDs are snowflakes: unsigned 64-bit integers.
