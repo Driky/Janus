@@ -68,6 +68,9 @@ defmodule Bot.Discord.Application.SetUpForum do
     end
   end
 
+  defp lock_tags(forums, forum_id, {:moderate_tags, tags}),
+    do: step(:tags, forums.set_tags(forum_id, tags))
+
   # The server port has already logged why it failed.
   defp save(server, guild_id, forum_id) do
     case server.set_forum_channel(guild_id, forum_id) do
