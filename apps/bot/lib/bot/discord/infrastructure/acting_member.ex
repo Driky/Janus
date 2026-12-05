@@ -13,7 +13,9 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   guild's owner always holds. It works them out from the member's roles in
   the interaction and the guild's roles and owner, from Nostrum's guild
   cache or, when the cache misses it, Discord's REST API, both through
-  `Bot.Discord.Infrastructure.DiscordApi`. When neither gives the guild, or
+  `Bot.Discord.Infrastructure.DiscordApi`. The REST fetch gets the time in
+  the `:bot` application's `:guild_fetch_timeout_ms` (2 seconds), after
+  which it counts as failed. When neither gives the guild, or
   the interaction carries no member, the member counts as no server admin
   and a warning names the guild and the user by ID. In a DM there is no
   server and no admin rights.
@@ -61,6 +63,14 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
       {:ok, guild} ->
         :administrator in Member.guild_permissions(member, guild)
 
+      {:error, :fetch_timeout} ->
+        no_admin_rights(
+          member.user_id,
+          guild_id,
+          "the guild cache does not hold the guild and fetching it did not answer " <>
+            "within #{guild_fetch_timeout_ms()} ms"
+        )
+
       {:error, reason} ->
         no_admin_rights(
           member.user_id,
@@ -90,11 +100,34 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   defp guild(guild_id) do
     case discord_api().cached_guild(guild_id) do
       {:ok, guild} -> {:ok, guild}
-      {:error, :not_found} -> discord_api().fetch_guild(guild_id)
+      {:error, :not_found} -> fetch_guild(guild_id)
     end
   end
 
+  # Nostrum queues the request behind Discord's rate limits and waits for
+  # it with no time limit, so it runs in a task given up after the
+  # configured time. Whatever the fetch raises, exits or throws is raised
+  # again here, as if it had run in this process.
+  defp fetch_guild(guild_id) do
+    discord_api = discord_api()
+    task = Task.async(fn -> caught(fn -> discord_api.fetch_guild(guild_id) end) end)
+
+    case Task.yield(task, guild_fetch_timeout_ms()) || Task.shutdown(task, :brutal_kill) do
+      {:ok, {:returned, result}} -> result
+      {:ok, {:raised, kind, reason, stacktrace}} -> :erlang.raise(kind, reason, stacktrace)
+      nil -> {:error, :fetch_timeout}
+    end
+  end
+
+  defp caught(fun) do
+    {:returned, fun.()}
+  catch
+    kind, reason -> {:raised, kind, reason, __STACKTRACE__}
+  end
+
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+
+  defp guild_fetch_timeout_ms, do: Application.fetch_env!(:bot, :guild_fetch_timeout_ms)
 
   # A global name that is only whitespace (String.trim/1 trims Unicode
   # whitespace, as the server does) would be refused as blank, so it counts
