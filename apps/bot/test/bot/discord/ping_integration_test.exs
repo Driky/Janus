@@ -7,6 +7,7 @@ defmodule Bot.Discord.PingIntegrationTest do
   # client and at the local server.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Infrastructure.Consumer
@@ -118,6 +119,49 @@ defmodule Bot.Discord.PingIntegrationTest do
     Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
 
     assert_received {:authorization, ^expected_authorization}
+  end
+
+  test "a /ping first resolves the member's Person on the server, with the bot's API token, then pings",
+       %{bypass: bypass} do
+    interaction = ping_interaction()
+    expected_authorization = ["Bearer " <> Application.fetch_env!(:bot, :server_api_token)]
+    expected_body = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+    created_body = ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":true})
+    ping_body = ~s({"message":"pong"})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      authorization = Plug.Conn.get_req_header(conn, "authorization")
+      send(test_process, {:resolved, authorization, JSON.decode!(body)})
+
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(201, created_body)
+    end)
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, :pinged)
+      Plug.Conn.resp(conn, 200, ping_body)
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+
+    assert [next_message(), next_message()] == [
+             {:resolved, expected_authorization, expected_body},
+             :pinged
+           ]
+  end
+
+  # The oldest message in the test process's mailbox.
+  defp next_message do
+    receive do
+      message -> message
+    after
+      0 -> :nothing
+    end
   end
 
   defp ping_interaction do
