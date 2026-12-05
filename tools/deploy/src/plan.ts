@@ -140,7 +140,7 @@ function actionOf(entry: PlanEntry): string {
 }
 
 // The first 12 hex characters, enough to name a commit in a log line.
-function shortSha(sha: string): string {
+export function shortSha(sha: string): string {
   return sha.slice(0, 12);
 }
 
