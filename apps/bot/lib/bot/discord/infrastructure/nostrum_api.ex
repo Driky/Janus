@@ -6,7 +6,6 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   @behaviour Bot.Discord.Infrastructure.DiscordApi
 
   alias Nostrum.Api.ApplicationCommand
-  alias Nostrum.Api.Channel
   alias Nostrum.Api.Interaction
 
   # Nostrum.Api.Self.application_information/0 asks /oauth2/applications/@me
@@ -33,9 +32,21 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
     end
   end
 
+  # Nostrum.Api.Channel.edit_permissions/4 is specced for API v6's string
+  # type ("role" or "member") and integer bits; v10 takes the type as 0 or 1
+  # and the bits as strings, so the request is sent as it is.
   @impl true
-  def edit_channel_permissions(channel_id, overwrite_id, permission_info),
-    do: Channel.edit_permissions(channel_id, overwrite_id, permission_info)
+  def edit_channel_permissions(channel_id, overwrite_id, permission_info) do
+    case Nostrum.Api.request(
+           :put,
+           "/channels/#{channel_id}/permissions/#{overwrite_id}",
+           permission_info
+         ) do
+      {:ok} -> {:ok}
+      {:ok, _body} -> {:ok}
+      {:error, _reason} = error -> error
+    end
+  end
 
   @impl true
   def bulk_overwrite_guild_commands(application_id, guild_id, commands),
