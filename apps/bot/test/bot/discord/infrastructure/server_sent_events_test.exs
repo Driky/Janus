@@ -60,9 +60,11 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     assert items == expected
   end
 
-  test "ignores a comment line" do
-    stream = ": keep-alive\n\nid: 6\ndata: {}\n\n"
-    expected = [{:message, "6", "{}"}]
+  # A keep-alive comment shows the connection works, so the caller learns
+  # of it, though it holds nothing.
+  test "returns a comment line as a comment, holding nothing of the message" do
+    stream = ": keep-alive\nid: 6\ndata: {}\n\n"
+    expected = [:comment, {:message, "6", "{}"}]
 
     {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
 
@@ -187,7 +189,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
   @mixed_stream "retry: 3000\r\n\r\n: keep-alive\n\nid: 1\rdata: a\rdata: b\r\rid: 2\r\n\r\n"
 
   property "parses the same items however the stream is cut into chunks" do
-    expected = [{:retry, 3000}, {:message, "1", "a\nb"}, {:message, "2", nil}]
+    expected = [{:retry, 3000}, :comment, {:message, "1", "a\nb"}, {:message, "2", nil}]
 
     check all cuts <- list_of(integer(0..byte_size(@mixed_stream))) do
       {items, _parser} =
