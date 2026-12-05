@@ -28,6 +28,8 @@ defmodule ServerWeb.Schemas.DomainEvent do
   def schema do
     %Schema{
       title: @title,
+      description:
+        "A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.",
       type: :object,
       oneOf: @variants,
       discriminator: %Discriminator{
@@ -35,6 +37,48 @@ defmodule ServerWeb.Schemas.DomainEvent do
         mapping: Map.new(@variants, &mapping_entry/1)
       }
     }
+  end
+
+  @doc """
+  The schema of one variant, as `OpenApiSpex.schema/2` takes it: the fields
+  every domain event carries, with `type` fixed to the variant's `title`
+  (the discriminator value equals the schema's name), and `data`, the
+  variant's own payload, a schema module built with `data_schema/3`.
+  """
+  @spec variant_schema(String.t(), String.t(), module()) :: map()
+  def variant_schema(title, description, data_module) do
+    %{
+      title: title,
+      description: description,
+      type: :object,
+      properties: %{
+        type: %Schema{
+          type: :string,
+          enum: [title],
+          description: "Which domain event this is; always #{title} for this one."
+        },
+        id: %Schema{
+          type: :string,
+          description:
+            "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number."
+        },
+        occurred_at: %Schema{
+          type: :string,
+          format: :"date-time",
+          description: "When the change happened, in RFC 3339."
+        },
+        data: data_module
+      }
+    }
+  end
+
+  @doc """
+  The schema of a variant's `data`, as `OpenApiSpex.schema/2` takes it.
+  Payloads carry IDs and plain facts only: a consumer reloads what it needs.
+  """
+  @spec data_schema(String.t(), String.t(), %{atom() => Schema.t()}) :: map()
+  def data_schema(title, description, properties) do
+    %{title: title, description: description, type: :object, properties: properties}
   end
 
   defp mapping_entry(variant) do

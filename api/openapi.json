@@ -3,6 +3,7 @@
     "responses": {},
     "schemas": {
       "DomainEvent": {
+        "description": "A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.",
         "discriminator": {
           "mapping": {
             "EventCancelled": "#/components/schemas/EventCancelled",
@@ -46,7 +47,40 @@
         "type": "object"
       },
       "EventCancelled": {
+        "description": "An organizer cancelled an event.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EventCancelledData"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number.",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always EventCancelled for this one.",
+            "enum": [
+              "EventCancelled"
+            ],
+            "type": "string"
+          }
+        },
         "title": "EventCancelled",
+        "type": "object"
+      },
+      "EventCancelledData": {
+        "description": "The payload of an EventCancelled event.",
+        "properties": {
+          "event_id": {
+            "description": "The event that was cancelled.",
+            "type": "string"
+          }
+        },
+        "title": "EventCancelledData",
         "type": "object"
       },
       "PingResponse": {
@@ -68,7 +102,40 @@
         "type": "object"
       },
       "RosterChanged": {
+        "description": "An event's roster changed: someone joined it, or their participation changed.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RosterChangedData"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number.",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always RosterChanged for this one.",
+            "enum": [
+              "RosterChanged"
+            ],
+            "type": "string"
+          }
+        },
         "title": "RosterChanged",
+        "type": "object"
+      },
+      "RosterChangedData": {
+        "description": "The payload of a RosterChanged event.",
+        "properties": {
+          "event_id": {
+            "description": "The event whose roster changed.",
+            "type": "string"
+          }
+        },
+        "title": "RosterChangedData",
         "type": "object"
       }
     },

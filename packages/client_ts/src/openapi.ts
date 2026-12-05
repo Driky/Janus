@@ -25,7 +25,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
-    /** DomainEvent */
+    /**
+     * DomainEvent
+     * @description A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.
+     */
     DomainEvent: components["schemas"]["RosterChanged"] | components["schemas"]["EventCancelled"];
     /**
      * ErrorResponse
@@ -37,13 +40,32 @@ export interface components {
         detail: string;
       };
     };
-    /** EventCancelled */
+    /**
+     * EventCancelled
+     * @description An organizer cancelled an event.
+     */
     EventCancelled: {
+      data?: components["schemas"]["EventCancelledData"];
+      /** @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number. */
+      id?: string;
       /**
-       * @description discriminator enum property added by openapi-typescript
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at?: string;
+      /**
+       * @description Which domain event this is; always EventCancelled for this one. (enum property replaced by openapi-typescript)
        * @enum {string}
        */
       type: "EventCancelled";
+    };
+    /**
+     * EventCancelledData
+     * @description The payload of an EventCancelled event.
+     */
+    EventCancelledData: {
+      /** @description The event that was cancelled. */
+      event_id?: string;
     };
     /**
      * PingResponse
@@ -56,13 +78,32 @@ export interface components {
        */
       message: "pong";
     };
-    /** RosterChanged */
+    /**
+     * RosterChanged
+     * @description An event's roster changed: someone joined it, or their participation changed.
+     */
     RosterChanged: {
+      data?: components["schemas"]["RosterChangedData"];
+      /** @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number. */
+      id?: string;
       /**
-       * @description discriminator enum property added by openapi-typescript
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at?: string;
+      /**
+       * @description Which domain event this is; always RosterChanged for this one. (enum property replaced by openapi-typescript)
        * @enum {string}
        */
       type: "RosterChanged";
+    };
+    /**
+     * RosterChangedData
+     * @description The payload of a RosterChanged event.
+     */
+    RosterChangedData: {
+      /** @description The event whose roster changed. */
+      event_id?: string;
     };
   };
   responses: never;
