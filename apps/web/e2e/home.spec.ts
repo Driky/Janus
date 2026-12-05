@@ -1,5 +1,7 @@
 import { type ConsoleMessage, expect, test } from "@playwright/test";
 
+import { serverApiToken } from "./api-token.ts";
+
 test("renders the home page with the server's answer to a ping", async ({ page }) => {
   const expectedHeading = "Janus";
   const statusRegion = "Server status";
@@ -23,4 +25,32 @@ test("runs the home page in the browser without errors", async ({ page }) => {
     .filter((message) => message.type() === "error")
     .map((message) => message.text());
   expect({ uncaughtErrors, consoleErrors }).toEqual({ uncaughtErrors: [], consoleErrors: [] });
+});
+
+// The web app's server sends the token to the server; nothing it serves the
+// browser (the page, its scripts, styles and data) may hold it.
+test("sends the browser nothing that holds the API token", async ({ page }) => {
+  const expectedResourceTypes = ["document", "script"];
+  const received: Promise<{ url: string; resourceType: string; body: string }>[] = [];
+  page.on("response", (response) => {
+    received.push(
+      response.text().then((body) => ({
+        url: response.url(),
+        resourceType: response.request().resourceType(),
+        body,
+      })),
+    );
+  });
+
+  await page.goto("/", { waitUntil: "networkidle" });
+
+  const responses = await Promise.all(received);
+  const resourceTypes = new Set(responses.map(({ resourceType }) => resourceType));
+  const holdingToken = responses
+    .filter(({ body }) => body.includes(serverApiToken))
+    .map(({ url }) => url);
+  expect({
+    coversPageAndScripts: expectedResourceTypes.every((type) => resourceTypes.has(type)),
+    holdingToken,
+  }).toEqual({ coversPageAndScripts: true, holdingToken: [] });
 });
