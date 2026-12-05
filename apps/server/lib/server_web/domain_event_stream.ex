@@ -341,20 +341,20 @@ defmodule ServerWeb.DomainEventStream do
   defp note_horizon(%{held_back: :no} = state, {:held_back, xmin} = horizon),
     do: note_horizon(%{state | held_back: {:since, now(), xmin, false}}, horizon)
 
+  # The transaction that held the stream back has ended, and a younger
+  # one holds it back now: a new stall, with a clock of its own.
+  defp note_horizon(
+         %{held_back: {:since, _since, stalled_xmin, _warned?}} = state,
+         {:held_back, xmin}
+       )
+       when xmin > stalled_xmin,
+       do: note_horizon(%{state | held_back: :no}, {:held_back, xmin})
+
   defp note_horizon(
          %{held_back: {:since, _since, _stalled_xmin, true}} = state,
          {:held_back, _xmin}
        ),
        do: state
-
-  # The transaction that held the stream back has ended, and a younger
-  # one holds it back now: a new stall, with a clock of its own.
-  defp note_horizon(
-         %{held_back: {:since, _since, stalled_xmin, false}} = state,
-         {:held_back, xmin}
-       )
-       when xmin > stalled_xmin,
-       do: note_horizon(%{state | held_back: :no}, {:held_back, xmin})
 
   defp note_horizon(%{held_back: {:since, since, _xmin, false}} = state, {:held_back, xmin}) do
     held_for = now() - since
