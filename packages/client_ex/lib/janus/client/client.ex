@@ -36,7 +36,7 @@ defmodule Janus.Client.Client do
 
   @doc false
   @spec request(map()) :: {:ok, term()} | {:error, Error.t()}
-  def request(%{method: method, url: url, response: responses, opts: opts}) do
+  def request(%{method: method, url: url, response: responses, opts: opts} = operation) do
     timeout_ms = Keyword.get(opts, :timeout, @default_timeout_ms)
 
     api_token = Keyword.get(opts, :api_token)
@@ -44,7 +44,13 @@ defmodule Janus.Client.Client do
     case Keyword.fetch(opts, :base_url) do
       {:ok, base_url} when is_binary(base_url) ->
         method
-        |> send_request(base_url, url, responses, timeout_ms, auth_options(api_token))
+        |> send_request(
+          base_url,
+          url,
+          responses,
+          timeout_ms,
+          auth_options(api_token) ++ body_options(operation)
+        )
         |> without_api_token(api_token)
 
       _missing ->
@@ -68,7 +74,17 @@ defmodule Janus.Client.Client do
 
   defp without_api_token(result, _api_token), do: result
 
-  defp send_request(method, base_url, url, responses, timeout_ms, auth_options) do
+  # An operation with a request body sends it as JSON.
+  defp body_options(%{body: body}) do
+    [
+      body: body |> Map.from_struct() |> JSON.encode!(),
+      headers: [{"content-type", "application/json"}]
+    ]
+  end
+
+  defp body_options(_operation), do: []
+
+  defp send_request(method, base_url, url, responses, timeout_ms, extra_options) do
     request_options =
       [
         method: method,
@@ -80,7 +96,7 @@ defmodule Janus.Client.Client do
         retry: false,
         connect_options: [timeout: timeout_ms],
         receive_timeout: timeout_ms
-      ] ++ auth_options
+      ] ++ extra_options
 
     case run_bounded(fn -> Req.request(request_options) end, timeout_ms) do
       {:ok, {:ok, response}} ->
