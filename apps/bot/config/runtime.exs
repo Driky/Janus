@@ -93,9 +93,19 @@ if config_env() != :test do
   config :bot, server_base_url: server_base_url
 
   server_api_token =
-    case System.get_env("SERVER_API_TOKEN") do
-      unset when unset in [nil, ""] -> "dev-only-bot-api-token-not-for-production"
-      token -> token
+    case {System.get_env("SERVER_API_TOKEN"), config_env()} do
+      {unset, :dev} when unset in [nil, ""] ->
+        "dev-only-bot-api-token-not-for-production"
+
+      {unset, _env} when unset in [nil, ""] ->
+        raise """
+        environment variable SERVER_API_TOKEN is missing.
+        Set it to the bot's API token, the server's BOT_API_TOKEN
+        (see apps/bot/README.md).
+        """
+
+      {token, _env} ->
+        token
     end
 
   config :bot, server_api_token: server_api_token

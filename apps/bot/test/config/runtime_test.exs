@@ -142,6 +142,7 @@ defmodule Bot.RuntimeConfigTest do
       expected_token = "dev-only-bot-api-token-not-for-production"
 
       System.delete_env("SERVER_API_TOKEN")
+
       config = Config.Reader.read!(@runtime_file, env: :dev)
 
       assert get_in(config, [:bot, :server_api_token]) == expected_token
