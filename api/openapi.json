@@ -226,6 +226,16 @@
             },
             "description": "The request's Accept header takes no JSON, the one format the API answers in"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
           "422": {
             "content": {
               "application/json": {

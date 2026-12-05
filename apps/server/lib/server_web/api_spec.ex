@@ -15,7 +15,9 @@ defmodule ServerWeb.ApiSpec do
 
   It adds the other answers the router's `/api` pipelines give before any
   controller runs the same way: `406` to every operation, for a request
-  whose `Accept` header takes no JSON (`accepts`).
+  whose `Accept` header takes no JSON (`accepts`), and `413` to every
+  operation that takes a request body, for a body over the limit of
+  `Plug.Parsers` in the router.
   """
 
   @behaviour OpenApiSpex.OpenApi
@@ -40,6 +42,7 @@ defmodule ServerWeb.ApiSpec do
   @security_scheme "bearerAuth"
   @unauthorized_status 401
   @not_acceptable_status 406
+  @content_too_large_status 413
 
   @impl OpenApi
   def spec do
@@ -95,7 +98,21 @@ defmodule ServerWeb.ApiSpec do
       responses
       |> Map.put_new(@unauthorized_status, unauthorized)
       |> Map.put_new(@not_acceptable_status, not_acceptable)
+      |> with_content_too_large_response(operation)
 
     %{operation | responses: responses}
+  end
+
+  defp with_content_too_large_response(responses, %Operation{requestBody: nil}), do: responses
+
+  defp with_content_too_large_response(responses, %Operation{}) do
+    content_too_large =
+      Operation.response(
+        "The request body is larger than the server reads",
+        "application/json",
+        ErrorResponse
+      )
+
+    Map.put_new(responses, @content_too_large_status, content_too_large)
   end
 end
