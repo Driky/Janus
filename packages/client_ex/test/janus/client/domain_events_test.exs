@@ -2,6 +2,7 @@ defmodule Janus.Client.DomainEventsTest do
   use ExUnit.Case, async: true
 
   alias Janus.Client.Decoder
+  alias Janus.Client.DomainEvent
   alias Janus.Client.DomainEvents
   alias Janus.Client.Error
   alias Janus.Client.EventCancelled
@@ -76,7 +77,7 @@ defmodule Janus.Client.DomainEventsTest do
   end
 
   # The envelope of `variant` as the server sends it, decoded from JSON. Its
-  # type is the variant's name, as the spec's discriminator mapping has it.
+  # type is the one the generated union maps to the variant.
   defp envelope(variant) do
     %{
       "type" => type_of(variant),
@@ -95,5 +96,10 @@ defmodule Janus.Client.DomainEventsTest do
     )
   end
 
-  defp type_of(variant), do: variant |> Module.split() |> List.last()
+  defp type_of(variant) do
+    {type, ^variant} =
+      Enum.find(DomainEvent.__variants__(), fn {_type, mod} -> mod == variant end)
+
+    type
+  end
 end
