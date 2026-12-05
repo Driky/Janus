@@ -19,11 +19,19 @@ defmodule Bot.Discord.Application.PostStartHere do
     {:ok, open_posts} = posts.list_open_posts(forum.guild_id, forum_id)
     {:ok, closed_posts} = posts.list_closed_posts(forum_id)
 
-    %{keep: nil} = StartHere.reconcile(open_posts ++ closed_posts, bot_user_id, tag_id)
-
     message = StartHere.message()
-    {:ok, post_id} = posts.create_post(forum_id, StartHere.title(), [tag_id], message)
-    :ok = posts.set_post_flags(post_id, ForumPost.pinned(0))
-    {:ok, post_id}
+
+    case StartHere.reconcile(open_posts ++ closed_posts, bot_user_id, tag_id) do
+      %{keep: nil} ->
+        {:ok, post_id} = posts.create_post(forum_id, StartHere.title(), [tag_id], message)
+        :ok = posts.set_post_flags(post_id, ForumPost.pinned(0))
+        {:ok, post_id}
+
+      %{keep: post} ->
+        :ok = posts.edit_post(post.id, StartHere.title(), post.applied_tag_ids)
+        :ok = posts.edit_first_message(post.id, message)
+        :ok = posts.set_post_flags(post.id, ForumPost.pinned(post.flags))
+        {:ok, post.id}
+    end
   end
 end
