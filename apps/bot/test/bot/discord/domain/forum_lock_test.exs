@@ -6,6 +6,7 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumLock
+  alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.PermissionOverwrite
 
   @guild_id "1100000000000000001"
@@ -77,6 +78,26 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
         assert ForumLock.bot_overwrite(forum, @bot_user_id) == expected
       end
+    end
+  end
+
+  describe "the tags" do
+    test "are the bot's seven tags, moderated, on a forum that has none" do
+      forum = forum(available_tags: [])
+
+      expected_tags =
+        for name <- [
+              "Gauging interest",
+              "Picking a date",
+              "Scheduled",
+              "Settling up",
+              "Done",
+              "Cancelled",
+              "Start here"
+            ],
+            do: %ForumTag{id: nil, name: name, moderated: true, emoji_id: nil, emoji_name: nil}
+
+      assert ForumLock.tags(forum) == {:ok, expected_tags}
     end
   end
 
