@@ -113,7 +113,6 @@ defmodule ServerWeb.DiscordPersonControllerTest do
        %{conn: conn} do
     malformed_json = ~s({"display_name": )
     expected_status = 400
-    spec = ServerWeb.ApiSpec.spec()
 
     {_status, _headers, body} =
       assert_error_sent(expected_status, fn ->
@@ -122,43 +121,23 @@ defmodule ServerWeb.DiscordPersonControllerTest do
         |> post(~p"/api/persons/discord", malformed_json)
       end)
 
-    response = spec.paths["/api/persons/discord"].post.responses[expected_status]
-
-    %OpenApiSpex.Reference{"$ref": "#/components/schemas/" <> schema_title} =
-      response.content["application/json"].schema
-
-    assert_schema(Jason.decode!(body), schema_title, spec)
+    assert_error_body_described(body, :post, "/api/persons/discord", expected_status)
   end
 
   # The one request body is two short strings, so Plug.Parsers reads at
-  # most 64 KB of it and refuses the rest before decoding anything.
-  test "POST /api/persons/discord answers a body over 64 KB with 413", %{conn: conn} do
-    body_limit_bytes = 65_536
-    expected_status = 413
-    padding = String.duplicate("a", body_limit_bytes)
-    request = %{"discord_user_id" => "80351110224678912", "display_name" => padding}
-
-    assert_error_sent(expected_status, fn -> post_json(conn, request) end)
-  end
-
-  # Phoenix renders the 413 of Plug.Parsers with ErrorJSON.
+  # most 64 KB of it and refuses the rest before decoding anything, and
+  # Phoenix renders its 413 with ErrorJSON.
   test "POST /api/persons/discord answers a body over 64 KB with the 413 the API spec describes",
        %{conn: conn} do
     body_limit_bytes = 65_536
     expected_status = 413
     padding = String.duplicate("a", body_limit_bytes)
     request = %{"discord_user_id" => "80351110224678912", "display_name" => padding}
-    spec = ServerWeb.ApiSpec.spec()
 
     {_status, _headers, body} =
       assert_error_sent(expected_status, fn -> post_json(conn, request) end)
 
-    response = spec.paths["/api/persons/discord"].post.responses[expected_status]
-
-    %OpenApiSpex.Reference{"$ref": "#/components/schemas/" <> schema_title} =
-      response.content["application/json"].schema
-
-    assert_schema(Jason.decode!(body), schema_title, spec)
+    assert_error_body_described(body, :post, "/api/persons/discord", expected_status)
   end
 
   # As the clients send it: a JSON body, said to be one.

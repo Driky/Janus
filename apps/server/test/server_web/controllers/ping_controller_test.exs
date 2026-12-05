@@ -28,7 +28,6 @@ defmodule ServerWeb.PingControllerTest do
        %{conn: conn} do
     accept = "text/html"
     expected_status = 406
-    spec = ServerWeb.ApiSpec.spec()
 
     {_status, _headers, body} =
       assert_error_sent(expected_status, fn ->
@@ -37,11 +36,6 @@ defmodule ServerWeb.PingControllerTest do
         |> get(~p"/api/ping")
       end)
 
-    response = spec.paths["/api/ping"].get.responses[expected_status]
-
-    %OpenApiSpex.Reference{"$ref": "#/components/schemas/" <> schema_title} =
-      response.content["application/json"].schema
-
-    assert_schema(Jason.decode!(body), schema_title, spec)
+    assert_error_body_described(body, :get, "/api/ping", expected_status)
   end
 end
