@@ -1,6 +1,7 @@
 // The deploy tool's command line. Run it with Node.js from the repository
 // root, for example: node tools/deploy/src/main.ts plan --base <commit>
 
+import { appendFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
 import { coolifyApi } from "./coolify.ts";
@@ -8,7 +9,7 @@ import { deployService, type DeployOptions } from "./deploy-service.ts";
 import { headSha, localGit } from "./git.ts";
 import { annotationLog, type Log } from "./log.ts";
 import { gitHubApi, type GitHub } from "./github.ts";
-import { buildPlan, formatPlan } from "./plan.ts";
+import { buildPlan, formatPlan, planMarkdown } from "./plan.ts";
 import { readRecords } from "./release.ts";
 import {
   COOLIFY_BASE_URL,
@@ -120,6 +121,7 @@ async function planCommand(args: readonly string[], io: Io): Promise<number> {
     base === undefined ? await recordedPrevious(gitHub(io)) : (): string | null => base;
   const plan = await buildPlan(SERVICES, head, previousOf, localGit(io.cwd));
   io.out(formatPlan(plan));
+  await summaryWriter(io)(planMarkdown(plan));
   return 0;
 }
 
@@ -181,6 +183,17 @@ function duration(
 async function recordedPrevious(github: GitHub): Promise<(service: Service) => string | null> {
   const records = await readRecords(SERVICES, github);
   return (service) => records.get(service) ?? null;
+}
+
+// Appends Markdown to the job summary, the file GitHub Actions names in
+// GITHUB_STEP_SUMMARY; does nothing outside Actions.
+function summaryWriter(io: Io): (markdown: string) => Promise<void> {
+  const file = io.env["GITHUB_STEP_SUMMARY"];
+  return async (markdown) => {
+    if (file !== undefined && file !== "") {
+      await appendFile(file, markdown);
+    }
+  };
 }
 
 // GitHub's API for this repository, with the run's token.
