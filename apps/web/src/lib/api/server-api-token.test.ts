@@ -36,4 +36,22 @@ describe("server API token", () => {
       expectedError,
     );
   });
+
+  // At least 32 characters, all visible ASCII (0x21 to 0x7E), the rule the
+  // server applies: anything else would break the Authorization header, or
+  // inject another header into the request. Development checks it too.
+  const padding = "t".repeat(32);
+
+  it.each([
+    { label: "is shorter than 32 characters", configured: "t".repeat(31) },
+    { label: "holds a space", configured: `${padding} ${padding}` },
+    { label: "holds a tab", configured: `${padding}\t${padding}` },
+    { label: "holds a newline", configured: `${padding}\n${padding}` },
+    { label: "holds a delete character", configured: `${padding}\u007f${padding}` },
+    { label: "holds a non-ASCII character", configured: `${padding}é${padding}` },
+  ])("refuses a SERVER_API_TOKEN that $label", ({ configured }) => {
+    const expectedError = /SERVER_API_TOKEN must be at least 32 visible ASCII characters/;
+
+    expect(() => serverApiToken(configured, { dev: true, building: false })).toThrow(expectedError);
+  });
 });
