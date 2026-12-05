@@ -54,7 +54,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
     case discord_api().create_interaction_response(interaction, @deferred_private_response) do
       {:ok} ->
         reply = PingServer.run(server())
-        discord_api().edit_interaction_response(interaction, %{content: reply})
+        edit_reply(interaction, reply)
 
       {:error, reason} ->
         Logger.error(
@@ -64,6 +64,19 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   end
 
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
+
+  defp edit_reply(interaction, reply) do
+    case discord_api().edit_interaction_response(interaction, %{content: reply}) do
+      {:ok, _message} ->
+        :ok
+
+      {:error, reason} ->
+        Logger.error(
+          "Could not edit the response to the /ping interaction #{interaction.id}: " <>
+            inspect(reason)
+        )
+    end
+  end
 
   defp server, do: Application.fetch_env!(:bot, :server)
 
