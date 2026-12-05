@@ -40,7 +40,7 @@ defmodule Bot.Discord.Application.SetUpForum do
          {:ok, bot_user_id} <- step(:read, forums.bot_user_id()),
          # Checked before any write, so a forum the bot cannot fully lock
          # is left as it was.
-         {:ok, tags} <- ForumLock.tags(forum),
+         {:ok, tag_lock} <- ForumLock.tag_lock(forum),
          :ok <-
            step(:permissions, forums.put_overwrite(forum_id, ForumLock.everyone_overwrite(forum))),
          :ok <-
@@ -48,12 +48,23 @@ defmodule Bot.Discord.Application.SetUpForum do
              :permissions,
              forums.put_overwrite(forum_id, ForumLock.bot_overwrite(forum, bot_user_id))
            ),
-         :ok <- step(:tags, forums.set_tags(forum_id, tags)),
-         :ok <- step(:flags, forums.set_flags(forum_id, ForumLock.flags(forum))) do
+         :ok <- lock_tags(forums, forum_id, tag_lock) do
       save(server, guild_id, forum_id)
     else
       {:error, {:too_many_tags, tag_count}} -> {:too_many_tags, forum_id, tag_count}
       {:refused, step, refusal} -> {:discord_refused, forum_id, step, refusal}
+    end
+  end
+
+  # The tags Discord created in the first write have IDs only Discord
+  # knows, so the forum is read again before every tag turns moderated:
+  # tags sent without their IDs would be created anew.
+  defp lock_tags(forums, forum_id, {:require_tag, opening_tags, flags}) do
+    with :ok <- step(:tags, forums.set_tags(forum_id, opening_tags)),
+         :ok <- step(:flags, forums.set_flags(forum_id, flags)),
+         {:ok, tagged_forum} <- step(:read, forums.fetch_forum(forum_id)),
+         {:ok, tags} <- ForumLock.tags(tagged_forum) do
+      step(:tags, forums.set_tags(forum_id, tags))
     end
   end
 
