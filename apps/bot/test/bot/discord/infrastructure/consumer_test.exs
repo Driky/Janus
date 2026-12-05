@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   import ExUnit.CaptureLog
   import Mox
 
+  alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.Consumer
   alias Nostrum.Error.ApiError
   alias Nostrum.Struct.ApplicationCommandInteractionData
@@ -28,6 +29,18 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # about something else get an application set up as in production.
   setup do
     stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, production_application()} end)
+    :ok
+  end
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+
+  # Every interaction resolves the acting member's Person first; the tests
+  # about something else find one already registered.
+  setup do
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false}}
+    end)
+
     :ok
   end
 
@@ -430,6 +443,36 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end
 
+    # Discord's 3 seconds run until the deferral, so the Person is resolved
+    # after it, and before the command itself runs.
+    test "then resolves the acting member's Person, before pinging" do
+      interaction = ping_interaction()
+      expected_member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+      expected_calls = [:deferred, {:resolved, expected_member}, :pinged]
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        send(test_pid, :deferred)
+        {:ok}
+      end)
+
+      expect(Bot.ServerMock, :resolve_person, fn member ->
+        send(test_pid, {:resolved, member})
+        {:ok, %{person_id: @person_id, created?: false}}
+      end)
+
+      expect(Bot.ServerMock, :ping, fn ->
+        send(test_pid, :pinged)
+        {:ok, "pong"}
+      end)
+
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+      assert received_in_order(length(expected_calls)) == expected_calls
+    end
+
     test "then pings the server and edits the response into the server's answer" do
       interaction = ping_interaction()
       expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
@@ -665,7 +708,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       type: 2,
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
-      data: %ApplicationCommandInteractionData{name: "ping", type: 1}
+      data: %ApplicationCommandInteractionData{name: "ping", type: 1},
+      user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
     }
   end
 
