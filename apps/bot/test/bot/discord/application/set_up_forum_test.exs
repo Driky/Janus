@@ -186,6 +186,21 @@ defmodule Bot.Discord.Application.SetUpForumTest do
              expected
   end
 
+  # An admin can rename or delete the Start here tag between the lock and
+  # posting. That is no refusal of Discord's, so it has an outcome of its
+  # own. No listing is expected, so listing the posts fails the test.
+  test "says the forum is saved but lost its Start here tag when the forum read again lacks it" do
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
+    forum_without_tag = %Forum{locked_forum() | available_tags: []}
+    expected = {:start_here_tag_missing, @forum_id}
+
+    stub_forums(%{fetch_forum: {:ok, forum_without_tag}})
+    expect(Bot.ServerMock, :set_forum_channel, fn @member, @forum_id -> :ok end)
+
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
+             expected
+  end
+
   # No write is expected, so changing the forum or saving it fails the
   # test: a forum the bot cannot fully lock is left as it was.
   test "refuses a forum whose tags would exceed Discord's limit, changing nothing" do
