@@ -155,6 +155,24 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert [%{"id" => ^expected_id}] = receive_events(1)
   end
 
+  # A proxy with an idle timeout would otherwise close a quiet stream, and
+  # only a write tells the stream that its client has gone.
+  test "sends a keep-alive comment when nothing was sent for the keep-alive interval",
+       %{pubsub: pubsub, tasks: tasks} do
+    keep_alive_interval = 50
+    expected_comment = "keep-alive"
+    {:ok, _result, [latest]} = record([WireEvent.roster_changed()], pubsub)
+
+    _stream =
+      start_stream(tasks, latest.sequence,
+        pubsub: pubsub,
+        keep_alive_interval: keep_alive_interval
+      )
+
+    assert [%{"comment" => ^expected_comment}] =
+             receive_messages(1, &Map.has_key?(&1, "comment"))
+  end
+
   # A PubSub of the test's own, so no other command wakes its stream.
   defp start_pubsub do
     name = :"#{__MODULE__}.PubSub#{System.unique_integer([:positive])}"
