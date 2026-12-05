@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   into `Bot.Discord.Domain.ForumPost`s, so no Discord type crosses inward.
   """
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
 
   def list_open_posts(guild_id, forum_id) do
@@ -34,6 +35,25 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
       {:ok, pages |> Enum.reverse() |> Enum.concat() |> Enum.map(&to_post/1)}
     end
   end
+
+  def create_post(forum_id, title, tag_ids, message) do
+    thread = %{name: title, applied_tags: tag_ids, message: discord_message(message)}
+
+    {:ok, %{"id" => post_id}} =
+      discord_api().create_forum_thread(String.to_integer(forum_id), thread)
+
+    {:ok, post_id}
+  end
+
+  # The buttons sit in one action row (component type 1), each a primary
+  # (style 1) button (component type 2).
+  defp discord_message(%{content: content, buttons: buttons}) do
+    row = %{type: 1, components: Enum.map(buttons, &discord_button/1)}
+    %{content: content, components: [row]}
+  end
+
+  defp discord_button(%{label: label, button_id: button_id}),
+    do: %{type: 2, style: 1, label: label, custom_id: ButtonId.encode(button_id)}
 
   # Discord's channel object marks a thread's flags and tags optional: one
   # it leaves out has none.
