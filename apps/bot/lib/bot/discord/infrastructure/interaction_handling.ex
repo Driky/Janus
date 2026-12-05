@@ -25,12 +25,17 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
       every handler of both tables and traces that it is acknowledged,
       then resolves the Person, then reaches the handler, so a consumer
       or router change that takes an interaction off this path fails it;
-    * the caller test reads the bot's compiled code and fails when any
-      module but this one calls `ActingPerson.resolve/1`, any but this
-      one and the button router (its "no longer works" answer) sends an
-      interaction response, or any module calls a table handler's
-      callbacks by name. A call through a module held in a variable is
-      matched by its function's name alone, and one to a handler's
+    * the caller test reads the bot's compiled code, `apply/3` of a
+      literal function name included, and fails when any module but
+      this one calls `ActingPerson.resolve/1`, any but `ActingPerson`
+      runs the use case behind it, any but that use case calls the
+      server port's `resolve_person`, any but this one and the button
+      router (its "no longer works" answer) sends an interaction
+      response, Nostrum's own call being made by the Discord API's
+      adapter alone, or any module calls a table handler's callbacks by
+      name. A call to `resolve/1`, `resolve_person` or
+      `create_interaction_response` through a module held in a variable
+      is matched by its function's name alone, and one to a handler's
       callback that way is not seen.
 
   An acknowledgement Discord refuses, or whose call raises, exits or
