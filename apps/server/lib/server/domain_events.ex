@@ -87,8 +87,12 @@ defmodule Server.DomainEvents do
   reader must not wait for them.
   """
   @spec list_after(non_neg_integer(), pos_integer()) :: [StoredEvent.t()]
-  def list_after(sequence, _limit) do
-    query = from row in OutboxRow, where: row.sequence > ^sequence, order_by: row.sequence
+  def list_after(sequence, limit) do
+    query =
+      from row in OutboxRow,
+        where: row.sequence > ^sequence,
+        order_by: row.sequence,
+        limit: ^limit
 
     query
     |> Repo.all()
