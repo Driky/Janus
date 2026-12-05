@@ -66,4 +66,43 @@ describe("run", () => {
 
     expect({ exitCode, out }).toEqual(expected);
   });
+
+  it("deploys one service through Coolify on the branch given", async () => {
+    const answers: Record<string, unknown> = {
+      "GET https://coolify.driky.lol/api/v1/applications/sqy3fmtalnscys20xexklprd": {
+        git_branch: "integration",
+        watch_paths: "apps/server/**\napi/openapi.json",
+        status: "running:healthy",
+      },
+      "POST https://coolify.driky.lol/api/v1/deploy?uuid=sqy3fmtalnscys20xexklprd&force=true": {
+        deployments: [{ deployment_uuid: "deployment-uuid" }],
+      },
+      "GET https://coolify.driky.lol/api/v1/deployments/deployment-uuid": { status: "finished" },
+    };
+    const requests: string[] = [];
+    const { io: cli } = io({ COOLIFY_TOKEN: "coolify-token" });
+    const coolify: typeof fetch = async (input, init) => {
+      const request = `${init?.method ?? "GET"} ${input instanceof Request ? input.url : input.toString()}`;
+      requests.push(request);
+      return new Response(JSON.stringify(answers[request]), {
+        status: request in answers ? 200 : 404,
+      });
+    };
+    const expected = {
+      exitCode: 0,
+      requests: [
+        "GET https://coolify.driky.lol/api/v1/applications/sqy3fmtalnscys20xexklprd",
+        "POST https://coolify.driky.lol/api/v1/deploy?uuid=sqy3fmtalnscys20xexklprd&force=true",
+        "GET https://coolify.driky.lol/api/v1/deployments/deployment-uuid",
+        "GET https://coolify.driky.lol/api/v1/applications/sqy3fmtalnscys20xexklprd",
+      ],
+    };
+
+    const exitCode = await run(["deploy-service", "janus-server", "--branch", "integration"], {
+      ...cli,
+      fetch: coolify,
+    });
+
+    expect({ exitCode, requests }).toEqual(expected);
+  });
 });
