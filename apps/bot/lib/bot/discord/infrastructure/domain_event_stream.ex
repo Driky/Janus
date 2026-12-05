@@ -42,17 +42,26 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   ## Deduplication
 
-  The bot may see an event twice: a replay after a restart, or an event the
-  server sends again after a reconnect. The process remembers the envelope
-  IDs of the events it handled recently (`Bot.Discord.Infrastructure.RecentEventIds`,
-  at most `:recent_event_ids` of them, the oldest forgotten first), and an
+  The bot may see an event twice: a replay after a restart, or after a
+  `400` (see below). The process remembers the envelope IDs of the events
+  it handled recently (`Bot.Discord.Infrastructure.RecentEventIds`, at
+  most `:recent_event_ids` of them, the oldest forgotten first), and an
   event whose envelope ID it holds is not dispatched again, logged at
   debug, while its sequence still moves the position. The envelope ID
-  decides, never the sequence: after a restored database the server can
-  number new events with sequences the bot already passed, so a message is
-  never skipped only because its sequence is not past the position. The
-  set is empty after a restart, which is why handlers must be idempotent on
-  their own.
+  decides, as the design prescribes, never the sequence: the server sends
+  only the rows past `Last-Event-ID`, in the order of their sequences, so
+  a filter on the sequence would skip nothing the server sends, while the
+  IDs catch an event read again while the process still remembers it, as
+  when it reads from the start after a `400`. The set is empty after a
+  restart, which is why handlers must be idempotent on their own.
+
+  Neither the position nor the IDs cover a restored database. The server
+  numbers new events on from the restored outbox's last sequence, which
+  can be below the position, and sends a bot that reconnects only the rows
+  past its `Last-Event-ID`: the bot misses them until the outbox passes
+  its position again. After restoring
+  the database from a backup, restart the bot, which then reads from the
+  start of the outbox.
 
   ## Reconnecting
 
