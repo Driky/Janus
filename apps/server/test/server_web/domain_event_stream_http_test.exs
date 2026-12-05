@@ -81,6 +81,19 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
     assert log == ""
   end
 
+  # Bandit compresses a chunked response for a client that prefers deflate,
+  # which would hold messages back until a compressed block fills.
+  test "sends the stream uncompressed to a client that accepts deflate", %{port: port} do
+    accept_encoding = "deflate"
+
+    client =
+      SseClient.get(port, @path, request_headers([{"accept-encoding", accept_encoding}]), @wait)
+
+    :ok = SseClient.close(client)
+
+    refute List.keymember?(client.headers, "content-encoding", 0)
+  end
+
   defp record(events), do: DomainEvents.transact(fn -> {:ok, :recorded, events} end)
 
   defp request_headers(extra \\ []) do
