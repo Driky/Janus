@@ -50,6 +50,20 @@ defmodule Janus.Client.ClientTest do
     assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
   end
 
+  # Req raises on a base URL it cannot parse, and Finch exits on a port out
+  # of range. Either must come back as an error, not take the caller down.
+  for {label, base_url} <- [
+        {"Req raises", "not a url"},
+        {"Finch exits", "http://localhost:99999"}
+      ] do
+    test "reports a request that crashes because #{label} as crashed" do
+      base_url = unquote(base_url)
+      expected_reason = :request_crashed
+
+      assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
+    end
+  end
+
   test "gives up on a server that answers after the timeout", %{
     bypass: bypass,
     base_url: base_url
