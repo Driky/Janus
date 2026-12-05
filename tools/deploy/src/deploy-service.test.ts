@@ -160,4 +160,25 @@ describe("deployService", () => {
       sleeps,
     }).toEqual(expected);
   });
+
+  it.each(["failed", "cancelled-by-user", "skipped"])(
+    "fails when the deployment ends as %s, without checking the application again",
+    async (status) => {
+      const { coolify, calls } = fakeCoolify({ deployments: [{ status, url: null }] });
+      const expected = {
+        result: {
+          ok: false,
+          error: `janus-server's Coolify deployment deployment-uuid ended as ${status}.`,
+        },
+        applicationReads: 1,
+      };
+
+      const result = await deployService(server, options(coolify).options);
+
+      expect({
+        result,
+        applicationReads: calls.filter((call) => call.startsWith("application ")).length,
+      }).toEqual(expected);
+    },
+  );
 });
