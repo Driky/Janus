@@ -46,7 +46,10 @@ export interface components {
      */
     EventCancelled: {
       data: components["schemas"]["EventCancelledData"];
-      /** @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number. */
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number.
+       */
       id: string;
       /**
        * Format: date-time
@@ -64,7 +67,10 @@ export interface components {
      * @description The payload of an EventCancelled event.
      */
     EventCancelledData: {
-      /** @description The event that was cancelled. */
+      /**
+       * Format: uuid
+       * @description The event that was cancelled.
+       */
       event_id: string;
     };
     /**
@@ -84,7 +90,10 @@ export interface components {
      */
     RosterChanged: {
       data: components["schemas"]["RosterChangedData"];
-      /** @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number. */
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number.
+       */
       id: string;
       /**
        * Format: date-time
@@ -102,7 +111,10 @@ export interface components {
      * @description The payload of a RosterChanged event.
      */
     RosterChangedData: {
-      /** @description The event whose roster changed. */
+      /**
+       * Format: uuid
+       * @description The event whose roster changed.
+       */
       event_id: string;
     };
   };

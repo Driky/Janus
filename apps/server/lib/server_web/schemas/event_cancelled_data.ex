@@ -10,6 +10,7 @@ defmodule ServerWeb.Schemas.EventCancelledData do
     DomainEvent.data_schema("EventCancelledData", "The payload of an EventCancelled event.", %{
       event_id: %Schema{
         type: :string,
+        format: :uuid,
         description: "The event that was cancelled."
       }
     }),
