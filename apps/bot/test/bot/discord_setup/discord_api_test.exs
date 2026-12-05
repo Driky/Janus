@@ -62,4 +62,16 @@ defmodule Bot.DiscordSetup.DiscordApiTest do
     assert {:error, message} = DiscordApi.current_bot(get, token)
     assert message =~ expected
   end
+
+  # A captive portal or a misconfigured proxy can answer 200 with a page of
+  # its own instead of Discord's JSON.
+  test "reports a success answer that is not the JSON Discord sends" do
+    token = "a-bot-token"
+    body = "<html>Sign in to the hotel Wi-Fi</html>"
+    get = fn _url, _headers -> {:ok, 200, body} end
+    expected = "Discord's answer to GET /users/@me is not what Discord sends"
+
+    assert {:error, message} = DiscordApi.current_bot(get, token)
+    assert message =~ expected
+  end
 end
