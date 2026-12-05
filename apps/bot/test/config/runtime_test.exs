@@ -201,6 +201,41 @@ defmodule Bot.RuntimeConfigTest do
       end
     end
 
+    # The same shape rule as in production, so a token that works in
+    # development works once deployed.
+    test "refuses a token that breaks the shape rule in development too" do
+      short_token = String.duplicate("s", 31)
+      expected_message = ~r/SERVER_API_TOKEN must be at least 32 characters long/
+
+      System.put_env("SERVER_API_TOKEN", short_token)
+
+      assert_raise RuntimeError, expected_message, fn ->
+        Config.Reader.read!(@runtime_file, env: :dev)
+      end
+    end
+
+    # The boot error goes to stdout and the deploy logs, so it leaves the
+    # value out, which may be a real token pasted with a stray character.
+    for {label, value, sentinel} <- [
+          {"too short", "sentinel-short-token", "sentinel-short-token"},
+          {"with a space", "sentinel-token-0123456789abcdef 0123456789",
+           "sentinel-token-0123456789abcdef"}
+        ] do
+      test "keeps the value out of the message when it refuses a token #{label}" do
+        sentinel = unquote(sentinel)
+
+        System.put_env(%{
+          "SERVER_BASE_URL" => "https://janus.example.com",
+          "SERVER_API_TOKEN" => unquote(value)
+        })
+
+        error =
+          assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_file, env: :prod) end
+
+        refute Exception.message(error) =~ sentinel
+      end
+    end
+
     test "sets the token the bot sends to the server" do
       server_api_token = "prod-bot-api-token-0123456789abcdef"
 
