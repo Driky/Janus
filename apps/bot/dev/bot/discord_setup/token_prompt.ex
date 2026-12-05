@@ -13,7 +13,10 @@ defmodule Bot.DiscordSetup.TokenPrompt do
   """
   @spec read(String.t() | nil, Terminal.t()) :: {:ok, String.t()} | {:error, String.t()}
   def read(_existing_token, %{interactive?: false} = terminal) do
-    {:ok, terminal.ask.("")}
+    case terminal.ask.("") do
+      :eof -> present("")
+      piped -> present(piped)
+    end
   end
 
   def read(nil, terminal), do: ask_new_token(terminal)
