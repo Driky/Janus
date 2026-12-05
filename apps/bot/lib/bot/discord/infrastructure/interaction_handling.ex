@@ -4,6 +4,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   """
 
   alias Bot.Discord.Infrastructure.ActingPerson
+  alias Bot.Discord.Infrastructure.Crash
   alias Nostrum.Struct.Interaction
 
   require Logger
@@ -16,12 +17,12 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
            handler.acknowledgement(interaction)
          ) do
       {:ok} ->
-        handler.handle(interaction, ActingPerson.resolve(interaction))
+        handle(handler, interaction)
 
       # Nostrum returns the body of a 200, which Discord sends instead of its
       # usual 204 when asked for the created response.
       {:ok, _body} ->
-        handler.handle(interaction, ActingPerson.resolve(interaction))
+        handle(handler, interaction)
 
       {:error, reason} ->
         Logger.error(
@@ -29,6 +30,18 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
             "#{interaction.id}: #{inspect(reason)}"
         )
     end
+  end
+
+  defp handle(handler, interaction) do
+    handler.handle(interaction, ActingPerson.resolve(interaction))
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "The handler of the /#{handler.definition().name} interaction #{interaction.id} " <>
+          "crashed: #{crash}"
+      )
   end
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
