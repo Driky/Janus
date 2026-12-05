@@ -81,6 +81,16 @@ defmodule ServerWeb.DiscordPersonControllerTest do
         assert Enum.map(fields, & &1["pointer"]) == expected_pointers
       end
     end
+
+    # The spec's pattern refuses it before the domain sees it.
+    test "answers the 422 the API spec describes", %{conn: conn} do
+      request = %{"discord_user_id" => "0", "display_name" => "Ada"}
+      operation_id = "resolveDiscordPerson"
+
+      conn = post_json(conn, request)
+
+      assert_operation_response(conn, operation_id)
+    end
   end
 
   # As the clients send it: a JSON body, said to be one.
