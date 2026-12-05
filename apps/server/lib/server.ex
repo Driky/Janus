@@ -1,8 +1,8 @@
 defmodule Server do
   @moduledoc """
   The core of the modular monolith: one bounded context per sub-boundary,
-  plus the platform modules they share (`Server.Repo`, `Server.Health`,
-  `Server.Release`).
+  plus the platform modules they share (`Server.Repo`,
+  `Server.DomainEvents`, `Server.Health`, `Server.Release`).
 
   `Server` is a boundary (see the `boundary` library). Each bounded context
   is a sub-boundary, `Server.<Context>`, split into `Domain`, `Application`

@@ -1,0 +1,85 @@
+defmodule Server.DomainEvents do
+  @moduledoc """
+  Records the domain events of a command in the outbox, in the same
+  transaction as the command's state change.
+
+  A platform boundary beside `Server.Repo`, not a bounded context. A context
+  lists it in its root's `deps`, so its Infrastructure layer can run its
+  commands through `transact/2`, implement `Server.DomainEvents.Contract`
+  for its events and write `Server.DomainEvents.Handler` modules.
+
+  The outbox (`domain_events.outbox`) is the durable record of every event:
+  durable consumers, such as the SSE stream the bot reads, read it by
+  sequence number. The in-process handlers of `Server.DomainEvents.Bus`
+  are best effort: they run after the commit, the command's process waits
+  for them (so they add to its latency), and they are lost if the node dies
+  between the commit and the dispatch.
+  """
+
+  use Boundary, deps: [Server.Repo], exports: [Contract, Handler, Published]
+
+  alias Server.DomainEvents.{Bus, Outbox, Published}
+  alias Server.Repo
+
+  @typedoc "A command's work: its result and the domain events it recorded, or a business error."
+  @type work(result, reason) :: (-> {:ok, result, [struct()]} | {:error, reason})
+
+  @doc """
+  Runs a command's `work` in one transaction and records its events.
+
+  When `work` returns `{:ok, result, events}`, one outbox row per event is
+  appended, in list order, in the same transaction, which then commits.
+  Once it has committed, the published events go to the in-process
+  handlers, and `transact/2` returns them with the result, so the command
+  can use their identity (the event IDs, for example). Nothing that goes
+  wrong in the dispatch, not even a dispatch that cannot run at all, fails
+  a command that has committed: `Server.DomainEvents.Bus` logs it instead.
+
+  When `work` returns `{:error, reason}`, the transaction rolls back,
+  nothing is dispatched and `transact/2` returns `{:error, reason}`. When it
+  raises, throws or exits, the transaction rolls back, nothing is
+  dispatched and the failure goes on to the caller: that is a bug, not a
+  business error. So does an event that cannot be recorded (one with no
+  `Server.DomainEvents.Contract` implementation, or a payload that does not
+  encode to JSON): the state change never commits without its outbox row.
+
+  It raises `ArgumentError` when called inside a transaction: the outer
+  transaction could still roll back after the handlers ran, so "after
+  commit" would not hold. (The SQL sandbox of the tests wraps each test in
+  a transaction of its own that `Repo.in_transaction?/0` does not report.)
+
+  Options:
+
+    * `:bus`: the `Server.DomainEvents.Bus` to dispatch to. Defaults to
+      the application's bus, which `Server.Application` starts.
+  """
+  @spec transact(work(result, reason), keyword()) ::
+          {:ok, result, [Published.t()]} | {:error, reason}
+        when result: term(), reason: term()
+  def transact(work, opts \\ []) when is_function(work, 0) do
+    if Repo.in_transaction?() do
+      raise ArgumentError,
+            "Server.DomainEvents.transact/2 cannot run inside a transaction: the outer " <>
+              "transaction could still roll back after the events were dispatched"
+    end
+
+    bus = Keyword.get_lazy(opts, :bus, &Bus.fetch/0)
+
+    case Repo.transact(fn -> record(work) end) do
+      {:ok, {result, published}} ->
+        :ok = Bus.dispatch(bus, published)
+        {:ok, result, published}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  # Repo.transact/1 rolls back when this returns {:error, reason}.
+  defp record(work) do
+    case work.() do
+      {:ok, result, events} -> {:ok, {result, Outbox.append(events)}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+end
