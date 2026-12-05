@@ -148,4 +148,13 @@ defmodule Janus.Client.DecoderTest do
       end
     end
   end
+
+  describe "an enum" do
+    test "decodes one of its values as itself" do
+      type = {:enum, ["draft", "open"]}
+      value = "open"
+
+      assert Decoder.decode(value, type) == {:ok, value}
+    end
+  end
 end
