@@ -50,6 +50,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   defp report({:exit, :timeout}, handler, event, sequence, timeout),
     do: log_failure(handler, event, sequence, "it did not finish within #{timeout} ms")
 
+  defp report({:exit, reason}, handler, event, sequence, _timeout),
+    do: log_failure(handler, event, sequence, "it exited: #{inspect(reason)}")
+
   defp log_failure(handler, event, sequence, why) do
     Logger.error(
       "The domain event handler #{inspect(handler)} failed on #{event.type} #{event.id} " <>
