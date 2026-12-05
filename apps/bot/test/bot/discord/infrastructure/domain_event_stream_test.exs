@@ -102,7 +102,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
        ]}
 
     second_response =
-      {:hold,
+      {:last,
        [
          message("5", roster_changed_json(second.id)),
          message("6", roster_changed_json(new_event.id))
@@ -294,7 +294,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         finish(context)
       end)
 
-    assert reconnect_delays(log) == expected_delays
+    assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
   end
 
   test "starts the delay over once a connect succeeds", context do
@@ -310,7 +310,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         finish(context)
       end)
 
-    assert reconnect_delays(log) == expected_delays
+    assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
   end
 
   @tag :capture_log
@@ -334,7 +334,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
-  # The delays the stream logged it would wait before each reconnect.
+  # The delays the stream logged it would wait before each reconnect. The
+  # one after the script's last response may or may not be logged yet.
   defp reconnect_delays(log) do
     ~r/Reconnecting to the domain event stream at \S+ in (\d+) ms/
     |> Regex.scan(log, capture: :all_but_first)
@@ -371,14 +372,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   defp message(id, data), do: "id: #{id}\ndata: #{data}\n\n"
 
   # Answers the requests in turn with the responses in `responses`, then
-  # holds the next one open until `finish/1`:
+  # the next one with `{:last, []}`:
   #
   # - `{:end, chunks}`: a 200 that writes the chunks, then ends, as the
   #   server's stream does when it shuts down.
   # - `{:status, status}`: a response with that status and an error body.
-  # - `{:hold, chunks}`: a 200 that writes the chunks, then stays open until
-  #   `finish/1`, as the server's stream does while it runs. It must be the
-  #   last of the script.
+  # - `{:last, chunks}`: the script's last response, a 200 that writes the
+  #   chunks, then a retry field that keeps the stream from reconnecting
+  #   during the test, then ends. `finish/1` waits for it.
   #
   # Each request is reported to the test process as `{:request, headers}`.
   defp serve_script(context, responses) do
@@ -393,25 +394,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   defp next_response([response | rest]), do: {response, rest}
-  defp next_response([]), do: {{:hold, []}, []}
+  defp next_response([]), do: {{:last, []}, []}
 
-  defp respond(conn, {:end, chunks}, test_process) do
-    conn = write_chunks(conn, chunks)
-    send(test_process, :served)
-    conn
-  end
+  defp respond(conn, {:end, chunks}, _test_process), do: write_chunks(conn, chunks)
 
-  defp respond(conn, {:status, status}, test_process) do
-    conn = Plug.Conn.send_resp(conn, status, ~s({"errors":{"detail":"refused"}}))
-    send(test_process, :served)
-    conn
-  end
+  defp respond(conn, {:status, status}, _test_process),
+    do: Plug.Conn.send_resp(conn, status, ~s({"errors":{"detail":"refused"}}))
 
-  defp respond(conn, {:hold, chunks}, test_process) do
-    conn = write_chunks(conn, chunks)
-    send(test_process, {:holding, self()})
-    receive do: (:release -> :ok)
-    send(test_process, :served)
+  defp respond(conn, {:last, chunks}, test_process) do
+    conn = write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
+    send(test_process, :last_served)
     conn
   end
 
@@ -424,15 +416,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end)
   end
 
-  # Waits for the response held open after the script, stops the stream so
-  # that it sends no more requests, then lets the held response end: the
-  # test then ends with no response Bypass still serves.
-  defp finish(_context) do
-    assert_receive {:holding, held_response}, 1_000
-    stop_supervised!(DomainEventStream)
-    send(held_response, :release)
-    assert_receive :served
-  end
+  # Waits until the script's last response was written: the stream then
+  # sends no request for the rest of the test, so the test ends with no
+  # response Bypass still serves.
+  defp finish(_context), do: assert_receive(:last_served, 1_000)
 
   # Answers like the server: a chunked 200 that writes each chunk, then
   # ends, as the server's stream does when it shuts down. It tells the test
