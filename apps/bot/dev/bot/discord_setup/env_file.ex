@@ -41,7 +41,15 @@ defmodule Bot.DiscordSetup.EnvFile do
     end
   end
 
-  defp assigns?(line, name), do: String.starts_with?(line, name <> "=")
+  # Also matches the assignment a developer may write by hand, indented or
+  # behind `export`.
+  defp assigns?(line, name) do
+    line
+    |> String.trim_leading()
+    |> String.replace_prefix("export ", "")
+    |> String.trim_leading()
+    |> String.starts_with?(name <> "=")
+  end
 
   # Inside single quotes the shell takes every character as it is, except
   # the closing quote. A quote in the value closes the quoted part, adds an
