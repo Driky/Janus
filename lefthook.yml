@@ -189,11 +189,11 @@ pre-push:
                 - name: bot-test
                   script: run-in.sh
                   args: apps/bot mise exec -- mix test --warnings-as-errors
-                # The generated Elixir client the bot will use. Its generator
-                # formats what it writes, so the format check fails only on a
-                # hand edit. Credo does not run on it: its issues would be in
-                # generated code, which is never edited by hand. Outside dev,
-                # where its generator runs, it has no dependencies.
+                # The Elixir client the bot calls the server through: the
+                # code oapi_generator writes into lib/generated and the
+                # hand-written transport beside it. The generator formats what
+                # it writes, so the format check fails on generated code only
+                # after a hand edit.
                 - name: client-ex-format
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix format --check-formatted
@@ -203,9 +203,25 @@ pre-push:
                 - name: client-ex-lockfile
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix deps.unlock --check-unused
+                # Strict mode and the checks are set in
+                # packages/client_ex/.credo.exs, which leaves out
+                # lib/generated: its issues could only be fixed by hand edits
+                # that the next `mix generate` would undo.
+                - name: client-ex-credo
+                  script: run-in.sh
+                  args: packages/client_ex mise exec -- mix credo --strict
                 - name: client-ex-compile
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix compile --warnings-as-errors
+                # PLTs in packages/client_ex/_plts, like the bot's.
+                - name: client-ex-dialyzer
+                  script: run-in.sh
+                  args: packages/client_ex mise exec -- mix dialyzer
+                # The transport's tests, against a real HTTP server (Bypass)
+                # on a local port.
+                - name: client-ex-test
+                  script: run-in.sh
+                  args: packages/client_ex mise exec -- mix test --warnings-as-errors
 
           - name: web
             group:

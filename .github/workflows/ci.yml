@@ -88,9 +88,10 @@ jobs:
           run-install: |
             args: ['--frozen-lockfile']
 
-      # oapi_generator, a dev-only dependency of the generated Elixir client,
-      # which the contract drift check below runs to regenerate it.
-      - name: Fetch the Elixir client's generator
+      # oapi_generator, a dev-only dependency of the Elixir client, which the
+      # contract drift check below runs to regenerate it, and the client's
+      # other dependencies, which that run compiles.
+      - name: Fetch the Elixir client's dependencies
         working-directory: packages/client_ex
         run: mix deps.get --check-locked
 
@@ -148,10 +149,24 @@ jobs:
           run-install: |
             args: ['--frozen-lockfile']
 
-      # oapi_generator, a dev-only dependency of the generated Elixir client.
-      # The gate's client-ex-lockfile check reads it and its own dependencies
-      # from deps/ to tell which mix.lock entries are still used.
-      - name: Fetch the Elixir client's generator
+      # The Elixir client's own dependencies and build, restored like the
+      # bot's by setup-elixir: its gate checks compile it and its test
+      # dependencies (Bypass and the HTTP server under it) in packages/client_ex.
+      - name: Restore the Elixir client's dependencies and build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/client_ex/deps
+            packages/client_ex/_build
+          key: mix-${{ runner.os }}-${{ runner.arch }}-client_ex-${{ env.MIX_ENV }}-${{ hashFiles('mise.toml') }}-${{ hashFiles('packages/client_ex/mix.lock') }}
+          restore-keys: |
+            mix-${{ runner.os }}-${{ runner.arch }}-client_ex-${{ env.MIX_ENV }}-${{ hashFiles('mise.toml') }}-
+
+      # All of the client's dependencies, the dev-only generator included: the
+      # gate's client-ex-lockfile check reads them from deps/ to tell which
+      # mix.lock entries are still used, and its Credo, Dialyzer and test
+      # checks need the test ones.
+      - name: Fetch the Elixir client's dependencies
         working-directory: packages/client_ex
         run: mix deps.get --check-locked
 
@@ -161,10 +176,17 @@ jobs:
         with:
           app: bot
 
+      - name: Restore the Elixir client's Dialyzer PLTs
+        id: client-ex-plts
+        uses: ./.github/actions/dialyzer-plts/restore
+        with:
+          app: client_ex
+          path: packages/client_ex
+
       # Format, unused mix.lock entries, Credo, the build in test and prod,
-      # Dialyzer and the tests, then the same format, mix.lock and build
-      # checks of the generated Elixir client in packages/client_ex: the
-      # `bot` group in lefthook.yml.
+      # Dialyzer and the tests, then format, unused mix.lock entries, Credo,
+      # the build, Dialyzer and the tests of the Elixir client in
+      # packages/client_ex: the `bot` group in lefthook.yml.
       - name: Gate (lefthook pre-push, bot)
         run: vp exec lefthook run pre-push --force --job bot
 
@@ -175,6 +197,15 @@ jobs:
           app: bot
           cache-hit: ${{ steps.plts.outputs.cache-hit }}
           key: ${{ steps.plts.outputs.key }}
+
+      - name: Save the Elixir client's Dialyzer PLTs
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/dialyzer-plts/save
+        with:
+          app: client_ex
+          path: packages/client_ex
+          cache-hit: ${{ steps.client-ex-plts.outputs.cache-hit }}
+          key: ${{ steps.client-ex-plts.outputs.key }}
 
   web:
     runs-on: ubuntu-24.04

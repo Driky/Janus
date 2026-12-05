@@ -7,8 +7,12 @@ description: >-
 
 inputs:
   app:
-    description: Folder of the Mix project under apps/, for example server.
+    description: Name of the Mix project in the cache key, and its folder under apps/ unless path is given, for example server.
     required: true
+  path:
+    description: Folder of the Mix project when it is not under apps/, for example packages/client_ex.
+    required: false
+    default: ''
 
 outputs:
   cache-hit:
@@ -33,7 +37,7 @@ runs:
       id: restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: apps/${{ inputs.app }}/_plts
-        key: plt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.app }}-${{ env.MIX_ENV }}-${{ hashFiles('mise.toml') }}-${{ hashFiles(format('apps/{0}/mix.lock', inputs.app), format('apps/{0}/mix.exs', inputs.app)) }}
+        path: ${{ inputs.path || format('apps/{0}', inputs.app) }}/_plts
+        key: plt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.app }}-${{ env.MIX_ENV }}-${{ hashFiles('mise.toml') }}-${{ hashFiles(format('{0}/mix.lock', inputs.path || format('apps/{0}', inputs.app)), format('{0}/mix.exs', inputs.path || format('apps/{0}', inputs.app))) }}
         restore-keys: |
           plt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.app }}-${{ env.MIX_ENV }}-${{ hashFiles('mise.toml') }}-
