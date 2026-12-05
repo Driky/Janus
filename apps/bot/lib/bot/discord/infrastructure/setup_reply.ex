@@ -34,7 +34,16 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   """
   @spec answer(Interaction.t(), map(), String.t()) :: :ok
   def answer(interaction, deferred_response, subject) do
-    {:ok} = discord_api().create_interaction_response(interaction, deferred_response)
+    case discord_api().create_interaction_response(interaction, deferred_response) do
+      {:ok} ->
+        set_up_and_edit_reply(interaction, subject)
+
+      {:error, reason} ->
+        Logger.error("Could not acknowledge the #{subject} #{interaction.id}: #{inspect(reason)}")
+    end
+  end
+
+  defp set_up_and_edit_reply(interaction, subject) do
     ActingPerson.resolve(interaction)
     outcome = set_up(interaction, subject)
 
