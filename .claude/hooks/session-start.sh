@@ -254,6 +254,19 @@ dockerd_running() {
   return 1
 }
 
+remove_stale_pidfile() {
+  local pid name
+  { read -r pid <"$docker_pidfile"; } 2>/dev/null || return 0
+  if { read -r name <"/proc/$pid/comm"; } 2>/dev/null && [ "$name" = dockerd ]; then
+    return 0
+  fi
+  if rm -f "$docker_pidfile"; then
+    log "removed the stale $docker_pidfile, which named PID $pid (${name:-no such process}), not a dockerd"
+  else
+    log "could not remove the stale $docker_pidfile, which names PID $pid"
+  fi
+}
+
 socket_unreachable() {
   if dockerd_running; then
     daemon_runs=true
@@ -320,6 +333,14 @@ if [ "$daemon_runs" = false ]; then
     # Claude Code ends with the hook. It must not inherit the hook's stdout
     # (fd 3), which would keep Claude Code waiting for the hook to finish, nor
     # the lock (fd 9), which would block every later hook.
+    # dockerd refuses to start while its pidfile names any live process,
+    # without checking that the process is a dockerd. After a worker restart
+    # the pidfile of the previous container survives, and its PID is soon
+    # reused by another process in the fresh one, so the daemon would never
+    # come back. dockerd_running has just found no dockerd, and dockerd writes
+    # the pidfile itself once it runs, so a pidfile that names anything else
+    # is stale.
+    remove_stale_pidfile
     log "starting dockerd, logging to $dockerd_log"
     setsid nohup dockerd >>"$dockerd_log" 2>&1 </dev/null 3>&- 9>&- &
     # Without job control the background child is no group leader, so setsid
@@ -337,8 +358,15 @@ if [ "$daemon_runs" = false ]; then
     fi
     # A daemon that exits at once (a bad config, no permission for its data
     # root) will not answer, so there is no point waiting out the bound.
+    # A dockerd that someone else started in the same moment also makes ours
+    # exit at once, on its pidfile; that daemon is then waited for instead.
     if [ -n "${started_pid:-}" ] && ! kill -0 "$started_pid" 2>/dev/null; then
-      fail "dockerd exited right after it was started, so the compose db service is not running."
+      started_pid=
+      if dockerd_running; then
+        log "the dockerd this hook started exited, but another dockerd runs; waiting for it"
+      else
+        fail "dockerd exited right after it was started, so the compose db service is not running."
+      fi
     fi
     if [ "$SECONDS" -ge "$wait_until" ]; then
       fail "The Docker daemon did not become ready, so the compose db service is not running."
