@@ -51,4 +51,17 @@ describe("planService", () => {
 
     expect(await planService(server, head, head, fakeGit({}))).toEqual(expected);
   });
+
+  // A re-run of an older workflow run, after a newer release went out.
+  it("never rolls back a service whose last deploy is newer than this commit", async () => {
+    const git = fakeGit({ ancestry: [[head, recorded]] });
+    const expected = {
+      service: server,
+      deploy: false,
+      reason:
+        "last deployed from bbbbbbbbbbbb, which is newer than this commit; a release never rolls back",
+    };
+
+    expect(await planService(server, recorded, head, git)).toEqual(expected);
+  });
 });
