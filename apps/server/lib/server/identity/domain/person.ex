@@ -27,13 +27,19 @@ defmodule Server.Identity.Domain.Person do
 
   @doc """
   A Person with their ID, display name and linked identities. Refused
-  without an identity: nobody could act as them.
+  without an identity, since nobody could act as them, and with the same
+  identity twice, since an identity is linked to a Person once.
   """
   @spec new(PersonId.t(), DisplayName.t(), [identity()]) ::
           {:ok, t()} | {:error, DomainError.reason()}
   def new(%PersonId{}, %DisplayName{}, []),
     do: {:error, {:invariant_violation, "a Person has at least one identity"}}
 
-  def new(%PersonId{} = id, %DisplayName{} = display_name, [_ | _] = identities),
-    do: {:ok, %__MODULE__{id: id, display_name: display_name, identities: identities}}
+  def new(%PersonId{} = id, %DisplayName{} = display_name, [_ | _] = identities) do
+    if Enum.uniq(identities) == identities do
+      {:ok, %__MODULE__{id: id, display_name: display_name, identities: identities}}
+    else
+      {:error, {:invariant_violation, "a Person has each identity linked once"}}
+    end
+  end
 end

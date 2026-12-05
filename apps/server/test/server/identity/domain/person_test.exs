@@ -30,25 +30,28 @@ defmodule Server.Identity.Domain.PersonTest do
              Person.new(person_id, display_name, [discord_account, discord_account])
   end
 
-  # The invariant: at least one identity. Every refusal is for that reason,
-  # and only a Person without one is refused.
-  property "refuses a Person exactly when it has no identity" do
+  # The invariants: at least one identity, and none linked twice. Every
+  # refusal is for one of them, and only a Person that breaks one is
+  # refused. Few distinct accounts, so that lists repeat one often.
+  property "refuses a Person exactly when it has no identity or one linked twice" do
     person_id = PersonId.new!("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f")
     display_name = DisplayName.new!("Ada")
 
-    check all identities <- list_of(discord_account(), max_length: 3) do
+    check all identities <- list_of(discord_account(1..4), max_length: 4) do
       refused? =
         match?(
           {:error, {:invariant_violation, _message}},
           Person.new(person_id, display_name, identities)
         )
 
-      assert refused? == (identities == [])
+      linked_twice? = MapSet.size(MapSet.new(identities)) < length(identities)
+      breaks_an_invariant? = identities == [] or linked_twice?
+      assert refused? == breaks_an_invariant?
     end
   end
 
-  defp discord_account do
-    gen all snowflake <- integer(1..0xFFFF_FFFF_FFFF_FFFF) do
+  defp discord_account(snowflakes) do
+    gen all snowflake <- integer(snowflakes) do
       snowflake |> Integer.to_string() |> DiscordUserId.new!() |> DiscordAccount.new()
     end
   end
