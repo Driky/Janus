@@ -13,6 +13,24 @@ defmodule ServerWeb.Router do
     plug ServerWeb.RequireApiToken
   end
 
+  # After the token check, so the body of a request without a valid token
+  # is never read: it gets 401 whatever its body, and an anonymous client
+  # cannot make the server decode one.
+  #
+  # `length` caps the body at 64 KB, far below Plug.Parsers' default of
+  # 8 MB: the largest body the API takes is a Discord user ID and a display
+  # name of at most 100 characters, so anything near the cap is not a client
+  # of ours, and a larger body gets 413 before it is read any further.
+  pipeline :parse_body do
+    plug Plug.Parsers,
+      parsers: [:urlencoded, :multipart, :json],
+      pass: ["*/*"],
+      length: 65_536,
+      json_decoder: Phoenix.json_library()
+  end
+
+  # No parser runs here, so not even the query string is parsed: a route in
+  # this scope that needs params must add a pipeline with Plug.Parsers.
   scope "/", ServerWeb do
     pipe_through [:api_spec, :api]
 
@@ -20,11 +38,16 @@ defmodule ServerWeb.Router do
   end
 
   # The token check runs before content negotiation, so a request without a
-  # valid token gets 401 before `accepts` could answer 406. The spec goes on
-  # the conn first, so the 401 can be checked against it like any response.
+  # valid token gets 401 before `accepts` could answer 406, and before the
+  # body is parsed. The spec goes on the conn first, so the 401 can be
+  # checked against it like any response.
+  #
+  # `accepts` runs before the params are parsed, so it reads only the Accept
+  # header: the `_format` query parameter does not choose the format here.
   scope "/api", ServerWeb do
-    pipe_through [:api_spec, :api_token, :api]
+    pipe_through [:api_spec, :api_token, :api, :parse_body]
 
     get "/ping", PingController, :show
+    post "/persons/discord", DiscordPersonController, :resolve
   end
 end

@@ -17,11 +17,8 @@ defmodule ServerWeb.Endpoint do
   # router's "Processing with" line, which is at debug anyway.
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint], log: {__MODULE__, :log_level, []}
 
-  plug Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json],
-    pass: ["*/*"],
-    json_decoder: Phoenix.json_library()
-
+  # No Plug.Parsers here: the router parses a body only once the request's
+  # API token is checked (see ServerWeb.Router).
   plug Plug.Head
   plug ServerWeb.Router
 

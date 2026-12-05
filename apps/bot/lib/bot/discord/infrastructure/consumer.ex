@@ -14,10 +14,12 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   `/ping` is answered privately through
   `Bot.Discord.Infrastructure.PingReply`: first with a deferred response,
-  then by editing it into the reply, with a Ping again button. A button
-  click goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it
-  by its custom ID alone. Any other interaction, a select menu's included,
-  is ignored. A refused Discord call is logged, never raised.
+  then by editing it into the reply, with a Ping again button. Between the
+  two it resolves the Person behind the member who acts, through
+  `Bot.Discord.Infrastructure.ActingPerson`. A button click goes to
+  `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its custom
+  ID alone. Any other interaction, a select menu's included, is ignored. A
+  refused Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see
@@ -87,7 +89,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
 
   defp answer_ping(interaction),
-    do: PingReply.answer(interaction, @deferred_private_response, "/ping interaction")
+    do:
+      PingReply.answer(interaction, @deferred_private_response, "/ping interaction",
+        resolve_acting_person: true
+      )
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 

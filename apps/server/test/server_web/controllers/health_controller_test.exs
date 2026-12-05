@@ -13,6 +13,22 @@ defmodule ServerWeb.HealthControllerTest do
     assert json_response(conn, expected_status) == expected_body
   end
 
+  # The endpoint parses neither the query nor the body any more: the router
+  # does, for /api only, after the token check. A guard that /health, which
+  # parses nothing, still answers a request that carries both.
+  test "GET /health reports ok for a request with a query string and a JSON body", %{conn: conn} do
+    json_body = ~s({"probe": true})
+    expected_status = 200
+    expected_body = %{"status" => "ok"}
+
+    conn =
+      conn
+      |> put_req_header("content-type", "application/json")
+      |> get("/health?source=probe", json_body)
+
+    assert json_response(conn, expected_status) == expected_body
+  end
+
   # Postgrex logs every failed connection attempt; the log is captured to keep
   # the test output clean.
   @tag :capture_log

@@ -1,0 +1,166 @@
+defmodule ServerWeb.Schemas.DomainEventTest do
+  use ExUnit.Case, async: true
+
+  alias OpenApiSpex.{Cast, Discriminator, Reference, Schema}
+  alias ServerWeb.ApiSpec
+
+  @schemas_ref "#/components/schemas/"
+  @domain_event_ref %Reference{"$ref": @schemas_ref <> "DomainEvent"}
+
+  # No operation references the envelope yet (the event stream comes later),
+  # so the spec must register it by itself for the clients to be generated
+  # from it.
+  test "the spec holds the DomainEvent envelope, a oneOf of its variants keyed by type" do
+    envelope_name = "DomainEvent"
+    roster_changed_ref = "#/components/schemas/RosterChanged"
+    event_cancelled_ref = "#/components/schemas/EventCancelled"
+
+    expected_discriminator = %Discriminator{
+      propertyName: "type",
+      mapping: %{"RosterChanged" => roster_changed_ref, "EventCancelled" => event_cancelled_ref}
+    }
+
+    envelope = ApiSpec.spec().components.schemas[envelope_name]
+
+    variant_refs = for %Reference{"$ref": ref} <- envelope.oneOf, do: ref
+
+    assert variant_refs == [roster_changed_ref, event_cancelled_ref]
+    assert envelope.discriminator == expected_discriminator
+  end
+
+  # The spec is the clients' only documentation of an event. A property that
+  # references a schema is described by that schema, since OpenAPI 3.0
+  # ignores the siblings of a $ref.
+  test "the envelope, every variant, its data and their properties are described" do
+    schemas = ApiSpec.spec().components.schemas
+    envelope = schemas["DomainEvent"]
+
+    variants =
+      for %Reference{} = ref <- envelope.oneOf, do: Reference.resolve_schema(ref, schemas)
+
+    data = for variant <- variants, do: Reference.resolve_schema(variant.properties.data, schemas)
+
+    undescribed =
+      for schema <- [envelope | variants ++ data],
+          {name, %OpenApiSpex.Schema{} = described} <- [{:schema, schema} | properties(schema)],
+          is_nil(described.description),
+          do: {schema.title, name}
+
+    assert variants != []
+    assert undescribed == []
+  end
+
+  # open_api_spex follows the discriminator: it reads `type`, casts the value
+  # against the variant the mapping names, and returns that variant's struct.
+  # The variants come from the envelope's oneOf, so a new domain event gets
+  # this test with no edit here, its `data` built from its payload schema.
+  for %Reference{"$ref": "#/components/schemas/" <> type} <-
+        ApiSpec.spec().components.schemas["DomainEvent"].oneOf do
+    test "casts a valid #{type} envelope to that variant" do
+      type = unquote(type)
+      id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+      occurred_at = "2026-12-05T10:00:00Z"
+      expected_occurred_at = ~U[2026-12-05 10:00:00Z]
+
+      spec = ApiSpec.spec()
+      variant = spec.components.schemas[type]
+      data_schema = Reference.resolve_schema(variant.properties.data, spec.components.schemas)
+      data = sample_data(data_schema, spec)
+      # The payload as its own schema casts it: the envelope must carry it
+      # through unchanged.
+      {:ok, expected_data} = OpenApiSpex.cast_value(data, data_schema, spec)
+
+      envelope = %{"type" => type, "id" => id, "occurred_at" => occurred_at, "data" => data}
+
+      expected =
+        struct!(variant."x-struct",
+          type: type,
+          id: id,
+          occurred_at: expected_occurred_at,
+          data: expected_data
+        )
+
+      assert OpenApiSpex.cast_value(envelope, @domain_event_ref, spec) == {:ok, expected}
+    end
+  end
+
+  # open_api_spex 3.22.4 reads the discriminator only on a schema typed
+  # `object`, which is why the envelope declares that type: without it, it
+  # tries every variant in turn and reports a vaguer oneOf failure.
+  for {label, type, expected_reason} <- [
+        {"an unknown type", "GuestTeleported", :invalid_discriminator_value},
+        {"no type", nil, :no_value_for_discriminator}
+      ] do
+    test "rejects an envelope with #{label}" do
+      type = unquote(type)
+      expected_reason = unquote(expected_reason)
+
+      envelope = Map.put(valid_envelope(), "type", type)
+
+      assert {:error, [%Cast.Error{reason: ^expected_reason}]} =
+               OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec())
+    end
+  end
+
+  for path <- [["id"], ["occurred_at"], ["data"], ["data", "event_id"]] do
+    test "rejects an envelope without #{Enum.join(path, ".")}" do
+      path = unquote(path)
+      expected_reason = :missing_field
+
+      {_removed, envelope} = pop_in(valid_envelope(), path)
+
+      assert {:error, [%Cast.Error{reason: ^expected_reason}]} =
+               OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec())
+    end
+  end
+
+  for {path, malformed} <- [
+        {["id"], "0193a3b4-7c1e"},
+        {["occurred_at"], "2026-12-05 at ten"},
+        {["data", "event_id"], "0193a3b4-7c1e"}
+      ] do
+    test "rejects an envelope whose #{Enum.join(path, ".")} is malformed" do
+      path = unquote(path)
+      malformed = unquote(malformed)
+      expected_reason = :invalid_format
+
+      envelope = put_in(valid_envelope(), path, malformed)
+
+      assert {:error, [%Cast.Error{reason: ^expected_reason}]} =
+               OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec())
+    end
+  end
+
+  # The contract is closed at both levels, so a field the server adds by
+  # mistake fails its own tests instead of reaching the clients undeclared.
+  for path <- [["sequence"], ["data", "title"]] do
+    test "rejects an envelope with an undeclared #{Enum.join(path, ".")}" do
+      path = unquote(path)
+      extra_value = "unexpected"
+      expected_reason = :unexpected_field
+
+      envelope = put_in(valid_envelope(), path, extra_value)
+
+      assert {:error, [%Cast.Error{reason: ^expected_reason}]} =
+               OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec())
+    end
+  end
+
+  defp properties(schema), do: Map.to_list(schema.properties || %{})
+
+  # A valid payload for `data_schema`, as JSON decodes it: open_api_spex's
+  # example of each property, which matches its type and format.
+  defp sample_data(data_schema, spec),
+    do: data_schema |> Schema.example(spec) |> JSON.encode!() |> JSON.decode!()
+
+  # A RosterChanged envelope that matches the spec, for the rejection tests
+  # to break one part of.
+  defp valid_envelope do
+    %{
+      "type" => "RosterChanged",
+      "id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+      "occurred_at" => "2026-12-05T10:00:00Z",
+      "data" => %{"event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"}
+    }
+  end
+end

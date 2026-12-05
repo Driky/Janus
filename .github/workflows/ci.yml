@@ -107,7 +107,7 @@ jobs:
           run-install: |
             args: ['--frozen-lockfile']
 
-      # oapi_generator, a dev-only dependency of the Elixir client, which the
+      # oapi_generator, a dev and test dependency of the Elixir client, which the
       # contract drift check below runs to regenerate it, and the client's
       # other dependencies, which that run compiles.
       - name: Fetch the Elixir client's dependencies
@@ -181,11 +181,11 @@ jobs:
           restore-keys: |
             mix-${{ runner.os }}-${{ runner.arch }}-client_ex-${{ env.MIX_ENV }}-${{ hashFiles('mise.toml') }}-
 
-      # All of the client's dependencies, the dev-only generator included: the
-      # gate's client-ex-lockfile check reads them from deps/ to tell which
-      # mix.lock entries are still used, its client-ex-compile-dev check
-      # builds the renderer in generator/ against the generator, and its
-      # Credo, Dialyzer and test checks need the test ones.
+      # All of the client's dependencies, the generator included: the gate's
+      # client-ex-lockfile check reads them from deps/ to tell which mix.lock
+      # entries are still used, its client-ex-compile-dev check builds
+      # generator/ against the generator in dev, and its Credo, Dialyzer and
+      # test checks need the test ones, the generator among them.
       - name: Fetch the Elixir client's dependencies
         working-directory: packages/client_ex
         run: mix deps.get --check-locked

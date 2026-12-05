@@ -26,6 +26,21 @@ defmodule ServerWeb.RequireApiTokenTest do
     assert json_response(conn, expected_status) == expected_body
   end
 
+  # The token check comes before the body is read, so the body of a request
+  # without a token is never parsed, and a malformed one gets 401, not 400.
+  test "refuses a tokenless API request with a malformed JSON body with 401", %{conn: conn} do
+    malformed_json = ~s({"display_name": )
+    expected_status = 401
+    expected_body = %{"errors" => %{"detail" => "Unauthorized"}}
+
+    conn =
+      conn
+      |> put_req_header("content-type", "application/json")
+      |> post(~p"/api/persons/discord", malformed_json)
+
+    assert json_response(conn, expected_status) == expected_body
+  end
+
   test "refuses a request with the 401 the API spec describes", %{conn: conn} do
     operation_id = "ping"
 

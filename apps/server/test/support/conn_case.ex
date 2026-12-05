@@ -44,6 +44,22 @@ defmodule ServerWeb.ConnCase do
     Plug.Conn.put_req_header(conn, "authorization", "Bearer " <> token)
   end
 
+  @doc """
+  Asserts that `body`, an error Phoenix rendered with `ServerWeb.ErrorJSON`
+  before any controller ran (so `OpenApiSpex.TestAssertions`'s
+  `assert_operation_response/2` cannot see it), is JSON matching the schema
+  the API spec gives `status` in the operation at `method` and `path`.
+  """
+  def assert_error_body_described(body, method, path, status) do
+    spec = ServerWeb.ApiSpec.spec()
+    response = Map.fetch!(spec.paths[path], method).responses[status]
+
+    %OpenApiSpex.Reference{"$ref": "#/components/schemas/" <> schema_title} =
+      response.content["application/json"].schema
+
+    OpenApiSpex.TestAssertions.assert_schema(Jason.decode!(body), schema_title, spec)
+  end
+
   setup tags do
     Server.DataCase.setup_sandbox(tags)
     {:ok, conn: Phoenix.ConnTest.build_conn()}

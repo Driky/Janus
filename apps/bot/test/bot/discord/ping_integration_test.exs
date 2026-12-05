@@ -9,6 +9,7 @@ defmodule Bot.Discord.PingIntegrationTest do
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Infrastructure.Consumer
@@ -16,9 +17,12 @@ defmodule Bot.Discord.PingIntegrationTest do
   alias Bot.Discord.Infrastructure.ServerClient
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.Interaction
+  alias Nostrum.Struct.User
   alias Nostrum.Struct.WSState
 
   setup :verify_on_exit!
+
+  @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false})
 
   setup do
     bypass = Bypass.open()
@@ -31,6 +35,15 @@ defmodule Bot.Discord.PingIntegrationTest do
     end)
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+    # Every interaction resolves the acting member's Person first; the tests
+    # about the ping find one already registered.
+    Bypass.stub(bypass, "POST", "/api/persons/discord", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(200, @existing_person_body)
+    end)
+
     {:ok, bypass: bypass}
   end
 
@@ -168,6 +181,49 @@ defmodule Bot.Discord.PingIntegrationTest do
     assert_received {:edited, ^interaction, ^expected_edit}
   end
 
+  test "a /ping first resolves the member's Person on the server, with the bot's API token, then pings",
+       %{bypass: bypass} do
+    interaction = ping_interaction()
+    expected_authorization = ["Bearer " <> Application.fetch_env!(:bot, :server_api_token)]
+    expected_body = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+    created_body = ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":true})
+    ping_body = ~s({"message":"pong"})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      authorization = Plug.Conn.get_req_header(conn, "authorization")
+      send(test_process, {:resolved, authorization, JSON.decode!(body)})
+
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(201, created_body)
+    end)
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, :pinged)
+      Plug.Conn.resp(conn, 200, ping_body)
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+
+    assert [next_message(), next_message()] == [
+             {:resolved, expected_authorization, expected_body},
+             :pinged
+           ]
+  end
+
+  # The oldest message in the test process's mailbox.
+  defp next_message do
+    receive do
+      message -> message
+    after
+      0 -> :nothing
+    end
+  end
+
   defp ping_interaction do
     %Interaction{
       id: 1_300_000_000_000_000_001,
@@ -175,7 +231,8 @@ defmodule Bot.Discord.PingIntegrationTest do
       type: 2,
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
-      data: %ApplicationCommandInteractionData{name: "ping", type: 1}
+      data: %ApplicationCommandInteractionData{name: "ping", type: 1},
+      user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
     }
   end
 end

@@ -7,6 +7,11 @@ defmodule Bot.Discord.Infrastructure.PingReply do
   `Bot.Discord.Application.PingServer`, with the Ping again button of
   `Bot.Discord.Infrastructure.PingButton`.
 
+  With `resolve_acting_person: true`, it resolves the Person behind the
+  member who acts between the two, through
+  `Bot.Discord.Infrastructure.ActingPerson`; the reply does not depend on
+  the outcome.
+
   Once the response is deferred it is always edited: a ping that raises,
   exits or throws is logged as an error and answered with the failure
   reply. A refused Discord call is logged, never raised.
@@ -14,6 +19,7 @@ defmodule Bot.Discord.Infrastructure.PingReply do
 
   alias Bot.Discord.Application.PingServer
   alias Bot.Discord.Domain.ServerPing
+  alias Bot.Discord.Infrastructure.ActingPerson
   alias Bot.Discord.Infrastructure.PingButton
   alias Nostrum.Struct.Interaction
 
@@ -22,21 +28,32 @@ defmodule Bot.Discord.Infrastructure.PingReply do
   @doc """
   Acknowledges `interaction` with `deferred_response`, pings the server and
   edits the response into the reply. `subject` names the interaction in
-  the log, such as `"/ping interaction"`.
+  the log, such as `"/ping interaction"`. With `resolve_acting_person:
+  true` in `opts`, it resolves the acting Person after acknowledging.
   """
-  @spec answer(Interaction.t(), map(), String.t()) :: :ok
-  def answer(interaction, deferred_response, subject) do
+  @spec answer(Interaction.t(), map(), String.t(), keyword()) :: :ok
+  def answer(interaction, deferred_response, subject, opts \\ []) do
     case discord_api().create_interaction_response(interaction, deferred_response) do
       {:ok} ->
+        resolve_acting_person(interaction, opts)
         ping_and_edit_reply(interaction, subject)
 
       # Nostrum returns the body of a 200, which Discord sends instead of its
       # usual 204 when asked for the created response.
       {:ok, _body} ->
+        resolve_acting_person(interaction, opts)
         ping_and_edit_reply(interaction, subject)
 
       {:error, reason} ->
         Logger.error("Could not acknowledge the #{subject} #{interaction.id}: #{inspect(reason)}")
+    end
+  end
+
+  defp resolve_acting_person(interaction, opts) do
+    if Keyword.get(opts, :resolve_acting_person, false) do
+      ActingPerson.resolve(interaction)
+    else
+      :ok
     end
   end
 

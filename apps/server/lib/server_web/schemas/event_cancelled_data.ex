@@ -1,0 +1,20 @@
+defmodule ServerWeb.Schemas.EventCancelledData do
+  @moduledoc false
+
+  require OpenApiSpex
+
+  alias OpenApiSpex.Schema
+  alias ServerWeb.Schemas.DomainEvent
+
+  OpenApiSpex.schema(
+    DomainEvent.data_schema("EventCancelledData", "The payload of an EventCancelled event.", %{
+      event_id: %Schema{
+        type: :string,
+        format: :uuid,
+        description: "The event that was cancelled."
+      }
+    }),
+    struct?: false,
+    derive?: false
+  )
+end

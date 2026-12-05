@@ -78,11 +78,16 @@ defmodule Server.MixProject do
       {:jason, "~> 1.2"},
       {:bandit, "~> 1.5"},
       {:open_api_spex, "3.22.4"},
+      # Generates the UUIDv7 identifiers of new aggregates, such as PersonId.
+      {:uniq, "0.6.3"},
       {:boundary, "0.12.0", runtime: false},
       {:credo, "1.7.19", only: [:dev, :test], runtime: false},
       # Property-based tests. Also in dev, so `mix format` can import its
       # formatter rules (`check all` and `property` without parentheses).
       {:stream_data, "1.4.0", only: [:dev, :test]},
+      # Stands in for a context's ports, such as its repository, in the unit
+      # tests of its use cases, with expectations checked per test process.
+      {:mox, "1.3.2", only: :test},
       {:dialyxir, "1.4.9", only: [:dev, :test], runtime: false}
     ]
   end
