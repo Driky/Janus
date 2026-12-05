@@ -7,7 +7,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Feed, Outbox}
+  alias Server.DomainEvents.{Announcer, Outbox}
   alias Server.DomainEventsFixture.WireEvent
   alias ServerWeb.{ChunkSpy, DomainEventStream, Sse}
 
@@ -382,7 +382,7 @@ defmodule ServerWeb.DomainEventStreamTest do
         test,
         query_event,
         fn _event, _measurements, metadata, _config ->
-          _woken = metadata.source == "outbox" and Feed.announce(pubsub: pubsub)
+          _woken = metadata.source == "outbox" and Announcer.announce(pubsub: pubsub)
         end,
         nil
       )

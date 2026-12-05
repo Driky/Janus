@@ -22,7 +22,7 @@ defmodule Server.DomainEvents do
 
   require Logger
 
-  alias Server.DomainEvents.{Bus, Feed, Outbox, Published}
+  alias Server.DomainEvents.{Announcer, Bus, Outbox, Published}
   alias Server.Repo
 
   # Emitted once per wake-up that failed; ServerWeb.Telemetry counts it.
@@ -93,7 +93,7 @@ defmodule Server.DomainEvents do
   defp wake(_feed_opts, []), do: :ok
 
   defp wake(feed_opts, published) do
-    case Feed.announce(feed_opts) do
+    case Announcer.announce(feed_opts) do
       :ok -> :ok
       {:error, reason} -> report_wake_failure(published, inspect(reason))
     end

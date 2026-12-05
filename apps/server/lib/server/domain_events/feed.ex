@@ -8,18 +8,15 @@ defmodule Server.DomainEvents.Feed do
   The wake-up is best effort, so a reader polls too. `Server` exports this
   module and `Server.DomainEvents.StoredEvent` to the web layer, and not
   the root module, so the web layer reads the outbox but never records an
-  event: `Server.DomainEvents.transact/2` stays with the contexts, and
-  announces its commits through `announce/1`.
+  event nor sends a wake-up: `Server.DomainEvents.transact/2` stays with
+  the contexts, and announces its commits through
+  `Server.DomainEvents.Announcer`, which no other boundary sees.
   """
 
   import Ecto.Query
 
-  alias Server.DomainEvents.{OutboxRow, StoredEvent}
+  alias Server.DomainEvents.{Announcer, OutboxRow, StoredEvent}
   alias Server.Repo
-
-  # Where announce/1 wakes readers, and subscribe/1 listens.
-  @pubsub Server.PubSub
-  @topic "domain_events:appended"
 
   @typedoc "The message `subscribe/1` delivers once a command has committed new events."
   @type wake_up :: {__MODULE__, :appended}
@@ -35,26 +32,7 @@ defmodule Server.DomainEvents.Feed do
       `Server.PubSub`.
   """
   @spec subscribe(keyword()) :: :ok
-  def subscribe(opts \\ []) do
-    :ok = Phoenix.PubSub.subscribe(pubsub(opts), @topic)
-  end
-
-  @doc """
-  Wakes the subscribers: `Server.DomainEvents.transact/2` calls it once a
-  command that recorded events has committed. It returns what
-  `Phoenix.PubSub.broadcast/3` returns, and may raise or exit when the
-  PubSub is down; the caller contains that, since the command has
-  committed.
-
-  Options:
-
-    * `:pubsub`: the `Phoenix.PubSub` to wake subscribers on. Defaults to
-      `Server.PubSub`.
-  """
-  @spec announce(keyword()) :: :ok | {:error, term()}
-  def announce(opts \\ []) do
-    Phoenix.PubSub.broadcast(pubsub(opts), @topic, {__MODULE__, :appended})
-  end
+  def subscribe(opts \\ []), do: Announcer.subscribe(opts)
 
   @doc """
   The events the outbox recorded after `sequence`, in sequence order, at
@@ -116,6 +94,4 @@ defmodule Server.DomainEvents.Feed do
       payload: row.payload
     }
   end
-
-  defp pubsub(opts), do: Keyword.get(opts, :pubsub, @pubsub)
 end
