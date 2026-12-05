@@ -61,6 +61,12 @@ describe("run", () => {
       argv: ["deploy-service", "janus-web", "--brnach", "integration"],
       error: `::error::Unknown option '--brnach'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- "--brnach"`,
     },
+    // What a failed `$(git merge-base ...)` inside the argument gives.
+    {
+      label: "an empty base",
+      argv: ["plan", "--base", ""],
+      error: "::error::--base takes a commit, not an empty value.",
+    },
   ])("prints the usage and exits with 2 for $label", async ({ argv, error }) => {
     const { io: cli, out } = io();
     const expected = { exitCode: 2, out: [error, USAGE] };
