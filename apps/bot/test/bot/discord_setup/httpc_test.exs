@@ -9,4 +9,10 @@ defmodule Bot.DiscordSetup.HttpcTest do
 
     assert Httpc.proxy_options(env) == expected
   end
+
+  test "connects directly when no proxy is set" do
+    env = %{"HOME" => "/home/developer"}
+
+    assert Httpc.proxy_options(env) == []
+  end
 end
