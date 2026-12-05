@@ -174,6 +174,14 @@ defmodule Server.RuntimeConfigTest do
     assert config[:janus_server][:api_tokens] == expected_tokens
   end
 
+  test "uses the tokens the variables hold in development" do
+    expected_tokens = [bot: @required_env["BOT_API_TOKEN"], web: @required_env["WEB_API_TOKEN"]]
+
+    config = Config.Reader.read!(@runtime_config, env: :dev)
+
+    assert config[:janus_server][:api_tokens] == expected_tokens
+  end
+
   defp set_env({name, nil}), do: System.delete_env(name)
   defp set_env({name, value}), do: System.put_env(name, value)
 end
