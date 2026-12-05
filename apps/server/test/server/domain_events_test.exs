@@ -289,6 +289,43 @@ defmodule Server.DomainEventsTest do
     end
   end
 
+  describe "a command process that dies during its dispatch" do
+    # A request process can be killed (client gone, shutdown) while it waits
+    # for its handlers; the dispatch runs in a process of its own.
+    @tag :capture_log
+    test "leaves the dispatch running to its deadline, still reporting failures" do
+      notebook = Fixture.create_notebook!()
+      failure_event = [:server, :domain_events, :handler, :failure]
+      handler_name = :send_reminder
+      handler_timeout = 100
+      report_wait = handler_timeout * 10
+      test_pid = self()
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      tasks = start_supervised!(Task.Supervisor)
+
+      bus =
+        tasks
+        |> Bus.new(timeout: handler_timeout)
+        |> Bus.on(NoteWritten, handler_name, fn _published ->
+          send(test_pid, :handler_started)
+          receive do: (:never_sent -> :ok)
+        end)
+
+      {:ok, command_process} =
+        Task.Supervisor.start_child(tasks, fn ->
+          DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
+        end)
+
+      assert_receive :handler_started
+      Process.exit(command_process, :kill)
+
+      assert_receive {^failure_event, ^telemetry_ref, %{count: 1},
+                      %{handler: ^handler_name, reason: {:exit, :timeout}}},
+                     report_wait
+    end
+  end
+
   describe "dispatch latency" do
     # The command waits for its dispatch, so more deliveries than schedulers
     # must not queue up behind each other.
