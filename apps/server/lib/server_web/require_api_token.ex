@@ -18,10 +18,17 @@ defmodule ServerWeb.RequireApiToken do
 
   @impl Plug
   def call(conn, _opts) do
-    case get_req_header(conn, "authorization") do
-      [] -> refuse(conn)
-      _present -> conn
+    with ["Bearer " <> token] <- get_req_header(conn, "authorization"),
+         true <- known_token?(token) do
+      conn
+    else
+      _refused -> refuse(conn)
     end
+  end
+
+  defp known_token?(token) do
+    bot_token = :janus_server |> Application.fetch_env!(:api_tokens) |> Keyword.fetch!(:bot)
+    Plug.Crypto.secure_compare(token, bot_token)
   end
 
   defp refuse(conn) do
