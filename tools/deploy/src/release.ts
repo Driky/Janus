@@ -116,8 +116,10 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
     }
   };
   const created = await recording(() =>
+    // The branch, not the commit: an environment whose deployment branches
+    // are limited to main refuses a bare commit.
     github.createDeployment({
-      ref: options.head,
+      ref: options.branch,
       task: deployTask(service),
       description: `Deploy ${service.name} to production`,
     }),
