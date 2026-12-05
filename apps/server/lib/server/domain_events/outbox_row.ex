@@ -17,6 +17,7 @@ defmodule Server.DomainEvents.OutboxRow do
   @schema_prefix "domain_events"
   @primary_key {:sequence, :id, autogenerate: true}
   schema "outbox" do
+    field :transaction_id, :integer, read_after_writes: true
     field :event_id, Ecto.UUID, read_after_writes: true
     field :type, :string
     field :payload, :map

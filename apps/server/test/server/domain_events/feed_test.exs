@@ -16,9 +16,12 @@ defmodule Server.DomainEvents.FeedTest do
       {:ok, _note_ids, [first, second]} =
         DomainEvents.transact(Fixture.write_notes(notebook, bodies))
 
+      %{rows: [[transaction_id]]} = Repo.query!("SELECT pg_current_xact_id()")
+
       expected =
         for published <- [first, second] do
           %StoredEvent{
+            transaction_id: transaction_id,
             sequence: published.sequence,
             event_id: published.event_id,
             type: published.type,

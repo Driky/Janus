@@ -87,6 +87,7 @@ defmodule Server.DomainEvents.Feed do
 
   defp stored_event(%OutboxRow{} = row) do
     %StoredEvent{
+      transaction_id: row.transaction_id,
       sequence: row.sequence,
       event_id: row.event_id,
       type: row.type,
