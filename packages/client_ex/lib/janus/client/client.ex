@@ -30,6 +30,7 @@ defmodule Janus.Client.Client do
 
   alias Janus.Client.Decoder
   alias Janus.Client.Error
+  alias Janus.Client.Redaction
 
   @default_timeout_ms 3_000
 
@@ -62,24 +63,10 @@ defmodule Janus.Client.Client do
   # token in them is replaced.
   defp without_api_token({:error, %Error{details: details} = error}, api_token)
        when is_binary(api_token) and api_token != "" do
-    {:error, %{error | details: redact(details, api_token)}}
+    {:error, %{error | details: Redaction.redact(details, api_token)}}
   end
 
   defp without_api_token(result, _api_token), do: result
-
-  defp redact(binary, api_token) when is_binary(binary),
-    do: String.replace(binary, api_token, "[REDACTED]")
-
-  defp redact([head | tail], api_token), do: [redact(head, api_token) | redact(tail, api_token)]
-
-  defp redact(tuple, api_token) when is_tuple(tuple),
-    do: tuple |> Tuple.to_list() |> redact(api_token) |> List.to_tuple()
-
-  # Structs included, such as an exception: their keys stay as they are.
-  defp redact(map, api_token) when is_map(map),
-    do: :maps.map(fn _key, value -> redact(value, api_token) end, map)
-
-  defp redact(other, _api_token), do: other
 
   defp send_request(method, base_url, url, responses, timeout_ms, auth_options) do
     request_options =
