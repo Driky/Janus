@@ -39,10 +39,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
 
   defp report({:ok, :ok}, _handler, _event, _sequence), do: :ok
 
-  defp report({:ok, {:crashed, crash}}, handler, event, sequence) do
+  defp report({:ok, {:crashed, crash}}, handler, event, sequence),
+    do: log_failure(handler, event, sequence, crash)
+
+  defp report({:ok, returned}, handler, event, sequence),
+    do: log_failure(handler, event, sequence, "it returned #{inspect(returned)}")
+
+  defp log_failure(handler, event, sequence, why) do
     Logger.error(
       "The domain event handler #{inspect(handler)} failed on #{event.type} #{event.id} " <>
-        "(sequence #{sequence}): #{crash}"
+        "(sequence #{sequence}): #{why}"
     )
   end
 end
