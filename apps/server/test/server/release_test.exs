@@ -53,10 +53,10 @@ defmodule Server.ReleaseTest do
     assert migrated_versions() == [first_version, second_version]
   end
 
-  # Coolify runs migrations as the pre-deploy command and aborts the deploy
-  # only when it exits non-zero, which `bin/server eval` does when the
-  # expression raises. Postgrex logs each refused connection, so the log is
-  # captured to keep the output clean.
+  # The image's start command starts the server only when the migrations
+  # exit zero, and `bin/server eval` exits non-zero when the expression
+  # raises. Postgrex logs each refused connection, so the log is captured to
+  # keep the output clean.
   @tag :capture_log
   test "migrate raises when the database cannot be reached", %{
     migrations: migrations,
