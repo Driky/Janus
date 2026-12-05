@@ -194,6 +194,30 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     assert log =~ expected_line
   end
 
+  # A bug in the handler's acknowledgement callback is the handler's, not
+  # Discord's, so it is logged as the handler crashing. There is no
+  # response to send, so the command goes no further: Discord is not
+  # called, nor the server, nor the handler's work.
+  test "logs a command handler whose acknowledgement raises as crashed and goes no further" do
+    interaction = command_interaction("ping")
+
+    expected_line =
+      "[error] The handler of the /ping interaction 1300000000000000004 crashed: " <>
+        "** (RuntimeError)\n"
+
+    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction -> raise "handler bug" end)
+    expect(Bot.DiscordApiMock, :create_interaction_response, 0, fn _interaction, _ -> {:ok} end)
+    expect(Bot.ServerMock, :resolve_person, 0, fn _member -> :unexpected end)
+    expect(Bot.CommandHandlerMock, :handle, 0, fn _interaction, _resolution -> :ok end)
+
+    log =
+      capture_log(fn ->
+        assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction) == :ok
+      end)
+
+    assert log =~ expected_line
+  end
+
   # The same for a button's handler, whose line names the click's action.
   for {label, crash, expected_crash} <- [
         {"raises", quote(do: raise("handler bug")), "** (RuntimeError)\n"},
