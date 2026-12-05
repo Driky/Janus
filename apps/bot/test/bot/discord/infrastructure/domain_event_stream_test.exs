@@ -120,6 +120,34 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert handled_events() == [first, second, third]
   end
 
+  # After rows it skipped for good, the server sends an id with no data.
+  test "moves its position on a message with an id and no data, which it hands to no handler",
+       context do
+    event = roster_changed("0193f1a2-0000-7000-8000-000000000401")
+    skipped_up_to = "9"
+
+    first_response =
+      {:end, [message("1", roster_changed_json(event.id)), "id: #{skipped_up_to}\n\n"]}
+
+    expect_handled(Bot.DomainEventHandlerMock)
+
+    assert reconnect_position(context, first_response) == skipped_up_to
+    assert_received {:handled, Bot.DomainEventHandlerMock, ^event}
+  end
+
+  # Serves `first_response`, then returns the Last-Event-ID the stream sends
+  # when it reconnects.
+  defp reconnect_position(context, first_response) do
+    reconnect_delay = 10
+    serve_script(context, [first_response])
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+    assert_receive {:request, _first_headers}
+    assert_receive {:request, second_headers}
+    finish(context)
+    second_headers |> List.keyfind("last-event-id", 0) |> elem(1)
+  end
+
   defp report_handled(event, test_process) do
     send(test_process, {:handled, event})
     :ok
