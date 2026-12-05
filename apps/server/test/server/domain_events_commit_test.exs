@@ -156,6 +156,56 @@ defmodule Server.DomainEventsCommitTest do
     assert second_sequence > first_sequence
   end
 
+  # Two commands that record events must not take turns: a transaction that
+  # has appended and is still open must not hold up another one's append
+  # or commit.
+  test "an append commits while another appending transaction is still open",
+       %{notebook: notebook, tasks: tasks} do
+    first_event = NoteWritten.new(notebook, 1, "Bring the tent")
+    second_event = NoteWritten.new(notebook, 2, "Bring the stove")
+    # Far longer than an insert and a commit take, far shorter than the
+    # wait of an append that queues behind the open transaction.
+    commit_limit = 2_000
+
+    first = hold_open_after(tasks, fn -> Outbox.append([first_event]) end)
+    assert_receive {:held_open, first_pid, _first_published}
+
+    second =
+      Task.Supervisor.async(tasks, fn ->
+        Sandbox.unboxed_run(Repo, fn ->
+          Repo.transact(fn -> {:ok, Outbox.append([second_event])} end)
+        end)
+      end)
+
+    second_result = Task.yield(second, commit_limit)
+
+    send(first_pid, :commit)
+    {:ok, _first_published} = Task.await(first)
+    _second_result = second_result || Task.await(second)
+
+    assert {:ok, {:ok, [%Published{}]}} = second_result
+  end
+
+  # Runs `work` in a transaction of its own, outside the sandbox, reports
+  # {:held_open, pid, result} to the caller once it has run, and commits
+  # only when that pid is sent :commit.
+  defp hold_open_after(tasks, work) do
+    test_pid = self()
+
+    Task.Supervisor.async(tasks, fn ->
+      Sandbox.unboxed_run(Repo, fn ->
+        Repo.transact(fn ->
+          result = work.()
+          send(test_pid, {:held_open, self(), result})
+
+          receive do
+            :commit -> {:ok, result}
+          end
+        end)
+      end)
+    end)
+  end
+
   # Outbox's append lock key. Postgres shows a bigint advisory lock key as
   # its high 32 bits in classid and its low 32 bits in objid, with objsubid 1.
   @append_lock_key 0x6F7574626F78
