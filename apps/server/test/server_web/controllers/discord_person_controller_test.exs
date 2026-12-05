@@ -130,6 +130,17 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     assert_schema(Jason.decode!(body), schema_title, spec)
   end
 
+  # The one request body is two short strings, so Plug.Parsers reads at
+  # most 64 KB of it and refuses the rest before decoding anything.
+  test "POST /api/persons/discord answers a body over 64 KB with 413", %{conn: conn} do
+    body_limit_bytes = 65_536
+    expected_status = 413
+    padding = String.duplicate("a", body_limit_bytes)
+    request = %{"discord_user_id" => "80351110224678912", "display_name" => padding}
+
+    assert_error_sent(expected_status, fn -> post_json(conn, request) end)
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, request) do
     conn
