@@ -96,7 +96,7 @@ async function deploySteps(service: Service, options: DeployOptions): Promise<De
     };
   }
   let status = (await coolify.application(service.coolifyUuid)).status;
-  while (status !== "running:healthy") {
+  while (!isUp(service, status)) {
     await options.sleep(options.pollIntervalMs);
     status = (await coolify.application(service.coolifyUuid)).status;
   }
@@ -127,4 +127,10 @@ async function retrying<T>(read: () => Promise<T>, what: string, log: Log): Prom
     }
     throw error;
   }
+}
+
+// A health-checked service is up once its health check passes; one without
+// a health check never gets past running:unknown, so running is enough.
+function isUp(service: Service, status: string): boolean {
+  return service.healthChecked ? status === "running:healthy" : status.startsWith("running");
 }
