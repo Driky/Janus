@@ -50,8 +50,16 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
         "custom ID #{custom_id} (#{reason})."
     )
 
-    _result = discord_api().create_interaction_response(interaction, @no_longer_works_response)
-    :ok
+    case discord_api().create_interaction_response(interaction, @no_longer_works_response) do
+      {:error, reason} ->
+        Logger.error(
+          "Could not answer the button interaction #{interaction.id} that the button " <>
+            "no longer works: #{inspect(reason)}"
+        )
+
+      _answered ->
+        :ok
+    end
   end
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
