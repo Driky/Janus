@@ -41,7 +41,6 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
         {"a negative number", ["-1"]},
         {"a fraction", ["12.5"]},
         {"spaces around the digits", [" 12"]},
-        {"an empty value", [""]},
         {"a number past the largest sequence number", ["9223372036854775808"]},
         {"the header twice", ["12", "13"]}
       ] do

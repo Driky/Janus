@@ -36,20 +36,28 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
     %{port: port}
   end
 
-  test "streams every event from the start of the outbox to a client that sends no Last-Event-ID",
-       %{port: port} do
-    expected_status = 200
-    # Rolled back with the test: only this test's events are left.
-    _deleted = Repo.query!("DELETE FROM domain_events.outbox")
-    {:ok, _result, published} = record([WireEvent.roster_changed(), WireEvent.roster_changed()])
-    expected_ids = Enum.map(published, &Integer.to_string(&1.sequence))
+  # Some SSE libraries send the header empty on their first connect: in the
+  # SSE model, an empty last event ID is no position at all.
+  for {label, position_headers} <- [
+        {"sends no Last-Event-ID", []},
+        {"sends an empty Last-Event-ID", [{"last-event-id", ""}]}
+      ] do
+    test "streams every event from the start of the outbox to a client that #{label}",
+         %{port: port} do
+      position_headers = unquote(position_headers)
+      expected_status = 200
+      # Rolled back with the test: only this test's events are left.
+      _deleted = Repo.query!("DELETE FROM domain_events.outbox")
+      {:ok, _result, published} = record([WireEvent.roster_changed(), WireEvent.roster_changed()])
+      expected_ids = Enum.map(published, &Integer.to_string(&1.sequence))
 
-    client = SseClient.get(port, @path, request_headers(), @wait)
-    {messages, client} = SseClient.receive_messages(client, 2, &Map.has_key?(&1, "id"), @wait)
-    :ok = SseClient.close(client)
+      client = SseClient.get(port, @path, request_headers(position_headers), @wait)
+      {messages, client} = SseClient.receive_messages(client, 2, &Map.has_key?(&1, "id"), @wait)
+      :ok = SseClient.close(client)
 
-    assert client.status == expected_status
-    assert Enum.map(messages, & &1["id"]) == expected_ids
+      assert client.status == expected_status
+      assert Enum.map(messages, & &1["id"]) == expected_ids
+    end
   end
 
   # An SSE client sends the id of the last message it handled when it
