@@ -65,15 +65,15 @@ function describeFailure(error: unknown): string {
   return cause === undefined ? description : `${description} (cause: ${cause})`;
 }
 
-// Node's fetch puts the system error, such as ECONNREFUSED, in the cause.
+// Node's fetch puts the system error in the cause: its code, such as
+// ENOTFOUND, and its message, which names the host and port it tried. A cause
+// that is not an Error, such as the request, is left out.
 function describeCause(cause: unknown): string | undefined {
-  if (typeof cause === "object" && cause !== null && "code" in cause) {
-    return String(cause.code);
+  if (!(cause instanceof Error)) {
+    return undefined;
   }
-  if (cause instanceof Error) {
-    return `${cause.name}: ${cause.message}`;
-  }
-  return undefined;
+  const label = "code" in cause ? String(cause.code) : cause.name;
+  return `${label}: ${cause.message}`;
 }
 
 function isPingResponse(body: unknown): body is PingResponse {

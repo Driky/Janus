@@ -92,7 +92,7 @@ describe("server status", () => {
       fetch: async () => {
         throw failure;
       },
-      expectedDetail: "TypeError: fetch failed (cause: ECONNREFUSED)",
+      expectedDetail: "TypeError: fetch failed (cause: ECONNREFUSED: connect ECONNREFUSED)",
     },
   ])("logs why the server counts as down after $label", async ({ fetch, expectedDetail }) => {
     const baseUrl = "http://server.test:4000";
