@@ -192,7 +192,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp log_end({:shutdown, :ended}, state),
     do: Logger.info("The server ended the domain event stream at #{state.base_url}.")
 
-  defp log_end(_reason, _state), do: :ok
+  # The stall watchdog killed it, and logged why.
+  defp log_end(:killed, _state), do: :ok
+
+  # Req raises on some requests it cannot make, such as a port out of range,
+  # in the process Finch makes the request in, which is linked to the
+  # connection process and takes it down.
+  defp log_end(reason, state) do
+    Logger.error(
+      "The domain event stream request to #{state.base_url} crashed: " <>
+        Exception.format_exit(reason)
+    )
+  end
 
   defp handle_item({:retry, retry}, state), do: %{state | retry: retry}
 
@@ -245,7 +256,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # The connection process: it sends the request, then hands every chunk of
   # the body to the stream process.
   defp read(request, owner) do
-    case Req.get(request) do
+    request
+    |> Req.get()
+    |> handle_response(owner)
+  end
+
+  defp handle_response(result, owner) do
+    case result do
       {:ok, %Req.Response{status: 200} = response} ->
         send(owner, {:connected, self()})
         forward(response, owner)
