@@ -193,6 +193,29 @@ describe("release", () => {
     }).toEqual(expected);
   });
 
+  it("deploys and records nothing when main moved on before the first stage", async () => {
+    const newer = "b".repeat(64);
+    const { github, writes } = fakeGitHub({ mainShas: [newer] });
+    const { options, events, lines } = releaseOptions(github);
+    const expected = {
+      exitCode: 0,
+      events: [],
+      writes: [],
+      warnings: [
+        "warning: main moved on to bbbbbbbbbbbb before stage 1 (janus-server), so a deploy would ship commits whose checks have not passed. The run of the newer push deploys them.",
+      ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      events,
+      writes,
+      warnings: lines.filter((line) => line.startsWith("warning:")),
+    }).toEqual(expected);
+  });
+
   it("records a service's deployment on GitHub as in progress, then as its outcome", async () => {
     const { github, writes } = fakeGitHub({ deployedAtHead: [bot, web] });
     const { options } = releaseOptions(github);
