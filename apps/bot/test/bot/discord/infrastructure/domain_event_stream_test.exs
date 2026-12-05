@@ -636,14 +636,20 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
-  # A port out of range makes the HTTP client raise rather than return an
-  # error; the connection process must not die with a crash report, and the
-  # stream keeps trying.
+  # A port out of range makes the HTTP client's connection pool exit with
+  # the error and its stack, rather than return an error. The stream logs
+  # it once, naming the error, without the arguments of the stack frames,
+  # and keeps trying; the connection process writes no crash report.
   @tag :capture_log
-  test "logs a stream request that crashes as an error and retries", context do
+  test "logs a stream request that exits with an error by its exception and retries", context do
     reconnect_delay = 10
     base_url = "http://localhost:99999"
-    expected_start = "The domain event stream request to #{base_url} crashed: "
+
+    expected_start =
+      "The domain event stream request to #{base_url} crashed: ** (FunctionClauseError)"
+
+    # The top frame's arguments start with the address it connects to.
+    frame_arguments = "{127, 0, 0, 1}"
     LogForwarder.forward_to_self()
 
     start_stream(context,
@@ -652,8 +658,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       max_backoff: reconnect_delay
     )
 
-    assert_receive {:log, :error, ^expected_start <> _first_crash}, @network_wait
+    assert_receive {:log, :error, ^expected_start <> first_crash}, @network_wait
     assert_receive {:log, :error, ^expected_start <> _second_crash}, @network_wait
+    refute first_crash =~ frame_arguments
+    _proxy_state = :sys.get_state(:logger_proxy)
+    refute_received {:log, _level, "Process " <> _crash_report}
   end
 
   # A SERVER_BASE_URL without http:// or https:// makes the HTTP client
