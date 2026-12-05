@@ -11,4 +11,23 @@ defmodule Bot.DiscordSetup.DiscordApiTest do
 
     assert DiscordApi.current_bot(get, token) == {:ok, %{username: username}}
   end
+
+  test "asks API v10 for the current user as the bot, with the user agent Discord requires" do
+    token = "a-bot-token"
+    expected_url = "https://discord.com/api/v10/users/@me"
+    expected_authorization = {"authorization", "Bot a-bot-token"}
+    expected_user_agent = {"user-agent", "DiscordBot (https://github.com/Driky/Janus, 0.1.0)"}
+    body = ~s({"id": "1100000000000000042", "username": "Janus"})
+
+    get = fn url, headers ->
+      send(self(), {:requested, url, headers})
+      {:ok, 200, body}
+    end
+
+    DiscordApi.current_bot(get, token)
+
+    assert_received {:requested, ^expected_url, headers}
+    assert expected_authorization in headers
+    assert expected_user_agent in headers
+  end
 end
