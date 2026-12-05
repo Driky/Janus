@@ -1,13 +1,31 @@
 defmodule Server.Identity.Domain.DisplayName do
   @moduledoc """
-  The name a Person goes by, as others see it.
+  The name a Person goes by, as others see it: trimmed, not blank, at most
+  100 characters as people see them (graphemes).
   """
+
+  alias Server.Identity.Domain.DomainError
+
+  @max_length 100
 
   @enforce_keys [:value]
   defstruct [:value]
 
   @type t :: %__MODULE__{value: String.t()}
 
-  @spec new(String.t()) :: {:ok, t()}
-  def new(value) when is_binary(value), do: {:ok, %__MODULE__{value: String.trim(value)}}
+  # The messages never repeat the name: they reach logs and API answers.
+  @spec new(term()) :: {:ok, t()} | {:error, DomainError.reason()}
+  def new(value) when is_binary(value) do
+    trimmed = String.trim(value)
+
+    cond do
+      trimmed == "" -> {:error, {:invalid, "a display name cannot be blank"}}
+      String.length(trimmed) > @max_length -> {:error, {:invalid, too_long()}}
+      true -> {:ok, %__MODULE__{value: trimmed}}
+    end
+  end
+
+  def new(_value), do: {:error, {:invalid, "a display name is a string"}}
+
+  defp too_long, do: "a display name has at most #{@max_length} characters"
 end

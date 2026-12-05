@@ -33,7 +33,11 @@ defmodule Server.Identity.Domain.DisplayNameTest do
   # A name that neither starts nor ends with whitespace, of a length in
   # `lengths`, counted in characters as people see them.
   defp name(lengths) do
-    gen all middle <- string(:printable, max_length: lengths.last - 2),
+    gen all middle <-
+              string(:printable,
+                min_length: max(lengths.first - 2, 0),
+                max_length: lengths.last - 2
+              ),
             first <- visible_character(),
             last <- visible_character(),
             length <- integer(lengths) do
