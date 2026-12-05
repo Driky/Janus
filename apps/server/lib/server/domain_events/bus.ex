@@ -88,19 +88,22 @@ defmodule Server.DomainEvents.Bus do
       loaded or does not export `handle/1`.
     * `:name`: the atom `fetch/1` finds the bus by, and its supervisor's
       registered name. Defaults to this module.
-    * `:timeout` and `:max_concurrency`: as in `new/2`.
+    * `:timeout` and `:max_concurrency`: as in `new/2`, which raises
+      `ArgumentError` before the supervisor starts.
   """
   @spec start_link(keyword()) :: Supervisor.on_start()
   def start_link(opts) do
     name = Keyword.get(opts, :name, __MODULE__)
     handlers = opts |> Keyword.fetch!(:handlers) |> handler_entries()
 
-    with {:ok, supervisor} <- Task.Supervisor.start_link(name: name) do
-      bus =
-        for {event_module, handler_name, handler} <- handlers, reduce: new(name, opts) do
-          bus -> on(bus, event_module, handler_name, handler)
-        end
+    # Built before the supervisor starts, so a refused option leaves nothing
+    # running under the name.
+    bus =
+      for {event_module, handler_name, handler} <- handlers, reduce: new(name, opts) do
+        bus -> on(bus, event_module, handler_name, handler)
+      end
 
+    with {:ok, supervisor} <- Task.Supervisor.start_link(name: name) do
       # Written once per start, read on every command.
       :persistent_term.put({__MODULE__, name}, bus)
       {:ok, supervisor}
