@@ -1,10 +1,50 @@
 defmodule ServerWeb.DomainEventStream do
   @moduledoc """
-  Serves the outbox as server-sent events, on a connection held open.
+  Serves the outbox as server-sent events, on a connection held open until
+  the client goes.
 
   Each domain event goes out as one message: its `id` is the event's
   sequence number in the outbox, its `data` the `DomainEvent` envelope as
-  JSON (`ServerWeb.Schemas.DomainEvent`).
+  JSON (`ServerWeb.Schemas.DomainEvent`), and it has no `event` field, so
+  an SSE client sees the default `message` event and tells events apart by
+  the envelope's `type`. Events go out in sequence order, each once per
+  connection. The stream starts with a `retry` field, the time a generic SSE
+  client waits before it reconnects.
+
+  ## Reading the outbox
+
+  The stream reads the events after the last sequence number it sent (or
+  passed over), a batch at a time until a batch comes back short, so a
+  large backlog is never loaded whole and no database connection is held
+  between reads. It reads when it starts, whenever `Server.DomainEvents`
+  wakes it after a command committed, and every poll interval with no
+  wake-up: a wake-up is best effort (lost while the PubSub restarts, never
+  sent by another node), the poll is what makes the stream durable. It
+  subscribes before its first read, so an event committed in between still
+  wakes it, and handles all the wake-ups queued at once with one read.
+
+  An outbox row whose type has no `DomainEvent` variant is an event no
+  client could decode: it is never sent, a warning names its type, event ID
+  and sequence (never its payload), and the stream moves past it.
+
+  ## Keep-alive and the end of the stream
+
+  When nothing was sent for the keep-alive interval, the stream sends the
+  comment `: keep-alive`, which SSE clients ignore. It keeps proxies with
+  an idle timeout from closing a quiet stream, and it is the write that
+  finds out a client has gone: the stream only learns it from a write that
+  fails. It then ends normally, logging one line at info.
+
+  ## Options
+
+    * `:batch_size`: the most events read at once, 100 by default.
+    * `:poll_interval`: how long the stream waits for a wake-up before it
+      reads anyway, in milliseconds, 5000 by default.
+    * `:keep_alive_interval`: how long the stream may stay quiet before it
+      sends a keep-alive, in milliseconds, 15000 by default.
+    * `:retry`: the `retry` field, in milliseconds, 3000 by default.
+    * `:pubsub`: the `Phoenix.PubSub` to be woken on, as in
+      `Server.DomainEvents.subscribe/1`.
   """
 
   require Logger
@@ -14,20 +54,32 @@ defmodule ServerWeb.DomainEventStream do
   alias ServerWeb.Schemas.DomainEvent
 
   @default_batch_size 100
-  # How often the stream reads the outbox when no wake-up came, in ms.
   @default_poll_interval 5_000
-  # How long the stream may stay quiet before it sends a keep-alive, in ms.
   @default_keep_alive_interval 15_000
-  # How long a generic SSE client waits before it reconnects, in ms.
   @default_retry 3_000
 
   @keep_alive ": keep-alive\n\n"
 
+  @typep state :: %{
+           conn: Plug.Conn.t(),
+           after_sequence: non_neg_integer(),
+           batch_size: pos_integer(),
+           poll_interval: pos_integer(),
+           keep_alive_interval: pos_integer(),
+           next_poll_at: integer(),
+           last_sent_at: integer()
+         }
+
+  # Every step returns the new state, or {:closed, conn} once a write
+  # failed, which ends the stream.
+  @typep step :: {:ok, state()} | {:closed, Plug.Conn.t()}
+
   @doc """
-  Streams the events recorded after `after_sequence` on `conn`.
+  Streams the events recorded after `after_sequence` on `conn`, and returns
+  the conn once the client has gone.
   """
   @spec serve(Plug.Conn.t(), non_neg_integer(), keyword()) :: Plug.Conn.t()
-  def serve(conn, after_sequence, opts) do
+  def serve(conn, after_sequence, opts \\ []) do
     retry = Keyword.get(opts, :retry, @default_retry)
 
     # Before the first read, so an event committed between that read and
@@ -40,10 +92,12 @@ defmodule ServerWeb.DomainEventStream do
       # no-transform also keeps Bandit from compressing the stream, which
       # would hold messages back until a compressed block fills.
       |> Plug.Conn.put_resp_header("cache-control", "no-cache, no-transform")
-      # Asks a buffering proxy (nginx, and Traefik plugins that honour it)
-      # to pass each chunk on at once.
+      # Asks a buffering proxy (nginx, and the proxies that honour it) to
+      # pass each chunk on at once.
       |> Plug.Conn.put_resp_header("x-accel-buffering", "no")
       |> Plug.Conn.send_chunked(200)
+
+    now = now()
 
     state = %{
       conn: conn,
@@ -51,22 +105,26 @@ defmodule ServerWeb.DomainEventStream do
       batch_size: Keyword.get(opts, :batch_size, @default_batch_size),
       poll_interval: Keyword.get(opts, :poll_interval, @default_poll_interval),
       keep_alive_interval: Keyword.get(opts, :keep_alive_interval, @default_keep_alive_interval),
-      next_poll_at: nil,
-      last_sent_at: nil
+      next_poll_at: now,
+      last_sent_at: now
     }
 
-    with {:ok, state} <- write(state, ["retry: ", Integer.to_string(retry), "\n\n"]),
-         {:ok, state} <- read(state) do
-      loop(state)
-    end
+    result =
+      with {:ok, state} <- write(state, ["retry: ", Integer.to_string(retry), "\n\n"]),
+           {:ok, state} <- read(state),
+           do: loop(state)
+
+    {:closed, conn} = result
+    conn
   end
 
-  # Reads on every wake-up, and polls when none came for a poll interval:
-  # a wake-up is best effort, the poll is what makes the stream durable.
-  # Sends a keep-alive whenever nothing was sent for the keep-alive interval.
+  # Reads on every wake-up and when the poll is due, and sends a keep-alive
+  # when nothing was sent for the keep-alive interval, until a write fails.
+  @spec loop(state()) :: {:closed, Plug.Conn.t()}
   defp loop(state) do
     receive do
       {DomainEvents, :appended} ->
+        :ok = drain_wake_ups()
         with {:ok, state} <- read(state), do: loop(state)
     after
       wait(state) ->
@@ -76,16 +134,28 @@ defmodule ServerWeb.DomainEventStream do
     end
   end
 
+  # One read sends everything committed so far, so the wake-ups queued
+  # behind the one being handled have nothing left to announce.
+  defp drain_wake_ups do
+    receive do
+      {DomainEvents, :appended} -> drain_wake_ups()
+    after
+      0 -> :ok
+    end
+  end
+
   # Until the first of the next poll and the next keep-alive.
   defp wait(state) do
     keep_alive_at = state.last_sent_at + state.keep_alive_interval
     max(min(state.next_poll_at, keep_alive_at) - now(), 0)
   end
 
+  @spec poll_if_due(state()) :: step()
   defp poll_if_due(state) do
     if now() >= state.next_poll_at, do: read(state), else: {:ok, state}
   end
 
+  @spec keep_alive_if_due(state()) :: step()
   defp keep_alive_if_due(state) do
     if now() >= state.last_sent_at + state.keep_alive_interval,
       do: write(state, @keep_alive),
@@ -93,57 +163,34 @@ defmodule ServerWeb.DomainEventStream do
   end
 
   # Sends every event after the last one read, and schedules the next poll.
+  @spec read(state()) :: step()
   defp read(state) do
     with {:ok, state} <- catch_up(state),
          do: {:ok, %{state | next_poll_at: now() + state.poll_interval}}
   end
 
-  # Sends every event after `after_sequence`, a batch at a time, until a
-  # batch comes back short: the stream never loads a backlog whole, and holds
-  # a database connection only for one batch's query.
+  # A batch at a time, until a batch comes back short.
+  @spec catch_up(state()) :: step()
   defp catch_up(state) do
     events = DomainEvents.list_after(state.after_sequence, state.batch_size)
 
     sent =
       Enum.reduce_while(events, {:ok, state}, fn event, {:ok, state} ->
         case send_event(state, event) do
-          {:ok, state} -> {:cont, {:ok, state}}
-          %Plug.Conn{} = conn -> {:halt, conn}
+          {:ok, state} -> {:cont, {:ok, %{state | after_sequence: event.sequence}}}
+          {:closed, conn} -> {:halt, {:closed, conn}}
         end
       end)
 
-    with {:ok, state} <- sent do
-      state = %{state | after_sequence: last_sequence(events, state.after_sequence)}
-      if length(events) < state.batch_size, do: {:ok, state}, else: catch_up(state)
+    case sent do
+      {:ok, state} when length(events) == state.batch_size -> catch_up(state)
+      step -> step
     end
   end
 
-  # A write that fails means the client has gone (it closed the connection,
-  # or a proxy did): the stream ends, and returns the conn for the plug to
-  # return. That is routine, so it is logged at info only.
-  defp write(state, data) do
-    case Plug.Conn.chunk(state.conn, data) do
-      {:ok, conn} ->
-        {:ok, %{state | conn: conn, last_sent_at: now()}}
-
-      {:error, reason} ->
-        Logger.info(
-          "domain event stream ended after sequence #{state.after_sequence}: " <>
-            "the client has gone (#{inspect(reason)})"
-        )
-
-        state.conn
-    end
-  end
-
-  defp now, do: System.monotonic_time(:millisecond)
-
-  defp last_sequence([], after_sequence), do: after_sequence
-  defp last_sequence(events, _after_sequence), do: List.last(events).sequence
-
-  # A row whose type has no DomainEvent variant would be an event no client
-  # can decode: it is logged and passed over, never sent, and the stream
-  # moves on. Its payload stays out of the log.
+  # A row whose type has no DomainEvent variant is passed over, its payload
+  # kept out of the log.
+  @spec send_event(state(), StoredEvent.t()) :: step()
   defp send_event(state, %StoredEvent{} = event) do
     if event.type in DomainEvent.types() do
       write(state, message(event))
@@ -167,4 +214,24 @@ defmodule ServerWeb.DomainEventStream do
 
     ["id: ", Integer.to_string(event.sequence), "\ndata: ", JSON.encode!(envelope), "\n\n"]
   end
+
+  # A write that fails means the client has gone (it closed the connection,
+  # or a proxy did). That is routine, so it is logged at info only.
+  @spec write(state(), iodata()) :: step()
+  defp write(state, data) do
+    case Plug.Conn.chunk(state.conn, data) do
+      {:ok, conn} ->
+        {:ok, %{state | conn: conn, last_sent_at: now()}}
+
+      {:error, reason} ->
+        Logger.info(
+          "domain event stream ended after sequence #{state.after_sequence}: " <>
+            "the client has gone (#{inspect(reason)})"
+        )
+
+        {:closed, state.conn}
+    end
+  end
+
+  defp now, do: System.monotonic_time(:millisecond)
 end
