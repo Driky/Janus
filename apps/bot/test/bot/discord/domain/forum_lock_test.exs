@@ -45,6 +45,21 @@ defmodule Bot.Discord.Domain.ForumLockTest do
     end
   end
 
+  describe "the bot's overwrite" do
+    test "allows the bot what it needs in the forum when it has no overwrite there" do
+      forum = forum(permission_overwrites: [])
+
+      expected = %PermissionOverwrite{
+        id: @bot_user_id,
+        type: :member,
+        allow: ForumLock.bot_permissions(),
+        deny: 0
+      }
+
+      assert ForumLock.bot_overwrite(forum, @bot_user_id) == expected
+    end
+  end
+
   # Discord's permissions fit in 53 bits today.
   defp permissions, do: integer(0..(2 ** 53 - 1))
 
