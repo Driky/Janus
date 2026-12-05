@@ -849,7 +849,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # The bot registers no other command, but Discord can still deliver, for
   # example, a command left registered by an older version. No mock expects
   # a call, so any call to Discord or the server fails the test.
-  describe "a command other than /ping" do
+  describe "a command with no handler" do
+    @tag :capture_log
     test "is ignored" do
       interaction = %{
         ping_interaction()
@@ -857,6 +858,25 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       }
 
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
+
+    # Its member sees "This interaction failed", so the log says why.
+    test "is logged as a warning naming the interaction and the command" do
+      interaction = %{
+        ping_interaction()
+        | data: %ApplicationCommandInteractionData{name: "event", type: 1}
+      }
+
+      expected_line =
+        "[warning] The command interaction 1300000000000000001 is ignored: " <>
+          ~s(the bot has no handler for the command "event".)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
     end
   end
 
