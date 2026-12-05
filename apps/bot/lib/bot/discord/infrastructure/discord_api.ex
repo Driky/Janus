@@ -64,4 +64,10 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
   @doc "Changes a channel's settings (`PATCH /channels/{id}`) to those in `changes`."
   @callback modify_channel(channel_id :: pos_integer(), changes :: map()) ::
               {:ok, Nostrum.Struct.Channel.t()} | api_error()
+
+  @doc """
+  The bot's own user ID, from the user Discord sent on READY, or nil
+  before READY. Not a REST call: Nostrum keeps that user.
+  """
+  @callback bot_user_id() :: pos_integer() | nil
 end

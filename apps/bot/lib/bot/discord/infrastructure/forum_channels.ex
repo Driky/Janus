@@ -27,7 +27,12 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
   end
 
   @impl true
-  def bot_user_id, do: {:error, :not_implemented}
+  def bot_user_id do
+    case discord_api().bot_user_id() do
+      nil -> {:error, :bot_user_unknown}
+      id -> {:ok, Integer.to_string(id)}
+    end
+  end
 
   @impl true
   def put_overwrite(forum_id, %PermissionOverwrite{} = overwrite) do

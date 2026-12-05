@@ -50,6 +50,14 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   end
 
   @impl true
+  def bot_user_id do
+    case Nostrum.Cache.Me.get() do
+      %Nostrum.Struct.User{id: id} -> id
+      nil -> nil
+    end
+  end
+
+  @impl true
   def modify_channel(channel_id, changes), do: Channel.modify(channel_id, changes)
 
   @impl true
