@@ -4,5 +4,5 @@ defmodule Server.Identity.Domain do
   objects. It uses nothing outside itself; see `Server.Layer`.
   """
 
-  use Server.Layer, layer: :domain, exports: [DiscordUserId]
+  use Server.Layer, layer: :domain, exports: [DiscordUserId, PersonId]
 end
