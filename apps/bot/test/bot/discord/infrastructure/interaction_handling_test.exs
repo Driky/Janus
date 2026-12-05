@@ -64,4 +64,32 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
     assert received_in_order(length(expected_calls)) == expected_calls
   end
+
+  # Discord answers the acknowledgement with 204 and no body, but Nostrum
+  # returns {:ok, body} for a 200, which Discord sends when asked for the
+  # created response, so the command goes on the same way.
+  test "goes on to handle a command when its acknowledgement comes back with a body" do
+    interaction = command_interaction("ping")
+    acknowledgement_body = %{"type" => 5}
+    test_pid = self()
+
+    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction -> %{type: 5} end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+      {:ok, acknowledgement_body}
+    end)
+
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    expect(Bot.CommandHandlerMock, :handle, fn ^interaction, _resolution ->
+      send(test_pid, :handled)
+      :ok
+    end)
+
+    InteractionHandling.run_command(Bot.CommandHandlerMock, interaction)
+
+    assert_received :handled
+  end
 end
