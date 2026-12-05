@@ -73,13 +73,13 @@ async function deploySteps(service: Service, options: DeployOptions): Promise<De
   };
   const deployment = await pollUntil(
     () => coolify.deployment(deploymentUuid),
-    (answer) => !WAITING.has(answer.status),
+    (answer) => (WAITING.has(answer.status) ? "wait" : "done"),
     `Reading ${service.name}'s Coolify deployment`,
     options.deploymentTimeoutMs,
     options,
     nameDeployment,
   );
-  if (!deployment.done) {
+  if (deployment.state === "timedOut") {
     const limit = minutes(options.deploymentTimeoutMs);
     const status = deployment.last?.status ?? "unknown";
     return {
@@ -103,7 +103,15 @@ async function deploySteps(service: Service, options: DeployOptions): Promise<De
     options.healthTimeoutMs,
     options,
   );
-  if (!health.done) {
+  if (health.state === "stopped") {
+    const window = minutes(UNCHECKED_RUNNING_WINDOW_MS);
+    const status = health.value.status;
+    return {
+      ok: false,
+      error: `${service.name} stopped running within ${window} of first reporting running after its deploy; its status went to ${status}.`,
+    };
+  }
+  if (health.state === "timedOut") {
     const limit = minutes(options.healthTimeoutMs);
     const wanted = service.healthChecked ? "running:healthy" : "running";
     const status = health.last?.status ?? "unknown";
@@ -126,16 +134,20 @@ function minutes(ms: number): string {
   return count === 1 ? "1 minute" : `${count} minutes`;
 }
 
-type PollOutcome<T> =
-  | { readonly done: true; readonly value: T }
-  | { readonly done: false; readonly last: T | null };
+// What one answer of a poll says: it is over, keep reading, or give up now.
+type Verdict = "done" | "wait" | "stop";
 
-// Reads every poll interval until `done` accepts an answer, or until
-// `timeoutMs` has passed since the first read. `onFirst` sees the first
-// answer. Transient errors are retried (see `retrying`).
+type PollOutcome<T> =
+  | { readonly state: "done"; readonly value: T }
+  | { readonly state: "stopped"; readonly value: T }
+  | { readonly state: "timedOut"; readonly last: T | null };
+
+// Reads every poll interval until `judge` calls an answer done or stops on
+// it, or until `timeoutMs` has passed since the first read. `onFirst` sees
+// the first answer. Transient errors are retried (see `retrying`).
 async function pollUntil<T>(
   read: () => Promise<T>,
-  done: (answer: T) => boolean,
+  judge: (answer: T) => Verdict,
   what: string,
   timeoutMs: number,
   options: DeployOptions,
@@ -150,12 +162,16 @@ async function pollUntil<T>(
         onFirst(answer);
       }
       last = answer;
-      if (done(answer)) {
-        return { done: true, value: answer };
+      const verdict = judge(answer);
+      if (verdict === "done") {
+        return { state: "done", value: answer };
+      }
+      if (verdict === "stop") {
+        return { state: "stopped", value: answer };
       }
     }
     if (options.now() - started >= timeoutMs) {
-      return { done: false, last };
+      return { state: "timedOut", last };
     }
     await options.sleep(options.pollIntervalMs);
   }
@@ -178,20 +194,23 @@ async function retrying<T>(read: () => Promise<T>, what: string, log: Log): Prom
 
 // A health-checked service is up once its health check passes: Coolify only
 // finishes a rolling update once the new container passed it.
-function reportsHealthy(status: string): boolean {
-  return status === "running:healthy";
+function reportsHealthy(status: string): Verdict {
+  return status === "running:healthy" ? "done" : "wait";
 }
 
 // A service without a health check never gets past running:unknown, and
 // its first running read may still describe the old container, so it is up
-// once it kept reporting running for the window.
-function keepsRunning(now: () => number): (status: string) => boolean {
+// once it kept reporting running for the window. A status that is not
+// running before the first running one may be the old container being
+// replaced, so it waits; once running, any other status within the window
+// is the new container failing, and stops the wait at once.
+function keepsRunning(now: () => number): (status: string) => Verdict {
   let firstRunningAt: number | null = null;
   return (status) => {
     if (!status.startsWith("running")) {
-      return false;
+      return firstRunningAt === null ? "wait" : "stop";
     }
     firstRunningAt ??= now();
-    return now() - firstRunningAt >= UNCHECKED_RUNNING_WINDOW_MS;
+    return now() - firstRunningAt >= UNCHECKED_RUNNING_WINDOW_MS ? "done" : "wait";
   };
 }
