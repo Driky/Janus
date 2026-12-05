@@ -77,6 +77,24 @@ defmodule ServerWeb.ApiSpecTest do
     assert actual == expected
   end
 
+  # No operation answers 204 yet, but `accepts` would still refuse a request
+  # to one: its 406 must read as a sentence, not end on an empty list.
+  test "the 406 of an operation whose successful responses have no body names no media type" do
+    not_acceptable_status = 406
+    no_content_status = 204
+
+    expected_description =
+      "The request's Accept header takes none of the formats this operation answers in"
+
+    operation = %Operation{
+      responses: %{no_content_status => %Response{description: "Done, nothing to return"}}
+    }
+
+    %Operation{responses: responses} = ApiSpec.add_pipeline_responses(operation)
+
+    assert responses[not_acceptable_status].description == expected_description
+  end
+
   # Plug.Parsers in the /api pipeline refuses a body over its limit before
   # any controller runs, so an operation that takes a body can answer 413;
   # one that takes none cannot.
