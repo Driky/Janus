@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { requiredEnv, run, USAGE, type Io } from "./main.ts";
+import { SERVICES, watchPathsText } from "./services.ts";
 
 // An Io that keeps what the command prints and fails any request or sleep
 // a test did not expect.
@@ -275,22 +276,22 @@ describe("run release", () => {
       if (url === "https://api.github.com/repos/owner/janus/deployments") {
         return json({ id: 7 });
       }
-      if (url.startsWith("https://coolify.driky.lol/api/v1/applications/server")) {
+      const application = SERVICES.find(
+        (service) => url === `https://coolify.driky.lol/api/v1/applications/${service.coolifyUuid}`,
+      );
+      if (application !== undefined) {
         return json({
           git_branch: "main",
-          watch_paths: "apps/server/**\napi/openapi.json",
+          watch_paths: watchPathsText(application),
           status: "running:healthy",
         });
-      }
-      if (url.startsWith("https://coolify.driky.lol/api/v1/applications/")) {
-        return json({ git_branch: "main", watch_paths: null, status: "running:healthy" });
       }
       if (url.startsWith("https://coolify.driky.lol/api/v1/deploy?")) {
         return json({ deployments: [{ deployment_uuid: "deployment-uuid" }] });
       }
       return json({ status: "finished" });
     };
-    const { io: cli } = io(env);
+    const { io: cli, out } = io(env);
     // The server deploys alone first: its record, then Coolify, then the
     // record of the outcome.
     const expectedServerPosts = [
@@ -301,9 +302,10 @@ describe("run release", () => {
 
     const exitCode = await run(["release"], { ...cli, fetch: services });
 
-    expect({ exitCode, serverPosts: posts.slice(1, 4) }).toEqual({
-      exitCode: 0,
-      serverPosts: expectedServerPosts,
-    });
+    expect({
+      exitCode,
+      serverPosts: posts.slice(1, 4),
+      warnings: out.filter((line) => line.startsWith("::warning::")),
+    }).toEqual({ exitCode: 0, serverPosts: expectedServerPosts, warnings: [] });
   });
 });
