@@ -60,19 +60,32 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
     end
+
+    for {label, test_guild_id, expected_line} <- [
+          {"in the test guild", 1_100_000_000_000_000_001,
+           "[info] Registered the /ping command in test guild 1100000000000000001."},
+          {"globally", nil, "[info] Registered the /ping command globally."}
+        ] do
+      test "logs that it was registered #{label}" do
+        test_guild_id = unquote(test_guild_id)
+        guild_id = 1_100_000_000_000_000_001
+        bot_user = %User{username: "Janus", discriminator: "4821"}
+        expected_line = unquote(expected_line)
+
+        Application.put_env(:bot, :test_guild_id, test_guild_id)
+        ready = ready_event(bot_user, [guild_id])
+        stub_command_registration({:ok, []})
+
+        log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+        assert log =~ expected_line
+      end
+    end
   end
 
   describe "on READY" do
     setup do
-      stub(Bot.DiscordApiMock, :bulk_overwrite_guild_commands, fn _app, _guild, _commands ->
-        {:ok, []}
-      end)
-
-      stub(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn _app, _commands ->
-        {:ok, []}
-      end)
-
-      :ok
+      stub_command_registration({:ok, []})
     end
 
     test "logs that the bot is ready, with its guilds, and that the test guild is among them" do
@@ -187,6 +200,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         assert log =~ expected_log
       end
     end
+  end
+
+  defp stub_command_registration(result) do
+    stub(Bot.DiscordApiMock, :bulk_overwrite_guild_commands, fn _app, _guild, _cmds -> result end)
+    stub(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn _app, _cmds -> result end)
+    :ok
   end
 
   # Builds the READY event the way Nostrum hands it to consumers: the bot's
