@@ -7,7 +7,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   A click it cannot route, because its custom ID is malformed, its action
   has no route, or it carries an event ID its action does not take or
   lacks one its action needs, is answered privately that the button no
-  longer works, and logged as a warning.
+  longer works, and logged as a warning. An answer Discord refuses, or
+  whose call crashes, is logged as an error.
   """
 
   alias Bot.Discord.Domain.ButtonId
@@ -94,16 +95,28 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
         "button no longer works: custom ID #{custom_id} (#{reason})."
     )
 
-    case discord_api().create_interaction_response(interaction, @no_longer_works_response) do
-      {:error, reason} ->
+    case send_no_longer_works(interaction) do
+      :ok ->
+        :ok
+
+      {:not_answered, why} ->
         Logger.error(
           "Could not answer the button interaction #{interaction.id} that the button " <>
-            "no longer works: #{inspect(reason)}"
+            "no longer works: #{why}"
         )
-
-      _answered ->
-        :ok
     end
+  end
+
+  # Discord may refuse the answer, and the call may also exit, as one to
+  # Nostrum's rate limiter timing out does, so a crash is caught as a
+  # handler's is and logged as an answer not given.
+  defp send_no_longer_works(interaction) do
+    case discord_api().create_interaction_response(interaction, @no_longer_works_response) do
+      {:error, reason} -> {:not_answered, inspect(reason)}
+      _answered -> :ok
+    end
+  catch
+    kind, reason -> {:not_answered, Exception.format(kind, reason, __STACKTRACE__)}
   end
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
