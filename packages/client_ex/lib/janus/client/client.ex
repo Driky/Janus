@@ -17,15 +17,21 @@ defmodule Janus.Client.Client do
   end
 
   defp send_request(method, base_url, url, responses) do
-    {:ok, response} =
-      Req.request(
-        method: method,
-        base_url: base_url,
-        url: url,
-        decode_body: false,
-        retry: false
-      )
+    request_options = [
+      method: method,
+      base_url: base_url,
+      url: url,
+      decode_body: false,
+      retry: false
+    ]
 
+    case Req.request(request_options) do
+      {:ok, response} -> decode_response(response, responses)
+      {:error, exception} -> {:error, %Error{reason: :unreachable, details: exception}}
+    end
+  end
+
+  defp decode_response(response, responses) do
     {_status, {module, type}} = List.keyfind(responses, response.status, 0)
     {:ok, body} = JSON.decode(response.body)
 
