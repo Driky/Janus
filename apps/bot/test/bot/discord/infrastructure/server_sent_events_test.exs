@@ -108,6 +108,20 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     assert items == expected
   end
 
+  for {label, line, data} <- [
+        {"no space", "data:{}", "{}"},
+        {"two spaces", "data:  {}", " {}"}
+      ] do
+    test "strips at most one space after the colon, given #{label}" do
+      stream = "id: 9\n#{unquote(line)}\n\n"
+      expected = [{:message, "9", unquote(data)}]
+
+      {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
+
+      assert items == expected
+    end
+  end
+
   # Bytes reach the bot in whatever chunks TCP and the server's writes make,
   # so a line, a field name or a multibyte character can be cut anywhere.
   @split_stream "id: 41\ndata: {\"name\":\"Café\"}\n\nid: 42\ndata: {}\n\n"
