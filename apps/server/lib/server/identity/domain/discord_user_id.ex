@@ -75,6 +75,9 @@ defmodule Server.Identity.Domain.DiscordUserId do
     end
   end
 
-  defp invalid,
-    do: {:error, {:invalid, "a Discord user ID is the decimal string of a 64-bit snowflake"}}
+  @doc "The rule in words: the message a value that breaks it is refused with."
+  @spec rule() :: String.t()
+  def rule, do: "a Discord user ID is the decimal string of a 64-bit snowflake"
+
+  defp invalid, do: {:error, {:invalid, rule()}}
 end

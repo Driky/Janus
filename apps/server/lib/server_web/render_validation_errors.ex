@@ -12,6 +12,7 @@ defmodule ServerWeb.RenderValidationErrors do
   import Plug.Conn
 
   alias Plug.Conn.Status
+  alias Server.Identity.Domain.DiscordUserId
 
   @typedoc "A refused field: the JSON pointer to it and the reason."
   @type field_error :: %{pointer: String.t(), message: String.t()}
@@ -29,6 +30,12 @@ defmodule ServerWeb.RenderValidationErrors do
       errors: %{detail: Status.reason_phrase(422), fields: fields}
     })
   end
+
+  # OpenApiSpex's message for a broken pattern quotes the regular
+  # expression, which for a Discord user ID is twenty generated
+  # alternatives: the client reads the rule in words instead.
+  defp field_error(%OpenApiSpex.Cast.Error{reason: :invalid_format, path: [:discord_user_id]}),
+    do: %{pointer: "/discord_user_id", message: DiscordUserId.rule()}
 
   defp field_error(%OpenApiSpex.Cast.Error{} = error),
     do: %{pointer: OpenApiSpex.path_to_string(error), message: to_string(error)}

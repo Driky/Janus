@@ -35,9 +35,16 @@ defmodule Server.Identity.Domain.DiscordUserIdTest do
         constant(nil)
       ])
 
+    expected_message = DiscordUserId.rule()
+
     check all value <- invalid do
-      assert {:error, {:invalid, _message}} = DiscordUserId.new(value)
+      assert DiscordUserId.new(value) == {:error, {:invalid, expected_message}}
     end
+  end
+
+  # Clients read it in the 422 for a refused Discord user ID.
+  test "states its rule in words" do
+    assert DiscordUserId.rule() == "a Discord user ID is the decimal string of a 64-bit snowflake"
   end
 
   # The API spec validates requests with this pattern, so it must accept
