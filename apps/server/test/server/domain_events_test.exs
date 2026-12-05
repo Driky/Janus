@@ -268,7 +268,7 @@ defmodule Server.DomainEventsTest do
 
       assert log =~
                "domain events wake-up failed after NoteWritten #{published.event_id} " <>
-                 "at sequence #{published.sequence}"
+                 "at position #{published.transaction_id}-#{published.sequence}"
     end
 
     @tag :capture_log
