@@ -76,6 +76,22 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
     end
   end
 
+  for {label, custom_id, expected_error} <- [
+        {"an empty custom ID", "", :invalid_action},
+        {"an empty action before the event ID", ":0193f1a2-7b3c-7def-8123-456789abcdef",
+         :invalid_action},
+        {"an action that is not lowercase snake case", "Ping", :invalid_action},
+        {"an empty event ID after the colon", "interested:", :invalid_event_id},
+        {"an event ID that is not a canonical UUID", "interested:not-a-uuid", :invalid_event_id}
+      ] do
+    test "rejects #{label}" do
+      custom_id = unquote(custom_id)
+      expected_error = unquote(expected_error)
+
+      assert ButtonId.decode(custom_id) == {:error, expected_error}
+    end
+  end
+
   # A button posted before a restart is routed from its custom ID alone.
   property "decodes every custom ID it encodes back into the same button ID" do
     check all action <- action(),
