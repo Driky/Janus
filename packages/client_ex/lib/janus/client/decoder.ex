@@ -69,7 +69,13 @@ defmodule Janus.Client.Decoder do
 
   def decode(value, [_element_type] = type), do: mismatch(type, value)
 
-  def decode(body, {module, type}) when is_map(body) and is_atom(module) and is_atom(type) do
+  def decode(value, {module, type} = schema) when is_atom(module) and is_atom(type) do
+    if schema_module?(module), do: decode_schema(value, schema), else: unsupported(schema)
+  end
+
+  def decode(_value, type), do: unsupported(type)
+
+  defp decode_schema(body, {module, type}) when is_map(body) do
     decode_field = fn {name, field_type} ->
       key = Atom.to_string(name)
 
@@ -81,11 +87,12 @@ defmodule Janus.Client.Decoder do
          do: {:ok, struct(module, fields)}
   end
 
-  def decode(value, {module, type} = schema) when is_atom(module) and is_atom(type),
-    do: mismatch(schema, value)
+  defp decode_schema(value, schema), do: mismatch(schema, value)
 
-  def decode(_value, type),
-    do: {:error, %Error{reason: :unsupported_type, details: %{path: [], type: type}}}
+  # A schema module is one the generator wrote, with its `__fields__/1`.
+  # Loading it first matters: `function_exported?/3` does not load modules.
+  defp schema_module?(module),
+    do: Code.ensure_loaded?(module) and function_exported?(module, :__fields__, 1)
 
   # Decodes every item in order, or returns the first item's error.
   defp decode_each(items, decode_item) do
@@ -110,6 +117,9 @@ defmodule Janus.Client.Decoder do
     do: {:error, %{error | details: %{details | path: [key | path]}}}
 
   defp at(result, _key), do: result
+
+  defp unsupported(type),
+    do: {:error, %Error{reason: :unsupported_type, details: %{path: [], type: type}}}
 
   defp mismatch(expected_type, value) do
     details = %{path: [], expected: expected_type, got: value}
