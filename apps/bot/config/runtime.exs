@@ -104,6 +104,13 @@ if config_env() != :test do
         (see apps/bot/README.md).
         """
 
+      {token, _env} when byte_size(token) < 32 ->
+        raise """
+        environment variable SERVER_API_TOKEN must be at least 32 characters long.
+        Set it to the bot's API token, the server's BOT_API_TOKEN
+        (see apps/bot/README.md).
+        """
+
       {token, _env} ->
         token
     end
