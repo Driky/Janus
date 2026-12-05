@@ -19,6 +19,7 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
   """
 
   alias Bot.Discord.Application.ResolveActingPerson
+  alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.Crash
   alias Nostrum.Struct.Interaction
@@ -26,14 +27,27 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
   require Logger
 
   @doc """
-  Resolves the Person acting in `interaction` and logs the outcome. Never
-  raises: whatever happens, the interaction goes on.
+  Resolves the Person acting in `interaction`, logs the outcome and returns
+  the acting member it read, whatever the resolution gave, so a handler
+  that gates on who acts reads the member once. Never raises: whatever
+  happens, the interaction goes on.
   """
-  @spec resolve(Interaction.t()) :: :ok
+  @spec resolve(Interaction.t()) :: {:ok, DiscordMember.t()}
   def resolve(interaction) do
     member = ActingMember.from_interaction(interaction)
+    log_resolution(interaction, ResolveActingPerson.run(server(), member))
+    {:ok, member}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
 
-    case ResolveActingPerson.run(server(), member) do
+      Logger.error(
+        "Resolving the acting Person of interaction #{interaction.id} crashed: #{crash}"
+      )
+  end
+
+  defp log_resolution(interaction, resolution) do
+    case resolution do
       {:ok, %{person_id: person_id, created?: true}} ->
         Logger.info(
           "Registered Person #{person_id} for the member acting in interaction #{interaction.id}."
@@ -50,13 +64,6 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
             "resolving it failed (#{inspect(reason)})."
         )
     end
-  catch
-    kind, reason ->
-      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
-
-      Logger.error(
-        "Resolving the acting Person of interaction #{interaction.id} crashed: #{crash}"
-      )
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
