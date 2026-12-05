@@ -11,6 +11,8 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   Between the two it resolves the Person behind the member who acts,
   through `Bot.Discord.Infrastructure.ActingPerson`, and sets up the forum
   for the member that step read, whatever the Person's resolution gave.
+  When that step crashed, which it logs, there is no member, and the reply
+  is the crash reply.
 
   Once the response is deferred it is always edited: a setup that raises,
   exits or throws is logged as an error, without the arguments its stack
@@ -49,8 +51,12 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   end
 
   defp set_up_and_edit_reply(interaction, subject) do
-    {:ok, member} = ActingPerson.resolve(interaction)
-    outcome = set_up(interaction, member, subject)
+    outcome =
+      case ActingPerson.resolve(interaction) do
+        {:ok, member} -> set_up(interaction, member, subject)
+        :error -> :crashed
+      end
+
     log_failure(outcome, interaction, subject)
 
     edit = %{content: ForumSetup.reply(outcome)}
