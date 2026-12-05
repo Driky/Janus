@@ -52,8 +52,18 @@ defmodule Janus.Client.Client do
   end
 
   defp decode_response(response, responses) do
-    {_status, {module, type}} = List.keyfind(responses, response.status, 0)
-    {:ok, body} = JSON.decode(response.body)
+    case List.keyfind(responses, response.status, 0) do
+      {_status, type} ->
+        decode_body(response.body, type)
+
+      nil ->
+        reason = {:unexpected_status, response.status}
+        {:error, %Error{reason: reason, details: response.body}}
+    end
+  end
+
+  defp decode_body(raw_body, {module, type}) do
+    {:ok, body} = JSON.decode(raw_body)
 
     fields =
       for {name, _field_type} <- module.__fields__(type) do
