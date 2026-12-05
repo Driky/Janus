@@ -17,13 +17,19 @@ defmodule Janus.Client.Decoder do
 
   def decode(value, :string) when is_binary(value), do: {:ok, value}
 
-  def decode(value, {:string, "date-time"}) when is_binary(value) do
-    {:ok, date_time, _utc_offset} = DateTime.from_iso8601(value)
-    {:ok, date_time}
+  def decode(value, {:string, "date-time"} = type) when is_binary(value) do
+    case DateTime.from_iso8601(value) do
+      {:ok, date_time, _utc_offset} -> {:ok, date_time}
+      {:error, _parse_error} -> mismatch(type, value)
+    end
   end
 
-  def decode(value, {:string, "date"}) when is_binary(value), do: Date.from_iso8601(value)
-  def decode(value, {:string, "time"}) when is_binary(value), do: Time.from_iso8601(value)
+  def decode(value, {:string, "date"} = type) when is_binary(value),
+    do: value |> Date.from_iso8601() |> parsed_or_mismatch(type, value)
+
+  def decode(value, {:string, "time"} = type) when is_binary(value),
+    do: value |> Time.from_iso8601() |> parsed_or_mismatch(type, value)
+
   def decode(value, {:string, _format}) when is_binary(value), do: {:ok, value}
   def decode(value, :integer) when is_integer(value), do: {:ok, value}
   def decode(value, {:integer, _format}) when is_integer(value), do: {:ok, value}
@@ -56,6 +62,9 @@ defmodule Janus.Client.Decoder do
 
   def decode(value, {module, type} = schema) when is_atom(module) and is_atom(type),
     do: mismatch(schema, value)
+
+  defp parsed_or_mismatch({:ok, parsed}, _type, _value), do: {:ok, parsed}
+  defp parsed_or_mismatch({:error, _parse_error}, type, value), do: mismatch(type, value)
 
   defp mismatch(expected_type, value),
     do: {:error, %Error{reason: :invalid_body, details: %{expected: expected_type, got: value}}}
