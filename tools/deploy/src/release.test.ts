@@ -252,6 +252,31 @@ describe("release", () => {
     }).toEqual(expected);
   });
 
+  // An outage longer than the retries: the release cannot tell whether main
+  // moved on, so it deploys nothing more.
+  it("fails, deploying nothing more, when main cannot be read before a stage", async () => {
+    const serverError = new HttpError("GET /git/ref/heads/main answered 502: Bad Gateway", 502);
+    const { github } = fakeGitHub({ mainShas: [serverError] });
+    const { options, events, lines } = releaseOptions(github);
+    const expected = {
+      exitCode: 1,
+      events: [],
+      errors: [
+        "error: Could not read main on GitHub before stage 1 (janus-server), so it was not deployed: GET /git/ref/heads/main answered 502: Bad Gateway",
+      ],
+      skipped: ["Skipped stage 2 (janus-bot, janus-web) because main could not be read."],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      events,
+      errors: lines.filter((line) => line.startsWith("error:")),
+      skipped: lines.filter((line) => line.startsWith("Skipped")),
+    }).toEqual(expected);
+  });
+
   it("deploys and records nothing when main moved on before the first stage", async () => {
     const newer = "b".repeat(64);
     const { github, writes } = fakeGitHub({ mainShas: [newer] });
