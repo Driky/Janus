@@ -18,7 +18,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
 
   An acknowledgement Discord refuses, or whose call raises, exits or
   throws, is logged as an error, and the interaction goes no further: no
-  Person is resolved and the handler is not called. A failed resolution is
+  Person is resolved and the handler is not called. A handler whose
+  acknowledgement callback crashes is logged as a crashed handler, and the
+  interaction goes no further either: nothing is sent to Discord. A failed resolution is
   logged by `ActingPerson`, and the handler gets it all the same. A
   handler that crashes is logged as an error, without the arguments its
   stack frames carry (see `Bot.Discord.Infrastructure.Crash`), and nothing
@@ -85,17 +87,32 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
     end
   end
 
+  # The handler's acknowledgement is built before Discord is called, so a
+  # crash of the handler's own code is told apart from Discord refusing.
   defp run(interaction, subject, acknowledgement, handle) do
-    case acknowledge(interaction, acknowledgement) do
-      :ok -> handle(interaction, subject, handle)
-      {:not_acknowledged, why} -> Logger.error("Could not acknowledge the #{subject}: #{why}")
+    with {:ok, response} <- call_handler(subject, acknowledgement),
+         :ok <- acknowledge(interaction, subject, response) do
+      call_handler(subject, fn -> handle.(ActingPerson.resolve(interaction)) end)
     end
+
+    :ok
   end
 
   # Discord may refuse the acknowledgement, and the call may also exit, as
   # one to Nostrum's rate limiter timing out does.
-  defp acknowledge(interaction, acknowledgement) do
-    case discord_api().create_interaction_response(interaction, acknowledgement.()) do
+  defp acknowledge(interaction, subject, response) do
+    case send_acknowledgement(interaction, response) do
+      :ok ->
+        :ok
+
+      {:not_acknowledged, why} ->
+        Logger.error("Could not acknowledge the #{subject}: #{why}")
+        :not_acknowledged
+    end
+  end
+
+  defp send_acknowledgement(interaction, response) do
+    case discord_api().create_interaction_response(interaction, response) do
       {:ok} -> :ok
       # Nostrum returns the body of a 200, which Discord sends instead of its
       # usual 204 when asked for the created response.
@@ -107,16 +124,19 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
       {:not_acknowledged, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
 
-  # The handler may have answered before it crashed, and an interaction's
-  # response is not known to be unedited, so nothing more is answered. The
-  # crash is logged, without the arguments its stack frames carry (see
-  # `Crash`), and the consumer's task goes on.
-  defp handle(interaction, subject, handle) do
-    handle.(ActingPerson.resolve(interaction))
+  # Calls the handler's acknowledgement, or its work once the Person is
+  # resolved. A crash of its work may come after it edited its response,
+  # and an interaction's response is not known to be unedited, so nothing
+  # more is answered; a crash of its acknowledgement leaves nothing to
+  # send. Either is logged, without the arguments its stack frames carry
+  # (see `Crash`), and the consumer's task goes on.
+  defp call_handler(subject, callback) do
+    {:ok, callback.()}
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
       Logger.error("The handler of the #{subject} crashed: #{crash}")
+      :crashed
   end
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
