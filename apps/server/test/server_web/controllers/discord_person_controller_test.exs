@@ -3,6 +3,7 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
   import OpenApiSpex.TestAssertions
 
+  alias Server.Identity.Domain.DiscordServerId
   alias Server.Identity.Domain.DiscordUserId
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
@@ -115,6 +116,28 @@ defmodule ServerWeb.DiscordPersonControllerTest do
       expected_status = 422
       {:error, {:invalid, domain_message}} = DiscordUserId.new(request["discord_user_id"])
       expected_fields = [%{"pointer" => "/discord_user_id", "message" => domain_message}]
+
+      conn = post_json(conn, request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+      assert fields == expected_fields
+    end
+
+    # As for the Discord user ID: the client reads the domain's rule, at
+    # the pointer into the server object.
+    test "answers 422 with the domain's message for a Discord server ID that is not a snowflake",
+         %{conn: conn} do
+      server = %{"discord_server_id" => "01100000000000000001", "administrator" => true}
+
+      request = %{
+        "discord_user_id" => "80351110224678912",
+        "display_name" => "Ada",
+        "server" => server
+      }
+
+      expected_status = 422
+      {:error, {:invalid, domain_message}} = DiscordServerId.new(server["discord_server_id"])
+      expected_fields = [%{"pointer" => "/server/discord_server_id", "message" => domain_message}]
 
       conn = post_json(conn, request)
 
