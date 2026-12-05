@@ -218,6 +218,14 @@ pre-push:
                 - name: client-ex-compile
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix compile --warnings-as-errors
+                # generator/, the renderer `mix generate` uses, compiles only
+                # in dev, where its oapi_generator dependency is. Needs `mix
+                # deps.get` in packages/client_ex first, as above.
+                - name: client-ex-compile-dev
+                  env:
+                    MIX_ENV: dev
+                  script: run-in.sh
+                  args: packages/client_ex mise exec -- mix compile --warnings-as-errors
                 # PLTs in packages/client_ex/_plts, like the bot's.
                 - name: client-ex-dialyzer
                   script: run-in.sh

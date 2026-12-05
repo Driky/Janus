@@ -164,8 +164,9 @@ jobs:
 
       # All of the client's dependencies, the dev-only generator included: the
       # gate's client-ex-lockfile check reads them from deps/ to tell which
-      # mix.lock entries are still used, and its Credo, Dialyzer and test
-      # checks need the test ones.
+      # mix.lock entries are still used, its client-ex-compile-dev check
+      # builds the renderer in generator/ against the generator, and its
+      # Credo, Dialyzer and test checks need the test ones.
       - name: Fetch the Elixir client's dependencies
         working-directory: packages/client_ex
         run: mix deps.get --check-locked
@@ -185,7 +186,7 @@ jobs:
 
       # Format, unused mix.lock entries, Credo, the build in test and prod,
       # Dialyzer and the tests, then format, unused mix.lock entries, Credo,
-      # the build, Dialyzer and the tests of the Elixir client in
+      # the build in test and dev, Dialyzer and the tests of the Elixir client in
       # packages/client_ex: the `bot` group in lefthook.yml.
       - name: Gate (lefthook pre-push, bot)
         run: vp exec lefthook run pre-push --force --job bot
