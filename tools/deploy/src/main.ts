@@ -197,7 +197,7 @@ async function deployServiceCommand(args: readonly string[], io: Io): Promise<nu
     allowPositionals: true,
   });
   if (positionals.length !== 1) {
-    throw new Error("deploy-service takes one service name.");
+    throw new UsageError("deploy-service takes one service name.");
   }
   const service = findService(SERVICES, positionals[0] ?? "");
   const log = annotationLog(io.out);
