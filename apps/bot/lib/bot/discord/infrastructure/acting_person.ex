@@ -19,20 +19,38 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
   """
 
   alias Bot.Discord.Application.ResolveActingPerson
+  alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ActingMember
+  alias Bot.Discord.Infrastructure.Crash
   alias Nostrum.Struct.Interaction
 
   require Logger
 
   @doc """
-  Resolves the Person acting in `interaction` and logs the outcome. Never
-  raises: whatever happens, the interaction goes on.
+  Resolves the Person acting in `interaction`, logs the outcome and returns
+  the acting member it read, whatever the resolution gave, so a handler
+  that gates on who acts reads the member once; after a crash, which it
+  logs, there is no member, and it returns `:error`. Never raises:
+  whatever happens, the interaction goes on.
   """
-  @spec resolve(Interaction.t()) :: :ok
+  @spec resolve(Interaction.t()) :: {:ok, DiscordMember.t()} | :error
   def resolve(interaction) do
     member = ActingMember.from_interaction(interaction)
+    log_resolution(interaction, ResolveActingPerson.run(server(), member))
+    {:ok, member}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
 
-    case ResolveActingPerson.run(server(), member) do
+      Logger.error(
+        "Resolving the acting Person of interaction #{interaction.id} crashed: #{crash}"
+      )
+
+      :error
+  end
+
+  defp log_resolution(interaction, resolution) do
+    case resolution do
       {:ok, %{person_id: person_id, created?: true}} ->
         Logger.info(
           "Registered Person #{person_id} for the member acting in interaction #{interaction.id}."
@@ -49,29 +67,6 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
             "resolving it failed (#{inspect(reason)})."
         )
     end
-  catch
-    kind, reason ->
-      crash = format_without_arguments(kind, reason, __STACKTRACE__)
-
-      Logger.error(
-        "Resolving the acting Person of interaction #{interaction.id} crashed: #{crash}"
-      )
-  end
-
-  # Exception.format/3 prints the arguments a stack frame carries, as the top
-  # frame of a FunctionClauseError does, and the interaction holds the
-  # member's names: each frame shows its function's arity instead.
-  defp format_without_arguments(kind, reason, stacktrace) do
-    frames =
-      Enum.map(stacktrace, fn
-        {module, function, args, location} when is_list(args) ->
-          {module, function, length(args), location}
-
-        frame ->
-          frame
-      end)
-
-    Exception.format_banner(kind, reason, frames) <> "\n" <> Exception.format_stacktrace(frames)
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)

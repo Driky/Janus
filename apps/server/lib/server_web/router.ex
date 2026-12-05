@@ -56,6 +56,7 @@ defmodule ServerWeb.Router do
 
     get "/ping", PingController, :show
     post "/persons/discord", DiscordPersonController, :resolve
+    put "/discord-servers/:discord_server_id/forum-channel", ForumChannelController, :update
   end
 
   # The same order as above: the token check before content negotiation. No

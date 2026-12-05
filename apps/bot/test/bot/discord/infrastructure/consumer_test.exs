@@ -60,13 +60,36 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     type: 1
   }
 
-  describe "on READY, the /ping command" do
+  # Only members with Administrator see /setup (default_member_permissions
+  # "8"), and only in a server (context 0). Its one option is a channel
+  # (option type 7) among the server's forums (channel type 15).
+  @setup_command %{
+    name: "setup",
+    description: "Pick the forum channel where the bot posts events",
+    type: 1,
+    default_member_permissions: "8",
+    contexts: [0],
+    options: [
+      %{
+        type: 7,
+        name: "forum",
+        description:
+          "The forum where the bot posts events; it gets locked so only the bot creates posts",
+        required: true,
+        channel_types: [15]
+      }
+    ]
+  }
+
+  @commands [@ping_command, @setup_command]
+
+  describe "on READY, the /ping and /setup commands" do
     # Guild commands show up at once, so a developer can try a change
     # straight away.
-    test "is registered in the test guild when one is configured" do
+    test "are registered in the test guild when one is configured" do
       test_guild_id = 1_100_000_000_000_000_001
       bot_user = %User{username: "Janus", discriminator: "4821"}
-      expected_commands = [@ping_command]
+      expected_commands = @commands
 
       Application.put_env(:bot, :test_guild_id, test_guild_id)
       ready = ready_event(bot_user, [test_guild_id])
@@ -79,10 +102,10 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
 
     # Production has no test guild, and every guild sees global commands.
-    test "is registered globally when no test guild is configured" do
+    test "are registered globally when no test guild is configured" do
       guild_id = 1_100_000_000_000_000_002
       bot_user = %User{username: "Janus", discriminator: "4821"}
-      expected_commands = [@ping_command]
+      expected_commands = @commands
 
       ready = ready_event(bot_user, [guild_id])
 
@@ -95,10 +118,10 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
     for {label, test_guild_id, expected_line} <- [
           {"in the test guild", 1_100_000_000_000_000_001,
-           "[info] Registered the /ping command in test guild 1100000000000000001."},
-          {"globally", nil, "[info] Registered the /ping command globally."}
+           "[info] Registered the /ping and /setup commands in test guild 1100000000000000001."},
+          {"globally", nil, "[info] Registered the /ping and /setup commands globally."}
         ] do
-      test "logs that it was registered #{label}" do
+      test "logs that they were registered #{label}" do
         test_guild_id = unquote(test_guild_id)
         guild_id = 1_100_000_000_000_000_001
         bot_user = %User{username: "Janus", discriminator: "4821"}
@@ -118,8 +141,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # scope, Discord refuses with 403 Missing Access.
     for {label, test_guild_id, expected_line} <- [
           {"in the test guild", 1_100_000_000_000_000_001,
-           "[error] Could not register the /ping command in test guild 1100000000000000001: "},
-          {"globally", nil, "[error] Could not register the /ping command globally: "}
+           "[error] Could not register the /ping and /setup commands in test guild 1100000000000000001: "},
+          {"globally", nil, "[error] Could not register the /ping and /setup commands globally: "}
         ] do
       test "logs a refused registration #{label} instead of crashing" do
         test_guild_id = unquote(test_guild_id)
@@ -565,7 +588,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
           {"raises", quote(do: fn _member -> raise ArgumentError, "bad member" end),
            "** (ArgumentError) bad member"},
           {"exits", quote(do: fn _member -> exit(:bad_member) end), "** (exit) :bad_member"},
-          {"throws", quote(do: fn _member -> throw(:bad_member) end), "** (throw) :bad_member"}
+          {"throws", quote(do: fn _member -> throw(:bad_member) end), "** (throw) an atom"}
         ] do
       test "answers the ping as usual and logs the crash when resolving the Person #{label}" do
         interaction = ping_interaction()

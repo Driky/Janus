@@ -3,6 +3,7 @@
 # sessions the health file process reads, and for two buttons' handlers,
 # which the button router's tests put in its route table.
 Mox.defmock(Bot.ServerMock, for: Bot.Discord.Application.Server)
+Mox.defmock(Bot.ForumsMock, for: Bot.Discord.Application.Forums)
 Mox.defmock(Bot.DiscordApiMock, for: Bot.Discord.Infrastructure.DiscordApi)
 Mox.defmock(Bot.GatewaySessionsMock, for: Bot.Discord.Infrastructure.GatewaySessions)
 Mox.defmock(Bot.ButtonHandlerMock, for: Bot.Discord.Infrastructure.ButtonHandler)
