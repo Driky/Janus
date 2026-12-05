@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   import ExUnit.CaptureLog
   import Mox
 
+  alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.Consumer
   alias Nostrum.Error.ApiError
   alias Nostrum.Struct.ApplicationCommandInteractionData
@@ -28,6 +29,18 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # about something else get an application set up as in production.
   setup do
     stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, production_application()} end)
+    :ok
+  end
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+
+  # Every interaction resolves the acting member's Person first; the tests
+  # about something else find one already registered.
+  setup do
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false}}
+    end)
+
     :ok
   end
 
@@ -430,6 +443,169 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end
 
+    # Discord's 3 seconds run until the deferral, so the Person is resolved
+    # after it, and before the command itself runs.
+    test "then resolves the acting member's Person, before pinging" do
+      interaction = ping_interaction()
+      expected_member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+      expected_calls = [:deferred, {:resolved, expected_member}, :pinged]
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        send(test_pid, :deferred)
+        {:ok}
+      end)
+
+      expect(Bot.ServerMock, :resolve_person, fn member ->
+        send(test_pid, {:resolved, member})
+        {:ok, %{person_id: @person_id, created?: false}}
+      end)
+
+      expect(Bot.ServerMock, :ping, fn ->
+        send(test_pid, :pinged)
+        {:ok, "pong"}
+      end)
+
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+      assert received_in_order(length(expected_calls)) == expected_calls
+    end
+
+    # The Person ID only: the display name is personal data.
+    test "logs the Person registered on the member's first interaction, by ID only" do
+      interaction = ping_interaction()
+      new_person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
+
+      expected_line =
+        "[info] Registered Person #{new_person_id} for the member acting in interaction 1300000000000000001."
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+      expect(Bot.ServerMock, :resolve_person, fn _member ->
+        {:ok, %{person_id: new_person_id, created?: true}}
+      end)
+
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert {log =~ expected_line, log =~ "Ada"} == {true, false}
+    end
+
+    # Every interaction resolves the Person: an info line for each would
+    # bury the log. A guard: the creation line's test drives the code.
+    test "logs nothing at info for a member whose Person already exists" do
+      interaction = ping_interaction()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      log =
+        capture_log([level: :info], fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log == ""
+    end
+
+    # The member asked for a ping, which works without their Person. The
+    # server client has already logged why the server call failed.
+    test "answers the ping as usual and logs it went on when the Person cannot be resolved" do
+      interaction = ping_interaction()
+      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+      expected_line =
+        "[warning] Went on with interaction 1300000000000000001 without the acting Person: " <>
+          "resolving it failed (:timeout)."
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+      expect(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+        ^interaction, ^expected_edit -> {:ok, %{}}
+      end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
+
+    # A bug in the translation, the use case or the server port must not
+    # cost the member the answer to their ping.
+    for {label, failing_resolution, expected_crash} <- [
+          {"raises", quote(do: fn _member -> raise ArgumentError, "bad member" end),
+           "** (ArgumentError) bad member"},
+          {"exits", quote(do: fn _member -> exit(:bad_member) end), "** (exit) :bad_member"},
+          {"throws", quote(do: fn _member -> throw(:bad_member) end), "** (throw) :bad_member"}
+        ] do
+      test "answers the ping as usual and logs the crash when resolving the Person #{label}" do
+        interaction = ping_interaction()
+        expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+        expected_line =
+          "[error] Resolving the acting Person of interaction 1300000000000000001 crashed: " <>
+            unquote(expected_crash)
+
+        stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+        expect(Bot.ServerMock, :resolve_person, unquote(failing_resolution))
+        expect(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+        expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+          ^interaction, ^expected_edit -> {:ok, %{}}
+        end)
+
+        log =
+          capture_log(fn ->
+            Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+          end)
+
+        assert log =~ expected_line
+      end
+    end
+
+    # Nostrum always hands over the user as a %User{}, so this takes a shape
+    # the translation does not expect, as a change in Nostrum's structs
+    # would: a FunctionClauseError, whose stack frame carries the whole
+    # interaction as its argument.
+    test "logs a crash while resolving the Person without the member's names" do
+      nickname = "SecretNick"
+      global_name = "SecretGlobal"
+
+      expected_crash =
+        "** (FunctionClauseError) no function clause matching in " <>
+          "Bot.Discord.Infrastructure.ActingMember.from_interaction/1"
+
+      interaction = %Interaction{
+        ping_interaction()
+        | member: %Guild.Member{user_id: 80_351_110_224_678_912, nick: nickname},
+          user: %{id: 80_351_110_224_678_912, username: "ada", global_name: global_name}
+      }
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_crash
+      refute log =~ nickname
+      refute log =~ global_name
+    end
+
     test "then pings the server and edits the response into the server's answer" do
       interaction = ping_interaction()
       expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
@@ -665,7 +841,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       type: 2,
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
-      data: %ApplicationCommandInteractionData{name: "ping", type: 1}
+      data: %ApplicationCommandInteractionData{name: "ping", type: 1},
+      user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
     }
   end
 

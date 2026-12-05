@@ -18,7 +18,21 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   reply of `Bot.Discord.Application.PingServer`. Once the response is
   deferred it is always edited: a ping that raises, exits or throws is
   logged as an error and answered with the failure reply. Any other
-  interaction is ignored. A refused Discord call is logged, never raised.
+  interaction is ignored.
+
+  Between the deferral and the ping, it resolves the Person behind the
+  member who acts (`Bot.Discord.Application.ResolveActingPerson`, with the
+  member translated by `Bot.Discord.Infrastructure.ActingMember`), the step
+  every interaction it handles starts with. A Person registered by this
+  interaction is logged at info, by ID only. A failure is logged as a
+  warning and a crash as an error, and the interaction goes on: the
+  `/ping` reply does not depend on its outcome. It does wait for it: the
+  resolution and the ping each have the server client's 3 second timeout,
+  one after the other, so when the server hangs the `Down` reply comes
+  after about 6 seconds. That is fine, since Discord lets the bot edit a
+  deferred response for 15 minutes.
+
+  A refused Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see
@@ -28,7 +42,9 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   use Nostrum.Consumer
 
   alias Bot.Discord.Application.PingServer
+  alias Bot.Discord.Application.ResolveActingPerson
   alias Bot.Discord.Domain.ServerPing
+  alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
@@ -78,11 +94,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   defp answer_ping(interaction) do
     case discord_api().create_interaction_response(interaction, @deferred_private_response) do
       {:ok} ->
+        resolve_acting_person(interaction)
         ping_and_edit_reply(interaction)
 
       # Nostrum returns the body of a 200, which Discord sends instead of its
       # usual 204 when asked for the created response.
       {:ok, _body} ->
+        resolve_acting_person(interaction)
         ping_and_edit_reply(interaction)
 
       {:error, reason} ->
@@ -90,6 +108,55 @@ defmodule Bot.Discord.Infrastructure.Consumer do
           "Could not acknowledge the /ping interaction #{interaction.id}: #{inspect(reason)}"
         )
     end
+  end
+
+  # The first step of every interaction the bot handles, once Discord's
+  # 3 seconds are no longer running: the Person behind the member who acts.
+  # Whatever happens here, the interaction goes on: a failure or a crash is
+  # logged, never raised, and the command's own answer does not change.
+  defp resolve_acting_person(interaction) do
+    member = ActingMember.from_interaction(interaction)
+
+    case ResolveActingPerson.run(server(), member) do
+      {:ok, %{person_id: person_id, created?: true}} ->
+        Logger.info(
+          "Registered Person #{person_id} for the member acting in interaction #{interaction.id}."
+        )
+
+      {:ok, %{created?: false}} ->
+        :ok
+
+      # The server client logged the cause; this line says which interaction
+      # went on without its Person.
+      {:error, reason} ->
+        Logger.warning(
+          "Went on with interaction #{interaction.id} without the acting Person: " <>
+            "resolving it failed (#{inspect(reason)})."
+        )
+    end
+  catch
+    kind, reason ->
+      crash = format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Resolving the acting Person of interaction #{interaction.id} crashed: #{crash}"
+      )
+  end
+
+  # Exception.format/3 prints the arguments a stack frame carries, as the top
+  # frame of a FunctionClauseError does, and the interaction holds the
+  # member's names: each frame shows its function's arity instead.
+  defp format_without_arguments(kind, reason, stacktrace) do
+    frames =
+      Enum.map(stacktrace, fn
+        {module, function, args, location} when is_list(args) ->
+          {module, function, length(args), location}
+
+        frame ->
+          frame
+      end)
+
+    Exception.format_banner(kind, reason, frames) <> "\n" <> Exception.format_stacktrace(frames)
   end
 
   defp ping_and_edit_reply(interaction) do

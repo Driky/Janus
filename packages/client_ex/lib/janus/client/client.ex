@@ -23,12 +23,14 @@ defmodule Janus.Client.Client do
   or exit while sending the request is an error too, never a crash of the
   caller. It never retries: a caller that wants to try again decides when.
 
-  It sends what the current operations need: a method, a URL and the
-  Authorization header, with no request body or query parameters, since no
+  It sends what the current operations need: a method, a URL, the
+  Authorization header and, for an operation with a request body, that body
+  as JSON (see `Janus.Client.Encoder`), with no query parameters, since no
   operation in the spec has any yet.
   """
 
   alias Janus.Client.Decoder
+  alias Janus.Client.Encoder
   alias Janus.Client.Error
   alias Janus.Client.Redaction
 
@@ -36,15 +38,15 @@ defmodule Janus.Client.Client do
 
   @doc false
   @spec request(map()) :: {:ok, term()} | {:error, Error.t()}
-  def request(%{method: method, url: url, response: responses, opts: opts}) do
+  def request(%{opts: opts} = operation) do
     timeout_ms = Keyword.get(opts, :timeout, @default_timeout_ms)
 
     api_token = Keyword.get(opts, :api_token)
 
     case Keyword.fetch(opts, :base_url) do
       {:ok, base_url} when is_binary(base_url) ->
-        method
-        |> send_request(base_url, url, responses, timeout_ms, auth_options(api_token))
+        operation
+        |> send_request(base_url, timeout_ms, auth_options(api_token))
         |> without_api_token(api_token)
 
       _missing ->
@@ -68,7 +70,27 @@ defmodule Janus.Client.Client do
 
   defp without_api_token(result, _api_token), do: result
 
-  defp send_request(method, base_url, url, responses, timeout_ms, auth_options) do
+  # An operation with a request body sends it as JSON, encoded with the
+  # type the operation declares for it. It runs inside run_bounded/2, since
+  # encoding can raise (a string that is not valid UTF-8, a body of another
+  # schema than the declared one).
+  defp body_options(%{body: body, request: request_types}) do
+    {content_type, type} = List.keyfind(request_types, "application/json", 0)
+
+    [
+      body: body |> Encoder.encode(type) |> JSON.encode!(),
+      headers: [{"content-type", content_type}]
+    ]
+  end
+
+  defp body_options(_operation), do: []
+
+  defp send_request(
+         %{method: method, url: url, response: responses} = operation,
+         base_url,
+         timeout_ms,
+         auth_options
+       ) do
     request_options =
       [
         method: method,
@@ -82,7 +104,9 @@ defmodule Janus.Client.Client do
         receive_timeout: timeout_ms
       ] ++ auth_options
 
-    case run_bounded(fn -> Req.request(request_options) end, timeout_ms) do
+    send = fn -> Req.request(request_options ++ body_options(operation)) end
+
+    case run_bounded(send, timeout_ms) do
       {:ok, {:ok, response}} ->
         decode_response(response, responses)
 
@@ -106,9 +130,10 @@ defmodule Janus.Client.Client do
   # exchange: a server that keeps sending a little at a time never trips
   # them, so the process is killed once the time is up.
   #
-  # The process is monitored, not linked, so that a raise or an exit inside
-  # Req or Finch (a base URL Req cannot parse, a port out of range) comes
-  # back as `{:crashed, details}` instead of taking the caller down. A
+  # The process is monitored, not linked, so that a raise or an exit while
+  # encoding the body or inside Req or Finch (a base URL Req cannot parse, a
+  # port out of range) comes back as `{:crashed, details}` instead of taking
+  # the caller down. A
   # Task.Supervisor would do the same through `async_nolink`, but it would
   # give this library an application callback and a supervisor that every
   # caller starts, for a short-lived process that is never restarted.

@@ -13,5 +13,5 @@ defmodule Server do
   See the "Boundaries" section of `apps/server/README.md`.
   """
 
-  use Boundary, deps: [], exports: [Health]
+  use Boundary, deps: [], exports: [Health, {Identity, :all}]
 end

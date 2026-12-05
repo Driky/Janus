@@ -2,6 +2,27 @@
   "components": {
     "responses": {},
     "schemas": {
+      "DiscordPersonResponse": {
+        "additionalProperties": false,
+        "description": "The Person behind a Discord account.",
+        "properties": {
+          "created": {
+            "description": "Whether this request registered the Person. The status says the same (201 or 200), for clients that do not see it.",
+            "type": "boolean"
+          },
+          "person_id": {
+            "description": "The Person's internal ID, a UUIDv7, never a Discord ID.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "created"
+        ],
+        "title": "DiscordPersonResponse",
+        "type": "object"
+      },
       "DomainEvent": {
         "description": "A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.",
         "discriminator": {
@@ -114,6 +135,29 @@
         "title": "PingResponse",
         "type": "object"
       },
+      "ResolveDiscordPersonRequest": {
+        "additionalProperties": false,
+        "description": "The Discord account of a member who interacts with the bot.",
+        "properties": {
+          "discord_user_id": {
+            "description": "The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+            "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "The name the member goes by on Discord, used only to register a new Person. The length bounds here count the whole string, whitespace around it included. When it registers a Person, the server then drops that whitespace and requires what is left to be 1 to 100 characters, so a name that is only whitespace is refused with a 422. For an account already linked to a Person, the name is checked against these bounds only.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "discord_user_id",
+          "display_name"
+        ],
+        "title": "ResolveDiscordPersonRequest",
+        "type": "object"
+      },
       "RosterChanged": {
         "additionalProperties": false,
         "description": "An event's roster changed: someone joined it, or their participation changed.",
@@ -163,6 +207,53 @@
         ],
         "title": "RosterChangedData",
         "type": "object"
+      },
+      "ValidationErrorResponse": {
+        "additionalProperties": false,
+        "description": "Why the server refused the request's body or parameters, field by field.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "The status's reason.",
+                "type": "string"
+              },
+              "fields": {
+                "description": "One entry per refused field.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "message": {
+                      "description": "Why the field was refused.",
+                      "type": "string"
+                    },
+                    "pointer": {
+                      "description": "The JSON pointer to the field in the body, such as /display_name; / for the request as a whole.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "pointer",
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "detail",
+              "fields"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "ValidationErrorResponse",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -179,6 +270,107 @@
   },
   "openapi": "3.0.0",
   "paths": {
+    "/api/persons/discord": {
+      "post": {
+        "callbacks": {},
+        "operationId": "resolveDiscordPerson",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveDiscordPersonRequest"
+              }
+            }
+          },
+          "description": "The member's Discord account",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscordPersonResponse"
+                }
+              }
+            },
+            "description": "A Person was already linked to the account, unchanged"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscordPersonResponse"
+                }
+              }
+            },
+            "description": "The account was seen for the first time: a Person was created for it"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes no JSON, the one format the API answers in"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not the request described here"
+          }
+        },
+        "summary": "Resolve the Person behind a Discord account, creating it on first sight",
+        "tags": []
+      }
+    },
     "/api/ping": {
       "get": {
         "callbacks": {},
@@ -213,6 +405,16 @@
                 "style": "simple"
               }
             }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes no JSON, the one format the API answers in"
           }
         },
         "summary": "Check that the server answers",

@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+  "/api/persons/discord": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Resolve the Person behind a Discord account, creating it on first sight */
+    post: operations["resolveDiscordPerson"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/ping": {
     parameters: {
       query?: never;
@@ -25,6 +42,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * DiscordPersonResponse
+     * @description The Person behind a Discord account.
+     */
+    DiscordPersonResponse: {
+      /** @description Whether this request registered the Person. The status says the same (201 or 200), for clients that do not see it. */
+      created: boolean;
+      /**
+       * Format: uuid
+       * @description The Person's internal ID, a UUIDv7, never a Discord ID.
+       */
+      person_id: string;
+    };
     /**
      * DomainEvent
      * @description A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.
@@ -85,6 +115,16 @@ export interface components {
       message: "pong";
     };
     /**
+     * ResolveDiscordPersonRequest
+     * @description The Discord account of a member who interacts with the bot.
+     */
+    ResolveDiscordPersonRequest: {
+      /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+      discord_user_id: string;
+      /** @description The name the member goes by on Discord, used only to register a new Person. The length bounds here count the whole string, whitespace around it included. When it registers a Person, the server then drops that whitespace and requires what is left to be 1 to 100 characters, so a name that is only whitespace is refused with a 422. For an account already linked to a Person, the name is checked against these bounds only. */
+      display_name: string;
+    };
+    /**
      * RosterChanged
      * @description An event's roster changed: someone joined it, or their participation changed.
      */
@@ -117,6 +157,23 @@ export interface components {
        */
       event_id: string;
     };
+    /**
+     * ValidationErrorResponse
+     * @description Why the server refused the request's body or parameters, field by field.
+     */
+    ValidationErrorResponse: {
+      errors: {
+        /** @description The status's reason. */
+        detail: string;
+        /** @description One entry per refused field. */
+        fields: {
+          /** @description Why the field was refused. */
+          message: string;
+          /** @description The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. */
+          pointer: string;
+        }[];
+      };
+    };
   };
   responses: never;
   parameters: never;
@@ -126,6 +183,87 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  resolveDiscordPerson: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The member's Discord account */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResolveDiscordPersonRequest"];
+      };
+    };
+    responses: {
+      /** @description A Person was already linked to the account, unchanged */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DiscordPersonResponse"];
+        };
+      };
+      /** @description The account was seen for the first time: a Person was created for it */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DiscordPersonResponse"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes no JSON, the one format the API answers in */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The body is not the request described here */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
   ping: {
     parameters: {
       query?: never;
@@ -149,6 +287,15 @@ export interface operations {
         headers: {
           /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
           "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes no JSON, the one format the API answers in */
+      406: {
+        headers: {
           [name: string]: unknown;
         };
         content: {

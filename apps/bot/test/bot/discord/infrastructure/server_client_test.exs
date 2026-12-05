@@ -5,6 +5,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
   import ExUnit.CaptureLog
 
+  alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ServerClient
 
   # The bodies the local server answers with in the failure cases below.
@@ -166,6 +167,58 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "resolve_person" do
+    for {status, created?} <- [{201, true}, {200, false}] do
+      test "returns the Person the server answered with #{status}", %{bypass: bypass} do
+        member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+        person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+        status = unquote(status)
+        created? = unquote(created?)
+        body = JSON.encode!(%{"person_id" => person_id, "created" => created?})
+        expected = {:ok, %{person_id: person_id, created?: created?}}
+
+        Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+          conn
+          |> Plug.Conn.put_resp_content_type("application/json")
+          |> Plug.Conn.resp(status, body)
+        end)
+
+        assert ServerClient.resolve_person(member) == expected
+      end
+    end
+  end
+
+  describe "resolve_person logs why it failed" do
+    @timeout_ms 200
+    @validation_body ~s({"errors":{"detail":"Unprocessable Content","fields":[{"pointer":"/display_name","message":"a display name cannot be blank"}]}})
+
+    for {label, server_behavior, expected_reason, expected_cause} <- [
+          {"refuses the connection", :refuses_connections, :unreachable,
+           "the server is unreachable (connection refused)"},
+          {"answers after the timeout", :resolve_answers_too_late, :timeout,
+           "it did not answer within 200 ms"},
+          {"rejects the bot's API token", :resolve_answers_401, {:error_response, 401},
+           "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
+          {"refuses the request with 422", :resolve_answers_422, {:error_response, 422},
+           "it answered with status 422: "}
+        ] do
+      test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
+        member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+        expected_reason = unquote(Macro.escape(expected_reason))
+
+        expected_line =
+          "[warning] Resolving the Person of Discord user 80351110224678912 at #{base_url} failed: " <>
+            unquote(expected_cause)
+
+        arrange(unquote(server_behavior), bypass)
+
+        {result, log} = with_log(fn -> ServerClient.resolve_person(member, @timeout_ms) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+  end
+
   defp arrange(:refuses_connections, bypass), do: Bypass.down(bypass)
   # The runtime configuration refuses this port, and Finch exits on it.
   defp arrange(:crashes, _bypass),
@@ -186,6 +239,31 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       # The sleep stands in for server latency, not process synchronisation.
       Process.sleep(@timeout_ms * 5)
       Plug.Conn.resp(conn, 200, @ping_body)
+    end)
+  end
+
+  defp arrange(:resolve_answers_401, bypass),
+    do: answer_resolve(bypass, 401, @unauthorized_body)
+
+  defp arrange(:resolve_answers_422, bypass),
+    do: answer_resolve(bypass, 422, @validation_body)
+
+  defp arrange(:resolve_answers_too_late, bypass) do
+    # As for the ping: the client gives up while the handler waits.
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, "POST", "/api/persons/discord", fn conn ->
+      # The sleep stands in for server latency, not process synchronisation.
+      Process.sleep(@timeout_ms * 5)
+      Plug.Conn.resp(conn, 201, "{}")
+    end)
+  end
+
+  defp answer_resolve(bypass, status, body) do
+    Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(status, body)
     end)
   end
 
