@@ -49,11 +49,18 @@ describe("run", () => {
     expect({ exitCode, out }).toEqual(expected);
   });
 
-  it("prints the usage and exits with 2 for an unknown command", async () => {
+  it.each([
+    {
+      label: "an unknown command",
+      argv: ["rollback"],
+      error: "::error::Unknown command: rollback",
+    },
+    { label: "no command", argv: [], error: "::error::No command given." },
+  ])("prints the usage and exits with 2 for $label", async ({ argv, error }) => {
     const { io: cli, out } = io();
-    const expected = { exitCode: 2, out: ["::error::Unknown command: rollback", USAGE] };
+    const expected = { exitCode: 2, out: [error, USAGE] };
 
-    const exitCode = await run(["rollback"], cli);
+    const exitCode = await run(argv, cli);
 
     expect({ exitCode, out }).toEqual(expected);
   });
