@@ -6,6 +6,7 @@ defmodule Janus.Client.DecoderTest do
   alias Janus.Client.PingResponse
   alias Janus.Client.TestEvent
   alias Janus.Client.TestGuest
+  alias Janus.Client.TestRsvp
 
   @ping_response_type {PingResponse, :t}
 
@@ -44,6 +45,13 @@ defmodule Janus.Client.DecoderTest do
 
       assert {:error, %Error{details: ^expected_details}} =
                Decoder.decode(body, {TestEvent, :t})
+    end
+
+    test "leaves an optional field that is absent as nil" do
+      body = %{"answer" => "yes"}
+      expected_rsvp = %TestRsvp{answer: "yes", comment: nil}
+
+      assert Decoder.decode(body, {TestRsvp, :t}) == {:ok, expected_rsvp}
     end
 
     # The server deploys before the bot, so a field it adds reaches bots that
