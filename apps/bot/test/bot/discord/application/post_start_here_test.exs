@@ -244,6 +244,139 @@ defmodule Bot.Discord.Application.PostStartHereTest do
              {{:ok, @post_id}, expected_calls}
   end
 
+  # Each row names the forum it runs on, :kept holding a locked post of
+  # the bot's under an old title, another of the bot's and someone else's
+  # pinned post, :created only that pinned post, then the calls that succeed
+  # before the refused one, in order. No call after it is expected, so a
+  # step that runs after the refusal fails the test.
+  for {label, forum, succeeding_calls, failing_call, expected_step} <- [
+        {"reading the forum", :created, [], :read, :read},
+        {"listing the open posts", :created, [:read], :list_open, :list_open_posts},
+        {"listing the closed posts", :created, [:read, :list_open], :list_closed,
+         :list_closed_posts},
+        {"deleting a post of the bot's", :kept, [:read, :list_open, :list_closed], :delete,
+         :delete},
+        {"reopening the post", :kept, [:read, :list_open, :list_closed, :delete], :reopen,
+         :reopen},
+        {"retitling the post", :kept, [:read, :list_open, :list_closed, :delete, :reopen],
+         :edit_post, :edit_post},
+        {"editing its message", :kept,
+         [:read, :list_open, :list_closed, :delete, :reopen, :edit_post], :edit_message,
+         :edit_message},
+        {"creating the post", :created, [:read, :list_open, :list_closed], :create, :create},
+        {"unpinning the other pinned post", :created, [:read, :list_open, :list_closed, :create],
+         :set_flags, :unpin},
+        {"pinning the post", :kept,
+         [
+           :read,
+           :list_open,
+           :list_closed,
+           :delete,
+           :reopen,
+           :edit_post,
+           :edit_message,
+           :set_flags
+         ], :set_flags, :pin}
+      ] do
+    test "stops at the step Discord refused when it refuses #{label}" do
+      refusal = :missing_permissions
+      expected = {:refused, unquote(expected_step), refusal}
+      {open_posts, closed_posts} = forum_posts(unquote(forum))
+
+      Enum.each(unquote(succeeding_calls), &expect_success(&1, open_posts, closed_posts))
+      expect_refusal(unquote(failing_call), refusal)
+
+      assert PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id) ==
+               expected
+    end
+  end
+
+  defp forum_posts(:created), do: {[someone_elses_pinned_post()], []}
+
+  defp forum_posts(:kept) do
+    kept = %ForumPost{our_post() | name: "Start", locked?: true}
+    extra = %ForumPost{our_post() | id: "1578694137836750002"}
+    {[kept, extra, someone_elses_pinned_post()], []}
+  end
+
+  defp someone_elses_pinned_post do
+    %ForumPost{
+      id: "1578694137836760001",
+      owner_id: "80351110224678912",
+      name: "Rules",
+      applied_tag_ids: [@other_tag_id],
+      flags: @pinned,
+      archived?: false,
+      locked?: false
+    }
+  end
+
+  # One call of the ports that succeeds.
+  defp expect_success(:read, _open_posts, _closed_posts),
+    do: expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, locked_forum()} end)
+
+  defp expect_success(:list_open, open_posts, _closed_posts),
+    do:
+      expect(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, _forum -> {:ok, open_posts} end)
+
+  defp expect_success(:list_closed, _open_posts, closed_posts),
+    do: expect(Bot.ForumPostsMock, :list_closed_posts, fn _forum -> {:ok, closed_posts} end)
+
+  defp expect_success(:delete, _open_posts, _closed_posts),
+    do: expect(Bot.ForumPostsMock, :delete_post, fn _post_id -> :ok end)
+
+  defp expect_success(:reopen, _open_posts, _closed_posts),
+    do: expect(Bot.ForumPostsMock, :reopen_post, fn _post_id -> :ok end)
+
+  defp expect_success(:edit_post, _open_posts, _closed_posts),
+    do: expect(Bot.ForumPostsMock, :edit_post, fn _post_id, _title, _tags -> :ok end)
+
+  defp expect_success(:edit_message, _open_posts, _closed_posts),
+    do: expect(Bot.ForumPostsMock, :edit_first_message, fn _post_id, _message -> :ok end)
+
+  defp expect_success(:create, _open_posts, _closed_posts),
+    do:
+      expect(Bot.ForumPostsMock, :create_post, fn _forum, _title, _tags, _msg ->
+        {:ok, @post_id}
+      end)
+
+  defp expect_success(:set_flags, _open_posts, _closed_posts),
+    do: expect(Bot.ForumPostsMock, :set_post_flags, fn _post_id, _flags -> :ok end)
+
+  # One call of the ports that Discord refuses with `refusal`.
+  defp expect_refusal(:read, refusal),
+    do: expect(Bot.ForumsMock, :fetch_forum, fn _forum -> {:error, refusal} end)
+
+  defp expect_refusal(:list_open, refusal),
+    do:
+      expect(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, _forum -> {:error, refusal} end)
+
+  defp expect_refusal(:list_closed, refusal),
+    do: expect(Bot.ForumPostsMock, :list_closed_posts, fn _forum -> {:error, refusal} end)
+
+  defp expect_refusal(:delete, refusal),
+    do: expect(Bot.ForumPostsMock, :delete_post, fn _post_id -> {:error, refusal} end)
+
+  defp expect_refusal(:reopen, refusal),
+    do: expect(Bot.ForumPostsMock, :reopen_post, fn _post_id -> {:error, refusal} end)
+
+  defp expect_refusal(:edit_post, refusal),
+    do:
+      expect(Bot.ForumPostsMock, :edit_post, fn _post_id, _title, _tags -> {:error, refusal} end)
+
+  defp expect_refusal(:edit_message, refusal),
+    do:
+      expect(Bot.ForumPostsMock, :edit_first_message, fn _post_id, _msg -> {:error, refusal} end)
+
+  defp expect_refusal(:create, refusal),
+    do:
+      expect(Bot.ForumPostsMock, :create_post, fn _forum, _title, _tags, _msg ->
+        {:error, refusal}
+      end)
+
+  defp expect_refusal(:set_flags, refusal),
+    do: expect(Bot.ForumPostsMock, :set_post_flags, fn _post_id, _flags -> {:error, refusal} end)
+
   # Reading the locked forum and listing its posts, which succeed with
   # `open_posts` and `closed_posts`.
   defp expect_listing(open_posts, closed_posts) do
