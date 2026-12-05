@@ -6,9 +6,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   `config/runtime.exs`), with the API token in its `:server_api_token` (from
   `SERVER_API_TOKEN`).
 
-  A failed ping is logged here with its cause, as a warning, and only its
-  reason goes back to the use case: members see that the ping failed, never
-  why. A body in the log line is cut short: its first 500 characters, or
+  A failed call (a ping, or resolving a member's Person) is logged here
+  once, with its cause, as a warning, and only its reason goes back to the
+  use case: members never see why it failed. The line names the Discord
+  user ID of a member whose Person could not be resolved, never their
+  display name. A body in the log line is cut short: its first 500 characters, or
   the first 50 entries of a decoded one.
   """
 
@@ -22,6 +24,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
   alias Janus.Client.ResolveDiscordPersonRequest
+
+  @ping_call %{action: "Ping to the server", response: "PingResponse"}
 
   # The server answers a ping in milliseconds. The bot defers its reply to
   # Discord first, so this need not fit in Discord's 3 seconds; it matches
@@ -49,7 +53,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         {:ok, message}
 
       {:error, %Error{reason: reason} = error} ->
-        Logger.warning(failure_line(base_url, error, timeout_ms))
+        Logger.warning(failure_line(@ping_call, base_url, error, timeout_ms))
         {:error, reason}
     end
   end
@@ -73,42 +77,55 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       display_name: member.display_name
     }
 
-    {:ok, %DiscordPersonResponse{person_id: person_id, created: created?}} =
-      Operations.resolve_discord_person(request, options)
+    case Operations.resolve_discord_person(request, options) do
+      {:ok, %DiscordPersonResponse{person_id: person_id, created: created?}} ->
+        {:ok, %{person_id: person_id, created?: created?}}
 
-    {:ok, %{person_id: person_id, created?: created?}}
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Resolving the Person of Discord user #{member.user_id}",
+          response: "DiscordPersonResponse"
+        }
+
+        Logger.warning(failure_line(call, base_url, error, timeout_ms))
+        {:error, reason}
+    end
   end
 
-  defp failure_line(_base_url, %Error{reason: :missing_base_url}, _timeout_ms),
-    do: "Ping to the server failed: no server base URL is configured (SERVER_BASE_URL)."
+  # One failure line for every call to the server: what was asked (the
+  # call's action), and why it failed. The response schema names what the
+  # answer should have been.
+  defp failure_line(call, _base_url, %Error{reason: :missing_base_url}, _timeout_ms),
+    do: "#{call.action} failed: no server base URL is configured (SERVER_BASE_URL)."
 
-  defp failure_line(base_url, error, timeout_ms),
-    do: "Ping to the server at #{base_url} failed: #{cause(error, timeout_ms)}."
+  defp failure_line(call, base_url, error, timeout_ms),
+    do: "#{call.action} at #{base_url} failed: #{cause(call, error, timeout_ms)}."
 
-  defp cause(%Error{reason: :unreachable, details: exception}, _timeout_ms),
+  defp cause(_call, %Error{reason: :unreachable, details: exception}, _timeout_ms),
     do: "the server is unreachable (#{Exception.message(exception)})"
 
-  defp cause(%Error{reason: :request_crashed, details: details}, _timeout_ms),
+  defp cause(_call, %Error{reason: :request_crashed, details: details}, _timeout_ms),
     do: "the request crashed: #{details}"
 
-  defp cause(%Error{reason: :timeout}, timeout_ms),
+  defp cause(_call, %Error{reason: :timeout}, timeout_ms),
     do: "it did not answer within #{timeout_ms} ms"
 
-  defp cause(%Error{reason: {:unexpected_status, status}}, _timeout_ms),
+  defp cause(_call, %Error{reason: {:unexpected_status, status}}, _timeout_ms),
     do: "it answered with status #{status}"
 
   # Members see the same Down reply as for any failure; the log says what to
   # fix.
-  defp cause(%Error{reason: {:error_response, 401}}, _timeout_ms),
+  defp cause(_call, %Error{reason: {:error_response, 401}}, _timeout_ms),
     do: "the server rejected the bot's API token (401); check SERVER_API_TOKEN"
 
-  defp cause(%Error{reason: {:error_response, status}, details: details}, _timeout_ms),
+  defp cause(_call, %Error{reason: {:error_response, status}, details: details}, _timeout_ms),
     do: "it answered with status #{status}: #{inspect_details(details)}"
 
-  defp cause(%Error{reason: :invalid_body, details: details}, _timeout_ms),
-    do: "its answer is not the PingResponse the API spec describes: #{inspect_details(details)}"
+  defp cause(call, %Error{reason: :invalid_body, details: details}, _timeout_ms),
+    do:
+      "its answer is not the #{call.response} the API spec describes: #{inspect_details(details)}"
 
-  defp cause(%Error{reason: :unsupported_type, details: details}, _timeout_ms),
+  defp cause(_call, %Error{reason: :unsupported_type, details: details}, _timeout_ms),
     do: "the client cannot decode a type the API spec uses: #{inspect_details(details)}"
 
   # The body a proxy answers with may be a whole error page, written on
