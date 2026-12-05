@@ -239,6 +239,30 @@ defmodule Server.DomainEventsTest do
                "domain events wake-up failed after NoteWritten #{published.event_id} " <>
                  "at sequence #{published.sequence}"
     end
+
+    @tag :capture_log
+    test "emits a telemetry event for a wake-up that fails" do
+      notebook = Fixture.create_notebook!()
+      failure_event = [:server, :domain_events, :wake, :failure]
+      expected_type = "NoteWritten"
+      stopped_pubsub = :"#{__MODULE__}.StoppedPubSub"
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+
+      {:ok, _note_ids, [published]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]),
+          pubsub: stopped_pubsub
+        )
+
+      %{event_id: event_id, sequence: sequence} = published
+
+      assert_received {^failure_event, ^telemetry_ref, %{count: 1},
+                       %{
+                         events: [
+                           %{type: ^expected_type, event_id: ^event_id, sequence: ^sequence}
+                         ]
+                       }}
+    end
   end
 
   describe "list_after/2" do
