@@ -15,6 +15,16 @@ defmodule Janus.Client.Decoder do
 
   def decode(value, {:const, _constant} = type), do: mismatch(type, value)
 
+  def decode(value, :string) when is_binary(value), do: {:ok, value}
+  def decode(value, {:string, _format}) when is_binary(value), do: {:ok, value}
+  def decode(value, :integer) when is_integer(value), do: {:ok, value}
+  def decode(value, {:integer, _format}) when is_integer(value), do: {:ok, value}
+  def decode(value, :number) when is_number(value), do: {:ok, value}
+  def decode(value, {:number, _format}) when is_number(value), do: {:ok, value}
+  def decode(value, :boolean) when is_boolean(value), do: {:ok, value}
+  def decode(value, {:boolean, _format}) when is_boolean(value), do: {:ok, value}
+  def decode(nil, :null), do: {:ok, nil}
+
   def decode(body, {module, type}) when is_map(body) and is_atom(module) and is_atom(type) do
     module.__fields__(type)
     |> Enum.reduce_while({:ok, []}, fn {name, field_type}, {:ok, fields} ->
