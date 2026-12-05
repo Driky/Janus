@@ -281,6 +281,26 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       end
     end
 
+    test "logs a ping that crashes as an error" do
+      interaction = ping_interaction()
+      crash_message = "bad ping"
+
+      expected_line =
+        "[error] The ping for the /ping interaction 1300000000000000001 crashed: " <>
+          "** (ArgumentError) #{crash_message}"
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :ping, fn -> raise ArgumentError, crash_message end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
+
     # Discord refuses a response that comes too late (10062 Unknown
     # interaction), and there is then no response to edit. No expectation is
     # set on the server or on editing, so either call fails the test.
