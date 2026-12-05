@@ -12,6 +12,13 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
   interaction, or outside any server when it names none, and the roles the
   role check (`Server.Identity.Domain.RoleCheck`) gives that actor. Nothing
   about admin rights is stored.
+
+  It stops at the first field that breaks a rule and names that one only:
+  the Discord user ID, then the Discord server, then, for a new member,
+  the display name. An input that breaks several rules is refused for the
+  next one once the first is put right. The web layer's spec cast lists
+  every field it refuses at once; only the rules the spec cannot say, such
+  as a display name that is only whitespace, come one at a time.
   """
 
   alias Server.Identity.Domain.Actor
