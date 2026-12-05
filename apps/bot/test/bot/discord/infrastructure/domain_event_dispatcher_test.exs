@@ -9,6 +9,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
   setup :verify_on_exit!
 
+  # Long enough that no handler of a test runs into it.
+  @never 60_000
+
   setup do
     {:ok, task_supervisor: start_supervised!(Task.Supervisor)}
   end
@@ -247,6 +250,32 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
     assert log =~ expected_shape
     refute log =~ payload_text
+  end
+
+  # A helper such as GenServer.call/3 exits with :timeout, the reason the
+  # handler's own timeout ends its task with too.
+  test "logs a linked process that exits with :timeout as an exit, not as the handler's timeout",
+       %{task_supervisor: task_supervisor} do
+    event_id = "0193f1a2-0000-7000-8000-000000000010"
+    event = roster_changed(event_id)
+    sequence = "16"
+    expected_why = "(sequence #{sequence}): it exited: :timeout"
+
+    expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event ->
+      spawn_link(fn -> exit(:timeout) end)
+      Process.sleep(:infinity)
+    end)
+
+    log =
+      capture_log(fn ->
+        DomainEventDispatcher.dispatch(event, sequence,
+          handlers: [Bot.DomainEventHandlerMock],
+          task_supervisor: task_supervisor,
+          timeout: @never
+        )
+      end)
+
+    assert log =~ expected_why
   end
 
   test "emits a telemetry event for each handler failure", %{task_supervisor: task_supervisor} do
