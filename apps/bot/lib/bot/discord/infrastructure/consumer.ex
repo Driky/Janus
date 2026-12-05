@@ -44,18 +44,22 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # Guild commands show up at once, so a developer's test guild gets them
   # there; without one, as in production, they are global.
   defp register_commands(application_id, nil = _test_guild_id) do
-    {:ok, _commands} =
-      discord_api().bulk_overwrite_global_commands(application_id, [@ping_command])
-
-    Logger.info("Registered the /ping command globally.")
+    application_id
+    |> discord_api().bulk_overwrite_global_commands([@ping_command])
+    |> log_registration("globally")
   end
 
   defp register_commands(application_id, test_guild_id) do
-    {:ok, _commands} =
-      discord_api().bulk_overwrite_guild_commands(application_id, test_guild_id, [@ping_command])
-
-    Logger.info("Registered the /ping command in test guild #{test_guild_id}.")
+    application_id
+    |> discord_api().bulk_overwrite_guild_commands(test_guild_id, [@ping_command])
+    |> log_registration("in test guild #{test_guild_id}")
   end
+
+  defp log_registration({:ok, _commands}, target),
+    do: Logger.info("Registered the /ping command #{target}.")
+
+  defp log_registration({:error, reason}, target),
+    do: Logger.error("Could not register the /ping command #{target}: #{inspect(reason)}")
 
   defp guild_kind(test_guild_id, test_guild_id), do: "test guild"
   defp guild_kind(_guild_id, _test_guild_id), do: "guild"
