@@ -116,7 +116,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     interaction = button_interaction(custom_id)
 
     expected_line =
-      "[warning] The button interaction 1300000000000000002 has no route, so it is " <>
+      "[warning] The button interaction 1300000000000000002 cannot be routed, so it is " <>
         ~s(answered that the button no longer works: custom ID "rsvp" \(unknown_action\).\n)
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
