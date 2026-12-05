@@ -241,4 +241,30 @@ describe("deployService", () => {
       }).toEqual(expected);
     },
   );
+
+  it.each([
+    {
+      label: "its dashboard link",
+      url: "https://coolify.example.com/project/p/deployment/deployment-uuid",
+      expected:
+        "janus-server: deploying, see https://coolify.example.com/project/p/deployment/deployment-uuid",
+    },
+    {
+      label: "its UUID without a link",
+      url: null,
+      expected: "janus-server: deploying as Coolify deployment deployment-uuid",
+    },
+  ])("names the deployment once by $label", async ({ url, expected }) => {
+    const { coolify } = fakeCoolify({
+      deployments: [
+        { status: "in_progress", url },
+        { status: "finished", url },
+      ],
+    });
+    const { options: deployOptions, lines } = options(coolify);
+
+    await deployService(server, deployOptions);
+
+    expect(lines.filter((line) => line.startsWith("janus-server: deploying"))).toEqual([expected]);
+  });
 });
