@@ -21,6 +21,17 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
     end
   end
 
+  # Nostrum.Api.Channel.get/1 decodes into Nostrum's channel struct, which
+  # has no flags field and drops them; this decodes the answer as it is.
+  @impl true
+  def fetch_channel(channel_id) do
+    case Nostrum.Api.request(:get, "/channels/#{channel_id}") do
+      {:ok, body} when is_binary(body) -> JSON.decode(body)
+      {:ok} -> {:error, :empty_response}
+      {:error, _reason} = error -> error
+    end
+  end
+
   @impl true
   def bulk_overwrite_guild_commands(application_id, guild_id, commands),
     do: ApplicationCommand.bulk_overwrite_guild_commands(application_id, guild_id, commands)

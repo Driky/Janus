@@ -1,0 +1,66 @@
+defmodule Bot.Discord.Infrastructure.ForumChannels do
+  @moduledoc """
+  The forums port (`Bot.Discord.Application.Forums`) over Discord's REST
+  API, through `Bot.Discord.Infrastructure.DiscordApi`. It translates
+  Discord's channel into a `Bot.Discord.Domain.Forum`, so no Discord type
+  crosses inward.
+  """
+
+  @behaviour Bot.Discord.Application.Forums
+
+  alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumTag
+  alias Bot.Discord.Domain.PermissionOverwrite
+
+  @impl true
+  def fetch_forum(forum_id) do
+    {:ok, channel} = discord_api().fetch_channel(String.to_integer(forum_id))
+    {:ok, to_forum(channel)}
+  end
+
+  @impl true
+  def bot_user_id, do: {:error, :not_implemented}
+
+  @impl true
+  def put_overwrite(_forum_id, _overwrite), do: {:error, :not_implemented}
+
+  @impl true
+  def set_tags(_forum_id, _tags), do: {:error, :not_implemented}
+
+  @impl true
+  def set_flags(_forum_id, _flags), do: {:error, :not_implemented}
+
+  defp to_forum(channel) do
+    %Forum{
+      id: channel["id"],
+      guild_id: channel["guild_id"],
+      flags: channel["flags"],
+      permission_overwrites: Enum.map(channel["permission_overwrites"], &to_overwrite/1),
+      available_tags: Enum.map(channel["available_tags"], &to_tag/1)
+    }
+  end
+
+  defp to_overwrite(overwrite) do
+    %PermissionOverwrite{
+      id: overwrite["id"],
+      type: overwrite_type(overwrite["type"]),
+      allow: String.to_integer(overwrite["allow"]),
+      deny: String.to_integer(overwrite["deny"])
+    }
+  end
+
+  defp overwrite_type(0), do: :role
+  defp overwrite_type(1), do: :member
+
+  defp to_tag(tag) do
+    %ForumTag{
+      id: tag["id"],
+      name: tag["name"],
+      moderated: tag["moderated"],
+      emoji_id: tag["emoji_id"],
+      emoji_name: tag["emoji_name"]
+    }
+  end
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+end

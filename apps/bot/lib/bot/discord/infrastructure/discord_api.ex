@@ -41,4 +41,11 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
   @doc "Replaces the answer already given to an interaction."
   @callback edit_interaction_response(Interaction.t(), response :: map()) ::
               {:ok, Message.t()} | api_error()
+
+  @doc """
+  A channel as Discord describes it (`GET /channels/{id}`), the JSON object
+  decoded with string keys. Nostrum's channel struct leaves out the
+  channel's flags, which the forum lock reads.
+  """
+  @callback fetch_channel(channel_id :: pos_integer()) :: {:ok, map()} | api_error()
 end
