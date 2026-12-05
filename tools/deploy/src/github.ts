@@ -13,6 +13,8 @@ export type GitHub = {
   createDeployment(deployment: DeploymentRequest): Promise<number>;
   // Adds a status to the deployment; `logUrl` links to the workflow run.
   setDeploymentStatus(id: number, state: DeploymentState, logUrl: string): Promise<void>;
+  // The commit the branch points at on GitHub now.
+  branchSha(branch: string): Promise<string>;
 };
 
 export type DeploymentState = "in_progress" | "success" | "failure";
@@ -88,6 +90,16 @@ export function gitHubApi({ apiUrl, repository, token, fetch }: GitHubOptions): 
         );
       }
       return id;
+    },
+    branchSha: async (branch) => {
+      const answer = await get(`/git/ref/heads/${branch}`);
+      const sha = field(field(answer, "object"), "sha");
+      if (typeof sha !== "string") {
+        throw new Error(
+          `GitHub gave no commit for the branch ${branch}. It answered: ${JSON.stringify(answer)}`,
+        );
+      }
+      return sha;
     },
     setDeploymentStatus: async (id, state, logUrl) => {
       await request("POST", `/deployments/${id}/statuses`, { state, log_url: logUrl });
