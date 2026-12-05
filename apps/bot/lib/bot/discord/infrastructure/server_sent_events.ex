@@ -35,6 +35,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   """
 
   @opaque t :: %__MODULE__{
+            max_pending_bytes: pos_integer(),
             buffer: binary(),
             after_cr: boolean(),
             at_start: boolean(),
@@ -46,7 +47,13 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   # a line feed that starts the next one completes that line end.
   # `at_start` says no byte of the stream was read yet, so a byte order
   # mark may still come.
-  defstruct buffer: "", after_cr: false, at_start: true, id: nil, data: nil
+  # `max_pending_bytes` bounds what waits for the next chunk.
+  defstruct max_pending_bytes: nil,
+            buffer: "",
+            after_cr: false,
+            at_start: true,
+            id: nil,
+            data: nil
 
   @byte_order_mark <<0xEF, 0xBB, 0xBF>>
 
@@ -63,12 +70,23 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
           | {:retry, non_neg_integer()}
           | :comment
 
-  @doc "A parser at the start of a stream."
-  @spec new() :: t()
-  def new, do: %__MODULE__{}
+  @default_max_pending_bytes 1_048_576
 
-  @doc "Parses `chunk`, returning the items it completes and the parser for the next chunk."
-  @spec parse(t(), binary()) :: {[item()], t()}
+  @doc """
+  A parser at the start of a stream, which holds at most `max_pending_bytes`
+  of an incomplete line for the next chunk (1 MiB unless given).
+  """
+  @spec new(pos_integer()) :: t()
+  def new(max_pending_bytes \\ @default_max_pending_bytes),
+    do: %__MODULE__{max_pending_bytes: max_pending_bytes}
+
+  @doc """
+  Parses `chunk`, returning the items it completes and the parser for the
+  next chunk, or `{:error, :too_large}` once what waits for the next chunk
+  passes the parser's `max_pending_bytes`: the stream cannot be read on
+  without cutting a message short.
+  """
+  @spec parse(t(), binary()) :: {[item()], t()} | {:error, :too_large}
   def parse(%__MODULE__{} = parser, ""), do: {[], parser}
 
   # Until the stream's first bytes rule out a byte order mark, they wait
@@ -86,7 +104,10 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
     input = parser.buffer <> skip_line_feed(parser.after_cr, chunk)
     {lines, [rest]} = input |> String.split(@line_end) |> Enum.split(-1)
     {items, parser} = Enum.flat_map_reduce(lines, parser, &line/2)
-    {items, %{parser | buffer: rest, after_cr: String.ends_with?(input, "\r")}}
+
+    if byte_size(rest) > parser.max_pending_bytes,
+      do: {:error, :too_large},
+      else: {items, %{parser | buffer: rest, after_cr: String.ends_with?(input, "\r")}}
   end
 
   defp skip_byte_order_mark(@byte_order_mark <> chunk), do: chunk
