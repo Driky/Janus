@@ -192,6 +192,34 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       assert tags |> Enum.take(2) |> Enum.map(& &1.name) == expected_names
     end
 
+    # Of two tags named like one of the bot's, neither spelled as the bot
+    # spells it, only the first takes the bot's spelling, for the same
+    # reason.
+    test "give the bot's spelling to the first only of two admin tags named like one of the bot's" do
+      done = %ForumTag{
+        id: "1578694137836730003",
+        name: "done",
+        moderated: false,
+        emoji_id: nil,
+        emoji_name: nil
+      }
+
+      other_done = %ForumTag{
+        id: "1578694137836730005",
+        name: "DONE ",
+        moderated: false,
+        emoji_id: nil,
+        emoji_name: nil
+      }
+
+      forum = forum(available_tags: [done, other_done])
+      expected_names = ["Done", "DONE "]
+
+      {:ok, tags} = ForumLock.tags(forum)
+
+      assert tags |> Enum.take(2) |> Enum.map(& &1.name) == expected_names
+    end
+
     # Discord allows a forum at most 20 tags. Deleting an admin's tags
     # would take them off their posts, so the bot refuses instead.
     for {label, admin_tag_count, expected} <- [
