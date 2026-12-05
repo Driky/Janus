@@ -5,7 +5,7 @@ defmodule Server.DomainEventsTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.Bus
+  alias Server.DomainEvents.{Bus, StoredEvent}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.{NoteWithoutContract, NoteWithUnencodablePayload, NoteWritten}
 
@@ -194,6 +194,34 @@ defmodule Server.DomainEventsTest do
       end
 
       refute_received :work_ran
+    end
+  end
+
+  describe "list_after/2" do
+    test "returns the events recorded after a sequence number, in sequence order" do
+      notebook = Fixture.create_notebook!()
+      bodies = ["Bring the tent", "Bring the stove"]
+      limit = 100
+
+      {:ok, _note_ids, [first, second]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      expected =
+        for published <- [first, second] do
+          %StoredEvent{
+            sequence: published.sequence,
+            event_id: published.event_id,
+            type: published.type,
+            occurred_at: published.occurred_at,
+            payload: %{
+              "notebook" => notebook,
+              "note_id" => published.event.note_id,
+              "body" => published.event.body
+            }
+          }
+        end
+
+      assert DomainEvents.list_after(first.sequence - 1, limit) == expected
     end
   end
 
