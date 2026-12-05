@@ -16,9 +16,11 @@ defmodule Server.DomainEvents do
   between the commit and the dispatch.
   """
 
-  use Boundary, deps: [Server.Repo], exports: [Contract, Handler, Published]
+  use Boundary, deps: [Server.Repo], exports: [Contract, Handler, Published, StoredEvent]
 
-  alias Server.DomainEvents.{Bus, Outbox, Published}
+  import Ecto.Query
+
+  alias Server.DomainEvents.{Bus, Outbox, OutboxRow, Published, StoredEvent}
   alias Server.Repo
 
   @typedoc "A command's work: its result and the domain events it recorded, or a business error."
@@ -73,6 +75,34 @@ defmodule Server.DomainEvents do
       {:error, reason} ->
         {:error, reason}
     end
+  end
+
+  @doc """
+  The events the outbox recorded after `sequence`, in sequence order, at
+  most `limit` of them.
+
+  It only sees committed rows, and appends become visible in sequence
+  order, so a reader that resumes after the last sequence it handled never
+  misses an event. Numbers can be missing (a rolled-back append), and a
+  reader must not wait for them.
+  """
+  @spec list_after(non_neg_integer(), pos_integer()) :: [StoredEvent.t()]
+  def list_after(sequence, _limit) do
+    query = from row in OutboxRow, where: row.sequence > ^sequence, order_by: row.sequence
+
+    query
+    |> Repo.all()
+    |> Enum.map(&stored_event/1)
+  end
+
+  defp stored_event(%OutboxRow{} = row) do
+    %StoredEvent{
+      sequence: row.sequence,
+      event_id: row.event_id,
+      type: row.type,
+      occurred_at: row.occurred_at,
+      payload: row.payload
+    }
   end
 
   # Repo.transact/1 rolls back when this returns {:error, reason}.
