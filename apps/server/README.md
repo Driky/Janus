@@ -12,7 +12,7 @@ It is an HTTP API only: the web UI is the SvelteKit app in `apps/web`, so there 
 
 ## Health
 
-`GET /health` runs `SELECT 1` against the database. It answers `200` with `{"status":"ok"}` when the query succeeds, and `503` with `{"status":"unavailable"}` when it fails, so the container health check marks an instance that cannot reach Postgres as unhealthy. Production reads `DATABASE_URL`, `SECRET_KEY_BASE` and `PHX_HOST` from the environment (see [Deployment](#deployment)). The endpoint leaves `/health` requests out of the log, since Coolify calls it every few seconds (`ServerWeb.Endpoint.log_level/1`).
+`GET /health` runs `SELECT 1` against the database. It answers `200` with `{"status":"ok"}` when the query succeeds, and `503` with `{"status":"unavailable"}` when it fails, so the container health check marks an instance that cannot reach Postgres as unhealthy. Production reads `DATABASE_URL`, `SECRET_KEY_BASE` and `PHX_HOST` from the environment (see [Deployment](#deployment)). The endpoint leaves healthy `/health` requests out of the log, since Coolify calls it every few seconds, and still logs the ones that answer anything else, such as `503` (`ServerWeb.Endpoint.log_level/1`).
 
 ## HTTPS in production
 
