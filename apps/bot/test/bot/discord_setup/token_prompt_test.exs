@@ -11,4 +11,11 @@ defmodule Bot.DiscordSetup.TokenPromptTest do
 
     assert TokenPrompt.read(nil, terminal) == {:ok, token}
   end
+
+  test "reads the token with the input hidden in a terminal" do
+    token = "typed-token"
+    terminal = FakeTerminal.new([], secrets: [token])
+
+    assert TokenPrompt.read(nil, terminal) == {:ok, token}
+  end
 end
