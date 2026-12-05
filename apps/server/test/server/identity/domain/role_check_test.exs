@@ -14,4 +14,11 @@ defmodule Server.Identity.Domain.RoleCheckTest do
 
     assert RoleCheck.server_admin?(actor, server_id)
   end
+
+  test "does not treat a member without admin rights in the Discord server as its server admin" do
+    server_id = DiscordServerId.new!("1100000000000000001")
+    actor = Actor.in_server(@person_id, server_id, false)
+
+    refute RoleCheck.server_admin?(actor, server_id)
+  end
 end
