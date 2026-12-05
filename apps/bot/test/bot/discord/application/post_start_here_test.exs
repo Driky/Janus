@@ -6,6 +6,7 @@ defmodule Bot.Discord.Application.PostStartHereTest do
   alias Bot.Discord.Application.PostStartHere
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumLock
+  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.StartHere
 
@@ -16,6 +17,7 @@ defmodule Bot.Discord.Application.PostStartHereTest do
   @bot_user_id "1578564390074974320"
   @start_here_tag_id "1578694137836731007"
   @post_id "1578694137836750001"
+  @other_tag_id "1578694137836731001"
 
   # PINNED, the channel flag of the forum's pinned post.
   @pinned 2
@@ -64,6 +66,65 @@ defmodule Bot.Discord.Application.PostStartHereTest do
              {{:ok, @post_id}, expected_calls}
   end
 
+  # A rerun of /setup finds the post it made before: it gets the current
+  # title and message, keeps the tags it has, and is pinned, its other
+  # flags kept.
+  test "updates the bot's Start here post found in the forum and pins it" do
+    other_flags = 4
+    tag_ids = [@other_tag_id, @start_here_tag_id]
+    post = %ForumPost{our_post() | name: "Start", applied_tag_ids: tag_ids, flags: other_flags}
+
+    expected_calls = [
+      {:edit_post, @post_id, StartHere.title(), tag_ids},
+      {:edit_message, @post_id, StartHere.message()},
+      {:flags, @post_id, other_flags + @pinned}
+    ]
+
+    expect_listing([post], [])
+    test_pid = self()
+
+    expect(Bot.ForumPostsMock, :edit_post, fn post_id, title, tag_ids ->
+      send(test_pid, {:edit_post, post_id, title, tag_ids})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn post_id, message ->
+      send(test_pid, {:edit_message, post_id, message})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :set_post_flags, fn post_id, flags ->
+      send(test_pid, {:flags, post_id, flags})
+      :ok
+    end)
+
+    outcome = PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id)
+
+    assert {outcome, received_in_order(length(expected_calls))} ==
+             {{:ok, @post_id}, expected_calls}
+  end
+
+  # Reading the locked forum and listing its posts, which succeed with
+  # `open_posts` and `closed_posts`.
+  defp expect_listing(open_posts, closed_posts) do
+    expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, locked_forum()} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, open_posts} end)
+    expect(Bot.ForumPostsMock, :list_closed_posts, fn @forum_id -> {:ok, closed_posts} end)
+  end
+
+  # The bot's Start here post, open, not pinned, as it should be.
+  defp our_post do
+    %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: StartHere.title(),
+      applied_tag_ids: [@start_here_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+  end
+
   # The messages already in the test process's mailbox, oldest first.
   defp received_in_order(count) do
     for _message <- 1..count//1 do
@@ -84,7 +145,7 @@ defmodule Bot.Discord.Application.PostStartHereTest do
       permission_overwrites: [],
       available_tags: [
         %ForumTag{
-          id: "1578694137836731001",
+          id: @other_tag_id,
           name: "Gauging interest",
           moderated: true,
           emoji_id: nil,
