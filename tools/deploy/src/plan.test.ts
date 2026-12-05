@@ -220,4 +220,19 @@ describe("formatPlan", () => {
 
     expect(formatPlan(plan)).toBe(expected);
   });
+
+  it("says so when there is nothing to deploy", () => {
+    const plan: Plan = {
+      head,
+      entries: [{ service: server, deploy: false, reason: "already deployed from this commit" }],
+      stages: [],
+    };
+    const expected = [
+      "Deploy plan for aaaaaaaaaaaa:",
+      "  janus-server  skip    already deployed from this commit",
+      "Nothing to deploy.",
+    ].join("\n");
+
+    expect(formatPlan(plan)).toBe(expected);
+  });
 });
