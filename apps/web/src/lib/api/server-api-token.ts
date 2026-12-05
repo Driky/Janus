@@ -12,17 +12,24 @@ const tokenShape = /^[\x21-\x7E]{32,}$/;
  * the server's development default. So does a build: SvelteKit validates
  * variables while building but reads them again when the built app starts,
  * so the build's value is never used. When the built app starts, a missing
- * value is a deployment mistake, so it throws. A value that breaks the shape
- * rule throws too, in development as well.
+ * value is a deployment mistake, so it throws, and so does the development
+ * default, which the server refuses in production. A value that breaks the
+ * shape rule throws too, in development as well.
  */
 export function serverApiToken(
   configured: string | undefined,
   { dev, building }: { dev: boolean; building: boolean },
 ): string {
+  const developmentAllowed = dev || building;
+  if (configured === developmentToken && !developmentAllowed) {
+    throw new Error(
+      "SERVER_API_TOKEN must not be the development default, which the server refuses in production. Set it to the web app's API token, the server's WEB_API_TOKEN.",
+    );
+  }
   if (configured) {
     return checkedToken(configured);
   }
-  if (dev || building) {
+  if (developmentAllowed) {
     return developmentToken;
   }
   throw new Error(

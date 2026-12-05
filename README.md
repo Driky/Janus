@@ -280,10 +280,10 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
     vp build
     ```
 
-12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` and `SERVER_API_TOKEN` are required, read when the app starts, and the app refuses to start without them. Against the development server, pass its development token for the web app:
+12. Start the built app on http://localhost:3000. Outside development `SERVER_BASE_URL` and `SERVER_API_TOKEN` are required, read when the app starts, and the app refuses to start without them or with the development token, which a production server refuses. To run it against the development server, generate a token with `openssl rand -hex 32`, restart the server ([Server](#server), step 11) with it set as `WEB_API_TOKEN`, then pass the same token to the built app:
 
     ```bash
-    SERVER_BASE_URL=http://localhost:4000 SERVER_API_TOKEN=dev-only-web-api-token-not-for-production node build
+    SERVER_BASE_URL=http://localhost:4000 SERVER_API_TOKEN=<the same token> node build
     ```
 
 13. Install the Chromium build that Playwright 1.65.2 drives, once and again whenever the Playwright version changes. On Linux, add `--with-deps` to also install the system libraries Chromium needs (it runs `apt-get` through `sudo`):
