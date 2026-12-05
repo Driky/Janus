@@ -6,10 +6,10 @@
 # hooks can be skipped with --no-verify. Outside a `git push`, every check
 # of the group runs whatever the commit changed; --force also tells lefthook
 # to ignore the changed files. The steps around the gate install the
-# toolchain, restore and save caches, start services and, in the bot and
-# web jobs, build and run the production image. lefthook prints each check's output under its
-# name and ends with a summary that marks the failing check, so the gate
-# step's log names what failed.
+# toolchain, restore and save caches, start services and, in the bot and web
+# jobs, build and run the production image. lefthook prints each check's
+# output under its name and ends with a summary that marks the failing
+# check, so the gate step's log names what failed.
 #
 # Every job runs on every change, without path filters: a required check
 # skipped by a filter stays pending forever, and the generated API clients

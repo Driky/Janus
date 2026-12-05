@@ -3,8 +3,8 @@ defmodule Bot.Application do
 
   # The composition root: it starts the Discord context, so it sits beside
   # it as a boundary of its own. It names the context's supervised processes
-  # (the consumer and the health file process) without the context exporting them, which only the
-  # composition root may do (see Bot.Discord).
+  # (the consumer and the health file process) without the context exporting
+  # them, which only the composition root may do (see Bot.Discord).
   #
   # The adapters the consumer uses (the server port and Discord's REST API)
   # are wired in config/config.exs instead: Nostrum starts the consumer
