@@ -5,6 +5,8 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
   `PersonRecord` and `DiscordAccountRecord`.
   """
 
+  @behaviour Server.Identity.Domain.PersonRepository
+
   import Ecto.Query
 
   alias Server.Identity.Domain.DiscordAccount
@@ -16,6 +18,12 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
   alias Server.Identity.Infrastructure.PersonRecord
   alias Server.Repo
 
+  # The one source of new PersonIds: Postgres never makes one up.
+  @impl true
+  @spec next_id() :: PersonId.t()
+  def next_id, do: PersonId.new!(Uniq.UUID.uuid7())
+
+  @impl true
   @spec find_by_discord_user_id(DiscordUserId.t()) :: {:ok, Person.t()} | {:error, :not_found}
   def find_by_discord_user_id(%DiscordUserId{value: discord_user_id}) do
     query =
@@ -31,6 +39,7 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
   end
 
   # The Person and their Discord accounts, in one transaction.
+  @impl true
   @spec add(Person.t()) :: :ok
   def add(%Person{} = person) do
     {:ok, :ok} =
