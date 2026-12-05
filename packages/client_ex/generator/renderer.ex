@@ -35,8 +35,21 @@ defmodule Janus.Client.Generator.Renderer do
   @impl OpenAPI.Renderer
   def write(state, %File{module: module} = file) do
     if module == Generator.synthetic_module(),
-      do: :ok,
+      do: ensure_only_synthetic!(file),
       else: OpenAPI.Renderer.write(state, file)
+  end
+
+  # The synthetic operations' module is never written, so anything else the
+  # spec files under it would vanish from the client without a word.
+  defp ensure_only_synthetic!(%File{module: module, schemas: schemas}) do
+    case Enum.map(schemas, &"the schema #{inspect(module)}.#{&1.type_name}()") do
+      [] ->
+        :ok
+
+      strays ->
+        raise "#{inspect(module)} is reserved for the synthetic operations of " <>
+                "Janus.Client.Generator, yet the spec puts #{Enum.join(strays, ", ")} into it"
+    end
   end
 
   @impl OpenAPI.Renderer
