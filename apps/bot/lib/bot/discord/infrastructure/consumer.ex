@@ -1,11 +1,22 @@
 defmodule Bot.Discord.Infrastructure.Consumer do
   @moduledoc """
-  Receives the Discord gateway events Nostrum dispatches and logs the bot's
-  connection state.
+  Receives the Discord gateway events Nostrum dispatches: logs the bot's
+  connection state, registers the `/ping` slash command, and answers it.
 
   When `:test_guild_id` is set in the `:bot` application environment, the
   logs say whether the bot reached that guild, so a developer can check the
-  bot is connected to their test guild.
+  bot is connected to their test guild, and `/ping` is registered there,
+  where it shows up at once; otherwise it is registered globally.
+
+  `/ping` is answered privately: first with a deferred response, since the
+  server may take up to the ping's timeout and Discord drops an interaction
+  not answered within 3 seconds, then by editing that response into the
+  reply of `Bot.Discord.Application.PingServer`. Any other interaction is
+  ignored. A refused Discord call is logged, never raised.
+
+  It reaches Discord's REST API and the server through the modules in the
+  `:bot` application's `:discord_api` and `:server` (see
+  `config/config.exs`).
   """
 
   use Nostrum.Consumer
@@ -50,7 +61,12 @@ defmodule Bot.Discord.Infrastructure.Consumer do
         {:INTERACTION_CREATE,
          %Interaction{type: @application_command, data: %{name: "ping"}} =
            interaction, _ws_state}
-      ) do
+      ),
+      do: answer_ping(interaction)
+
+  defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
+
+  defp answer_ping(interaction) do
     case discord_api().create_interaction_response(interaction, @deferred_private_response) do
       {:ok} ->
         reply = PingServer.run(server())
@@ -62,8 +78,6 @@ defmodule Bot.Discord.Infrastructure.Consumer do
         )
     end
   end
-
-  defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
 
   defp edit_reply(interaction, reply) do
     case discord_api().edit_interaction_response(interaction, %{content: reply}) do
