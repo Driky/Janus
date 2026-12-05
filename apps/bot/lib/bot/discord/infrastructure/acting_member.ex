@@ -42,8 +42,17 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   defp server_admin?(%Interaction{guild_id: nil}), do: false
 
   defp server_admin?(%Interaction{guild_id: guild_id, member: %Member{} = member}) do
-    {:ok, guild} = discord_api().cached_guild(guild_id)
+    {:ok, guild} = guild(guild_id)
     :administrator in Member.guild_permissions(member, guild)
+  end
+
+  # The cache answers without a request; it misses a guild whose
+  # GUILD_CREATE has not come in yet, and Discord's REST API answers then.
+  defp guild(guild_id) do
+    case discord_api().cached_guild(guild_id) do
+      {:ok, guild} -> {:ok, guild}
+      {:error, :not_found} -> discord_api().fetch_guild(guild_id)
+    end
   end
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)

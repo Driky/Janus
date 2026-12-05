@@ -24,6 +24,12 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
   @callback cached_guild(guild_id :: pos_integer()) :: {:ok, Guild.t()} | {:error, :not_found}
 
   @doc """
+  The guild as Discord's REST API describes it (`GET /guilds/{guild.id}`),
+  roles and owner included: for a guild the cache does not hold.
+  """
+  @callback fetch_guild(guild_id :: pos_integer()) :: {:ok, Guild.t()} | api_error()
+
+  @doc """
   The bot's own application as Discord describes it (`GET
   /applications/@me`), the JSON object decoded with string keys.
   """
