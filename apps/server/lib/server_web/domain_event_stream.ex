@@ -18,9 +18,11 @@ defmodule ServerWeb.DomainEventStream do
   large backlog is never loaded whole and no database connection is held
   between reads. It reads when it starts, whenever `Server.DomainEvents.Feed`
   wakes it after a command committed, and every poll interval with no
-  wake-up: a wake-up is best effort (lost while the PubSub restarts, and
-  it reaches only the nodes connected to the one that committed), the poll
-  is what makes the stream durable and covers anything else. It subscribes
+  wake-up: a wake-up is best effort, and the poll is what makes the stream
+  durable and covers anything else. A wake-up reaches only the nodes
+  connected to the one that committed, and after a restart of the PubSub
+  (its registry loses the subscriptions) an open stream stays unsubscribed
+  and relies on the poll alone until its client reconnects. It subscribes
   before its first read, so an event committed in between still wakes it,
   and handles all the wake-ups queued at once with one read.
 
@@ -52,7 +54,9 @@ defmodule ServerWeb.DomainEventStream do
 
   When the server shuts down (a deploy), the stream ends its response at
   once, rather than hold the shutdown for Thousand Island's
-  `shutdown_timeout`, and the client reconnects with its Last-Event-ID.
+  `shutdown_timeout`, and the client reconnects with its Last-Event-ID. It
+  ends the same way when its connection's supervisor exits for any other
+  reason, and ignores the exits of the other processes linked to it.
 
   ## Options
 
