@@ -5,6 +5,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
   import Mox
 
   alias Bot.Discord.Infrastructure.ButtonRouter
+  alias Nostrum.Error.ApiError
 
   setup :verify_on_exit!
 
@@ -67,6 +68,32 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
     capture_click_log(fn -> ButtonRouter.route(interaction) end)
 
     assert received_in_order(length(expected_calls)) == expected_calls
+  end
+
+  # Discord refuses an answer that comes too late (10062 Unknown
+  # interaction). No Person resolution is expected, as for a refused
+  # acknowledgement of /ping, so one fails the test.
+  test "logs a refused answer to a Start here button click as an error and goes no further" do
+    interaction = button_interaction("my_to_do_list")
+
+    refusal = %ApiError{
+      status_code: 404,
+      response: %{code: 10_062, message: "Unknown interaction"}
+    }
+
+    expected_line =
+      "[error] Could not answer the My to-do list interaction 1300000000000000002: " <>
+        inspect(refusal)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+      {:error, refusal}
+    end)
+
+    expect(Bot.ServerMock, :resolve_person, 0, fn _member -> :unexpected end)
+
+    log = capture_click_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
   end
 
   # The messages already in the test process's mailbox, oldest first.
