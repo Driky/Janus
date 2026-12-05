@@ -89,4 +89,22 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
 
     refute GatewayHealth.connected?([{:connected, ws_state}], now)
   end
+
+  # Nostrum reconnects on every close code, an invalid token's 4004
+  # included, and each websocket upgrade counts as an acknowledgement. When
+  # Discord closes the connection after IDENTIFY, before Nostrum's first
+  # heartbeat on it, the last heartbeat sent is the one from the last
+  # connection Discord accepted, and only ages.
+  test "does not count a session looping on reconnects as connected" do
+    now = ~U[2026-12-05 12:00:00.000Z]
+    last_accepted_heartbeat_at = DateTime.add(now, -(2 * @heartbeat_interval + 1), :millisecond)
+
+    ws_state = %WSState{
+      heartbeat_interval: @heartbeat_interval,
+      last_heartbeat_send: last_accepted_heartbeat_at,
+      last_heartbeat_ack: now
+    }
+
+    refute GatewayHealth.connected?([{:connected, ws_state}], now)
+  end
 end
