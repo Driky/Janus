@@ -111,12 +111,15 @@ defmodule Bot.DiscordSetup.DiscordApiTest do
     assert DiscordApi.current_guilds(get, token) == {:ok, expected_guilds}
   end
 
-  test "builds the link that adds the bot to a guild with no permissions" do
+  # View Channel, Send Messages, Embed Links, Manage Threads and Send
+  # Messages in Threads, which the bot gives itself on the forum, plus
+  # Manage Channels and Manage Roles to lock it.
+  test "builds the link that adds the bot to a guild with the permissions it needs for the forum" do
     application_id = "1100000000000000007"
 
     expected_url =
       "https://discord.com/oauth2/authorize?client_id=1100000000000000007" <>
-        "&scope=bot+applications.commands&permissions=0&integration_type=0"
+        "&scope=bot+applications.commands&permissions=292326231056&integration_type=0"
 
     assert DiscordApi.invite_url(application_id) == expected_url
   end
