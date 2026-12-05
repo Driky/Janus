@@ -684,9 +684,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert received_in_order(length(expected_calls)) == expected_calls
     end
 
-    # Once the update is deferred, Discord shows the reply as loading until
-    # it is edited, so a bug in the use case or the server port must not
-    # leave it there.
+    # A deferred update shows nothing new: the reply keeps the previous
+    # answer until it is edited, so a bug in the use case or the server port
+    # must still end in an edit with this ping's answer.
     test "edits the reply into the failure reply when the ping crashes" do
       interaction = button_interaction("ping")
       crash_message = "bad ping"

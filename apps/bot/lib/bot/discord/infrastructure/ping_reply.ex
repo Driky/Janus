@@ -45,9 +45,10 @@ defmodule Bot.Discord.Infrastructure.PingReply do
     edit_reply(interaction, reply, subject)
   end
 
-  # Once the response is deferred, Discord shows the bot thinking until it
-  # is edited, so a crash in the use case or the server port still ends in
-  # the failure reply.
+  # Once the response is deferred, it holds no answer to this ping until it
+  # is edited: a /ping shows the bot thinking, and a Ping again click's
+  # reply still shows the previous answer. So a crash in the use case or
+  # the server port still ends in the failure reply.
   defp ping_reply(interaction, subject) do
     PingServer.run(server())
   catch
