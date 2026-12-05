@@ -36,10 +36,16 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   @typedoc """
   Why Discord refused a step: the bot cannot see the channel, lacks a
-  permission, the forum already has another post pinned, or something
-  else, which the reply does not detail.
+  permission, the forum already has another post pinned, the message to
+  edit no longer exists, or something else, which the reply does not
+  detail.
   """
-  @type refusal :: :missing_access | :missing_permissions | :another_post_pinned | term()
+  @type refusal ::
+          :missing_access
+          | :missing_permissions
+          | :another_post_pinned
+          | :unknown_message
+          | term()
 
   @typedoc """
   Why the server could not save the locked forum: `:unreachable` when it
