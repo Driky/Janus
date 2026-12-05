@@ -24,4 +24,13 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
     assert ServerClient.ping() == {:ok, expected_message}
   end
+
+  @tag :capture_log
+  test "reports a ping that fails as an error with the client's reason", %{bypass: bypass} do
+    expected_reason = :unreachable
+
+    Bypass.down(bypass)
+
+    assert ServerClient.ping() == {:error, expected_reason}
+  end
 end
