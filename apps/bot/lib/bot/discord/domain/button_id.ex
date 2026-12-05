@@ -35,7 +35,11 @@ defmodule Bot.Discord.Domain.ButtonId do
 
   @doc "A button tied to the event `event_id`, such as a status card's."
   @spec new(String.t(), String.t()) :: {:ok, t()} | {:error, error()}
-  def new(action, event_id), do: new_button_id(action, event_id)
+  def new(action, event_id) when is_binary(event_id), do: new_button_id(action, event_id)
+
+  # nil included: a button built here is tied to an event, so it must have
+  # its ID. new/1 builds the button tied to none.
+  def new(_action, _not_an_event_id), do: {:error, :invalid_event_id}
 
   @doc "The action a click on the button asks for."
   @spec action(t()) :: String.t()
