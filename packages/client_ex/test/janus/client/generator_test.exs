@@ -133,6 +133,18 @@ defmodule Janus.Client.GeneratorTest do
       assert second_run == first_run
     end
 
+    # The failing spec adds a variant, Murmur, that oapi_generator writes
+    # before the union's check fails.
+    test "leaves the output folder as it was when generation fails", context do
+      output_name = "out"
+      failing_spec = mapping_change(spec(), :add_to_mapping)
+
+      previous_run = generate!(context, spec(), output_name)
+      assert_raise RuntimeError, fn -> generate!(context, failing_spec, output_name) end
+
+      assert read_output!(context, output_name) == previous_run
+    end
+
     # OpenAPI 3.0 lets a mapping value be a schema's name instead of a
     # reference to it.
     test "reads a bare schema name in the mapping as that component schema", context do
@@ -269,7 +281,7 @@ defmodule Janus.Client.GeneratorTest do
   # configuration profile of its own named after the test, and returns the
   # files it wrote under `output_name`, by path relative to the output
   # folder.
-  defp generate!(%{test: profile, tmp_dir: tmp_dir}, spec, output_name \\ "out") do
+  defp generate!(%{test: profile, tmp_dir: tmp_dir} = context, spec, output_name \\ "out") do
     spec_file = Path.join(tmp_dir, "openapi.json")
     output_dir = Path.join(tmp_dir, output_name)
     File.write!(spec_file, JSON.encode!(spec))
@@ -286,6 +298,13 @@ defmodule Janus.Client.GeneratorTest do
     after
       Application.delete_env(:oapi_generator, profile)
     end
+
+    read_output!(context, output_name)
+  end
+
+  # The files in the output folder `output_name`, by path relative to it.
+  defp read_output!(%{tmp_dir: tmp_dir}, output_name) do
+    output_dir = Path.join(tmp_dir, output_name)
 
     for file <- output_dir |> File.ls!() |> Enum.sort(), into: %{} do
       {file, File.read!(Path.join(output_dir, file))}
