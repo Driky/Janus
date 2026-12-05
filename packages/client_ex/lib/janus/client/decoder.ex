@@ -16,7 +16,7 @@ defmodule Janus.Client.Decoder do
   def decode(value, {:const, _constant} = type),
     do: {:error, %Error{reason: :invalid_body, details: %{expected: type, got: value}}}
 
-  def decode(body, {module, type}) when is_atom(module) and is_atom(type) do
+  def decode(body, {module, type}) when is_map(body) and is_atom(module) and is_atom(type) do
     module.__fields__(type)
     |> Enum.reduce_while({:ok, []}, fn {name, field_type}, {:ok, fields} ->
       case decode(Map.get(body, Atom.to_string(name)), field_type) do
@@ -29,4 +29,7 @@ defmodule Janus.Client.Decoder do
       {:error, _error} = error -> error
     end
   end
+
+  def decode(value, {module, type} = schema) when is_atom(module) and is_atom(type),
+    do: {:error, %Error{reason: :invalid_body, details: %{expected: schema, got: value}}}
 end
