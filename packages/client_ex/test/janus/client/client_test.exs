@@ -3,9 +3,14 @@ defmodule Janus.Client.ClientTest do
   # parallel.
   use ExUnit.Case, async: true
 
+  alias Janus.Client.Client
   alias Janus.Client.Error
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
+
+  # The tests that call the transport directly, with responses no operation
+  # in the spec lists yet, send it a request to this path.
+  @path "/api/ping"
 
   setup do
     bypass = Bypass.open()
@@ -116,6 +121,22 @@ defmodule Janus.Client.ClientTest do
     end
   end
 
+  # oapi_generator declares a response without content, such as a 204, as
+  # :null.
+  test "decodes an empty body as null against the type the operation declares", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    status = 204
+    request = request_to(base_url, [{status, :null}])
+
+    Bypass.expect_once(bypass, "GET", @path, fn conn ->
+      Plug.Conn.resp(conn, status, "")
+    end)
+
+    assert Client.request(request) == {:ok, nil}
+  end
+
   test "reports a body that is not JSON as invalid", %{bypass: bypass, base_url: base_url} do
     html_body = "<html>pong</html>"
     expected_reason = :invalid_body
@@ -125,5 +146,18 @@ defmodule Janus.Client.ClientTest do
     end)
 
     assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
+  end
+
+  # The request map a generated operation passes to the transport, as
+  # Janus.Client.Operations.ping/1 builds it, with the given responses.
+  defp request_to(base_url, responses) do
+    %{
+      args: [],
+      call: {Operations, :ping},
+      url: @path,
+      method: :get,
+      response: responses,
+      opts: [base_url: base_url]
+    }
   end
 end
