@@ -3,16 +3,16 @@ defmodule Janus.Client.DiscordPersonResponse do
   Provides struct and type for a DiscordPersonResponse
   """
 
-  @type t :: %__MODULE__{created: boolean, person_id: String.t()}
+  @type t :: %__MODULE__{created: boolean, person_id: String.t(), roles: [String.t()]}
 
-  defstruct [:created, :person_id]
+  defstruct [:created, :person_id, :roles]
 
   @doc false
   @spec __fields__(atom) :: keyword
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [created: :boolean, person_id: {:string, "uuid"}]
+    [created: :boolean, person_id: {:string, "uuid"}, roles: [:string]]
   end
 
   @doc false
@@ -20,6 +20,6 @@ defmodule Janus.Client.DiscordPersonResponse do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:created, :person_id]
+    [:created, :person_id, :roles]
   end
 end

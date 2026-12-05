@@ -14,13 +14,42 @@
             "description": "The Person's internal ID, a UUIDv7, never a Discord ID.",
             "format": "uuid",
             "type": "string"
+          },
+          "roles": {
+            "description": "The roles the Person holds in the Discord server the request says they act in, as the Identity and Access role check decides them. The one role known today is server_admin, held when they hold admin rights there. Empty when they hold none, or act outside any server. Later versions add roles, so a client ignores a value it does not know.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
           "person_id",
-          "created"
+          "created",
+          "roles"
         ],
         "title": "DiscordPersonResponse",
+        "type": "object"
+      },
+      "DiscordServerContext": {
+        "additionalProperties": false,
+        "description": "The Discord server a member acts in, and whether Discord grants them admin rights there, as the bot read them from this interaction. Never stored: the next interaction states them again.",
+        "properties": {
+          "administrator": {
+            "description": "Whether the member holds the Administrator permission in that Discord server, the guild's owner included.",
+            "type": "boolean"
+          },
+          "discord_server_id": {
+            "description": "The Discord server's ID (a guild ID, in Discord's API): a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+            "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "discord_server_id",
+          "administrator"
+        ],
+        "title": "DiscordServerContext",
         "type": "object"
       },
       "DomainEvent": {
@@ -157,7 +186,7 @@
       },
       "ResolveDiscordPersonRequest": {
         "additionalProperties": false,
-        "description": "The Discord account of a member who interacts with the bot.",
+        "description": "The Discord account of a member who interacts with the bot, and the Discord server they act in (server), which is absent when they act outside any server, as in a direct message.",
         "properties": {
           "discord_user_id": {
             "description": "The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
@@ -169,6 +198,9 @@
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
+          },
+          "server": {
+            "$ref": "#/components/schemas/DiscordServerContext"
           }
         },
         "required": [
@@ -473,6 +505,16 @@
                 "style": "simple"
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body states a Discord server (server), and the client is not the bot: only the bot, which reads Discord interactions, may state where a member acts and their admin rights there"
           },
           "406": {
             "content": {

@@ -23,6 +23,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.ForumSetup
   alias Janus.Client.DiscordPersonResponse
+  alias Janus.Client.DiscordServerContext
   alias Janus.Client.Error
   alias Janus.Client.ForumChannelResponse
   alias Janus.Client.Operations
@@ -75,12 +76,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
     request = %ResolveDiscordPersonRequest{
       discord_user_id: member.user_id,
-      display_name: member.display_name
+      display_name: member.display_name,
+      server: server_context(member)
     }
 
     case Operations.resolve_discord_person(request, options) do
-      {:ok, %DiscordPersonResponse{person_id: person_id, created: created?}} ->
-        {:ok, %{person_id: person_id, created?: created?}}
+      {:ok, %DiscordPersonResponse{person_id: person_id, created: created?, roles: roles}} ->
+        {:ok, %{person_id: person_id, created?: created?, roles: known_roles(roles)}}
 
       {:error, %Error{reason: reason} = error} ->
         call = %{
@@ -129,6 +131,25 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp save_failure(reason) when reason in [:unreachable, :timeout], do: :unreachable
   defp save_failure({:error_response, 401}), do: :unauthorized
   defp save_failure(_reason), do: :rejected
+
+  # The roles this bot knows, one atom each. The server may ship a role
+  # before the bot learns it: the bot leaves it out, logged at debug, as it
+  # holds no meaning here yet.
+  defp known_roles(roles), do: Enum.flat_map(roles, &known_role/1)
+
+  defp known_role("server_admin"), do: [:server_admin]
+
+  defp known_role(role) do
+    Logger.debug("Left out the role #{inspect(role)}, which this bot does not know.")
+    []
+  end
+
+  # Absent, not null, when the member acts outside any Discord server: the
+  # encoder leaves out an optional field that is nil.
+  defp server_context(%DiscordMember{server_id: nil}), do: nil
+
+  defp server_context(%DiscordMember{server_id: server_id, server_admin?: server_admin?}),
+    do: %DiscordServerContext{discord_server_id: server_id, administrator: server_admin?}
 
   # The options every operation gets: where the server is, the bot's API
   # token and the timeout, then the caller's `client_options`.

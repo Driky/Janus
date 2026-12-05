@@ -8,10 +8,19 @@ defmodule Bot.Discord.Application.Server do
   alias Bot.Discord.Domain.ForumSetup
 
   @typedoc """
-  The Person behind a Discord member: their ID on the server, and whether
-  this call registered them.
+  A role a member holds in the Discord server they act in, as the server's
+  role check decides it: `:server_admin` when they hold admin rights there.
   """
-  @type resolved_person :: %{person_id: String.t(), created?: boolean()}
+  @type role :: :server_admin
+
+  @typedoc """
+  The Person behind a Discord member: their ID on the server, whether this
+  call registered them, and the roles they hold in the Discord server they
+  act in, none outside any server. Only the roles this bot knows are
+  listed: one the server added later is left out. A handler that gates on a role checks
+  for it in `roles`, such as `:server_admin in person.roles`.
+  """
+  @type resolved_person :: %{person_id: String.t(), created?: boolean(), roles: [role()]}
 
   @doc """
   Pings the server. Returns the message it answered, or an error whose
@@ -21,8 +30,9 @@ defmodule Bot.Discord.Application.Server do
 
   @doc """
   Resolves the Person behind a Discord member, whom the server registers on
-  first sight. Returns the Person, or an error whose reason the
-  implementation has already logged.
+  first sight, sending the Discord server they act in and whether they
+  hold admin rights there. Returns the Person with their roles, or an error
+  whose reason the implementation has already logged.
   """
   @callback resolve_person(DiscordMember.t()) ::
               {:ok, resolved_person()} | {:error, reason :: term()}

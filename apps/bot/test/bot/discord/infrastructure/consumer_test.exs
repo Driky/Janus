@@ -23,6 +23,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
   setup :verify_on_exit!
 
+  # Every interaction in a guild reads the acting member's admin rights
+  # there; the tests about something else find none.
+  setup do
+    stub_guild_without_admin_rights()
+  end
+
   setup do
     on_exit(fn -> Application.delete_env(:bot, :test_guild_id) end)
   end
@@ -40,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # about something else find one already registered.
   setup do
     stub(Bot.ServerMock, :resolve_person, fn _member ->
-      {:ok, %{person_id: @person_id, created?: false}}
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
     end)
 
     :ok
@@ -472,7 +478,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # after it, and before the command itself runs.
     test "then resolves the acting member's Person, before pinging" do
       interaction = ping_interaction()
-      expected_member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+
+      expected_member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001"
+      }
+
       expected_calls = [:deferred, {:resolved, expected_member}, :pinged]
       test_pid = self()
 
@@ -483,7 +495,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expect(Bot.ServerMock, :resolve_person, fn member ->
         send(test_pid, {:resolved, member})
-        {:ok, %{person_id: @person_id, created?: false}}
+        {:ok, %{person_id: @person_id, created?: false, roles: []}}
       end)
 
       expect(Bot.ServerMock, :ping, fn ->
@@ -509,7 +521,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
 
       expect(Bot.ServerMock, :resolve_person, fn _member ->
-        {:ok, %{person_id: new_person_id, created?: true}}
+        {:ok, %{person_id: new_person_id, created?: true, roles: []}}
       end)
 
       stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
@@ -862,7 +874,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # after it, and before the ping.
     test "then resolves the clicking member's Person, before pinging" do
       interaction = button_interaction("ping")
-      expected_member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+
+      expected_member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001"
+      }
+
       expected_calls = [:deferred, {:resolved, expected_member}, :pinged]
       test_pid = self()
 
@@ -873,7 +891,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expect(Bot.ServerMock, :resolve_person, fn member ->
         send(test_pid, {:resolved, member})
-        {:ok, %{person_id: @person_id, created?: false}}
+        {:ok, %{person_id: @person_id, created?: false, roles: []}}
       end)
 
       expect(Bot.ServerMock, :ping, fn ->
@@ -1152,6 +1170,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
       data: %ApplicationCommandInteractionData{name: "ping", type: 1},
+      member: member(),
       user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
     }
   end

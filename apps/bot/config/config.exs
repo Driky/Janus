@@ -20,6 +20,13 @@ config :bot, :health_file,
   path: "/tmp/janus-bot-healthy",
   interval: :timer.seconds(10)
 
+# How long, in milliseconds, ActingMember waits for Discord's REST API to
+# answer when it fetches a guild its cache does not hold, before the member
+# counts as no server admin. Nostrum queues the call behind Discord's rate
+# limits with no time limit of its own. The tests wait less, to stay fast.
+config :bot,
+  guild_fetch_timeout_ms: if(config_env() == :test, do: 200, else: :timer.seconds(2))
+
 # The adapters the Discord consumer reaches the outside world through: the
 # server port and Discord's REST API. Nostrum calls the consumer without
 # arguments, in a new process for each event, so they cannot be passed to it

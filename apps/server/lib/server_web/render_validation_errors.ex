@@ -14,6 +14,7 @@ defmodule ServerWeb.RenderValidationErrors do
   alias Plug.Conn.Status
   alias Server.DiscordIntegration.Domain.ChannelId
   alias Server.DiscordIntegration.Domain.DiscordServerId
+  alias Server.Identity.Domain.DiscordServerId, as: ActingServerId
   alias Server.Identity.Domain.DiscordUserId
 
   # The fields checked with a Discord ID's generated pattern, each with the
@@ -51,6 +52,12 @@ defmodule ServerWeb.RenderValidationErrors do
        when is_map_key(@snowflake_fields, field) do
     %{pointer: OpenApiSpex.path_to_string(error), message: @snowflake_fields[field].rule()}
   end
+
+  defp field_error(%OpenApiSpex.Cast.Error{
+         reason: :invalid_format,
+         path: [:server, :discord_server_id]
+       }),
+       do: %{pointer: "/server/discord_server_id", message: ActingServerId.rule()}
 
   defp field_error(%OpenApiSpex.Cast.Error{} = error),
     do: %{pointer: OpenApiSpex.path_to_string(error), message: to_string(error)}

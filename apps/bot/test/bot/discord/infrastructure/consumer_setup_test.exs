@@ -4,6 +4,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
+  import Bot.Test.Interactions, only: [member: 0, stub_guild_without_admin_rights: 0]
   import Mox
 
   alias Bot.Discord.Domain.DiscordMember
@@ -20,6 +21,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
 
   setup :verify_on_exit!
 
+  # Every interaction in a guild reads the acting member's admin rights
+  # there; the tests about something else find none.
+  setup do
+    stub_guild_without_admin_rights()
+  end
+
   @guild_id 1_100_000_000_000_000_001
   @forum_id 1_578_694_137_836_732_426
   @bot_user_id 1_578_564_390_074_974_320
@@ -33,7 +40,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   # about something else find one already registered.
   setup do
     stub(Bot.ServerMock, :resolve_person, fn _member ->
-      {:ok, %{person_id: @person_id, created?: false}}
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
     end)
 
     :ok
@@ -44,7 +51,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     # after it, before the forum is locked; the reply comes last.
     test "acknowledges it privately, resolves the acting Person, locks and saves the forum, then edits the reply" do
       interaction = setup_interaction(@forum_channel)
-      expected_member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+
+      expected_member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001"
+      }
+
       expected_edit = %{content: ForumSetup.reply({:locked, Integer.to_string(@forum_id)})}
 
       expected_calls = [
@@ -63,7 +76,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
 
       expect(Bot.ServerMock, :resolve_person, fn member ->
         send(test_pid, {:resolved, member})
-        {:ok, %{person_id: @person_id, created?: false}}
+        {:ok, %{person_id: @person_id, created?: false, roles: []}}
       end)
 
       stub_forum_lock()
@@ -273,6 +286,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
           channels: %{@forum_id => %Channel{id: @forum_id, name: "events", type: channel_type}}
         }
       },
+      member: member(),
       user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
     }
   end
