@@ -88,4 +88,24 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
       assert ForumChannels.fetch_forum(@forum_id) == expected
     end
   end
+
+  # Edit Channel Permissions writes one overwrite and leaves the forum's
+  # others alone. Discord takes the type as 0 (role) or 1 (member), and
+  # permission bits as strings, since they outgrow 32 bits.
+  test "put_overwrite writes the one overwrite with Discord's type and bits as strings" do
+    overwrite = %PermissionOverwrite{
+      id: "1578564390074974320",
+      type: :member,
+      allow: 292_057_795_584,
+      deny: 1024
+    }
+
+    expected_body = %{type: 1, allow: "292057795584", deny: "1024"}
+
+    expect(Bot.DiscordApiMock, :edit_channel_permissions, fn
+      1_578_694_137_836_732_426, 1_578_564_390_074_974_320, ^expected_body -> {:ok}
+    end)
+
+    assert ForumChannels.put_overwrite(@forum_id, overwrite) == :ok
+  end
 end
