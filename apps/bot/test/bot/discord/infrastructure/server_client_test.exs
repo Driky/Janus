@@ -396,6 +396,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
           {"answers after the timeout", :forum_answers_too_late, :unreachable,
            "it did not answer within 200 ms"},
           {"fails with 503", :forum_answers_503, :unreachable, "it answered with status 503"},
+          {"limits the bot's rate with 429", :forum_answers_429, :unreachable,
+           "it answered with status 429"},
           {"rejects the bot's API token", :forum_answers_401, :unauthorized,
            "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
           {"counts the member as no server admin", :forum_answers_403, :not_server_admin,
@@ -479,6 +481,14 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       conn
       |> Plug.Conn.put_resp_content_type("application/json")
       |> Plug.Conn.resp(503, @error_body)
+    end)
+  end
+
+  defp arrange(:forum_answers_429, bypass) do
+    Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(429, @error_body)
     end)
   end
 
