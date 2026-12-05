@@ -267,9 +267,9 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     assert_error_body_described(body, :post, "/api/persons/discord", expected_status)
   end
 
-  # The one request body is two short strings, so Plug.Parsers reads at
-  # most 64 KB of it and refuses the rest before decoding anything, and
-  # Phoenix renders its 413 with ErrorJSON.
+  # The one request body is a few short strings and a boolean, so
+  # Plug.Parsers reads at most 64 KB of it and refuses the rest before
+  # decoding anything, and Phoenix renders its 413 with ErrorJSON.
   test "POST /api/persons/discord answers a body over 64 KB with the 413 the API spec describes",
        %{conn: conn} do
     body_limit_bytes = 65_536
