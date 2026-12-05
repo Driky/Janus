@@ -93,4 +93,21 @@ defmodule Janus.Client.DecoderTest do
       end
     end
   end
+
+  # The generated typespecs declare these formats as Date, DateTime and Time.
+  describe "a date or time string" do
+    for {format, value, expected} <- [
+          {"date-time", "2026-12-05T10:30:00Z", ~U[2026-12-05 10:30:00Z]},
+          {"date", "2026-12-05", ~D[2026-12-05]},
+          {"time", "10:30:00", ~T[10:30:00]}
+        ] do
+      test "decodes a #{format} string into its Elixir struct" do
+        type = {:string, unquote(format)}
+        value = unquote(value)
+        expected = unquote(Macro.escape(expected))
+
+        assert Decoder.decode(value, type) == {:ok, expected}
+      end
+    end
+  end
 end
