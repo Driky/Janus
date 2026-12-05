@@ -235,6 +235,32 @@ describe("formatPlan", () => {
 
     expect(formatPlan(plan)).toBe(expected);
   });
+
+  // A changed file's name is part of the reason. A line break in it would
+  // start a log line of its own, which GitHub Actions reads as a workflow
+  // command when it starts with `::` (a forged annotation, or
+  // ::stop-commands::), so it shows as text instead, as git quotes it.
+  it.each([
+    {
+      label: "a line feed",
+      reason: "1 changed file matches its paths: apps/web/a\n::error::forged.ts",
+      shown: "1 changed file matches its paths: apps/web/a\\n::error::forged.ts",
+    },
+    {
+      label: "a carriage return",
+      reason: "1 changed file matches its paths: apps/web/a\r::error::forged.ts",
+      shown: "1 changed file matches its paths: apps/web/a\\r::error::forged.ts",
+    },
+  ])("escapes $label in a reason so it stays on its service's line", ({ reason, shown }) => {
+    const plan: Plan = {
+      head,
+      entries: [{ service: web, deploy: true, reason }],
+      stages: [{ number: 2, services: [web] }],
+    };
+    const expectedLine = `  janus-web  deploy  ${shown}`;
+
+    expect(formatPlan(plan).split("\n")).toContain(expectedLine);
+  });
 });
 
 describe("planMarkdown", () => {
