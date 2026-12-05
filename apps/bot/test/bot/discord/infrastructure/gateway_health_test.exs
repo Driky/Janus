@@ -7,6 +7,9 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
   # The heartbeat interval Discord's HELLO usually gives, in milliseconds.
   @heartbeat_interval 41_250
 
+  # Unless a test says otherwise, the previous check saw each session on the
+  # connection it is on now: GatewayHealth.connections(sessions).
+
   test "counts a connected session whose last heartbeat was just acknowledged as connected" do
     now = ~U[2026-12-05 12:00:00.000Z]
     sent_at = ~U[2026-12-05 11:59:59.900Z]
@@ -17,14 +20,16 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
       last_heartbeat_ack: now
     }
 
-    assert GatewayHealth.connected?([{:connected, ws_state}], now)
+    sessions = [{:connected, ws_state}]
+
+    assert GatewayHealth.connected?(sessions, GatewayHealth.connections(sessions), now)
   end
 
   # Nostrum has none while its shard supervisor restarts them.
   test "does not count the bot as connected when it has no shard session" do
     now = ~U[2026-12-05 12:00:00.000Z]
 
-    refute GatewayHealth.connected?([], now)
+    refute GatewayHealth.connected?([], %{}, now)
   end
 
   # The states a shard session goes through while it connects or reconnects:
@@ -35,7 +40,9 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
       now = ~U[2026-12-05 12:00:00.000Z]
       ws_state = %WSState{heartbeat_interval: @heartbeat_interval, last_heartbeat_ack: now}
 
-      refute GatewayHealth.connected?([{state_name, ws_state}], now)
+      sessions = [{state_name, ws_state}]
+
+      refute GatewayHealth.connected?(sessions, GatewayHealth.connections(sessions), now)
     end
   end
 
@@ -61,7 +68,10 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
         last_heartbeat_ack: acknowledged_at
       }
 
-      assert GatewayHealth.connected?([{:connected, ws_state}], now) == expected
+      sessions = [{:connected, ws_state}]
+
+      assert GatewayHealth.connected?(sessions, GatewayHealth.connections(sessions), now) ==
+               expected
     end
   end
 
@@ -81,7 +91,9 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
       last_heartbeat_send: nil
     }
 
-    refute GatewayHealth.connected?([{:connected, ws_state}], now)
+    sessions = [{:connected, ws_state}]
+
+    refute GatewayHealth.connected?(sessions, GatewayHealth.connections(sessions), now)
   end
 
   # Nostrum reconnects on every close code, an invalid token's 4004
@@ -99,7 +111,9 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
       last_heartbeat_ack: now
     }
 
-    refute GatewayHealth.connected?([{:connected, ws_state}], now)
+    sessions = [{:connected, ws_state}]
+
+    refute GatewayHealth.connected?(sessions, GatewayHealth.connections(sessions), now)
   end
 
   # Between a heartbeat and its acknowledgement, one round trip to Discord,
@@ -120,6 +134,8 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
       last_heartbeat_ack: previous_ack_at
     }
 
-    refute GatewayHealth.connected?([{:connected, ws_state}], now)
+    sessions = [{:connected, ws_state}]
+
+    refute GatewayHealth.connected?(sessions, GatewayHealth.connections(sessions), now)
   end
 end

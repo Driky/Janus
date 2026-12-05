@@ -62,7 +62,9 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
   defp read_connected(state) do
     case state.gateway_sessions.list() do
       {:ok, sessions} ->
-        {GatewayHealth.connected?(sessions, DateTime.utc_now()), %{state | read_error: nil}}
+        connections = GatewayHealth.connections(sessions)
+        connected? = GatewayHealth.connected?(sessions, connections, DateTime.utc_now())
+        {connected?, %{state | read_error: nil}}
 
       {:error, reason} ->
         log_read_error(reason, state.read_error)

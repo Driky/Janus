@@ -13,6 +13,21 @@ defmodule Bot.Discord.Infrastructure.GatewayHealth do
   """
   @type session :: {state_name :: atom(), WSState.t()}
 
+  @typedoc """
+  The gun connection each shard session was on when a check read the
+  sessions, by shard number. A session between two connections has none.
+  """
+  @type connections :: %{optional(WSState.shard_num()) => WSState.conn() | nil}
+
+  @doc """
+  The connection each of `sessions` is on, to give the next check as its
+  previous connections.
+  """
+  @spec connections([session()]) :: connections()
+  def connections(sessions) do
+    Map.new(sessions, fn {_state_name, ws_state} -> {ws_state.shard_num, ws_state.conn} end)
+  end
+
   @doc """
   Whether the bot counts as connected to the gateway at `now`: at least one
   session is in the `:connected` state, sent a heartbeat no more than two
@@ -38,8 +53,9 @@ defmodule Bot.Discord.Infrastructure.GatewayHealth do
   as one Discord closes after IDENTIFY, stops counting two intervals after
   the last one it sent.
   """
-  @spec connected?([session()], DateTime.t()) :: boolean()
-  def connected?(sessions, now), do: Enum.any?(sessions, &session_connected?(&1, now))
+  @spec connected?([session()], connections(), DateTime.t()) :: boolean()
+  def connected?(sessions, _previous_connections, now),
+    do: Enum.any?(sessions, &session_connected?(&1, now))
 
   # Nostrum enters the connected state on the websocket upgrade, before
   # Discord's HELLO gives the heartbeat interval, and sends its first
