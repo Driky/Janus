@@ -37,8 +37,9 @@ defmodule Bot.Discord.Application.SetUpForum do
   Two things it does not do. Picking a different forum leaves the one
   picked before locked, with its Start here post: nothing unlocks or
   cleans it, so an admin does that by hand, and that post's buttons keep
-  working, since they carry no event ID. And two setups of one server at once, on different forums, lock
-  both, while the server keeps the one saved last.
+  working, since they carry no event ID. And two setups of one server at
+  once, on different forums, lock both, while the server keeps the one
+  saved last.
   """
 
   alias Bot.Discord.Application.PostStartHere

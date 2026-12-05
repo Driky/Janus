@@ -6,10 +6,12 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
   @forum_id "1578694137836732426"
   @post_id "1578694137836750001"
 
-  test "replies that the picked forum is where the bot posts events, locked" do
+  test "replies that the picked forum is where the bot posts events, locked, with the Start here post pinned" do
     expected_reply =
       "<#1578694137836732426> is now the forum where I post events. It is locked: only I " <>
-        "create posts and set tags; members can still reply, react and follow posts."
+        "create posts and set tags; members can still reply, react and follow posts. " <>
+        "<#1578694137836750001> is pinned there, with the New event and My to-do list " <>
+        "buttons."
 
     assert ForumSetup.reply({:locked, @forum_id, @post_id}) == expected_reply
   end
