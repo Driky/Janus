@@ -67,7 +67,8 @@ export function formatPlan(plan: Plan): string {
     const names = stage.services.map((service) => service.name).join(", ");
     return `Stage ${stage.number}: ${names}`;
   });
-  return [`Deploy plan for ${head}:`, ...decisions, ...stages].join("\n");
+  const outcome = stages.length > 0 ? stages : ["Nothing to deploy."];
+  return [`Deploy plan for ${head}:`, ...decisions, ...outcome].join("\n");
 }
 
 // Decides whether `service` deploys at `head`, given the commit it was last
