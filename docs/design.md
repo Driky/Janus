@@ -353,7 +353,7 @@ Coolify, self-hosted on our server, deploys every service from the monorepo as i
 
 - **Releases:** a push to `main` that passes CI triggers Coolify's deploy webhook for the services whose paths changed; each Dockerfile builds only its own app and the generated client it uses.
 - **Secrets:** Discord token, API tokens, database URL and mail-provider key live in Coolify's environment variables, never in the repo. Each client of the server has its own API token (`BOT_API_TOKEN` and `WEB_API_TOKEN` on the server, `SERVER_API_TOKEN` on the bot and the web app), so one can be rotated or revoked without the other.
-- **Order:** server first, then bot and web app, so a new API is live before any client uses it.
+- **Order:** server first, then bot and web app, so a new API is live before any client uses it. A change that tightens what the server accepts goes the other way: clients first, then the server.
 - **Platform:** the Coolify dashboard is at `https://coolify.driky.lol`. Coolify's Traefik owns ports 80 and 443 and gets Let's Encrypt certificates through the Cloudflare DNS challenge, which can also issue the wildcard certificate preview hostnames need. How the server itself is set up (proxy, certificates, the other services sharing it) is documented in the `Driky/homelab` repo, not here.
 
 #### Backups

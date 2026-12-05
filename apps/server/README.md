@@ -30,6 +30,8 @@ Production refuses to start when either variable is missing or empty, breaks tha
 
 To rotate one client's token, generate a new one, set it as that client's variable on the server (`BOT_API_TOKEN` or `WEB_API_TOKEN`) and as `SERVER_API_TOKEN` on that client, then redeploy both, the server first. Requests from that client fail with `401` between the two deploys; the other client is not affected.
 
+First rollout of the tokens: set all four variables in Coolify before the new images deploy (`BOT_API_TOKEN` and `WEB_API_TOKEN` on the server, `SERVER_API_TOKEN` on the bot and on the web app). A new server without them refuses to start, already at the migrate step, which reads `config/runtime.exs`, and the old container keeps serving. Then deploy the bot and the web app first, and the server after them: the old server ignores the extra `Authorization` header, while a new server would answer `401` to the old clients, which send none.
+
 ## HTTPS in production
 
 Coolify's proxy terminates TLS and passes the scheme the client used in `X-Forwarded-Proto`. In production (`force_ssl` in `config/prod.exs`), the server redirects a request that came through the proxy over plain HTTP to HTTPS, and sets HSTS on HTTPS responses. It leaves two kinds of request alone: `/health`, which the container health check calls over plain HTTP, and requests without `X-Forwarded-Proto`, which come straight from the container network, such as the web app and the bot calling `http://server:4000` (`ServerWeb.ForceSSL`). `test/server_web/force_ssl_test.exs` runs those options through `Plug.SSL`.
