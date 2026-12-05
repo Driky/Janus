@@ -44,8 +44,11 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
   end
 
   # The server sends event IDs in this one form, so any other is not one of
-  # its IDs.
+  # its IDs. No event ID at all is one an event loaded without its ID would
+  # hand over: its buttons would carry none, and every click on them would
+  # be refused.
   for {label, event_id} <- [
+        {"no value at all", nil},
         {"no character", ""},
         {"uppercase hex", "0193F1A2-7B3C-7DEF-8123-456789ABCDEF"},
         {"braces", "{0193f1a2-7b3c-7def-8123-456789abcdef}"},
