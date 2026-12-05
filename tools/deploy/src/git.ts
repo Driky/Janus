@@ -15,7 +15,18 @@ export function localGit(cwd: string): Git {
 
   return {
     commitExists: async () => true,
-    isAncestor: async () => true,
+    // Exit status 1 means "not an ancestor"; any other failure is an error.
+    isAncestor: async (ancestor, descendant) => {
+      try {
+        await git("merge-base", "--is-ancestor", ancestor, descendant);
+        return true;
+      } catch (error) {
+        if (exitCode(error) === 1) {
+          return false;
+        }
+        throw error;
+      }
+    },
     // --no-renames: a file moved out of a folder counts for both its old and
     // its new path. -z: paths as they are, without quoting.
     changedFiles: async (from, to) => {
@@ -23,4 +34,8 @@ export function localGit(cwd: string): Git {
       return output.split("\0").filter((path) => path !== "");
     },
   };
+}
+
+function exitCode(error: unknown): unknown {
+  return error instanceof Error && "code" in error ? error.code : undefined;
 }
