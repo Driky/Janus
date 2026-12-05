@@ -67,7 +67,8 @@ defmodule Bot.Discord.Domain.StartHere do
         %{keep: nil, delete: [], unpin: []}
 
       ours ->
-        keep = Enum.find(ours, hd(ours), &ForumPost.pinned?/1)
+        oldest = Enum.min_by(ours, &String.to_integer(&1.id))
+        keep = Enum.find(ours, oldest, &ForumPost.pinned?/1)
         %{keep: keep, delete: List.delete(ours, keep), unpin: []}
     end
   end
