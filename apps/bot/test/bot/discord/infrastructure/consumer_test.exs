@@ -45,6 +45,21 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
     end
+
+    # Production has no test guild, and every guild sees global commands.
+    test "is registered globally when no test guild is configured" do
+      guild_id = 1_100_000_000_000_000_002
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+      expected_commands = [@ping_command]
+
+      ready = ready_event(bot_user, [guild_id])
+
+      expect(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn
+        @application_id, ^expected_commands -> {:ok, []}
+      end)
+
+      capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+    end
   end
 
   describe "on READY" do
