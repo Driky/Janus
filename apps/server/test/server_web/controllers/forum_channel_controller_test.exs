@@ -83,6 +83,20 @@ defmodule ServerWeb.ForumChannelControllerTest do
     end
   end
 
+  # The spec's pattern lets a valid ID followed by a final newline through
+  # (see Snowflake.pattern/0); the domain refuses it with the same 422.
+  test "PUT /api/discord-servers/:id/forum-channel answers 422 naming a forum channel ID with a final newline",
+       %{conn: conn} do
+    request = %{"forum_channel_id" => "1578694137836732426\n"}
+    expected_status = 422
+    expected_fields = [%{"pointer" => "/forum_channel_id", "message" => ChannelId.rule()}]
+
+    conn = put_json(conn, "1100000000000000001", request)
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+    assert fields == expected_fields
+  end
+
   # As the bot sends it: a JSON body, said to be one.
   defp put_json(conn, discord_server_id, request) do
     conn
