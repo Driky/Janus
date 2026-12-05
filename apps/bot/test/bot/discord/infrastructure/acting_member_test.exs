@@ -205,6 +205,31 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     refute log =~ username
   end
 
+  # Discord documents member as sent with every guild interaction, but
+  # Nostrum's interaction makes it optional, so a payload without it, from a
+  # Discord change or a Nostrum bug, must not cost the member their Person.
+  test "holds no admin rights, and says why by IDs only, for a guild interaction without a member" do
+    payload = %{
+      id: "1300000000000000001",
+      type: 2,
+      guild_id: Integer.to_string(@guild_id),
+      user: %{id: Integer.to_string(@user_id), username: "ada"}
+    }
+
+    username = "ada"
+
+    expected_line =
+      "Could not read the admin rights of Discord user #{@user_id} in guild #{@guild_id}, " <>
+        "so they count as no server admin: the interaction carries no member."
+
+    {member, log} =
+      with_log(fn -> payload |> Interaction.to_struct() |> ActingMember.from_interaction() end)
+
+    refute member.server_admin?
+    assert log =~ "[warning] " <> expected_line
+    refute log =~ username
+  end
+
   # A /ping in the guild, by a member holding the roles `role_ids`.
   defp guild_interaction(role_ids) do
     Interaction.to_struct(%{
