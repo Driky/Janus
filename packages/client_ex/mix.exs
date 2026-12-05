@@ -7,8 +7,36 @@ defmodule ClientEx.MixProject do
       version: "0.1.0",
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
+      elixirc_paths: elixirc_paths(Mix.env()),
       aliases: aliases(),
-      deps: deps()
+      deps: deps(),
+      dialyzer: dialyzer()
+    ]
+  end
+
+  # test/support holds code the tests share, such as the schema modules that
+  # stand in for generated ones. generator/ holds the renderer `mix generate`
+  # uses, which needs oapi_generator, a dev-only dependency.
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(:dev), do: ["lib", "generator"]
+  defp elixirc_paths(_env), do: ["lib"]
+
+  # Dialyzer runs in the test environment (see cli/0), like the bot's, and
+  # keeps its PLTs in _plts/ (gitignored) so CI can cache them on their own:
+  # core/ holds the Erlang and Elixir PLTs, project/ the one with the
+  # dependencies.
+  defp dialyzer do
+    [
+      plt_core_path: "_plts/core",
+      plt_local_path: "_plts/project",
+      ignore_warnings: ".dialyzer_ignore.exs",
+      flags: [:error_handling, :extra_return, :missing_return, :underspecs, :unmatched_returns]
+    ]
+  end
+
+  def cli do
+    [
+      preferred_envs: [dialyzer: :test]
     ]
   end
 
@@ -21,7 +49,16 @@ defmodule ClientEx.MixProject do
       # Only `mix generate` uses it, through oapi_generator's own Mix task
       # (`api.gen`). Being dev-only, it will not reach the bot once the bot
       # takes this package as a path dependency.
-      {:oapi_generator, "0.4.0", only: :dev, runtime: false}
+      {:oapi_generator, "0.4.0", only: :dev, runtime: false},
+      # The HTTP transport of Janus.Client.Client. A runtime dependency, so the
+      # bot gets it through this package.
+      {:req, "0.7.5"},
+      # A real HTTP server on a local port for the transport's tests, so they
+      # go through real sockets: refused connections, slow answers, real
+      # status codes and bodies.
+      {:bypass, "2.1.0", only: :test},
+      {:credo, "1.7.19", only: [:dev, :test], runtime: false},
+      {:dialyxir, "1.4.9", only: [:dev, :test], runtime: false}
     ]
   end
 

@@ -1,0 +1,284 @@
+defmodule Janus.Client.ClientTest do
+  # Each test runs its own Bypass server on a free port, so they run in
+  # parallel.
+  use ExUnit.Case, async: true
+
+  alias Janus.Client.Client
+  alias Janus.Client.Error
+  alias Janus.Client.Operations
+  alias Janus.Client.PingResponse
+
+  # The tests that call the transport directly, with responses no operation
+  # in the spec lists yet, send it a request to this path.
+  @path "/api/ping"
+
+  setup do
+    bypass = Bypass.open()
+    {:ok, bypass: bypass, base_url: "http://localhost:#{bypass.port}"}
+  end
+
+  test "returns the server's answer as the operation's response struct", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    ping_body = ~s({"message":"pong"})
+    expected_response = %PingResponse{message: "pong"}
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(200, ping_body)
+    end)
+
+    assert Operations.ping(base_url: base_url) == {:ok, expected_response}
+  end
+
+  test "refuses to send a request without a base URL" do
+    expected_reason = :missing_base_url
+
+    assert {:error, %Error{reason: ^expected_reason}} = Operations.ping([])
+  end
+
+  test "reports a server that refuses the connection as unreachable", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    expected_reason = :unreachable
+
+    Bypass.down(bypass)
+
+    assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
+  end
+
+  # Req raises on a base URL it cannot parse, and Finch exits on a port out
+  # of range. Either must come back as an error, not take the caller down.
+  for {label, base_url} <- [
+        {"Req raises", "not a url"},
+        {"Finch exits", "http://localhost:99999"}
+      ] do
+    test "reports a request that crashes because #{label} as crashed" do
+      base_url = unquote(base_url)
+      expected_reason = :request_crashed
+
+      assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
+    end
+  end
+
+  test "gives up on a server that answers after the timeout", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    timeout_ms = 100
+    answer_delay_ms = 1_000
+    ping_body = ~s({"message":"pong"})
+    expected_reason = :timeout
+
+    Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
+      # The sleep stands in for server latency, not process synchronisation.
+      Process.sleep(answer_delay_ms)
+      Plug.Conn.resp(conn, 200, ping_body)
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason}} =
+             Operations.ping(base_url: base_url, timeout: timeout_ms)
+
+    # The client closed the connection while the handler was still waiting,
+    # so Cowboy shut the handler down, which Bypass would otherwise report as
+    # this test failing.
+    Bypass.pass(bypass)
+  end
+
+  # Each piece arrives well within the timeout, so only a bound on the whole
+  # exchange stops the client from waiting for the full answer.
+  test "gives up on a server that keeps sending its answer past the timeout", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    timeout_ms = 200
+    piece_interval_ms = 50
+    leading_space_count = 20
+    ping_body = ~s({"message":"pong"})
+    expected_reason = :timeout
+
+    Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
+      conn = Plug.Conn.send_chunked(conn, 200)
+
+      conn =
+        Enum.reduce(1..leading_space_count, conn, fn _piece, conn ->
+          # The sleep stands in for server latency, not process synchronisation.
+          Process.sleep(piece_interval_ms)
+          {:ok, conn} = Plug.Conn.chunk(conn, " ")
+          conn
+        end)
+
+      {:ok, conn} = Plug.Conn.chunk(conn, ping_body)
+      conn
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason}} =
+             Operations.ping(base_url: base_url, timeout: timeout_ms)
+
+    # As above: the handler is shut down once the client closes the
+    # connection.
+    Bypass.pass(bypass)
+  end
+
+  for status <- [204, 404, 500, 503] do
+    test "reports a #{status} answer, which the operation does not list, with its status", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      status = unquote(status)
+      expected_reason = {:unexpected_status, status}
+
+      Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+        Plug.Conn.resp(conn, status, "")
+      end)
+
+      assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
+    end
+  end
+
+  # A spec may describe the body of an error status, such as Phoenix's
+  # {"errors": ...}; the status is still a failure.
+  test "reports a listed error status as an error response, with its decoded body", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    status = 503
+    error_body = ~s({"errors":{"detail":"Service Unavailable"}})
+    request = request_to(base_url, [{200, {PingResponse, :t}}, {status, :map}])
+    expected_reason = {:error_response, status}
+    expected_details = %{"errors" => %{"detail" => "Service Unavailable"}}
+
+    Bypass.expect_once(bypass, "GET", @path, fn conn ->
+      Plug.Conn.resp(conn, status, error_body)
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason, details: ^expected_details}} =
+             Client.request(request)
+  end
+
+  # A proxy in front of the server may answer an error status with its own
+  # page: the status is what matters, and the body is kept for the logs.
+  test "reports a listed error status whose body does not match as an error response, with its raw body",
+       %{bypass: bypass, base_url: base_url} do
+    status = 503
+    html_body = "<html>Service Unavailable</html>"
+    request = request_to(base_url, [{200, {PingResponse, :t}}, {status, :map}])
+    expected_reason = {:error_response, status}
+
+    Bypass.expect_once(bypass, "GET", @path, fn conn ->
+      Plug.Conn.resp(conn, status, html_body)
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason, details: ^html_body}} =
+             Client.request(request)
+  end
+
+  # A spec's `default` response covers every status it does not list, and
+  # oapi_generator writes it as :default. The 2xx rule still applies.
+  for {status, body, expected} <- [
+        {201, ~s({"id":7}), {:ok, %{"id" => 7}}},
+        {500, ~s({"errors":{"detail":"Internal Server Error"}}),
+         {:error,
+          %Error{
+            reason: {:error_response, 500},
+            details: %{"errors" => %{"detail" => "Internal Server Error"}}
+          }}}
+      ] do
+    test "decodes a #{status} answer with the default response the operation lists", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      status = unquote(status)
+      body = unquote(body)
+      request = request_to(base_url, [{200, {PingResponse, :t}}, {:default, :map}])
+      expected = unquote(Macro.escape(expected))
+
+      Bypass.expect_once(bypass, "GET", @path, fn conn ->
+        Plug.Conn.resp(conn, status, body)
+      end)
+
+      assert Client.request(request) == expected
+    end
+  end
+
+  # A spec's range response, such as `2XX`, covers every status of its class
+  # that the operation does not list, and oapi_generator keeps it as the
+  # string "2XX". It comes before `default`, whose PingResponse type neither
+  # body below matches. The 2xx rule still applies.
+  for {status, body, expected} <- [
+        {201, ~s({"id":7}), {:ok, %{"id" => 7}}},
+        {503, ~s({"errors":{"detail":"Service Unavailable"}}),
+         {:error,
+          %Error{
+            reason: {:error_response, 503},
+            details: %{"errors" => %{"detail" => "Service Unavailable"}}
+          }}}
+      ] do
+    test "decodes a #{status} answer with the range response the operation lists", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      status = unquote(status)
+      body = unquote(body)
+
+      responses = [
+        {200, {PingResponse, :t}},
+        {"2XX", :map},
+        {"5XX", :map},
+        {:default, {PingResponse, :t}}
+      ]
+
+      request = request_to(base_url, responses)
+      expected = unquote(Macro.escape(expected))
+
+      Bypass.expect_once(bypass, "GET", @path, fn conn ->
+        Plug.Conn.resp(conn, status, body)
+      end)
+
+      assert Client.request(request) == expected
+    end
+  end
+
+  # oapi_generator declares a response without content, such as a 204, as
+  # :null.
+  test "decodes an empty body as null against the type the operation declares", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    status = 204
+    request = request_to(base_url, [{status, :null}])
+
+    Bypass.expect_once(bypass, "GET", @path, fn conn ->
+      Plug.Conn.resp(conn, status, "")
+    end)
+
+    assert Client.request(request) == {:ok, nil}
+  end
+
+  test "reports a body that is not JSON as invalid", %{bypass: bypass, base_url: base_url} do
+    html_body = "<html>pong</html>"
+    expected_reason = :invalid_body
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      Plug.Conn.resp(conn, 200, html_body)
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
+  end
+
+  # The request map a generated operation passes to the transport, as
+  # Janus.Client.Operations.ping/1 builds it, with the given responses.
+  defp request_to(base_url, responses) do
+    %{
+      args: [],
+      call: {Operations, :ping},
+      url: @path,
+      method: :get,
+      response: responses,
+      opts: [base_url: base_url]
+    }
+  end
+end

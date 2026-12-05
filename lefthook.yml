@@ -183,17 +183,22 @@ pre-push:
                     MIX_ENV: prod
                   script: run-in.sh
                   args: apps/bot mise exec -- mix compile --warnings-as-errors
+                # --force-check: packages/client_ex is a path dependency, so
+                # its modules sit in the bot's PLT, yet neither the CI cache
+                # key nor Dialyxir's own PLT hash covers it (both hash only
+                # the bot's mix.lock and mix.exs). Without the flag a change
+                # to the client alone leaves its old types in the PLT.
                 - name: bot-dialyzer
                   script: run-in.sh
-                  args: apps/bot mise exec -- mix dialyzer
+                  args: apps/bot mise exec -- mix dialyzer --force-check
                 - name: bot-test
                   script: run-in.sh
                   args: apps/bot mise exec -- mix test --warnings-as-errors
-                # The generated Elixir client the bot will use. Its generator
-                # formats what it writes, so the format check fails only on a
-                # hand edit. Credo does not run on it: its issues would be in
-                # generated code, which is never edited by hand. Outside dev,
-                # where its generator runs, it has no dependencies.
+                # The Elixir client the bot calls the server through: the
+                # code oapi_generator writes into lib/generated and the
+                # hand-written transport beside it. The generator formats what
+                # it writes, so the format check fails on generated code only
+                # after a hand edit.
                 - name: client-ex-format
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix format --check-formatted
@@ -203,9 +208,33 @@ pre-push:
                 - name: client-ex-lockfile
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix deps.unlock --check-unused
+                # Strict mode and the checks are set in
+                # packages/client_ex/.credo.exs, which leaves out
+                # lib/generated: its issues could only be fixed by hand edits
+                # that the next `mix generate` would undo.
+                - name: client-ex-credo
+                  script: run-in.sh
+                  args: packages/client_ex mise exec -- mix credo --strict
                 - name: client-ex-compile
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix compile --warnings-as-errors
+                # generator/, the renderer `mix generate` uses, compiles only
+                # in dev, where its oapi_generator dependency is. Needs `mix
+                # deps.get` in packages/client_ex first, as above.
+                - name: client-ex-compile-dev
+                  env:
+                    MIX_ENV: dev
+                  script: run-in.sh
+                  args: packages/client_ex mise exec -- mix compile --warnings-as-errors
+                # PLTs in packages/client_ex/_plts, like the bot's.
+                - name: client-ex-dialyzer
+                  script: run-in.sh
+                  args: packages/client_ex mise exec -- mix dialyzer
+                # The transport's tests, against a real HTTP server (Bypass)
+                # on a local port.
+                - name: client-ex-test
+                  script: run-in.sh
+                  args: packages/client_ex mise exec -- mix test --warnings-as-errors
 
           - name: web
             group:

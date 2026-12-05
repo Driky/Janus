@@ -36,4 +36,59 @@ if config_env() != :test do
           """
       end
   end
+
+  # The server's base URL. The bot reaches the server only over HTTP, through
+  # the generated client in packages/client_ex. In development it falls back
+  # to where `mix phx.server` listens, as the web app does; anywhere else a
+  # missing value is a deployment mistake.
+  server_base_url =
+    case {System.get_env("SERVER_BASE_URL"), config_env()} do
+      {unset, :dev} when unset in [nil, ""] ->
+        "http://localhost:4000"
+
+      {unset, _env} when unset in [nil, ""] ->
+        raise """
+        environment variable SERVER_BASE_URL is missing.
+        Set it to the server's base URL, for example http://server:4000
+        (see apps/bot/README.md).
+        """
+
+      {url, _env} ->
+        case URI.new(url) do
+          # User information would be written into every failed ping's log
+          # line, and the client appends the operation's path to the base
+          # URL, behind a query or a fragment. No message here shows the
+          # value, since it may hold a password.
+          {:ok, %URI{scheme: scheme, host: host} = uri}
+          when scheme in ["http", "https"] and host not in [nil, ""] and
+                 (uri.userinfo != nil or uri.query != nil or uri.fragment != nil) ->
+            raise """
+            environment variable SERVER_BASE_URL must not contain user information, a query or a fragment.
+            Set it to the server's scheme, host and port, and path if any,
+            for example http://server:4000.
+            """
+
+          # URI.new/1 takes any port number, and the client would crash on
+          # every ping. A URL without a port gets its scheme's default one.
+          {:ok, %URI{scheme: scheme, host: host, port: port}}
+          when scheme in ["http", "https"] and host not in [nil, ""] and port not in 1..65_535 ->
+            raise """
+            environment variable SERVER_BASE_URL must have a port from 1 to 65535.
+            Set it to the server's scheme, host and port, and path if any,
+            for example http://server:4000.
+            """
+
+          {:ok, %URI{scheme: scheme, host: host}}
+          when scheme in ["http", "https"] and host not in [nil, ""] ->
+            url
+
+          _not_an_http_url ->
+            raise """
+            environment variable SERVER_BASE_URL must be an absolute http or https URL,
+            for example http://server:4000.
+            """
+        end
+    end
+
+  config :bot, server_base_url: server_base_url
 end

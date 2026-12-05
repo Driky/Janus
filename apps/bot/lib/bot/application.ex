@@ -5,6 +5,11 @@ defmodule Bot.Application do
   # it as a boundary of its own. It names the context's supervised processes
   # (the consumer) without the context exporting them, which only the
   # composition root may do (see Bot.Discord).
+  #
+  # The adapters the consumer uses (the server port and Discord's REST API)
+  # are wired in config/config.exs instead: Nostrum starts the consumer
+  # without arguments and calls it in a new process for each event, so the
+  # application environment is the only way to hand them over.
   use Boundary, deps: [Bot.Discord]
 
   use Application

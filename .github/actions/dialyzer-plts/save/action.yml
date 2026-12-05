@@ -8,8 +8,12 @@ description: >-
 
 inputs:
   app:
-    description: Folder of the Mix project under apps/, for example server.
+    description: Name of the Mix project in the cache key, and its folder under apps/ unless path is given, for example server.
     required: true
+  path:
+    description: Folder of the Mix project when it is not under apps/, for example packages/client_ex.
+    required: false
+    default: ''
   cache-hit:
     description: The cache-hit output of dialyzer-plts/restore.
     required: true
@@ -32,21 +36,21 @@ runs:
     # run stays short; the next run builds them.
     - name: Bring the Dialyzer PLTs up to date
       id: plts
-      if: inputs.cache-hit != 'true' && hashFiles(format('apps/{0}/_plts/**', inputs.app)) != ''
+      if: inputs.cache-hit != 'true' && hashFiles(format('{0}/_plts/**', inputs.path || format('apps/{0}', inputs.app))) != ''
       shell: bash
-      working-directory: apps/${{ inputs.app }}
+      working-directory: ${{ inputs.path || format('apps/{0}', inputs.app) }}
       env:
-        APP: ${{ inputs.app }}
+        APP_PATH: ${{ inputs.path || format('apps/{0}', inputs.app) }}
       run: |
         if mix dialyzer --plt; then
           echo "up-to-date=true" >> "$GITHUB_OUTPUT"
         else
-          echo "::warning title=Dialyzer PLTs not saved::mix dialyzer --plt failed in apps/$APP, so its PLTs could be out of date and are not saved."
+          echo "::warning title=Dialyzer PLTs not saved::mix dialyzer --plt failed in $APP_PATH, so its PLTs could be out of date and are not saved."
         fi
 
     - name: Save the Dialyzer PLTs
       if: steps.plts.outputs.up-to-date == 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: apps/${{ inputs.app }}/_plts
+        path: ${{ inputs.path || format('apps/{0}', inputs.app) }}/_plts
         key: ${{ inputs.key }}

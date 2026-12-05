@@ -5,5 +5,5 @@ defmodule Bot.Discord.Application do
   layer only; see `Bot.Discord`.
   """
 
-  use Boundary, type: :strict, deps: [Bot.Discord.Domain], exports: []
+  use Boundary, type: :strict, deps: [Bot.Discord.Domain], exports: [PingServer, Server]
 end

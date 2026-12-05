@@ -1,0 +1,136 @@
+defmodule Bot.RuntimeConfigTest do
+  # Not async: the tests set the operating system's environment variables,
+  # which every process shares.
+  use ExUnit.Case, async: false
+
+  @runtime_file "config/runtime.exs"
+  @variables ["DISCORD_BOT_TOKEN", "DISCORD_TEST_GUILD_ID", "SERVER_BASE_URL"]
+
+  # Each test starts from a known environment and puts the developer's own
+  # values back afterwards, without ever reading them into an assertion.
+  setup do
+    saved = Map.new(@variables, &{&1, System.get_env(&1)})
+    Enum.each(@variables, &System.delete_env/1)
+    System.put_env("DISCORD_BOT_TOKEN", "not-a-real-token")
+
+    on_exit(fn ->
+      Enum.each(saved, fn
+        {name, nil} -> System.delete_env(name)
+        {name, value} -> System.put_env(name, value)
+      end)
+    end)
+  end
+
+  describe "SERVER_BASE_URL" do
+    test "sets the server's base URL" do
+      server_base_url = "https://janus.example.com"
+
+      System.put_env("SERVER_BASE_URL", server_base_url)
+      config = Config.Reader.read!(@runtime_file, env: :prod)
+
+      assert get_in(config, [:bot, :server_base_url]) == server_base_url
+    end
+
+    for {label, variables} <- [{"unset", %{}}, {"empty", %{"SERVER_BASE_URL" => ""}}] do
+      test "refuses to start in production when it is #{label}" do
+        variables = unquote(Macro.escape(variables))
+        expected_message = ~r/environment variable SERVER_BASE_URL is missing/
+
+        System.put_env(variables)
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
+
+    # Where `mix phx.server` listens, as for the web app in development.
+    test "falls back to the local server in development when unset" do
+      expected_url = "http://localhost:4000"
+
+      config = Config.Reader.read!(@runtime_file, env: :dev)
+
+      assert get_in(config, [:bot, :server_base_url]) == expected_url
+    end
+
+    for value <- [
+          "janus.example.com",
+          "localhost:4000",
+          "/api",
+          "http://",
+          "ftp://janus.example.com",
+          "http://janus example.com"
+        ] do
+      test "refuses #{inspect(value)}, which is not an absolute http or https URL" do
+        value = unquote(value)
+        expected_message = ~r/SERVER_BASE_URL must be an absolute http or https URL/
+
+        System.put_env("SERVER_BASE_URL", value)
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
+
+    # User information would be written into every failed ping's log line,
+    # and the client appends the operation's path to the base URL, which a
+    # query or a fragment would end up in front of.
+    for {label, value} <- [
+          {"user information", "http://janus:secret@server:4000"},
+          {"a query", "http://server:4000?tenant=1"},
+          {"an empty query", "http://server:4000?"},
+          {"a fragment", "http://server:4000#ping"}
+        ] do
+      test "refuses a URL with #{label}" do
+        value = unquote(value)
+
+        expected_message =
+          ~r/SERVER_BASE_URL must not contain user information, a query or a fragment/
+
+        System.put_env("SERVER_BASE_URL", value)
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
+
+    # URI.new/1 accepts any port number, and the client would then crash on
+    # every ping for the life of the deploy.
+    for value <- ["http://server:0", "http://server:99999"] do
+      test "refuses #{inspect(value)}, whose port is out of range" do
+        value = unquote(value)
+        expected_message = ~r/SERVER_BASE_URL must have a port from 1 to 65535/
+
+        System.put_env("SERVER_BASE_URL", value)
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
+
+    # The boot error goes to stdout and the deploy logs, so it leaves the
+    # value out, whichever check refuses it.
+    for value <- [
+          "http://janus:s3cret@server:4000",
+          "htps://janus:s3cret@server:4000",
+          "ftp://janus:s3cret@server"
+        ] do
+      test "keeps the password out of the message when it refuses #{inspect(value)}" do
+        value = unquote(value)
+        password = "s3cret"
+
+        System.put_env("SERVER_BASE_URL", value)
+
+        error =
+          assert_raise RuntimeError, fn ->
+            Config.Reader.read!(@runtime_file, env: :prod)
+          end
+
+        refute Exception.message(error) =~ password
+      end
+    end
+  end
+end

@@ -4,19 +4,122 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   use ExUnitProperties
 
   import ExUnit.CaptureLog
+  import Mox
 
   alias Bot.Discord.Infrastructure.Consumer
+  alias Nostrum.Error.ApiError
+  alias Nostrum.Struct.ApplicationCommandInteractionData
+  alias Nostrum.Struct.Event.PartialApplication
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.UnavailableGuild
+  alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
   alias Nostrum.Struct.WSState
+
+  setup :verify_on_exit!
 
   setup do
     on_exit(fn -> Application.delete_env(:bot, :test_guild_id) end)
   end
 
+  @application_id 1_200_000_000_000_000_001
+
+  @ping_command %{
+    name: "ping",
+    description: "Check that the bot reaches the server",
+    type: 1
+  }
+
+  describe "on READY, the /ping command" do
+    # Guild commands show up at once, so a developer can try a change
+    # straight away.
+    test "is registered in the test guild when one is configured" do
+      test_guild_id = 1_100_000_000_000_000_001
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+      expected_commands = [@ping_command]
+
+      Application.put_env(:bot, :test_guild_id, test_guild_id)
+      ready = ready_event(bot_user, [test_guild_id])
+
+      expect(Bot.DiscordApiMock, :bulk_overwrite_guild_commands, fn
+        @application_id, ^test_guild_id, ^expected_commands -> {:ok, []}
+      end)
+
+      capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+    end
+
+    # Production has no test guild, and every guild sees global commands.
+    test "is registered globally when no test guild is configured" do
+      guild_id = 1_100_000_000_000_000_002
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+      expected_commands = [@ping_command]
+
+      ready = ready_event(bot_user, [guild_id])
+
+      expect(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn
+        @application_id, ^expected_commands -> {:ok, []}
+      end)
+
+      capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+    end
+
+    for {label, test_guild_id, expected_line} <- [
+          {"in the test guild", 1_100_000_000_000_000_001,
+           "[info] Registered the /ping command in test guild 1100000000000000001."},
+          {"globally", nil, "[info] Registered the /ping command globally."}
+        ] do
+      test "logs that it was registered #{label}" do
+        test_guild_id = unquote(test_guild_id)
+        guild_id = 1_100_000_000_000_000_001
+        bot_user = %User{username: "Janus", discriminator: "4821"}
+        expected_line = unquote(expected_line)
+
+        Application.put_env(:bot, :test_guild_id, test_guild_id)
+        ready = ready_event(bot_user, [guild_id])
+        stub_command_registration({:ok, []})
+
+        log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+        assert log =~ expected_line
+      end
+    end
+
+    # For example when the bot was invited without the applications.commands
+    # scope, Discord refuses with 403 Missing Access.
+    for {label, test_guild_id, expected_line} <- [
+          {"in the test guild", 1_100_000_000_000_000_001,
+           "[error] Could not register the /ping command in test guild 1100000000000000001: "},
+          {"globally", nil, "[error] Could not register the /ping command globally: "}
+        ] do
+      test "logs a refused registration #{label} instead of crashing" do
+        test_guild_id = unquote(test_guild_id)
+        guild_id = 1_100_000_000_000_000_001
+        bot_user = %User{username: "Janus", discriminator: "4821"}
+
+        refusal = %ApiError{
+          status_code: 403,
+          response: %{code: 50_001, message: "Missing Access"}
+        }
+
+        expected_line = unquote(expected_line)
+
+        Application.put_env(:bot, :test_guild_id, test_guild_id)
+        ready = ready_event(bot_user, [guild_id])
+        stub_command_registration({:error, refusal})
+
+        log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+        assert log =~ expected_line
+      end
+    end
+  end
+
   describe "on READY" do
+    setup do
+      stub_command_registration({:ok, []})
+    end
+
     test "logs that the bot is ready, with its guilds, and that the test guild is among them" do
       test_guild_id = 1_100_000_000_000_000_001
       other_guild_id = 1_100_000_000_000_000_002
@@ -96,6 +199,204 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
+  describe "on a /ping interaction" do
+    # The server may take up to the ping's 3 seconds, and Discord drops an
+    # interaction that gets no response within 3 seconds, so the bot first
+    # says it is working on it, visible only to the member who asked.
+    test "first acknowledges it with a private deferred response" do
+      interaction = ping_interaction()
+      expected_response = %{type: 5, data: %{flags: 64}}
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn
+        ^interaction, ^expected_response -> {:ok}
+      end)
+
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
+
+    test "then pings the server and edits the response into the server's answer" do
+      interaction = ping_interaction()
+      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+      expected_calls = [:deferred, :pinged, {:edited, expected_edit}]
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        send(test_pid, :deferred)
+        {:ok}
+      end)
+
+      expect(Bot.ServerMock, :ping, fn ->
+        send(test_pid, :pinged)
+        {:ok, "pong"}
+      end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn ^interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+      assert received_in_order(length(expected_calls)) == expected_calls
+    end
+
+    # Discord answers the acknowledgement with 204 and no body, but Nostrum
+    # returns {:ok, body} for a 200, which Discord sends when asked for the
+    # created response, so the bot goes on the same way.
+    test "goes on to ping and edit the response when the acknowledgement comes back with a body" do
+      interaction = ping_interaction()
+      acknowledgement_body = %{"type" => 5}
+      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        {:ok, acknowledgement_body}
+      end)
+
+      expect(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+        ^interaction, ^expected_edit -> {:ok, %{}}
+      end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
+
+    test "edits the response into the failure reply when the ping fails" do
+      interaction = ping_interaction()
+      expected_edit = %{content: "Down: the ping to the server failed."}
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :ping, fn -> {:error, :timeout} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+        ^interaction, ^expected_edit -> {:ok, %{}}
+      end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
+
+    # Once the response is deferred, Discord shows the bot thinking until it
+    # is edited, so a bug in the use case or the server port must not leave
+    # it there.
+    for {label, failing_ping} <- [
+          {"raises", quote(do: fn -> raise ArgumentError, "bad ping" end)},
+          {"exits", quote(do: fn -> exit(:bad_ping) end)},
+          {"throws", quote(do: fn -> throw(:bad_ping) end)}
+        ] do
+      @tag :capture_log
+      test "edits the response into the failure reply when the ping #{label}" do
+        interaction = ping_interaction()
+        expected_edit = %{content: "Down: the ping to the server failed."}
+
+        stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+        expect(Bot.ServerMock, :ping, unquote(failing_ping))
+
+        expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+          ^interaction, ^expected_edit -> {:ok, %{}}
+        end)
+
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end
+    end
+
+    test "logs a ping that crashes as an error" do
+      interaction = ping_interaction()
+      crash_message = "bad ping"
+
+      expected_line =
+        "[error] The ping for the /ping interaction 1300000000000000001 crashed: " <>
+          "** (ArgumentError) #{crash_message}"
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :ping, fn -> raise ArgumentError, crash_message end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
+
+    # Discord refuses a response that comes too late (10062 Unknown
+    # interaction), and there is then no response to edit. No expectation is
+    # set on the server or on editing, so either call fails the test.
+    test "logs a refused acknowledgement and goes no further" do
+      interaction = ping_interaction()
+
+      refusal = %ApiError{
+        status_code: 404,
+        response: %{code: 10_062, message: "Unknown interaction"}
+      }
+
+      expected_line = "[error] Could not acknowledge the /ping interaction 1300000000000000001: "
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        {:error, refusal}
+      end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
+
+    # For example once the interaction's token has expired, 15 minutes after
+    # the command.
+    test "logs a refused edit of the response" do
+      interaction = ping_interaction()
+
+      refusal = %ApiError{
+        status_code: 401,
+        response: %{code: 50_027, message: "Invalid Webhook Token"}
+      }
+
+      expected_line =
+        "[error] Could not edit the response to the /ping interaction 1300000000000000001: "
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ ->
+        {:error, refusal}
+      end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  # The bot registers no other command and sends no buttons yet, but Discord
+  # can still deliver, for example, a command left registered by an older
+  # version. No mock expects a call, so any call to Discord or the server
+  # fails the test.
+  describe "an interaction other than /ping" do
+    for {label, interaction_type, data} <- [
+          {"another command", 2, %{name: "event", type: 1}},
+          {"a button press", 3, %{custom_id: "rsvp", component_type: 2}}
+        ] do
+      test "is ignored: #{label}" do
+        interaction = %{
+          ping_interaction()
+          | type: unquote(interaction_type),
+            data: struct(ApplicationCommandInteractionData, unquote(Macro.escape(data)))
+        }
+
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end
+    end
+  end
+
   # Nostrum sends GUILD_AVAILABLE for the guilds READY listed and GUILD_CREATE
   # for a guild the bot joins while running.
   for event_name <- [:GUILD_AVAILABLE, :GUILD_CREATE] do
@@ -131,11 +432,49 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
+  # The messages already in the test process's mailbox, oldest first.
+  defp received_in_order(count) do
+    for _message <- 1..count//1 do
+      receive do
+        message -> message
+      after
+        0 -> :nothing
+      end
+    end
+  end
+
+  # A /ping as Nostrum hands it to consumers: an application command
+  # interaction (type 2) for a slash command (data type 1).
+  defp ping_interaction do
+    %Interaction{
+      id: 1_300_000_000_000_000_001,
+      application_id: @application_id,
+      type: 2,
+      token: "interaction-token",
+      guild_id: 1_100_000_000_000_000_001,
+      data: %ApplicationCommandInteractionData{name: "ping", type: 1}
+    }
+  end
+
+  defp stub_command_registration(result) do
+    stub(Bot.DiscordApiMock, :bulk_overwrite_guild_commands, fn _app, _guild, _cmds -> result end)
+    stub(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn _app, _cmds -> result end)
+    :ok
+  end
+
   # Builds the READY event the way Nostrum hands it to consumers: the bot's
   # guilds are listed as unavailable until their own guild event arrives.
   defp ready_event(bot_user, guild_ids) do
     guilds = Enum.map(guild_ids, &%UnavailableGuild{id: &1, unavailable: true})
-    %Ready{v: 10, user: bot_user, guilds: guilds, session_id: "session", shard: {0, 1}}
+
+    %Ready{
+      v: 10,
+      user: bot_user,
+      guilds: guilds,
+      session_id: "session",
+      shard: {0, 1},
+      application: %PartialApplication{id: @application_id, flags: 0}
+    }
   end
 
   # Discord IDs are snowflakes: unsigned 64-bit integers.

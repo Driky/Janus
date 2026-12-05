@@ -1,18 +1,47 @@
 defmodule Bot.Discord.Infrastructure.Consumer do
   @moduledoc """
-  Receives the Discord gateway events Nostrum dispatches and logs the bot's
-  connection state.
+  Receives the Discord gateway events Nostrum dispatches: logs the bot's
+  connection state, registers the `/ping` slash command, and answers it.
 
   When `:test_guild_id` is set in the `:bot` application environment, the
   logs say whether the bot reached that guild, so a developer can check the
-  bot is connected to their test guild.
+  bot is connected to their test guild, and `/ping` is registered there,
+  where it shows up at once; otherwise it is registered globally.
+
+  `/ping` is answered privately: first with a deferred response, since the
+  server may take up to the ping's timeout and Discord drops an interaction
+  not answered within 3 seconds, then by editing that response into the
+  reply of `Bot.Discord.Application.PingServer`. Once the response is
+  deferred it is always edited: a ping that raises, exits or throws is
+  logged as an error and answered with the failure reply. Any other
+  interaction is ignored. A refused Discord call is logged, never raised.
+
+  It reaches Discord's REST API and the server through the modules in the
+  `:bot` application's `:discord_api` and `:server` (see
+  `config/config.exs`).
   """
 
   use Nostrum.Consumer
 
+  alias Bot.Discord.Application.PingServer
+  alias Bot.Discord.Domain.ServerPing
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
+  alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
+
+  # Discord's interaction type for a slash command.
+  @application_command 2
+
+  # "Thinking...", seen only by the member who ran the command (interaction
+  # response type 5, message flag EPHEMERAL), replaced once the answer is in.
+  @deferred_private_response %{type: 5, data: %{flags: 64}}
+
+  @ping_command %{
+    name: "ping",
+    description: "Check that the bot reaches the server",
+    type: 1
+  }
 
   @impl Nostrum.Consumer
   def handle_event({:READY, %Ready{} = ready, _ws_state}) do
@@ -22,6 +51,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
     ready_line = "Discord bot ready as #{bot_name}. Guilds: #{guild_list}."
 
     log_ready(ready_line, test_guild_id(), guild_ids)
+    register_commands(ready.application.id, test_guild_id())
   end
 
   def handle_event({event_name, %Guild{} = guild, _ws_state})
@@ -30,7 +60,85 @@ defmodule Bot.Discord.Infrastructure.Consumer do
     Logger.info("Connected to #{guild_kind} #{guild.name} (#{guild.id}).")
   end
 
+  def handle_event(
+        {:INTERACTION_CREATE,
+         %Interaction{type: @application_command, data: %{name: "ping"}} =
+           interaction, _ws_state}
+      ),
+      do: answer_ping(interaction)
+
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
+
+  defp answer_ping(interaction) do
+    case discord_api().create_interaction_response(interaction, @deferred_private_response) do
+      {:ok} ->
+        ping_and_edit_reply(interaction)
+
+      # Nostrum returns the body of a 200, which Discord sends instead of its
+      # usual 204 when asked for the created response.
+      {:ok, _body} ->
+        ping_and_edit_reply(interaction)
+
+      {:error, reason} ->
+        Logger.error(
+          "Could not acknowledge the /ping interaction #{interaction.id}: #{inspect(reason)}"
+        )
+    end
+  end
+
+  defp ping_and_edit_reply(interaction) do
+    reply = ping_reply(interaction)
+    edit_reply(interaction, reply)
+  end
+
+  # Once the response is deferred, Discord shows the bot thinking until it
+  # is edited, so a crash in the use case or the server port still ends in
+  # the failure reply.
+  defp ping_reply(interaction) do
+    PingServer.run(server())
+  catch
+    kind, reason ->
+      crash = Exception.format(kind, reason, __STACKTRACE__)
+      Logger.error("The ping for the /ping interaction #{interaction.id} crashed: #{crash}")
+      ServerPing.reply(:failed)
+  end
+
+  defp edit_reply(interaction, reply) do
+    case discord_api().edit_interaction_response(interaction, %{content: reply}) do
+      {:ok, _message} ->
+        :ok
+
+      {:error, reason} ->
+        Logger.error(
+          "Could not edit the response to the /ping interaction #{interaction.id}: " <>
+            inspect(reason)
+        )
+    end
+  end
+
+  defp server, do: Application.fetch_env!(:bot, :server)
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+
+  # Guild commands show up at once, so a developer's test guild gets them
+  # there; without one, as in production, they are global.
+  defp register_commands(application_id, nil = _test_guild_id) do
+    application_id
+    |> discord_api().bulk_overwrite_global_commands([@ping_command])
+    |> log_registration("globally")
+  end
+
+  defp register_commands(application_id, test_guild_id) do
+    application_id
+    |> discord_api().bulk_overwrite_guild_commands(test_guild_id, [@ping_command])
+    |> log_registration("in test guild #{test_guild_id}")
+  end
+
+  defp log_registration({:ok, _commands}, target),
+    do: Logger.info("Registered the /ping command #{target}.")
+
+  defp log_registration({:error, reason}, target),
+    do: Logger.error("Could not register the /ping command #{target}: #{inspect(reason)}")
 
   defp guild_kind(test_guild_id, test_guild_id), do: "test guild"
   defp guild_kind(_guild_id, _test_guild_id), do: "guild"

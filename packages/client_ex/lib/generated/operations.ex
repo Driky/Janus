@@ -8,7 +8,8 @@ defmodule Janus.Client.Operations do
   @doc """
   Check that the server answers
   """
-  @spec ping(opts :: keyword) :: {:ok, Janus.Client.PingResponse.t()} | :error
+  @spec ping(opts :: keyword) ::
+          {:ok, Janus.Client.PingResponse.t()} | {:error, Janus.Client.Error.t()}
   def ping(opts \\ []) do
     client = opts[:client] || @default_client
 

@@ -1,0 +1,148 @@
+defmodule Bot.Discord.Infrastructure.ServerClientTest do
+  # Not async: the tests set the server's base URL in the application
+  # environment, which the client reads.
+  use ExUnit.Case, async: false
+
+  import ExUnit.CaptureLog
+
+  alias Bot.Discord.Infrastructure.ServerClient
+
+  # The bodies the local server answers with in the failure cases below.
+  @ping_body ~s({"message":"pong"})
+  @error_body ~s({"errors":{}})
+  @html_body "<html>pong</html>"
+  @wrong_message_body ~s({"message":"ping"})
+
+  setup do
+    bypass = Bypass.open()
+    Application.put_env(:bot, :server_base_url, "http://localhost:#{bypass.port}")
+    on_exit(fn -> Application.delete_env(:bot, :server_base_url) end)
+    {:ok, bypass: bypass, base_url: "http://localhost:#{bypass.port}"}
+  end
+
+  test "returns the message the server answered to the ping", %{bypass: bypass} do
+    expected_message = "pong"
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(200, @ping_body)
+    end)
+
+    assert ServerClient.ping() == {:ok, expected_message}
+  end
+
+  @tag :capture_log
+  test "reports a ping that fails as an error with the client's reason", %{bypass: bypass} do
+    expected_reason = :unreachable
+
+    Bypass.down(bypass)
+
+    assert ServerClient.ping() == {:error, expected_reason}
+  end
+
+  describe "logs why a ping failed" do
+    # Short enough to keep the test fast, long enough for a local answer.
+    @timeout_ms 200
+
+    for {server_behavior, label, expected_cause} <- [
+          {:refuses_connections, "refuses the connection",
+           "the server is unreachable (connection refused)"},
+          {:answers_503, "answers with status 503", "it answered with status 503"},
+          {:answers_html, "answers HTML",
+           "its answer is not the PingResponse the API spec describes"},
+          {:answers_ping, "answers ping instead of pong",
+           "its answer is not the PingResponse the API spec describes"},
+          {:answers_too_late, "answers after the timeout",
+           "it did not answer within #{@timeout_ms} ms"}
+        ] do
+      test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_line =
+          "[warning] Ping to the server at #{base_url} failed: #{unquote(expected_cause)}"
+
+        arrange(unquote(server_behavior), bypass)
+
+        log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+        assert log =~ expected_line
+      end
+    end
+
+    # A proxy in front of the server may answer with a whole error page, on
+    # every ping.
+    test "with the body cut short when the server answers a large one", %{bypass: bypass} do
+      large_body = String.duplicate("<p>Bad Gateway</p>", 5_000)
+      max_log_bytes = 2_000
+
+      answer(bypass, 200, large_body)
+
+      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+      assert byte_size(log) < max_log_bytes
+    end
+
+    # The spec lists no error status for the ping yet; once it does, the
+    # server's error statuses come back as error responses.
+    test "when the server answers with an error status the spec lists", %{base_url: base_url} do
+      status = Bot.ErrorResponseTransport.status()
+
+      expected_line =
+        "[warning] Ping to the server at #{base_url} failed: it answered with status #{status}"
+
+      log =
+        capture_log(fn -> ServerClient.ping(@timeout_ms, client: Bot.ErrorResponseTransport) end)
+
+      assert log =~ expected_line
+    end
+
+    # The runtime configuration refuses this port, but the test sets the
+    # application environment directly, and Finch exits on it. It stands for
+    # any request that crashes.
+    test "when the request crashes" do
+      base_url = "http://localhost:99999"
+      expected_line = "[warning] Ping to the server at #{base_url} failed: the request crashed"
+
+      Application.put_env(:bot, :server_base_url, base_url)
+
+      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+      assert log =~ expected_line
+    end
+
+    test "when no server base URL is configured" do
+      expected_line = "[warning] Ping to the server failed: no server base URL is configured"
+
+      Application.delete_env(:bot, :server_base_url)
+
+      log = capture_log(fn -> ServerClient.ping() end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  defp arrange(:refuses_connections, bypass), do: Bypass.down(bypass)
+  defp arrange(:answers_503, bypass), do: answer(bypass, 503, @error_body)
+  defp arrange(:answers_html, bypass), do: answer(bypass, 200, @html_body)
+  defp arrange(:answers_ping, bypass), do: answer(bypass, 200, @wrong_message_body)
+
+  defp arrange(:answers_too_late, bypass) do
+    # The client gives up and closes the connection while the handler waits,
+    # so Cowboy shuts the handler down, which Bypass would report as a
+    # failure.
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
+      # The sleep stands in for server latency, not process synchronisation.
+      Process.sleep(@timeout_ms * 5)
+      Plug.Conn.resp(conn, 200, @ping_body)
+    end)
+  end
+
+  defp answer(bypass, status, body) do
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(status, body)
+    end)
+  end
+end
