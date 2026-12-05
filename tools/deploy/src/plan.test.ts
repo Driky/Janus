@@ -110,4 +110,14 @@ describe("planService", () => {
 
     expect(await planService(server, recorded, head, git)).toEqual(expected);
   });
+
+  it("skips a service when no changed file matches its paths", async () => {
+    const git = fakeGit({
+      ancestry: [[recorded, head]],
+      changed: ["docs/design.md", "apps/web/src/app.html"],
+    });
+    const expected = { service: server, deploy: false, reason: "unchanged since bbbbbbbbbbbb" };
+
+    expect(await planService(server, recorded, head, git)).toEqual(expected);
+  });
 });
