@@ -134,8 +134,11 @@ async function planCommand(args: readonly string[], io: Io): Promise<number> {
 // Run by CI's release job, on the commit that passed the checks.
 async function releaseCommand(args: readonly string[], io: Io): Promise<number> {
   const { values } = parseArgs({ args: [...args], options: TIMING_OPTIONS });
+  // All of them up front, so a missing one stops the release before any
+  // request, and the error names every missing one at once.
   const env = requiredEnv(io.env, [
     "COOLIFY_TOKEN",
+    "GITHUB_TOKEN",
     "GITHUB_SHA",
     "GITHUB_SERVER_URL",
     "GITHUB_REPOSITORY",
