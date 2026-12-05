@@ -60,10 +60,11 @@ export function gitHubApi({ apiUrl, repository, token, fetch }: GitHubOptions): 
       for (const deployment of deployments) {
         const id = field(deployment, "id");
         const sha = field(deployment, "sha");
-        const statuses = await get(`/deployments/${String(id)}/statuses?per_page=100`);
-        const succeeded =
-          Array.isArray(statuses) &&
-          statuses.some((status) => field(status, "state") === "success");
+        const statuses = listOf(
+          await get(`/deployments/${String(id)}/statuses?per_page=100`),
+          `the statuses of deployment ${String(id)}`,
+        );
+        const succeeded = statuses.some((status) => field(status, "state") === "success");
         if (succeeded && typeof sha === "string") {
           return sha;
         }
