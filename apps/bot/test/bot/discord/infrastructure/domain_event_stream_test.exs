@@ -520,6 +520,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_receive {:log, :error, ^expected_start <> _second_crash}, @network_wait
   end
 
+  # No process sends the stream anything else today, but a crash would cost
+  # a replay of the whole outbox, so a stray message must not cause one.
+  # The server here takes the request and never answers, so the stream's
+  # state holds still while the test compares it.
+  test "logs at debug a message it does not expect and keeps going", context do
+    unexpected = {:unexpected, make_ref()}
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
+    {:ok, port} = :inet.port(listener)
+    stream = start_stream(context, base_url: "http://localhost:#{port}")
+    {:ok, _socket} = :gen_tcp.accept(listener, @network_wait)
+    state_before = :sys.get_state(stream)
+
+    log =
+      capture_log([level: :debug], fn ->
+        send(stream, unexpected)
+        assert :sys.get_state(stream) == state_before
+      end)
+
+    assert log =~ "[debug] The domain event stream ignored an unexpected message:"
+  end
+
   # A crash report of the stream process prints its state.
   test "keeps the API token out of its inspected state", context do
     serve_script(context, [])
