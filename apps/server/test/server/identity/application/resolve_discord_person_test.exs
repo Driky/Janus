@@ -206,6 +206,17 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
     end
   end
 
+  # As above: a map another context builds may leave the ID out.
+  test "refuses a Discord server without its ID, naming the ID by its path" do
+    server = %{administrator: true}
+    input = %{discord_user_id: "80351110224678912", display_name: "Ada", server: server}
+    expected_field_path = [:server, :discord_server_id]
+    expected_message = DiscordServerId.rule()
+
+    assert ResolveDiscordPerson.run(PersonRepositoryMock, input) ==
+             {:error, {:invalid, expected_field_path, expected_message}}
+  end
+
   defp person(person_id, display_name, discord_user_id) do
     discord_account = discord_user_id |> DiscordUserId.new!() |> DiscordAccount.new()
 
