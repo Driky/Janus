@@ -33,4 +33,11 @@ defmodule Bot.DiscordSetup.TokenPromptTest do
 
     assert TokenPrompt.read(existing_token, terminal) == {:ok, new_token}
   end
+
+  test "stops when no token is typed" do
+    terminal = FakeTerminal.new([], secrets: [""])
+
+    assert {:error, message} = TokenPrompt.read(nil, terminal)
+    assert message =~ "No bot token"
+  end
 end
