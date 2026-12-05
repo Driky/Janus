@@ -217,6 +217,47 @@ defmodule Server.DomainEventsCommitTest do
            ]
   end
 
+  # The skip itself: the older transaction (lower transaction ID) appends
+  # last, so with the higher sequence, and commits first, and a reader
+  # serves its event. The younger one, whose row has the lower sequence,
+  # commits after that. A reader resuming after a sequence would skip it
+  # for good; the younger transaction's ID is above the reader's position.
+  test "a reader that resumes after an older transaction's event gets a younger one's event with a lower sequence",
+       %{notebook: notebook, tasks: tasks} do
+    first_body = "Bring the tent"
+    second_event = NoteWritten.new(notebook, 2, "Bring the stove")
+    start = Position.start()
+    test_pid = self()
+
+    first =
+      hold_open_after(tasks, fn ->
+        note_id = Fixture.write_note(notebook, first_body)
+        send(test_pid, :first_wrote)
+
+        receive do
+          :append -> Outbox.append([NoteWritten.new(notebook, note_id, first_body)])
+        end
+      end)
+
+    assert_receive :first_wrote
+    second = hold_open_after(tasks, fn -> Outbox.append([second_event]) end)
+    assert_receive {:held_open, second_pid, [second_published]}
+
+    send(first.pid, :append)
+    assert_receive {:held_open, first_pid, [first_published]}
+    send(first_pid, :commit)
+    {:ok, _first_published} = Task.await(first)
+    [first_read] = await_notebook_events(tasks, notebook, start, 1)
+
+    send(second_pid, :commit)
+    {:ok, _second_published} = Task.await(second)
+    resumed = await_notebook_events(tasks, notebook, Position.of(first_read), 1)
+
+    assert second_published.sequence < first_published.sequence
+    assert first_read.event_id == first_published.event_id
+    assert Enum.map(resumed, & &1.event_id) == [second_published.event_id]
+  end
+
   # The notebook's events a reader outside the sandbox gets after `position`.
   defp read_notebook(tasks, notebook, position) do
     tasks
