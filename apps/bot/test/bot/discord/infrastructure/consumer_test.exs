@@ -629,6 +629,24 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
+  describe "on a Ping again click" do
+    # The click updates the private reply the button sits on, rather than
+    # posting a new one, and the server may take up to the ping's 3 seconds.
+    test "first acknowledges it with a deferred update of the reply it sits on" do
+      interaction = button_interaction("ping")
+      expected_response = %{type: 6}
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn
+        ^interaction, ^expected_response -> {:ok}
+      end)
+
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
+  end
+
   describe "on a button click" do
     # The click goes through the button router, which answers a button it
     # has no route for, such as one an older version posted.
