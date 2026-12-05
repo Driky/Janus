@@ -28,6 +28,8 @@ defmodule Server.DomainEvents do
   # Where transact/2 announces new outbox rows, and subscribe/1 listens.
   @pubsub Server.PubSub
   @topic "domain_events:appended"
+  # Emitted once per wake-up that failed; ServerWeb.Telemetry counts it.
+  @wake_failure_event [:server, :domain_events, :wake, :failure]
 
   @typedoc "A command's work: its result and the domain events it recorded, or a business error."
   @type work(result, reason) :: (-> {:ok, result, [struct()]} | {:error, reason})
@@ -156,6 +158,11 @@ defmodule Server.DomainEvents do
       "domain events wake-up failed after #{events}: #{reason}. " <>
         "Readers of the outbox find them at their next poll."
     )
+
+    :telemetry.execute(@wake_failure_event, %{count: 1}, %{
+      events: Enum.map(published, &Map.take(&1, [:type, :event_id, :sequence])),
+      reason: reason
+    })
   end
 
   # Repo.transact/1 rolls back when this returns {:error, reason}.
