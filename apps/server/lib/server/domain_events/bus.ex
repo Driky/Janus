@@ -358,7 +358,7 @@ defmodule Server.DomainEvents.Bus do
     )
 
     :telemetry.execute(@dispatch_failure_event, %{count: 1}, %{
-      events: Enum.map(published, &Map.take(&1, [:type, :event_id, :sequence])),
+      events: Enum.map(published, &Map.take(&1, [:type, :event_id, :transaction_id, :sequence])),
       reason: reason
     })
   end
