@@ -102,7 +102,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
 
     expected_line =
       "[error] Could not answer the button interaction 1300000000000000002 that the " <>
-        "button no longer works: "
+        "button no longer works: #{inspect(refusal)}\n"
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
       {:error, refusal}
