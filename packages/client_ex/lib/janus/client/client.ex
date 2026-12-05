@@ -3,12 +3,24 @@ defmodule Janus.Client.Client do
   The HTTP transport every generated operation of `Janus.Client` calls.
   """
 
+  alias Janus.Client.Error
+
   @doc false
   def request(%{method: method, url: url, response: responses, opts: opts}) do
+    case Keyword.fetch(opts, :base_url) do
+      {:ok, base_url} when is_binary(base_url) ->
+        send_request(method, base_url, url, responses)
+
+      _missing ->
+        {:error, %Error{reason: :missing_base_url}}
+    end
+  end
+
+  defp send_request(method, base_url, url, responses) do
     {:ok, response} =
       Req.request(
         method: method,
-        base_url: opts[:base_url],
+        base_url: base_url,
         url: url,
         decode_body: false,
         retry: false
