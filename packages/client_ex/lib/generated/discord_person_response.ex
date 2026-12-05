@@ -12,7 +12,7 @@ defmodule Janus.Client.DiscordPersonResponse do
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [created: :boolean, person_id: {:string, "uuid"}, roles: [const: "server_admin"]]
+    [created: :boolean, person_id: {:string, "uuid"}, roles: [:string]]
   end
 
   @doc false

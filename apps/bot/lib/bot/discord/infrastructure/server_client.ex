@@ -78,7 +78,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
     case Operations.resolve_discord_person(request, options) do
       {:ok, %DiscordPersonResponse{person_id: person_id, created: created?, roles: roles}} ->
-        {:ok, %{person_id: person_id, created?: created?, roles: Enum.map(roles, &role/1)}}
+        {:ok, %{person_id: person_id, created?: created?, roles: known_roles(roles)}}
 
       {:error, %Error{reason: reason} = error} ->
         call = %{
@@ -91,9 +91,17 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
-  # The roles the API spec names, one atom each. The client refuses an
-  # answer with a role the spec does not name, so no other string gets here.
-  defp role("server_admin"), do: :server_admin
+  # The roles this bot knows, one atom each. The server may ship a role
+  # before the bot learns it: the bot leaves it out, logged at debug, as it
+  # holds no meaning here yet.
+  defp known_roles(roles), do: Enum.flat_map(roles, &known_role/1)
+
+  defp known_role("server_admin"), do: [:server_admin]
+
+  defp known_role(role) do
+    Logger.debug("Left out the role #{inspect(role)}, which this bot does not know.")
+    []
+  end
 
   # Absent, not null, when the member acts outside any Discord server: the
   # encoder leaves out an optional field that is nil.

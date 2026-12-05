@@ -23,9 +23,9 @@ defmodule ServerWeb.Schemas.DiscordPersonResponse do
         },
         roles: %Schema{
           type: :array,
-          items: %Schema{type: :string, enum: ["server_admin"]},
+          items: %Schema{type: :string},
           description:
-            "The roles the Person holds in the Discord server the request says they act in, as the Identity and Access role check decides them: server_admin when they hold admin rights there. Empty when they hold none, or act outside any server."
+            "The roles the Person holds in the Discord server the request says they act in, as the Identity and Access role check decides them. The one role known today is server_admin, held when they hold admin rights there. Empty when they hold none, or act outside any server. Later versions add roles, so a client ignores a value it does not know."
         }
       },
       required: [:person_id, :created, :roles],

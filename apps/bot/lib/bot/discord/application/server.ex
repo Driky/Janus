@@ -15,7 +15,8 @@ defmodule Bot.Discord.Application.Server do
   @typedoc """
   The Person behind a Discord member: their ID on the server, whether this
   call registered them, and the roles they hold in the Discord server they
-  act in, none outside any server. A handler that gates on a role checks
+  act in, none outside any server. Only the roles this bot knows are
+  listed: one the server added later is left out. A handler that gates on a role checks
   for it in `roles`, such as `:server_admin in person.roles`.
   """
   @type resolved_person :: %{person_id: String.t(), created?: boolean(), roles: [role()]}
