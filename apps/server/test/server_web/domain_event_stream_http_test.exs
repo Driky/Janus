@@ -256,22 +256,27 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
 
   # Holds the test's database connection in a process of its own until the
   # returned function releases it. Meanwhile a query from any other process
-  # waits in the pool's queue, which drops it after about a second.
+  # waits in the pool's queue, which drops it after about a second. The
+  # holder runs under the test's supervisor, so a test that fails before
+  # releasing it still stops it, and the connection goes back.
   defp hold_connection do
     test = self()
 
     holder =
-      spawn_link(fn ->
-        Repo.checkout(fn ->
-          send(test, {:holding, self()})
+      start_supervised!(
+        {Task,
+         fn ->
+           Repo.checkout(fn ->
+             send(test, {:holding, self()})
 
-          receive do
-            :release -> :ok
-          end
-        end)
+             receive do
+               :release -> :ok
+             end
+           end)
 
-        send(test, {:released, self()})
-      end)
+           send(test, {:released, self()})
+         end}
+      )
 
     assert_receive {:holding, ^holder}, @wait
 
