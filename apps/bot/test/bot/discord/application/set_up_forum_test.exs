@@ -121,23 +121,43 @@ defmodule Bot.Discord.Application.SetUpForumTest do
              {:too_many_tags, @forum_id, expected_count}
   end
 
-  # The server mock expects nothing, so saving the forum fails the test: a
-  # forum Discord did not let the bot lock is never saved. The later steps
-  # are stubbed, so a step after the refused one may run or not; a rerun
-  # of /setup redoes them all.
-  for {label, failing_call, refusal, expected_step} <- [
-        {"reading the forum", :fetch_forum, :missing_access, :read},
-        {"reading the bot's own user ID", :bot_user_id, :bot_user_unknown, :read},
-        {"writing a permission overwrite", :put_overwrite, :missing_permissions, :permissions},
-        {"setting the tags", :set_tags, :missing_permissions, :tags},
-        {"setting the flags", :set_flags, {:status, 500}, :flags}
+  # Each row lists the calls that succeed before the refused one, in
+  # order. No call after it is expected, so a step that runs after the
+  # refusal fails the test, and so does saving the forum: a forum Discord
+  # did not let the bot lock is never saved.
+  for {label, succeeding_calls, failing_call, refusal, expected_step} <- [
+        {"reading the forum", [], :fetch_forum, :missing_access, :read},
+        {"reading the bot's own user ID", [:fetch_forum], :bot_user_id, :bot_user_unknown, :read},
+        {"writing the bot's overwrite", [:fetch_forum, :bot_user_id], :put_overwrite,
+         :missing_permissions, :permissions},
+        {"writing the @everyone overwrite", [:fetch_forum, :bot_user_id, :put_overwrite],
+         :put_overwrite, :missing_permissions, :permissions},
+        {"setting the tags", [:fetch_forum, :bot_user_id, :put_overwrite, :put_overwrite],
+         :set_tags, :missing_permissions, :tags},
+        {"setting the flags",
+         [:fetch_forum, :bot_user_id, :put_overwrite, :put_overwrite, :set_tags], :set_flags,
+         {:status, 500}, :flags},
+        {"reading the forum back",
+         [:fetch_forum, :bot_user_id, :put_overwrite, :put_overwrite, :set_tags, :set_flags],
+         :fetch_forum, :missing_access, :read},
+        {"moderating every tag",
+         [
+           :fetch_forum,
+           :bot_user_id,
+           :put_overwrite,
+           :put_overwrite,
+           :set_tags,
+           :set_flags,
+           :fetch_forum
+         ], :set_tags, :missing_permissions, :tags}
       ] do
-    test "says which step Discord refused, and saves nothing, when it refuses #{label}" do
+    test "stops at the step Discord refused, and saves nothing, when it refuses #{label}" do
       request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
       refusal = unquote(Macro.escape(refusal))
       expected = {:discord_refused, @forum_id, unquote(expected_step), refusal}
 
-      stub_forums(%{unquote(failing_call) => {:error, refusal}})
+      Enum.each(unquote(succeeding_calls), &expect_success/1)
+      expect_refusal(unquote(failing_call), refusal)
 
       assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == expected
     end
@@ -166,6 +186,39 @@ defmodule Bot.Discord.Application.SetUpForumTest do
     end
   end
 
+  # One call of the forums port that succeeds, on a forum that requires no
+  # tag yet.
+  defp expect_success(:fetch_forum),
+    do: expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+  defp expect_success(:bot_user_id),
+    do: expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+
+  defp expect_success(:put_overwrite),
+    do: expect(Bot.ForumsMock, :put_overwrite, fn @forum_id, _overwrite -> :ok end)
+
+  defp expect_success(:set_tags),
+    do: expect(Bot.ForumsMock, :set_tags, fn @forum_id, _tags -> :ok end)
+
+  defp expect_success(:set_flags),
+    do: expect(Bot.ForumsMock, :set_flags, fn @forum_id, _flags -> :ok end)
+
+  # One call of the forums port that Discord refuses with `refusal`.
+  defp expect_refusal(:fetch_forum, refusal),
+    do: expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:error, refusal} end)
+
+  defp expect_refusal(:bot_user_id, refusal),
+    do: expect(Bot.ForumsMock, :bot_user_id, fn -> {:error, refusal} end)
+
+  defp expect_refusal(:put_overwrite, refusal),
+    do: expect(Bot.ForumsMock, :put_overwrite, fn @forum_id, _overwrite -> {:error, refusal} end)
+
+  defp expect_refusal(:set_tags, refusal),
+    do: expect(Bot.ForumsMock, :set_tags, fn @forum_id, _tags -> {:error, refusal} end)
+
+  defp expect_refusal(:set_flags, refusal),
+    do: expect(Bot.ForumsMock, :set_flags, fn @forum_id, _flags -> {:error, refusal} end)
+
   # Every call of the forums port succeeds, except those `results` replace.
   defp stub_forums(results) do
     results =
@@ -189,7 +242,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
 
   # The tags as Discord keeps them once written: each with an ID.
   defp created(tags) do
-    for {tag, n} <- Enum.with_index(tags, 1),
+    for {%ForumTag{} = tag, n} <- Enum.with_index(tags, 1),
         do: %ForumTag{tag | id: tag.id || Integer.to_string(1_578_694_137_836_731_000 + n)}
   end
 
