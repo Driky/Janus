@@ -24,7 +24,7 @@ defmodule Server.DomainEvents do
 
   require Logger
 
-  alias Server.DomainEvents.{Announcer, Bus, Outbox, Published}
+  alias Server.DomainEvents.{Announcer, Bus, Outbox, Position, Published}
   alias Server.Repo
 
   # Emitted once per wake-up that failed; ServerWeb.Telemetry counts it.
@@ -128,7 +128,11 @@ defmodule Server.DomainEvents do
 
   defp report_wake_failure(published, reason) do
     events =
-      Enum.map_join(published, ", ", &"#{&1.type} #{&1.event_id} at sequence #{&1.sequence}")
+      Enum.map_join(
+        published,
+        ", ",
+        &"#{&1.type} #{&1.event_id} at position #{Position.to_string(Position.of(&1))}"
+      )
 
     Logger.warning(
       "domain events wake-up failed after #{events}: #{reason}. " <>
