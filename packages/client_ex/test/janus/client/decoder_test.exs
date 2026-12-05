@@ -4,6 +4,8 @@ defmodule Janus.Client.DecoderTest do
   alias Janus.Client.Decoder
   alias Janus.Client.Error
   alias Janus.Client.PingResponse
+  alias Janus.Client.TestEvent
+  alias Janus.Client.TestGuest
 
   @ping_response_type {PingResponse, :t}
 
@@ -25,6 +27,17 @@ defmodule Janus.Client.DecoderTest do
   end
 
   describe "a schema" do
+    test "decodes a schema nested in it, here in a list" do
+      body = %{"title" => "Picnic", "guests" => [%{"name" => "Ada"}, %{"name" => "Alan"}]}
+
+      expected_event = %TestEvent{
+        title: "Picnic",
+        guests: [%TestGuest{name: "Ada"}, %TestGuest{name: "Alan"}]
+      }
+
+      assert Decoder.decode(body, {TestEvent, :t}) == {:ok, expected_event}
+    end
+
     # The server deploys before the bot, so a field it adds reaches bots that
     # do not know it yet.
     test "ignores a field it does not declare" do
