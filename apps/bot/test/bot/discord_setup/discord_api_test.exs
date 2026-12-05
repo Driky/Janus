@@ -53,4 +53,13 @@ defmodule Bot.DiscordSetup.DiscordApiTest do
     assert {:error, message} = DiscordApi.current_bot(get, token)
     assert message =~ expected
   end
+
+  test "reports a request that never reached Discord as a network error" do
+    token = "a-bot-token"
+    get = fn _url, _headers -> {:error, :timeout} end
+    expected = "Could not reach Discord for GET /users/@me: :timeout"
+
+    assert {:error, message} = DiscordApi.current_bot(get, token)
+    assert message =~ expected
+  end
 end
