@@ -19,16 +19,36 @@ defmodule Bot.DiscordSetup.DiscordApi do
   @doc "The bot user the token belongs to."
   @spec current_bot(get(), String.t()) :: {:ok, %{username: String.t()}} | {:error, String.t()}
   def current_bot(get, token) do
-    with {:ok, %{"username" => username}} <- fetch(get, token, "/users/@me") do
-      {:ok, %{username: username}}
+    fetch(get, token, "/users/@me", fn
+      %{"username" => username} when is_binary(username) -> {:ok, %{username: username}}
+      _other -> :error
+    end)
+  end
+
+  # Sends the request, then reads the JSON of a successful answer with
+  # `read`, which returns :error when the JSON lacks what it needs.
+  defp fetch(get, token, path, read) do
+    with {:ok, body} <- answer(get.(@base_url <> path, headers(token)), path) do
+      body |> decode_with(read) |> not_discord_unless_read(path)
     end
   end
 
-  defp fetch(get, token, path) do
-    get.(@base_url <> path, headers(token)) |> answer(path)
+  defp decode_with(body, read) do
+    case JSON.decode(body) do
+      {:ok, decoded} -> read.(decoded)
+      {:error, _reason} -> :error
+    end
   end
 
-  defp answer({:ok, 200, body}, _path), do: {:ok, JSON.decode!(body)}
+  defp not_discord_unless_read({:ok, value}, _path), do: {:ok, value}
+
+  defp not_discord_unless_read(:error, path) do
+    {:error,
+     "Discord's answer to GET #{path} is not what Discord sends. " <>
+       "A proxy or a captive portal may be answering in its place."}
+  end
+
+  defp answer({:ok, 200, body}, _path), do: {:ok, body}
 
   defp answer({:ok, 401, _body}, _path) do
     {:error,
