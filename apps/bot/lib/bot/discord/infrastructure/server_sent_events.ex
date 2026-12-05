@@ -63,7 +63,13 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
     end
   end
 
-  defp field("id", value, parser), do: {[], %{parser | id: value}}
+  # The SSE spec ignores an id that holds a NUL character.
+  defp field("id", value, parser) do
+    if String.contains?(value, <<0>>),
+      do: {[], parser},
+      else: {[], %{parser | id: value}}
+  end
+
   defp field("data", value, parser), do: {[], %{parser | data: [value | parser.data || []]}}
   # The SSE spec ignores a retry field that is not only ASCII digits.
   defp field("retry", value, parser) do
