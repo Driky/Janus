@@ -31,6 +31,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.PingReply
+  alias Bot.Discord.Infrastructure.SetupReply
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
@@ -102,6 +103,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
            interaction, _ws_state}
       ),
       do: answer_ping(interaction)
+
+  def handle_event(
+        {:INTERACTION_CREATE,
+         %Interaction{type: @application_command, data: %{name: "setup"}} = interaction,
+         _ws_state}
+      ),
+      do: SetupReply.answer(interaction, @deferred_private_response, "/setup interaction")
 
   def handle_event(
         {:INTERACTION_CREATE,
