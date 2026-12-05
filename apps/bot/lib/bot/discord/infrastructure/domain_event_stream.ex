@@ -233,8 +233,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           state
       end
 
-    %{state | position: sequence}
+    move_position(state, sequence)
   end
+
+  # A message without an ID keeps the position, as SSE keeps the last ID.
+  defp move_position(state, nil = _sequence), do: state
+  defp move_position(state, sequence), do: %{state | position: sequence}
 
   defp decode(data) do
     with {:ok, envelope} <- JSON.decode(data) do
