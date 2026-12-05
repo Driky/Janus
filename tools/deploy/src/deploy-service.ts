@@ -61,12 +61,19 @@ async function deploySteps(service: Service, options: DeployOptions): Promise<De
   const started = options.now();
   let deployment: Deployment | null = null;
   for (;;) {
-    deployment =
-      (await retrying(
-        () => coolify.deployment(deploymentUuid),
-        `Reading ${service.name}'s Coolify deployment`,
-        options.log,
-      )) ?? deployment;
+    const read = await retrying(
+      () => coolify.deployment(deploymentUuid),
+      `Reading ${service.name}'s Coolify deployment`,
+      options.log,
+    );
+    // Named once, by the first answer: its dashboard page when Coolify
+    // gives one, which shows the build log this tool never prints.
+    if (deployment === null && read !== null) {
+      const where =
+        read.url === null ? ` as Coolify deployment ${deploymentUuid}` : `, see ${read.url}`;
+      options.log.info(`${service.name}: deploying${where}`);
+    }
+    deployment = read ?? deployment;
     if (deployment !== null && !WAITING.has(deployment.status)) {
       break;
     }
