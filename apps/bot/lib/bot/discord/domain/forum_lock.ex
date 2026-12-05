@@ -69,16 +69,22 @@ defmodule Bot.Discord.Domain.ForumLock do
   end
 
   @doc """
-  The forum's tags once locked: the bot's tags, every one moderated, so
-  only the bot and moderators set them.
+  The forum's tags once locked: its own tags, in their order, with their
+  IDs and emojis, then the bot's tags it lacks, matched by exact name.
+  Every one is moderated, an admin's own included, so only the bot and
+  moderators set them: with a tag required on every post, one tag members
+  could set would let them create posts again.
   """
   @spec tags(Forum.t()) :: {:ok, [ForumTag.t()]}
-  def tags(%Forum{}) do
-    {:ok,
-     for(
-       name <- @tag_names,
-       do: %ForumTag{id: nil, name: name, moderated: true, emoji_id: nil, emoji_name: nil}
-     )}
+  def tags(%Forum{available_tags: existing}) do
+    existing_names = MapSet.new(existing, & &1.name)
+
+    missing =
+      for name <- @tag_names,
+          name not in existing_names,
+          do: %ForumTag{id: nil, name: name, moderated: false, emoji_id: nil, emoji_name: nil}
+
+    {:ok, Enum.map(existing ++ missing, &%{&1 | moderated: true})}
   end
 
   defp overwrite(%Forum{permission_overwrites: overwrites}, id, type) do
