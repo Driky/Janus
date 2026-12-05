@@ -34,4 +34,13 @@ defmodule Bot.DiscordSetup.DiscordApiTest do
     assert expected_authorization in headers
     assert expected_user_agent in headers
   end
+
+  test "reports a token Discord rejects as invalid" do
+    token = "not-a-bot-token"
+    body = ~s({"message": "401: Unauthorized", "code": 0})
+    get = fn _url, _headers -> {:ok, 401, body} end
+
+    assert {:error, message} = DiscordApi.current_bot(get, token)
+    assert message =~ "Discord rejected the bot token (401 Unauthorized)"
+  end
 end
