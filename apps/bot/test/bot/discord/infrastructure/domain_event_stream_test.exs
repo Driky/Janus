@@ -480,6 +480,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
+  # The server ends every stream when it shuts down, on each deploy.
+  @tag :capture_log
+  test "logs at info that the server ended the stream", context do
+    reconnect_delay = 10
+    base_url = "http://localhost:#{context.bypass.port}"
+    expected_line = "The server ended the domain event stream at #{base_url}."
+    serve_script(context, [{:end, []}])
+    LogForwarder.forward_to_self()
+
+    start_stream(context, retry: reconnect_delay)
+
+    assert_receive {:log, :info, ^expected_line}, 1_000
+    finish(context)
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
