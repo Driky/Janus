@@ -26,6 +26,13 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
 
   require Logger
 
+  @typedoc """
+  What resolving the acting Person gives the interaction's handler: the
+  acting member it read, whatever the server answered, or `:error` when
+  resolving crashed and there is no member.
+  """
+  @type resolution :: {:ok, DiscordMember.t()} | :error
+
   @doc """
   Resolves the Person acting in `interaction`, logs the outcome and returns
   the acting member it read, whatever the resolution gave, so a handler
@@ -33,7 +40,7 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
   logs, there is no member, and it returns `:error`. Never raises:
   whatever happens, the interaction goes on.
   """
-  @spec resolve(Interaction.t()) :: {:ok, DiscordMember.t()} | :error
+  @spec resolve(Interaction.t()) :: resolution()
   def resolve(interaction) do
     member = ActingMember.from_interaction(interaction)
     log_resolution(interaction, ResolveActingPerson.run(server(), member))
