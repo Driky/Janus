@@ -25,9 +25,16 @@ config :janus_server, ServerWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
 if config_env() == :dev do
+  dev_api_token = fn variable, dev_default ->
+    case System.get_env(variable) do
+      unset when unset in [nil, ""] -> dev_default
+      token -> token
+    end
+  end
+
   config :janus_server, :api_tokens,
-    bot: "dev-only-bot-api-token-not-for-production",
-    web: "dev-only-web-api-token-not-for-production"
+    bot: dev_api_token.("BOT_API_TOKEN", "dev-only-bot-api-token-not-for-production"),
+    web: dev_api_token.("WEB_API_TOKEN", "dev-only-web-api-token-not-for-production")
 end
 
 if config_env() == :prod do
