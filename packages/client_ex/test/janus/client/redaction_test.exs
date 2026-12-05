@@ -17,4 +17,15 @@ defmodule Janus.Client.RedactionTest do
 
     refute Redaction.redact(crash_report, api_token) =~ escaped_token
   end
+
+  # The details may hold a map, such as a header map, keyed by the token. No
+  # current path does (Req redacts the token when it inspects the request),
+  # so this covers one that would.
+  test "replaces the token in a plain map's keys" do
+    api_token = "sentinel-api-token-0123456789abcdef"
+    details = %{api_token => :refused}
+    expected_details = %{"[REDACTED]" => :refused}
+
+    assert Redaction.redact(details, api_token) == expected_details
+  end
 end
