@@ -59,6 +59,11 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
          "<#1578694137836732426> is locked, but I could not save it as this server's forum: " <>
            "the Janus server refused my API token. Running /setup again will not help; ask " <>
            "whoever runs the bot to check its API token."},
+        {"the server refuses the request or answers it unexpectedly",
+         {:server_failed, "1578694137836732426", :rejected},
+         "<#1578694137836732426> is locked, but I could not save it as this server's forum: " <>
+           "the Janus server refused the request or answered it in a way I did not expect. " <>
+           "Running /setup again will not help; ask whoever runs the bot, whose log says why."},
         {"the setup crashed", :crashed,
          "Setup failed because of an error in the bot. Run /setup again; if it keeps failing, " <>
            "the bot's log says why."}
