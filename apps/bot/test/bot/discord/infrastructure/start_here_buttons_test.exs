@@ -5,6 +5,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Domain.StartHere
@@ -98,16 +99,5 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
     log = capture_click_log(fn -> ButtonRouter.route(interaction) end)
 
     assert log =~ expected_line
-  end
-
-  # The messages already in the test process's mailbox, oldest first.
-  defp received_in_order(count) do
-    for _message <- 1..count//1 do
-      receive do
-        message -> message
-      after
-        0 -> :nothing
-      end
-    end
   end
 end

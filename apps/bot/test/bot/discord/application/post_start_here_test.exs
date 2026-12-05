@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Application.PostStartHereTest do
   use ExUnit.Case, async: true
 
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Application.PostStartHere
@@ -453,17 +454,6 @@ defmodule Bot.Discord.Application.PostStartHereTest do
       archived?: false,
       locked?: false
     }
-  end
-
-  # The messages already in the test process's mailbox, oldest first.
-  defp received_in_order(count) do
-    for _message <- 1..count//1 do
-      receive do
-        message -> message
-      after
-        0 -> :nothing
-      end
-    end
   end
 
   # The forum once locked: it requires a tag, and every one is moderated,

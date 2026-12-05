@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   import Bot.Test.Interactions,
     only: [member: 0, stub_guild_owned_by_member: 0, stub_guild_without_admin_rights: 0]
 
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Domain.DiscordMember
@@ -347,17 +348,6 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     stub(Bot.DiscordApiMock, :fetch_channel, fn @forum_id -> {:ok, channel} end)
     stub(Bot.DiscordApiMock, :bot_user_id, fn -> @bot_user_id end)
     stub(Bot.DiscordApiMock, :edit_channel_permissions, fn @forum_id, _id, _info -> {:ok} end)
-  end
-
-  # The messages already in the test process's mailbox, oldest first.
-  defp received_in_order(count) do
-    for _message <- 1..count//1 do
-      receive do
-        message -> message
-      after
-        0 -> :nothing
-      end
-    end
   end
 
   # A /setup as Nostrum hands it to consumers: an application command

@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Application.SetUpForumTest do
   use ExUnit.Case, async: true
 
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Application.SetUpForum
@@ -311,17 +312,6 @@ defmodule Bot.Discord.Application.SetUpForumTest do
 
       assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
                expected
-    end
-  end
-
-  # The messages already in the test process's mailbox, oldest first.
-  defp received_in_order(count) do
-    for _message <- 1..count//1 do
-      receive do
-        message -> message
-      after
-        0 -> :nothing
-      end
     end
   end
 
