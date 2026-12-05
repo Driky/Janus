@@ -37,8 +37,7 @@ defmodule Bot.Application do
     [
       Bot.Discord.Infrastructure.Consumer,
       {Bot.Discord.Infrastructure.HealthFile, health_file_options},
-      Bot.Discord.Infrastructure.DomainEventHandlerSupervisor,
-      {Bot.Discord.Infrastructure.DomainEventStream, domain_event_stream_options()}
+      {Bot.Discord.Infrastructure.DomainEventStreamSupervisor, domain_event_stream_options()}
     ]
   end
 
@@ -46,7 +45,8 @@ defmodule Bot.Application do
 
   # The stream reads the server's domain events with the same base URL and
   # API token as the server client, and hands them to the handlers in
-  # config/config.exs, which run under the supervisor started before it.
+  # config/config.exs. It runs under a supervisor of its own, with the task
+  # supervisor its handlers run under (see DomainEventStreamSupervisor).
   # It starts with the other Discord children, since its handlers will post
   # to Discord, and so not in tests, which start it themselves against a
   # local server.
@@ -56,8 +56,7 @@ defmodule Bot.Application do
     |> Keyword.merge(
       base_url: Application.fetch_env!(:bot, :server_base_url),
       api_token: Application.fetch_env!(:bot, :server_api_token),
-      handlers: Application.fetch_env!(:bot, :domain_event_handlers),
-      task_supervisor: Bot.Discord.Infrastructure.DomainEventHandlerSupervisor
+      handlers: Application.fetch_env!(:bot, :domain_event_handlers)
     )
   end
 end

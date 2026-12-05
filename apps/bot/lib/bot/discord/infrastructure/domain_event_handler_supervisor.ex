@@ -3,9 +3,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandlerSupervisor do
   The task supervisor the domain event handlers run under, one task per
   handler and event (see `Bot.Discord.Infrastructure.DomainEventDispatcher`),
   unlinked from `Bot.Discord.Infrastructure.DomainEventStream`, so a handler
-  that dies never takes the stream down with it. `Bot.Application` starts
-  it before the stream, under this module's name, whenever it starts the
-  stream.
+  that dies never takes the stream down with it.
+  `Bot.Discord.Infrastructure.DomainEventStreamSupervisor` starts it before
+  the stream, under this module's name.
   """
 
   @doc false
