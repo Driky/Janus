@@ -328,6 +328,26 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         assert log =~ expected_fragment
       end
     end
+
+    # For example when Discord's API is down. The /ping registration, which
+    # comes first, still happens: its expectation is verified on exit.
+    test "are replaced by a warning when Discord refuses to give them" do
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+      refusal = %ApiError{status_code: 503, response: "upstream connect error"}
+      expected_line = "[warning] Could not fetch the Discord application's settings: "
+
+      stub(Bot.DiscordApiMock, :fetch_application, fn -> {:error, refusal} end)
+
+      expect(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn _app, _commands ->
+        {:ok, []}
+      end)
+
+      ready = ready_event(bot_user, [])
+
+      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+      assert log =~ expected_line
+    end
   end
 
   describe "on a /ping interaction" do
