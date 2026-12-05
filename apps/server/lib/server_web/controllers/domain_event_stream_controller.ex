@@ -3,7 +3,9 @@ defmodule ServerWeb.DomainEventStreamController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
-  alias Server.DomainEvents.Position
+  require Logger
+
+  alias Server.DomainEvents.{Feed, Position}
   alias ServerWeb.{DomainEventStream, StreamPosition}
   alias ServerWeb.Schemas.{DomainEvent, ErrorResponse}
 
@@ -31,15 +33,27 @@ defmodule ServerWeb.DomainEventStreamController do
     ]
 
   def stream(conn, _params) do
-    case last_event_id(conn) do
-      {:ok, position} ->
-        DomainEventStream.serve(conn, position, stream_options())
-
+    with {:ok, position} <- last_event_id(conn),
+         :ok <- refuse_foreign(position) do
+      DomainEventStream.serve(conn, position, stream_options())
+    else
       :error ->
-        conn
-        |> put_status(:bad_request)
-        |> json(%{errors: %{detail: "Last-Event-ID must be " <> StreamPosition.accepted_forms()}})
+        bad_request(conn, "Last-Event-ID must be " <> StreamPosition.accepted_forms())
+
+      {:foreign, position} ->
+        bad_request(
+          conn,
+          "Last-Event-ID #{StreamPosition.event_id(position)} is a position of another " <>
+            "database: its transaction ID is one this database has not handed out yet " <>
+            "(was the database restored?), so read from the start of the stream"
+        )
     end
+  end
+
+  defp bad_request(conn, detail) do
+    conn
+    |> put_status(:bad_request)
+    |> json(%{errors: %{detail: detail}})
   end
 
   # The poll and keep-alive intervals, which config/test.exs shortens.
@@ -55,5 +69,28 @@ defmodule ServerWeb.DomainEventStreamController do
       [value] -> StreamPosition.parse(value)
       _several -> :error
     end
+  end
+
+  # A position from another database (a restore into a new Postgres
+  # cluster, another environment) would be served nothing until this
+  # database's transaction IDs pass it, possibly millions of transactions
+  # later: refused, so the client reads from the start. The check reads the
+  # database, which can be away for a moment; the stream is then served, as
+  # the safe default, since the stream itself waits for the database and a
+  # later reconnect checks again. Any other failure raises, as a read of
+  # the stream would.
+  defp refuse_foreign(position) do
+    if Feed.foreign?(position), do: {:foreign, position}, else: :ok
+  rescue
+    error ->
+      if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+
+      Logger.warning(
+        "domain event stream could not check whether position " <>
+          "#{StreamPosition.event_id(position)} comes from another database, " <>
+          "so it serves it: " <> Exception.message(error)
+      )
+
+      :ok
   end
 end
