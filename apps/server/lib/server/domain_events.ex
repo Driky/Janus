@@ -31,7 +31,9 @@ defmodule Server.DomainEvents do
   appended, in list order, in the same transaction, which then commits.
   Once it has committed, the published events go to the in-process
   handlers, and `transact/2` returns them with the result, so the command
-  can use their identity (the event IDs, for example).
+  can use their identity (the event IDs, for example). Nothing that goes
+  wrong in the dispatch, not even a dispatch that cannot run at all, fails
+  a command that has committed: `Server.DomainEvents.Bus` logs it instead.
 
   When `work` returns `{:error, reason}`, the transaction rolls back,
   nothing is dispatched and `transact/2` returns `{:error, reason}`. When it

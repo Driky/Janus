@@ -6,11 +6,13 @@ defmodule Server.DomainEvents.Bus do
   Every handler runs in a task of its own under a `Task.Supervisor`, so it
   is its own failure domain: a raise, throw or exit inside it, an
   `{:error, reason}` return, any other return but `:ok`, or running past
-  the timeout counts as a failure, and the other handlers run all the same. Handlers run in no
-  particular order, so two steps that must run in sequence belong in one
-  handler. A handler failure never
-  fails the command, which has already committed. Each failure is logged
-  with the handler's name, the event's type, ID and sequence, and emits the
+  the timeout counts as a failure, and the other handlers run all the
+  same. All the handlers of a dispatch start at once, so the timeout
+  bounds how long the command waits for its whole dispatch. Handlers run
+  in no particular order, so two steps that must run in sequence belong
+  in one handler. A handler failure never fails the command, which has
+  already committed. Each failure is logged with the handler's name, the
+  event's type, ID and sequence, and emits the
   `[:server, :domain_events, :handler, :failure]` telemetry event with the
   same metadata.
 
@@ -20,6 +22,24 @@ defmodule Server.DomainEvents.Bus do
   logged with the type, ID and sequence of every event whose handlers may
   not have run, and emits the `[:server, :domain_events, :dispatch, :failure]`
   telemetry event with those events.
+
+  ## Best effort
+
+  The outbox row is the durable record of an event; a handler is not.
+
+    * If the node dies between the commit and the end of the dispatch
+      (deploy, OOM kill), handlers that had not finished never run, and
+      nothing logs it.
+    * If the command's process dies during the dispatch (its request was
+      killed, for example), the dispatch carries on without it: the
+      handlers still run, the timeout still kills those past it, and
+      failures are still logged. The command just never learns the
+      outcome.
+    * If the dispatch cannot run at all, the handlers do not run, and the
+      dispatch failure above is the only trace.
+
+  An effect that must happen is therefore not a handler: it reads the
+  outbox.
   """
 
   require Logger
