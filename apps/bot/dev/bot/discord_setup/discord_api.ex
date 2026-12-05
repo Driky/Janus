@@ -60,6 +60,27 @@ defmodule Bot.DiscordSetup.DiscordApi do
 
   defp read_guilds([_not_a_guild | _rest], _read), do: :error
 
+  @doc """
+  The link that adds the bot to a guild, with the parameters of Discord's
+  bot authorization flow: the `bot` scope, and `applications.commands` for
+  the slash commands to come (Discord grants it with `bot` anyway); no
+  permissions, since the bot needs none yet; and `integration_type=0`, a
+  guild install rather than a user install. It works whatever the Install
+  Link setting of the application is, `None` included.
+  """
+  @spec invite_url(String.t()) :: String.t()
+  def invite_url(application_id) do
+    query =
+      URI.encode_query(
+        client_id: application_id,
+        scope: "bot applications.commands",
+        permissions: 0,
+        integration_type: 0
+      )
+
+    "https://discord.com/oauth2/authorize?" <> query
+  end
+
   # Sends the request, then reads the JSON of a successful answer with
   # `read`, which returns :error when the JSON lacks what it needs.
   defp fetch(get, token, path, read) do
