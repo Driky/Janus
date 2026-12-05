@@ -225,6 +225,30 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
+  # A fixed token must not need a restart: the stream keeps trying.
+  @tag :capture_log
+  test "logs a rejected API token as an error naming SERVER_API_TOKEN, without the token, and retries",
+       context do
+    unauthorized = 401
+    reconnect_delay = 10
+    serve_script(context, [{:status, unauthorized}])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, retry: reconnect_delay)
+
+        assert_receive {:request, _first_headers}
+        assert_receive {:request, _second_headers}
+        finish(context)
+      end)
+
+    assert log =~
+             "[error] The server rejected the bot's API token (401) on the domain event " <>
+               "stream at http://localhost:#{context.bypass.port}; check SERVER_API_TOKEN."
+
+    refute log =~ @api_token
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
@@ -259,6 +283,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   #
   # - `{:end, chunks}`: a 200 that writes the chunks, then ends, as the
   #   server's stream does when it shuts down.
+  # - `{:status, status}`: a response with that status and an error body.
   # - `{:hold, chunks}`: a 200 that writes the chunks, then stays open until
   #   `finish/1`, as the server's stream does while it runs. It must be the
   #   last of the script.
@@ -280,6 +305,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   defp respond(conn, {:end, chunks}, test_process) do
     conn = write_chunks(conn, chunks)
+    send(test_process, :served)
+    conn
+  end
+
+  defp respond(conn, {:status, status}, test_process) do
+    conn = Plug.Conn.send_resp(conn, status, ~s({"errors":{"detail":"refused"}}))
     send(test_process, :served)
     conn
   end
