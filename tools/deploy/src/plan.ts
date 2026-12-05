@@ -22,7 +22,7 @@ export async function planService(
   service: Service,
   previous: string | null,
   head: string,
-  _git: Git,
+  git: Git,
 ): Promise<PlanEntry> {
   if (previous === null) {
     return { service, deploy: true, reason: "no previous deploy recorded" };
@@ -30,5 +30,18 @@ export async function planService(
   if (previous === head) {
     return { service, deploy: false, reason: "already deployed from this commit" };
   }
+  const last = shortSha(previous);
+  if (await git.isAncestor(head, previous)) {
+    return {
+      service,
+      deploy: false,
+      reason: `last deployed from ${last}, which is newer than this commit; a release never rolls back`,
+    };
+  }
   return { service, deploy: false, reason: "" };
+}
+
+// The first 12 hex characters, enough to name a commit in a log line.
+function shortSha(sha: string): string {
+  return sha.slice(0, 12);
 }
