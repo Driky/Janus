@@ -76,4 +76,19 @@ describe("coolifyApi", () => {
       coolifyApi({ baseUrl, token, fetch }).deploy(applicationUuid),
     ).rejects.toMatchObject(expected);
   });
+
+  it("fails without a status when no answer comes back", async () => {
+    const failing: typeof fetch = async () => {
+      throw new TypeError("fetch failed");
+    };
+    const expected = {
+      status: null,
+      message:
+        "POST https://coolify.example.com/api/v1/deploy?uuid=server-uuid&force=true failed: fetch failed",
+    };
+
+    await expect(
+      coolifyApi({ baseUrl, token, fetch: failing }).deploy(applicationUuid),
+    ).rejects.toMatchObject(expected);
+  });
 });
