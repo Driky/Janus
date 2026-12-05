@@ -57,6 +57,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp cause(%Error{reason: :unreachable, details: exception}, _timeout_ms),
     do: "the server is unreachable (#{Exception.message(exception)})"
 
+  defp cause(%Error{reason: :request_crashed, details: details}, _timeout_ms),
+    do: "the request crashed: #{details}"
+
   defp cause(%Error{reason: :timeout}, timeout_ms),
     do: "it did not answer within #{timeout_ms} ms"
 
