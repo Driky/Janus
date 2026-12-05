@@ -17,6 +17,15 @@ defmodule Bot.Discord.PingIntegrationTest do
 
   setup :verify_on_exit!
 
+  # The Ping again button every /ping reply carries: one action row (type 1)
+  # holding one secondary (style 2) button (type 2).
+  @ping_again_components [
+    %{
+      type: 1,
+      components: [%{type: 2, style: 2, label: "Ping again", custom_id: "ping"}]
+    }
+  ]
+
   setup do
     bypass = Bypass.open()
     Application.put_env(:bot, :server, ServerClient)
@@ -36,7 +45,11 @@ defmodule Bot.Discord.PingIntegrationTest do
   } do
     interaction = ping_interaction()
     ping_body = ~s({"message":"pong"})
-    expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+    expected_edit = %{
+      content: ~s(Up: the server answered "pong" to a ping.),
+      components: @ping_again_components
+    }
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
       conn
@@ -54,7 +67,11 @@ defmodule Bot.Discord.PingIntegrationTest do
   @tag :capture_log
   test "a /ping is answered with the failure reply when the server errors", %{bypass: bypass} do
     interaction = ping_interaction()
-    expected_edit = %{content: "Down: the ping to the server failed."}
+
+    expected_edit = %{
+      content: "Down: the ping to the server failed.",
+      components: @ping_again_components
+    }
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
       Plug.Conn.resp(conn, 503, "")
@@ -75,7 +92,11 @@ defmodule Bot.Discord.PingIntegrationTest do
     interaction = ping_interaction()
     unauthorized_status = 401
     unauthorized_body = ~s({"errors":{"detail":"Unauthorized"}})
-    expected_edit = %{content: "Down: the ping to the server failed."}
+
+    expected_edit = %{
+      content: "Down: the ping to the server failed.",
+      components: @ping_again_components
+    }
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
       conn

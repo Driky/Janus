@@ -33,6 +33,15 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
   @application_id 1_200_000_000_000_000_001
 
+  # The Ping again button every /ping reply carries: one action row (type 1)
+  # holding one secondary (style 2) button (type 2).
+  @ping_again_components [
+    %{
+      type: 1,
+      components: [%{type: 2, style: 2, label: "Ping again", custom_id: "ping"}]
+    }
+  ]
+
   @ping_command %{
     name: "ping",
     description: "Check that the bot reaches the server",
@@ -432,7 +441,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
     test "then pings the server and edits the response into the server's answer" do
       interaction = ping_interaction()
-      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+      expected_edit = %{
+        content: ~s(Up: the server answered "pong" to a ping.),
+        components: @ping_again_components
+      }
+
       expected_calls = [:deferred, :pinged, {:edited, expected_edit}]
       test_pid = self()
 
@@ -462,7 +476,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     test "goes on to ping and edit the response when the acknowledgement comes back with a body" do
       interaction = ping_interaction()
       acknowledgement_body = %{"type" => 5}
-      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+      expected_edit = %{
+        content: ~s(Up: the server answered "pong" to a ping.),
+        components: @ping_again_components
+      }
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
         {:ok, acknowledgement_body}
@@ -479,7 +497,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
     test "edits the response into the failure reply when the ping fails" do
       interaction = ping_interaction()
-      expected_edit = %{content: "Down: the ping to the server failed."}
+
+      expected_edit = %{
+        content: "Down: the ping to the server failed.",
+        components: @ping_again_components
+      }
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
       expect(Bot.ServerMock, :ping, fn -> {:error, :timeout} end)
@@ -502,7 +524,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       @tag :capture_log
       test "edits the response into the failure reply when the ping #{label}" do
         interaction = ping_interaction()
-        expected_edit = %{content: "Down: the ping to the server failed."}
+
+        expected_edit = %{
+          content: "Down: the ping to the server failed.",
+          components: @ping_again_components
+        }
 
         stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
         expect(Bot.ServerMock, :ping, unquote(failing_ping))
