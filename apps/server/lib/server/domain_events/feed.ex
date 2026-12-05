@@ -80,10 +80,10 @@ defmodule Server.DomainEvents.Feed do
 
   @doc """
   The highest sequence number in the outbox: the position of the last
-  event recorded.
+  event recorded, or 0 while the outbox is empty.
   """
   @spec last_sequence() :: non_neg_integer()
-  def last_sequence, do: Repo.aggregate(OutboxRow, :max, :sequence)
+  def last_sequence, do: Repo.aggregate(OutboxRow, :max, :sequence) || 0
 
   defp stored_event(%OutboxRow{} = row) do
     %StoredEvent{
