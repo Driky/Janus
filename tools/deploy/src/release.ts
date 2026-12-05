@@ -126,20 +126,11 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
     await recording(() => github.setDeploymentStatus(id, "in_progress", logUrl));
   }
   const result = await options.deploy(service);
-  // Coolify clones main when the queued deployment starts, which can be
-  // after the check before the stage. When main moved on meanwhile, the
-  // deploy may have shipped commits whose checks have not passed, so its
-  // record must not say it deployed `head`: it lags, and the newer push's
-  // run deploys the service again.
-  const tip = result.ok ? await github.branchSha(options.branch) : options.head;
-  if (tip !== options.head) {
-    const newer = shortSha(tip);
-    log.warning(
-      `${options.branch} moved on to ${newer} while ${service.name} deployed, so Coolify may have shipped commits whose checks have not passed. Its record says it was not deployed, and the run of the newer push deploys it again.`,
-    );
+  const doubt = result.ok ? await doubtAfterDeploy(service, options) : null;
+  if (doubt !== null) {
+    log.warning(doubt.warning);
     if (id !== null) {
-      const description = `${options.branch} moved on to ${newer} during the deploy, so it may have shipped unchecked commits`;
-      await recording(() => github.setDeploymentStatus(id, "error", logUrl, description));
+      await recording(() => github.setDeploymentStatus(id, "error", logUrl, doubt.description));
     }
     return result;
   }
@@ -148,4 +139,37 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
     await recording(() => github.setDeploymentStatus(id, state, logUrl));
   }
   return result;
+}
+
+// Why a successful deploy's record cannot say it shipped `head`: a warning
+// for the log and a description for the record.
+type Doubt = { readonly warning: string; readonly description: string };
+
+// Coolify clones main when the queued deployment starts, which can be after
+// the check before the stage. When main moved on meanwhile, or cannot be
+// read to tell, the deploy may have shipped commits whose checks have not
+// passed, so its record must not say it deployed `head`: it lags, and the
+// next release deploys the service again. Null when main still points at
+// `head`.
+async function doubtAfterDeploy(service: Service, options: ReleaseOptions): Promise<Doubt | null> {
+  const { branch, head } = options;
+  const unchecked = "so Coolify may have shipped commits whose checks have not passed";
+  let tip: string;
+  try {
+    tip = await options.github.branchSha(branch);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      warning: `Could not read ${branch} after ${service.name} deployed, ${unchecked}. Its record says it was not deployed, and the next release deploys it again: ${message}`,
+      description: `could not read ${branch} after the deploy, so it may have shipped unchecked commits`,
+    };
+  }
+  if (tip === head) {
+    return null;
+  }
+  const newer = shortSha(tip);
+  return {
+    warning: `${branch} moved on to ${newer} while ${service.name} deployed, ${unchecked}. Its record says it was not deployed, and the run of the newer push deploys it again.`,
+    description: `${branch} moved on to ${newer} during the deploy, so it may have shipped unchecked commits`,
+  };
 }
