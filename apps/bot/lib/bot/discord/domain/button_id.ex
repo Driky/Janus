@@ -11,12 +11,16 @@ defmodule Bot.Discord.Domain.ButtonId do
 
   @type t :: %__MODULE__{action: String.t(), event_id: String.t() | nil}
 
-  @type error :: :invalid_action
+  @type error :: :invalid_action | :invalid_event_id
 
   # Lowercase snake case, so an action never holds the colon that separates
   # it from the event ID, of at most 63 characters: with the colon and a
   # 36-character event ID, a custom ID stays within Discord's 100.
   @action_format ~r/\A[a-z][a-z0-9_]{0,62}\z/
+
+  # A UUID as the server writes it: lowercase hex in groups of 8, 4, 4, 4
+  # and 12. The server mints version 7, but the bot needs only the form.
+  @event_id_format ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/
 
   @doc "A button not tied to an event, such as the pinned post's."
   @spec new(String.t()) :: {:ok, t()} | {:error, error()}
@@ -41,10 +45,13 @@ defmodule Bot.Discord.Domain.ButtonId do
   end
 
   defp new_button_id(action, event_id) do
-    if Regex.match?(@action_format, action) do
-      {:ok, %__MODULE__{action: action, event_id: event_id}}
-    else
-      {:error, :invalid_action}
+    cond do
+      not Regex.match?(@action_format, action) -> {:error, :invalid_action}
+      not valid_event_id?(event_id) -> {:error, :invalid_event_id}
+      true -> {:ok, %__MODULE__{action: action, event_id: event_id}}
     end
   end
+
+  defp valid_event_id?(nil = _no_event), do: true
+  defp valid_event_id?(event_id), do: Regex.match?(@event_id_format, event_id)
 end
