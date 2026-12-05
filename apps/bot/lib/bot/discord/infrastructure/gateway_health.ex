@@ -15,5 +15,5 @@ defmodule Bot.Discord.Infrastructure.GatewayHealth do
 
   @doc "Whether the bot counts as connected to the gateway at `now`."
   @spec connected?([session()], DateTime.t()) :: boolean()
-  def connected?(sessions, _now), do: sessions != []
+  def connected?(sessions, _now), do: Enum.any?(sessions, &match?({:connected, _ws_state}, &1))
 end
