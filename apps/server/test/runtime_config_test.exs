@@ -9,7 +9,9 @@ defmodule Server.RuntimeConfigTest do
   @required_env %{
     "DATABASE_URL" => "ecto://janus:secret@db.internal/janus",
     "SECRET_KEY_BASE" => String.duplicate("k", 64),
-    "PHX_HOST" => "janus.example.test"
+    "PHX_HOST" => "janus.example.test",
+    "BOT_API_TOKEN" => String.duplicate("b", 32),
+    "WEB_API_TOKEN" => String.duplicate("w", 32)
   }
 
   setup do
@@ -38,6 +40,14 @@ defmodule Server.RuntimeConfigTest do
     error = assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_config, env: :prod) end
 
     assert error.message =~ missing_variable
+  end
+
+  test "gives each client the API token its variable holds" do
+    expected_tokens = [bot: @required_env["BOT_API_TOKEN"], web: @required_env["WEB_API_TOKEN"]]
+
+    config = Config.Reader.read!(@runtime_config, env: :prod)
+
+    assert config[:janus_server][:api_tokens] == expected_tokens
   end
 
   defp restore_env({name, nil}), do: System.delete_env(name)
