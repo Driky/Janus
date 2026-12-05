@@ -33,6 +33,10 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
       gateway_sessions: Keyword.fetch!(options, :gateway_sessions)
     }
 
+    # A file left by an earlier run, such as one before Docker restarted the
+    # container, says nothing about this one, which is not connected yet.
+    _result = File.rm(state.path)
+
     {:ok, state}
   end
 
