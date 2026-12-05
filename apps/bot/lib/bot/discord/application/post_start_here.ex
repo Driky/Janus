@@ -1,7 +1,31 @@
 defmodule Bot.Discord.Application.PostStartHere do
   @moduledoc """
   Posts and pins the Start here post in the server's forum, once `/setup`
-  has locked it and the server saved it.
+  has locked it and the server saved it, so members can start an event or
+  open their to-do list without a command.
+
+  The bot holds no state and the server never hears of the post, so the
+  bot finds it again in Discord each time: a post the bot owns that
+  carries the Start here tag, open or closed
+  (`Bot.Discord.Domain.StartHere.reconcile/3`). It reads the forum again
+  for the Start here tag's ID, which the lock may just have created, lists
+  the forum's open posts, then its closed ones, then:
+
+  1. deletes every other post of the bot's tagged Start here, so a rerun,
+     or two setups at once, never leaves two;
+  2. creates the post with the Start here tag, which the locked forum
+     requires, or reopens the one kept if it is closed or locked, retitles
+     it if its title changed, and edits its first message to the current
+     text and buttons;
+  3. unpins any other pinned post, its other flags kept, since a forum pins
+     one post and Discord refuses a second, then pins the post unless it
+     already is.
+
+  A post the bot does not own is never deleted, only unpinned. A refused
+  step stops there and says which and why; running `/setup` again redoes
+  every step and finishes it. Picking another forum leaves the Start here
+  post of the forum picked before where it is: its buttons carry no event
+  ID, so they keep working.
   """
 
   alias Bot.Discord.Domain.ForumPost
@@ -19,7 +43,7 @@ defmodule Bot.Discord.Application.PostStartHere do
           | {:refused, ForumSetup.start_here_step(), ForumSetup.refusal()}
   def run(forums, posts, forum_id, bot_user_id) do
     with {:ok, forum} <- step(:read, forums.fetch_forum(forum_id)),
-         {:ok, tag_id} <- StartHere.tag_id(forum),
+         {:ok, tag_id} <- step(:read, StartHere.tag_id(forum)),
          {:ok, open_posts} <-
            step(:list_open_posts, posts.list_open_posts(forum.guild_id, forum_id)),
          {:ok, closed_posts} <- step(:list_closed_posts, posts.list_closed_posts(forum_id)) do

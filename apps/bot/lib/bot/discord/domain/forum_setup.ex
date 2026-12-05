@@ -36,9 +36,11 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   @typedoc """
   Why Discord refused a step: the bot cannot see the channel, lacks a
-  permission, or something else, which the reply does not detail.
+  permission, or something else, which the reply does not detail, such as
+  `:no_start_here_tag` for a forum read whose Start here tag an admin
+  renamed or deleted after the lock.
   """
-  @type refusal :: :missing_access | :missing_permissions | term()
+  @type refusal :: :missing_access | :missing_permissions | :no_start_here_tag | term()
 
   @typedoc """
   Why the server could not save the locked forum: `:unreachable` when it

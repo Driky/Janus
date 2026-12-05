@@ -95,12 +95,16 @@ defmodule Bot.Discord.Domain.StartHere do
 
   @doc """
   The ID of the forum's Start here tag, found by the exact name the lock
-  gives it (see `Bot.Discord.Domain.ForumLock`).
+  gives it (see `Bot.Discord.Domain.ForumLock`), or `:no_start_here_tag`
+  when an admin renamed or deleted it since.
   """
-  @spec tag_id(Forum.t()) :: {:ok, String.t()}
+  @spec tag_id(Forum.t()) :: {:ok, String.t()} | {:error, :no_start_here_tag}
   def tag_id(%Forum{available_tags: tags}) do
     tag_name = ForumLock.start_here_tag()
-    %{id: id} = Enum.find(tags, &(&1.name == tag_name))
-    {:ok, id}
+
+    case Enum.find(tags, &(&1.name == tag_name)) do
+      nil -> {:error, :no_start_here_tag}
+      tag -> {:ok, tag.id}
+    end
   end
 end
