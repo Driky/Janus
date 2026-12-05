@@ -8,12 +8,15 @@ defmodule Bot.Discord.Infrastructure.NostrumGatewaySessions do
   `:sys.get_state/2` is the name of its state and its
   `Nostrum.Struct.WSState`.
 
-  Nostrum does not run in tests, so this module has none: the health file
-  process is tested against a mock of the behaviour, and this walk against
-  the real gateway (see "Health check" in the README).
+  The health file process is tested against a mock of the behaviour. This
+  walk is tested against a stand-in for Nostrum's tree, since Nostrum does
+  not run in tests, which pins the shape it relies on when Nostrum is
+  upgraded.
   """
 
   @behaviour Bot.Discord.Infrastructure.GatewaySessions
+
+  alias Bot.Discord.Infrastructure.GatewayHealth
 
   # A session answers within milliseconds, except while its state machine
   # blocks: on entering the disconnected state it waits for Nostrum's
@@ -23,12 +26,19 @@ defmodule Bot.Discord.Infrastructure.NostrumGatewaySessions do
   @state_timeout :timer.seconds(5)
 
   @impl true
-  def list do
+  def list, do: list(@state_timeout)
+
+  @doc """
+  `list/0`, waiting at most `state_timeout` milliseconds for each session
+  to answer.
+  """
+  @spec list(timeout()) :: {:ok, [GatewayHealth.session()]} | {:error, term()}
+  def list(state_timeout) do
     sessions =
       Nostrum.Shard.Supervisor
       |> DynamicSupervisor.which_children()
       |> Enum.flat_map(&shard_sessions/1)
-      |> Enum.map(&:sys.get_state(&1, @state_timeout))
+      |> Enum.map(&:sys.get_state(&1, state_timeout))
 
     {:ok, sessions}
   catch
