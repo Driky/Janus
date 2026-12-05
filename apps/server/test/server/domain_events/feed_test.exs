@@ -93,5 +93,23 @@ defmodule Server.DomainEvents.FeedTest do
         assert Feed.retryable?(error)
       end
     end
+
+    # A migration that renamed the outbox, a role that lost its grant, a
+    # bug: reading again cannot help, so a reader must fail where it shows.
+    for {label, error} <- [
+          {"a table that is not there",
+           Macro.escape(%Postgrex.Error{postgres: %{code: :undefined_table, pg_code: "42P01"}})},
+          {"a missing privilege",
+           Macro.escape(%Postgrex.Error{
+             postgres: %{code: :insufficient_privilege, pg_code: "42501"}
+           })},
+          {"an error that is not the database's", Macro.escape(%ArgumentError{message: "bad"})}
+        ] do
+      test "does not retry a read that failed on #{label}" do
+        error = unquote(error)
+
+        refute Feed.retryable?(error)
+      end
+    end
   end
 end
