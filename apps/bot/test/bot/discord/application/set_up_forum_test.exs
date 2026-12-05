@@ -127,7 +127,6 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   # did not let the bot lock is never saved.
   for {label, succeeding_calls, failing_call, refusal, expected_step} <- [
         {"reading the forum", [], :fetch_forum, :missing_access, :read},
-        {"reading the bot's own user ID", [:fetch_forum], :bot_user_id, :bot_user_unknown, :read},
         {"writing the bot's overwrite", [:fetch_forum, :bot_user_id], :put_overwrite,
          :missing_permissions, :permissions},
         {"writing the @everyone overwrite", [:fetch_forum, :bot_user_id, :put_overwrite],
@@ -161,6 +160,19 @@ defmodule Bot.Discord.Application.SetUpForumTest do
 
       assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == expected
     end
+  end
+
+  # Nostrum knows the bot's user from READY, so right after a reconnect it
+  # may not yet: Discord refused nothing, and a moment later it works. No
+  # write is expected, so the forum is left as it was.
+  test "says the bot is still connecting, touching nothing, when its own user ID is unknown" do
+    request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+    expected = {:still_connecting, @forum_id}
+
+    expect_success(:fetch_forum)
+    expect_refusal(:bot_user_id, :bot_user_unknown)
+
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == expected
   end
 
   # The server client has already logged why; the admin learns the forum is
