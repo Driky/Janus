@@ -44,32 +44,38 @@ defmodule Bot.DiscordSetup do
          {:ok, token} <- TokenPrompt.read(EnvFile.value(content, @token_variable), terminal),
          {:ok, bot} <- DiscordApi.current_bot(get, token),
          :ok <- terminal.info.("Discord accepted the token of the bot #{bot.username}."),
-         {:ok, application_id} <- DiscordApi.current_application_id(get, token),
          {:ok, guild} <-
-           GuildChoice.choose(
-             %{
-               fetch_guilds: fn -> DiscordApi.current_guilds(get, token) end,
-               invite_url: DiscordApi.invite_url(application_id),
-               current_guild_id: EnvFile.value(content, @guild_variable)
-             },
-             terminal
-           ) do
-      settings = [{@token_variable, token}, {@guild_variable, guild_id(guild)}]
-
-      with :ok <- EnvFile.write(env_path, EnvFile.merge(content, settings), setup.ignored?) do
-        terminal.info.("""
-        Wrote #{env_path}, readable by you only.
-
-        To run the bot, load it into your shell from apps/bot:
-
-          set -a; . ./.env; set +a
-
-        then start the bot:
-
-          mix run --no-halt
-        """)
-      end
+           choose_guild(get, token, EnvFile.value(content, @guild_variable), terminal),
+         settings = [{@token_variable, token}, {@guild_variable, guild_id(guild)}],
+         :ok <- EnvFile.write(env_path, EnvFile.merge(content, settings), setup.ignored?) do
+      terminal.info.(how_to_run(env_path))
     end
+  end
+
+  defp choose_guild(get, token, current_guild_id, terminal) do
+    with {:ok, application_id} <- DiscordApi.current_application_id(get, token) do
+      source = %{
+        fetch_guilds: fn -> DiscordApi.current_guilds(get, token) end,
+        invite_url: DiscordApi.invite_url(application_id),
+        current_guild_id: current_guild_id
+      }
+
+      GuildChoice.choose(source, terminal)
+    end
+  end
+
+  defp how_to_run(env_path) do
+    """
+    Wrote #{env_path}, readable by you only.
+
+    To run the bot, load it into your shell from apps/bot:
+
+      set -a; . ./.env; set +a
+
+    then start the bot:
+
+      mix run --no-halt
+    """
   end
 
   defp guild_id(nil = _skipped), do: nil
