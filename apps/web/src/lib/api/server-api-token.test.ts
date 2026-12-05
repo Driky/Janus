@@ -37,11 +37,13 @@ describe("server API token", () => {
     );
   });
 
-  // The server refuses this token in production, so an app started with it
-  // would show the server as down to every visitor; refusing to start says
-  // what is wrong at once.
-  it("refuses to start a production app with the development token", () => {
-    const developmentToken = "dev-only-web-api-token-not-for-production";
+  // The server refuses either client's development default in production, so
+  // an app started with one would show the server as down to every visitor;
+  // refusing to start says what is wrong at once.
+  it.each([
+    { label: "the web app's", developmentToken: "dev-only-web-api-token-not-for-production" },
+    { label: "the bot's", developmentToken: "dev-only-bot-api-token-not-for-production" },
+  ])("refuses to start a production app with $label development token", ({ developmentToken }) => {
     const expectedError = /SERVER_API_TOKEN must not be the development default/;
 
     expect(() => serverApiToken(developmentToken, { dev: false, building: false })).toThrow(
