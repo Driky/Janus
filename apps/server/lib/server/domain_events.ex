@@ -76,7 +76,7 @@ defmodule Server.DomainEvents do
 
     case Repo.transact(fn -> record(work) end) do
       {:ok, {result, published}} ->
-        :ok = Phoenix.PubSub.broadcast(pubsub, @topic, {__MODULE__, :appended})
+        :ok = wake(pubsub, published)
         :ok = Bus.dispatch(bus, published)
         {:ok, result, published}
 
@@ -130,6 +130,11 @@ defmodule Server.DomainEvents do
       payload: row.payload
     }
   end
+
+  defp wake(_pubsub, []), do: :ok
+
+  defp wake(pubsub, _published),
+    do: Phoenix.PubSub.broadcast(pubsub, @topic, {__MODULE__, :appended})
 
   # Repo.transact/1 rolls back when this returns {:error, reason}.
   defp record(work) do
