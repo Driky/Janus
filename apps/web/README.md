@@ -2,11 +2,11 @@
 
 The SvelteKit web app in TypeScript, driven by Vite+. It talks to the server only through the generated TypeScript client in `packages/client_ts`.
 
-Run `vp dev`, `vp test`, `vp check`, `vp run svelte-check`, `vp run fallow`, `vp run depcruise`, `vp build` and `vp run e2e` from this folder; the setup steps are in the root [README](../../README.md#web-app-appsweb). Formatter, linter, test and task settings live in `vite.config.ts`, and the production build uses `adapter-node`. `svelte-runes.ts` holds the rule that turns on Svelte's runes mode for the app's own files, with fast-check properties in `svelte-runes.test.ts`.
+Run `vp dev`, `vp test`, `vp check`, `vp run svelte-check`, `vp run fallow`, `vp run depcruise`, `vp build` and `vp run e2e` from this folder; the setup steps are in the root [README](../../README.md#web-app-appsweb). Formatter, linter, test and task settings live in `vite.config.ts`, and the production build uses `adapter-node`; `Dockerfile` builds the production image (see [Deployment](#deployment)). `svelte-runes.ts` holds the rule that turns on Svelte's runes mode for the app's own files, with fast-check properties in `svelte-runes.test.ts`.
 
 | Folder                    | Content                                                                          |
 | ------------------------- | -------------------------------------------------------------------------------- |
-| `src/routes/`             | Pages and their tests; they never import infrastructure                          |
+| `src/routes/`             | Pages, the `/health` endpoint and their tests; they never import infrastructure  |
 | `src/lib/domain/`         | Domain rules in plain TypeScript, importing nothing outside the folder           |
 | `src/lib/api/`            | The only code that calls the server through the generated client                 |
 | `src/lib/infrastructure/` | Not created yet: any other adapter to the outside world, such as browser storage |
@@ -23,7 +23,7 @@ The home page shows the server status this way: `getServerStatus` pings `GET /ap
 
 ## Smoke test
 
-`vp run e2e` runs the Playwright tests in `e2e/` with the settings in `playwright.config.ts`, in Chromium only. Playwright builds the app with `vp build` and starts it with `node build` on http://127.0.0.1:4300 (`E2E_WEB_PORT` moves it), the way the production container runs it, so a broken build, an app that fails to start or a page that fails to render all fail the test. The app's `SERVER_BASE_URL` points at `e2e/server-stub.ts`, which Playwright starts on port 4301 (`E2E_SERVER_STUB_PORT` moves it) as global setup and which answers `GET /api/ping` with the `PingResponse` of the generated client, so the test checks that the home page shows the server as up without Phoenix or Postgres. A second test fails on any uncaught error or console error in the browser. `forbidOnly` is on everywhere, so a `test.only` left in a spec fails the run instead of silently skipping the other tests. `e2e/ports.ts` reads both ports, so two checkouts can run the smoke test at the same time on different ports.
+`vp run e2e` runs the Playwright tests in `e2e/` with the settings in `playwright.config.ts`, in Chromium only. Playwright builds the app with `vp build`, starts it with `node build` on http://127.0.0.1:4300 (`E2E_WEB_PORT` moves it), the way the production container runs it, and waits until `/health` answers, so a broken build, an app that fails to start or a page that fails to render all fail the test. The app's `SERVER_BASE_URL` points at `e2e/server-stub.ts`, which Playwright starts on port 4301 (`E2E_SERVER_STUB_PORT` moves it) as global setup and which answers `GET /api/ping` with the `PingResponse` of the generated client, so the test checks that the home page shows the server as up without Phoenix or Postgres. A second test fails on any uncaught error or console error in the browser, and a third checks that the built app answers `/health` the way Coolify's health check expects (see [Health check](#health-check)). `forbidOnly` is on everywhere, so a `test.only` left in a spec fails the run instead of silently skipping the other tests. `e2e/ports.ts` reads both ports, so two checkouts can run the smoke test at the same time on different ports.
 
 `vp test` leaves `e2e/` out (`test.exclude` in `vite.config.ts`), so the Playwright specs never run in Vitest. The lefthook `web-e2e` pre-push command and the CI `web` job both run `vp run web#e2e` from the repository root.
 
@@ -35,5 +35,97 @@ The home page shows the server status this way: `getServerStatus` pings `GET /ap
 - `vp run fallow` runs [fallow](https://docs.fallow.tools) for unused files, exports, types and dependencies, and for duplicated code. It fails on every finding. `.fallowrc.json` holds the duplication settings.
 - `vp run depcruise` runs [dependency-cruiser](https://github.com/sverweij/dependency-cruiser) with the import rules in `.dependency-cruiser.js`. Infrastructure there means the generated client, `openapi-fetch`, `src/lib/infrastructure` and Node.js built-in modules.
 - The Svelte compiler removes type-only imports from `.svelte` files before dependency-cruiser reads them, so the `lint.overrides` in `vite.config.ts` repeat the client and infrastructure rules for `.svelte` files, and `vp check` reports them.
+
+## Deployment
+
+Coolify builds the web app's image from [`Dockerfile`](Dockerfile), with the repository root as the build context: the app is installed and built inside the pnpm workspace, from the root `package.json`, `pnpm-workspace.yaml` and `pnpm-lock.yaml`. [`Dockerfile.dockerignore`](Dockerfile.dockerignore) keeps the context to those three files, the web app's build inputs (`package.json`, `vite.config.ts`, `svelte-runes.ts`, `tsconfig.json`, `src/` without its tests, and `static/` once it exists) and `packages/client_ts` (`package.json` and `src/`): about 120 kB, where the whole checkout with its installed dependencies is over 350 MB. BuildKit reads that file because it sits next to the Dockerfile under the Dockerfile's name, so it applies to this image only and leaves any other image built from the root alone.
+
+- **pnpm stage:** `node:26.14.0-slim`, pinned by tag and digest: Node.js 26.14.0, the version the root `package.json` pins, on Debian 13. pnpm 12 is a native executable, published for each platform as `@pnpm/exe.linux-<arch>`; the stage downloads the one for the build's architecture (amd64 or arm64) and checks it against the SHA-512 pinned in the Dockerfile, the integrity the npm registry publishes for it. `pnpm fetch` then downloads every package in the lockfile into pnpm's store from `pnpm-lock.yaml` and `pnpm-workspace.yaml` alone, so a change to the sources or the manifests reuses that layer.
+- **Builder:** installs the web app's dependencies from the store with `pnpm install --offline --frozen-lockfile --filter web --ignore-scripts`, which fails when the lockfile is out of date, then builds with `vp build`. `--ignore-scripts` skips the `prepare` script (`svelte-kit sync`), which the SvelteKit plugin runs again when the build starts.
+- **Production dependencies:** the same install with `--prod`, which leaves only `openapi-fetch` and the one package it depends on, `openapi-typescript-helpers`. adapter-node bundles everything else into `build/` but leaves the packages in `dependencies` out, so the image installs them next to it. `pnpm deploy` was set aside: it resolves the dependencies again against the registry instead of trusting the lockfile.
+- **Runner:** the same Node.js image, without pnpm. It adds `curl` for Coolify's health check and runs `node build` as the unprivileged `web` user from `/app/apps/web`, with `NODE_ENV=production`. The app (`build/`, `package.json` and the production `node_modules`, in the workspace's layout) belongs to root, so the `web` user can read it but not change it: a compromised web process cannot persist by rewriting its own code, which stays as built until the next deploy. `node` is PID 1, so `docker stop`'s SIGTERM reaches it, and adapter-node lets the open requests finish before it exits, for up to `SHUTDOWN_TIMEOUT` seconds. It declares port 3000 with `EXPOSE`, which publishes nothing. It has no `HEALTHCHECK`: Coolify runs its own.
+- **Behind a TLS-intercepting proxy:** the download steps take an optional build secret, `ca_bundle`, mounted over the system CA bundle for that step only. pnpm reads that bundle itself, and the pnpm stage sets `NODE_USE_SYSTEM_CA=1` so that npm, which downloads pnpm, reads it too. Coolify passes none. Pass a full CA bundle with `--secret id=ca_bundle,src=<path>` when your network re-signs TLS.
+
+The app reads its configuration when it starts, so none of it is baked into the image:
+
+| Variable           | Required      | Use                                                                                                                                                                                                |
+| ------------------ | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVER_BASE_URL`  | Yes           | The server's base URL, an absolute `http` or `https` URL; the app refuses to start without one. In Coolify, the server's address on the Docker network (see [Coolify settings](#coolify-settings)) |
+| `ORIGIN`           | In production | The public origin, `https://janus.driky.lol` (see below)                                                                                                                                           |
+| `PORT`             | No            | The HTTP port, 3000 by default                                                                                                                                                                     |
+| `HOST`             | No            | The address to listen on, `0.0.0.0` (every IPv4 interface) by default                                                                                                                              |
+| `SHUTDOWN_TIMEOUT` | No            | Seconds a stopping app waits for open requests, 30 by default; `docker stop` kills the container after 10 unless given `--time`                                                                    |
+
+Without `ORIGIN`, adapter-node builds the app's origin from each request: the scheme defaults to `https`, and the host comes from the `Host` header. Behind Traefik that already gives `https://janus.driky.lol`, since Traefik keeps the browser's `Host`. `ORIGIN` fixes the origin instead, so it no longer depends on a header the caller controls: SvelteKit's CSRF check, which rejects a form `POST` whose `Origin` header is not the app's origin, then rejects a request that forges both `Host` and `Origin`, such as one from another container on the Docker network. For a local run over plain HTTP, set `ORIGIN` to the local origin, for example `http://localhost:3000`: the default `https` would make the CSRF check reject the browser's own form posts.
+
+### Health check
+
+`GET /health` answers `200` with the plain-text body `ok` and `Cache-Control: no-store`. It answers from the web app alone and never calls the server. The home page would be the wrong check: it pings the server, so a server outage would mark the web container unhealthy and block web deploys. `/_app/version.json` would only show that the static file handler answers, at a path that depends on SvelteKit's `appDir` setting. The smoke test checks `/health` against the production build.
+
+### Run the image locally
+
+From the repository root, with Postgres up (`docker compose up -d db`):
+
+1. Build the server's image and the web app's image. The web app's build context is the repository root:
+
+   ```bash
+   docker build -t janus-server apps/server
+   ```
+
+   ```bash
+   docker build -f apps/web/Dockerfile -t janus-web .
+   ```
+
+2. Start the server on the compose network, as in the server's [Run the image locally](../server/README.md#run-the-image-locally), but without mapping its port: only the web app calls it. Wait until `docker logs janus-server` shows `Running ServerWeb.Endpoint`, after the migrations:
+
+   ```bash
+   docker compose exec db createdb -U postgres janus_release
+   export SECRET_KEY_BASE="$(openssl rand -base64 48)"
+   export DATABASE_URL=ecto://postgres:postgres@db/janus_release PHX_HOST=localhost
+   docker run -d --name janus-server --network janus_default -e DATABASE_URL -e SECRET_KEY_BASE -e PHX_HOST janus-server
+   ```
+
+3. Start the web app on the same network. It reaches the server by its container name, as it reaches the server's container by its hostname in Coolify. The port is mapped to loopback here only so you can call it; production maps none. `ORIGIN` is the local origin, since this run serves plain HTTP:
+
+   ```bash
+   docker run -d --name janus-web --network janus_default -p 127.0.0.1:3000:3000 -e SERVER_BASE_URL=http://janus-server:4000 -e ORIGIN=http://localhost:3000 janus-web
+   ```
+
+4. Check the home page, which should print `Up: the server answered <q>pong</q> to a ping.`, and the health check, run inside the container the way Coolify runs it, which should print `ok`:
+
+   ```bash
+   curl -s http://localhost:3000/ | grep -o 'Up:[^<]*<q>pong</q>[^<]*'
+   ```
+
+   ```bash
+   docker exec janus-web curl -fsS http://localhost:3000/health
+   ```
+
+   After `docker stop janus-server`, the home page shows `Down: the ping to the server failed.` and `/health` still answers `ok`.
+
+5. Clean up:
+
+   ```bash
+   docker rm -f janus-web janus-server
+   docker compose exec db dropdb -U postgres janus_release
+   ```
+
+### Coolify settings
+
+| Setting               | Value                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| Build pack            | Dockerfile                                                                                  |
+| Base directory        | `/`                                                                                         |
+| Dockerfile location   | `/apps/web/Dockerfile`                                                                      |
+| Ports exposes         | `3000`                                                                                      |
+| Port mappings         | None: Traefik reaches the container over the Docker network                                 |
+| Health check          | Path `/health`, port 3000, over HTTP                                                        |
+| Domain                | `https://janus.driky.lol`                                                                   |
+| Environment variables | `SERVER_BASE_URL=http://<server container hostname>:4000`, `ORIGIN=https://janus.driky.lol` |
+| Auto deploy           | Off for now                                                                                 |
+
+`SERVER_BASE_URL` is the server's hostname on the Docker network that Coolify's resources share, not its public URL, `https://janus-api.driky.lol`. The ping then stays on that network: it does not leave the host to go through Cloudflare and back through Traefik, and it does not depend on Cloudflare being up. The server treats a request without `X-Forwarded-Proto` as internal and answers it over plain HTTP instead of redirecting it to HTTPS (see the server's [Deployment](../server/README.md#deployment)), so `http://` is right here. Both resources must be on the same Coolify network for the name to resolve.
+
+After a deploy, `https://janus.driky.lol` should show the server as up, and on the Coolify server `docker port <web container>` must print nothing.
 
 See [Stack](../../docs/design.md#stack), [Code quality](../../docs/design.md#code-quality) and [Web app](../../docs/design.md#web-app).
