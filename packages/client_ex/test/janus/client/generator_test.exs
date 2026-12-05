@@ -167,6 +167,15 @@ defmodule Janus.Client.GeneratorTest do
       assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
     end
 
+    # OpenAPI requires the discriminator property to be required: a variant
+    # without it could not be told apart.
+    test "fails naming the union when a variant does not require the discriminator", context do
+      expected_message = ~s(Utterance: the variant mapped from "Whisper" does not require kind)
+      spec = put_in(spec(), variant_path("Whisper", ["required"]), ["words"])
+
+      assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
+    end
+
     # oapi_generator writes a component named like the union, apart from its
     # case, into the file the union's module would go to.
     test "fails naming the union when its file is already written", context do
