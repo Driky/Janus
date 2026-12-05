@@ -97,10 +97,11 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   defp discord_button(%{label: label, button_id: button_id}),
     do: %{type: 2, style: 1, label: label, custom_id: ButtonId.encode(button_id)}
 
-  # Discord's channel object marks a thread's flags and tags optional: one
-  # it leaves out has none.
+  # Discord's channel object marks a thread's flags, tags and metadata
+  # optional: one it leaves out has none, and a post without metadata is
+  # neither closed nor locked.
   defp to_post(thread) do
-    metadata = thread["thread_metadata"]
+    metadata = Map.get(thread, "thread_metadata", %{})
 
     %ForumPost{
       id: thread["id"],
@@ -108,8 +109,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
       name: thread["name"],
       applied_tag_ids: Map.get(thread, "applied_tags", []),
       flags: Map.get(thread, "flags", 0),
-      archived?: metadata["archived"],
-      locked?: metadata["locked"]
+      archived?: metadata["archived"] == true,
+      locked?: metadata["locked"] == true
     }
   end
 
