@@ -1,6 +1,24 @@
 defmodule Janus.Client.Client do
   @moduledoc """
-  The HTTP transport every generated operation of `Janus.Client` calls.
+  The HTTP transport every generated operation of `Janus.Client` calls, as
+  oapi_generator's default client (see its client author guide).
+
+  The caller owns the configuration and passes it in the operation's `opts`:
+
+    * `:base_url` (required): the server's base URL, such as
+      `"http://localhost:4000"`. Without it the operation returns an error
+      and sends nothing.
+    * `:timeout`: how long the whole request may take, in milliseconds,
+      connecting included. Defaults to 3000.
+
+  It returns `{:ok, response}`, the response decoded into the type the
+  operation declares for the status (see `Janus.Client.Decoder`), or
+  `{:error, %Janus.Client.Error{}}`. It never retries: a caller that wants to
+  try again decides when.
+
+  It sends what the current operations need: a method and a URL, with no
+  request body or query parameters, since no operation in the spec has any
+  yet.
   """
 
   alias Janus.Client.Decoder
@@ -9,6 +27,7 @@ defmodule Janus.Client.Client do
   @default_timeout_ms 3_000
 
   @doc false
+  @spec request(map()) :: {:ok, term()} | {:error, Error.t()}
   def request(%{method: method, url: url, response: responses, opts: opts}) do
     timeout_ms = Keyword.get(opts, :timeout, @default_timeout_ms)
 
@@ -22,10 +41,14 @@ defmodule Janus.Client.Client do
   end
 
   defp send_request(method, base_url, url, responses, timeout_ms) do
+    # Request headers, such as an Authorization header built from a token in
+    # `opts`, go in a `headers:` option here.
     request_options = [
       method: method,
       base_url: base_url,
       url: url,
+      # Decoded by decode_body/2 below, whatever the content type, so a body
+      # that is not JSON is reported as such.
       decode_body: false,
       retry: false,
       connect_options: [timeout: timeout_ms],
