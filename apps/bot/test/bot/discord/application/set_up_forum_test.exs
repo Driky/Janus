@@ -23,6 +23,8 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   }
 
   @bot_user_id "1578564390074974320"
+  @start_here_tag_id "1578694137836731007"
+  @post_id "1578694137836750001"
 
   # Discord's channel types for a text channel and a forum.
   @text_channel 0
@@ -126,6 +128,41 @@ defmodule Bot.Discord.Application.SetUpForumTest do
 
     assert {outcome, received_in_order(1)} ==
              {{:locked, @forum_id}, [{:tags, expected_tags}]}
+  end
+
+  # The server keeps only the forum; the post is the bot's, found again in
+  # Discord on every run. It comes after the save: a forum the server did
+  # not save is not the server's forum.
+  test "posts and pins the Start here post once the server saved the forum" do
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
+    forum = locked_forum()
+    expected_calls = [:saved, {:created, @forum_id, [@start_here_tag_id]}, {:pinned, @post_id}]
+    test_pid = self()
+
+    stub_forums(%{fetch_forum: {:ok, forum}})
+
+    expect(Bot.ServerMock, :set_forum_channel, fn @member, @forum_id ->
+      send(test_pid, :saved)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn forum_id, _title, tag_ids, _message ->
+      send(test_pid, {:created, forum_id, tag_ids})
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :set_post_flags, fn post_id, _flags ->
+      send(test_pid, {:pinned, post_id})
+      :ok
+    end)
+
+    outcome = SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request)
+
+    assert {outcome, received_in_order(length(expected_calls))} ==
+             {{:locked, @forum_id, @post_id}, expected_calls}
   end
 
   # No write is expected, so changing the forum or saving it fails the
@@ -319,6 +356,24 @@ defmodule Bot.Discord.Application.SetUpForumTest do
           emoji_id: nil,
           emoji_name: nil
         }
+  end
+
+  # The forum as a rerun of /setup finds it: locked, requiring a tag, with
+  # the bot's Start here tag, every tag moderated.
+  defp locked_forum do
+    %Forum{
+      forum()
+      | flags: ForumLock.require_tag(),
+        available_tags: [
+          %ForumTag{
+            id: @start_here_tag_id,
+            name: "Start here",
+            moderated: true,
+            emoji_id: nil,
+            emoji_name: nil
+          }
+        ]
+    }
   end
 
   defp forum do
