@@ -5,6 +5,8 @@ defmodule Bot.Discord.Domain.StartHere do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumLock
   alias Bot.Discord.Domain.ForumPost
 
   @typedoc "A button under the post's message: its label and the ID it carries."
@@ -90,4 +92,15 @@ defmodule Bot.Discord.Domain.StartHere do
   # tag: the bot holds no state, so that is how it finds it again.
   defp ours?(%ForumPost{} = post, bot_user_id, start_here_tag_id),
     do: post.owner_id == bot_user_id and start_here_tag_id in post.applied_tag_ids
+
+  @doc """
+  The ID of the forum's Start here tag, found by the exact name the lock
+  gives it (see `Bot.Discord.Domain.ForumLock`).
+  """
+  @spec tag_id(Forum.t()) :: {:ok, String.t()}
+  def tag_id(%Forum{available_tags: tags}) do
+    tag_name = ForumLock.start_here_tag()
+    %{id: id} = Enum.find(tags, &(&1.name == tag_name))
+    {:ok, id}
+  end
 end

@@ -27,4 +27,8 @@ defmodule Bot.Discord.Domain.ForumPost do
   @doc "Whether the post is the forum's pinned post."
   @spec pinned?(t()) :: boolean()
   def pinned?(%__MODULE__{flags: flags}), do: (flags &&& @pinned) == @pinned
+
+  @doc "The channel flags `flags`, with the post pinned."
+  @spec pinned(non_neg_integer()) :: non_neg_integer()
+  def pinned(flags), do: flags ||| @pinned
 end
