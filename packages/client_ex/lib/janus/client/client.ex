@@ -29,6 +29,7 @@ defmodule Janus.Client.Client do
   """
 
   alias Janus.Client.Decoder
+  alias Janus.Client.Encoder
   alias Janus.Client.Error
   alias Janus.Client.Redaction
 
@@ -74,11 +75,14 @@ defmodule Janus.Client.Client do
 
   defp without_api_token(result, _api_token), do: result
 
-  # An operation with a request body sends it as JSON.
-  defp body_options(%{body: body}) do
+  # An operation with a request body sends it as JSON, encoded with the
+  # type the operation declares for it.
+  defp body_options(%{body: body, request: request_types}) do
+    {content_type, type} = List.keyfind(request_types, "application/json", 0)
+
     [
-      body: body |> Map.from_struct() |> JSON.encode!(),
-      headers: [{"content-type", "application/json"}]
+      body: body |> Encoder.encode(type) |> JSON.encode!(),
+      headers: [{"content-type", content_type}]
     ]
   end
 
