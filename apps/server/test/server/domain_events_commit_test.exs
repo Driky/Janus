@@ -172,6 +172,51 @@ defmodule Server.DomainEventsCommitTest do
            ]
   end
 
+  # The first transaction holds the lower transaction ID, since it wrote
+  # first, but appends after the second one, so its row has the higher
+  # sequence. The stream order is the transaction ID first: ordering by
+  # sequence would serve the second transaction's event first.
+  test "a reader gets the events of the older transaction first, even when its row has the higher sequence",
+       %{notebook: notebook, tasks: tasks} do
+    first_body = "Bring the tent"
+    second_event = NoteWritten.new(notebook, 2, "Bring the stove")
+    start = 0
+    test_pid = self()
+
+    first =
+      hold_open_after(tasks, fn ->
+        note_id = Fixture.write_note(notebook, first_body)
+        send(test_pid, :first_wrote)
+
+        receive do
+          :append -> Outbox.append([NoteWritten.new(notebook, note_id, first_body)])
+        end
+      end)
+
+    assert_receive :first_wrote
+
+    {:ok, [second_published]} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn -> {:ok, Outbox.append([second_event])} end)
+      end)
+
+    send(first.pid, :append)
+    assert_receive {:held_open, first_pid, [first_published]}
+    read_while_first_open = read_notebook(tasks, notebook, start)
+
+    send(first_pid, :commit)
+    {:ok, _first_published} = Task.await(first)
+    read_after_commit = await_notebook_events(tasks, notebook, start, 2)
+
+    assert first_published.sequence > second_published.sequence
+    assert read_while_first_open == []
+
+    assert Enum.map(read_after_commit, & &1.event_id) == [
+             first_published.event_id,
+             second_published.event_id
+           ]
+  end
+
   # The notebook's events a reader outside the sandbox gets after `position`.
   defp read_notebook(tasks, notebook, position) do
     tasks
