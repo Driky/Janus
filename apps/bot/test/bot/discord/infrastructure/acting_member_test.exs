@@ -166,6 +166,21 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     end
   end
 
+  # The cache can miss a guild, such as one whose GUILD_CREATE has not come
+  # in yet after a reconnect: Discord's REST API then answers.
+  test "fetches the guild from Discord when the cache does not hold it" do
+    guild = %Guild{
+      id: @guild_id,
+      owner_id: 1,
+      roles: %{@admin_role_id => %Role{id: @admin_role_id, permissions: @administrator}}
+    }
+
+    stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:error, :not_found} end)
+    expect(Bot.DiscordApiMock, :fetch_guild, fn @guild_id -> {:ok, guild} end)
+
+    assert ActingMember.from_interaction(guild_interaction([@admin_role_id])).server_admin?
+  end
+
   # A /ping in the guild, by a member holding the roles `role_ids`.
   defp guild_interaction(role_ids) do
     Interaction.to_struct(%{
