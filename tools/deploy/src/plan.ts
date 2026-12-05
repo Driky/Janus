@@ -66,7 +66,7 @@ export async function planService(
       reason: `1 changed file since ${last} matches its paths: ${files}`,
     };
   }
-  return { service, deploy: false, reason: "" };
+  return { service, deploy: false, reason: `unchanged since ${last}` };
 }
 
 // The first 12 hex characters, enough to name a commit in a log line.
