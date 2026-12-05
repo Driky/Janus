@@ -13,8 +13,9 @@ defmodule Janus.Client.Client do
 
   It returns `{:ok, response}` for a status from 200 to 299, the response
   decoded into the type the operation declares for the status, or else for
-  its `default` response (see `Janus.Client.Decoder`); an empty body is
-  decoded as null. Anything else is `{:error, %Janus.Client.Error{}}`,
+  the range response of its class, such as `2XX`, or else for its `default`
+  response (see `Janus.Client.Decoder`); an empty body is decoded as null.
+  Anything else is `{:error, %Janus.Client.Error{}}`,
   including a status outside 200 to 299 that the operation declares. A raise
   or exit while sending the request is an error too, never a crash of the
   caller. It never retries: a caller that wants to try again decides when.
@@ -134,15 +135,22 @@ defmodule Janus.Client.Client do
     end
   end
 
-  # The response the operation lists for the status, or else its `default`
-  # one, which covers every status it does not list. Only a 2xx status is a
-  # success, whichever entry it matched.
+  # The response the operation lists for the status, or else the range
+  # response of its class (oapi_generator keeps a key such as `2XX` as the
+  # string "2XX"), or else its `default` one, which covers every status it
+  # does not list. Only a 2xx status is a success, whichever entry it matched.
   defp decode_response(%{status: status} = response, responses) do
-    case List.keyfind(responses, status, 0) || List.keyfind(responses, :default, 0) do
-      {_status_or_default, type} when status in 200..299 ->
+    range_key = "#{div(status, 100)}XX"
+
+    matched =
+      List.keyfind(responses, status, 0) || List.keyfind(responses, range_key, 0) ||
+        List.keyfind(responses, :default, 0)
+
+    case matched do
+      {_key, type} when status in 200..299 ->
         decode_body(response.body, type)
 
-      {_status_or_default, type} ->
+      {_key, type} ->
         details = decoded_or_raw(response.body, type)
         {:error, %Error{reason: {:error_response, status}, details: details}}
 

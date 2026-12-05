@@ -14,8 +14,9 @@ defmodule Janus.Client.Error do
       exited, for example on a base URL Req cannot parse or a port out of
       range; `details` holds the formatted exception or exit.
     * `{:error_response, status}`: the server answered with a status outside
-      200 to 299 that the operation declares a response for, itself or
-      through its `default` response. `details` holds the body decoded into
+      200 to 299 that the operation declares a response for, itself, through
+      the range response of its class (such as `5XX`) or through its
+      `default` response. `details` holds the body decoded into
       that response's type when it matches, the raw body otherwise.
     * `{:unexpected_status, status}`: the server answered with a status the
       operation does not list.
