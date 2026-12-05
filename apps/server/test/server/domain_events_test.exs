@@ -323,7 +323,7 @@ defmodule Server.DomainEventsTest do
     end
 
     for kind <- [:raise, :throw, :exit, :error_tuple, :timeout] do
-      test "logs a handler failing with #{kind}, naming the handler, event type, event ID and sequence" do
+      test "logs a handler failing with #{kind}, naming the handler, event type, event ID and position" do
         notebook = Fixture.create_notebook!()
         handler_timeout = 100
 
@@ -339,7 +339,7 @@ defmodule Server.DomainEventsTest do
 
         expected =
           "domain event handler send_reminder failed for NoteWritten #{published.event_id} " <>
-            "at sequence #{published.sequence}"
+            "at position #{published.transaction_id}-#{published.sequence}"
 
         assert log =~ expected
       end
@@ -363,7 +363,7 @@ defmodule Server.DomainEventsTest do
 
       expected =
         "domain event handler send_reminder failed for NoteWritten #{published.event_id} " <>
-          "at sequence #{published.sequence}: " <>
+          "at position #{published.transaction_id}-#{published.sequence}: " <>
           "returned #{inspect(unexpected_return)} instead of :ok"
 
       assert log =~ expected
