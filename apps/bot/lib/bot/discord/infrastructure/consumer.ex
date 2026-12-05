@@ -22,6 +22,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   use Nostrum.Consumer
 
   alias Bot.Discord.Application.PingServer
+  alias Bot.Discord.Domain.ServerPing
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
@@ -69,7 +70,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   defp answer_ping(interaction) do
     case discord_api().create_interaction_response(interaction, @deferred_private_response) do
       {:ok} ->
-        reply = PingServer.run(server())
+        reply = ping_reply()
         edit_reply(interaction, reply)
 
       {:error, reason} ->
@@ -77,6 +78,15 @@ defmodule Bot.Discord.Infrastructure.Consumer do
           "Could not acknowledge the /ping interaction #{interaction.id}: #{inspect(reason)}"
         )
     end
+  end
+
+  # Once the response is deferred, Discord shows the bot thinking until it
+  # is edited, so a crash in the use case or the server port still ends in
+  # the failure reply.
+  defp ping_reply do
+    PingServer.run(server())
+  catch
+    _kind, _reason -> ServerPing.reply(:failed)
   end
 
   defp edit_reply(interaction, reply) do
