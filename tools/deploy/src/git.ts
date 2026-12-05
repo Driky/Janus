@@ -5,6 +5,12 @@ import type { Git } from "./plan.ts";
 
 const run = promisify(execFile);
 
+// The commit HEAD points at in the clone in `cwd`.
+export async function headSha(cwd: string): Promise<string> {
+  const { stdout } = await run("git", ["rev-parse", "--verify", "HEAD"], { cwd });
+  return stdout.trim();
+}
+
 // The plan's git operations on the clone in `cwd`. Arguments go to git as a
 // list, never through a shell.
 export function localGit(cwd: string): Git {
