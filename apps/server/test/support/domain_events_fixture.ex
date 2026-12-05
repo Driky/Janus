@@ -26,6 +26,28 @@ defmodule Server.DomainEventsFixture do
     notebook
   end
 
+  @doc """
+  Drops the notebook and deletes its events from the outbox, for the tests
+  that commit outside the SQL sandbox.
+  """
+  @spec drop_notebook!(String.t()) :: :ok
+  def drop_notebook!(notebook) do
+    Repo.query!("DELETE FROM domain_events.outbox WHERE payload->>'notebook' = $1", [notebook])
+    Repo.query!("DROP TABLE IF EXISTS #{notebook}")
+    :ok
+  end
+
+  @doc """
+  Runs `fun` in a new process on a connection of its own, outside the SQL
+  sandbox, so it only sees what other transactions have committed.
+  """
+  @spec outside_sandbox((-> result)) :: result when result: term()
+  def outside_sandbox(fun) do
+    fn -> Ecto.Adapters.SQL.Sandbox.unboxed_run(Repo, fun) end
+    |> Task.async()
+    |> Task.await()
+  end
+
   @doc "Writes a note and returns its ID."
   @spec write_note(String.t(), String.t()) :: pos_integer()
   def write_note(notebook, body) do
