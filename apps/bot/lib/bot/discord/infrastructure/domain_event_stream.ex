@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   use GenServer
 
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
+  alias Bot.Discord.Infrastructure.RecentEventIds
   alias Bot.Discord.Infrastructure.ServerSentEvents
   alias Janus.Client.DomainEvents
 
@@ -29,7 +30,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       retry: Keyword.fetch!(options, :retry),
       connection: nil,
       parser: ServerSentEvents.new(),
-      position: nil
+      position: nil,
+      handled: RecentEventIds.new(Keyword.fetch!(options, :recent_event_ids))
     }
 
     {:ok, state, {:continue, :connect}}
@@ -60,11 +62,20 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp handle_item({:message, sequence, data}, state) when is_binary(data) do
     {:ok, envelope} = JSON.decode(data)
     {:ok, event} = DomainEvents.decode(envelope)
-    :ok = DomainEventDispatcher.dispatch(event, sequence, state.dispatch_options)
+    state = handle_event(event, sequence, state)
     %{state | position: sequence}
   end
 
   defp handle_item(_item, state), do: state
+
+  defp handle_event(event, sequence, state) do
+    if RecentEventIds.member?(state.handled, event.id) do
+      state
+    else
+      :ok = DomainEventDispatcher.dispatch(event, sequence, state.dispatch_options)
+      %{state | handled: RecentEventIds.put(state.handled, event.id)}
+    end
+  end
 
   defp request(state) do
     Req.new(
