@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
   alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.PermissionOverwrite
   alias Bot.Discord.Infrastructure.ForumChannels
+  alias Nostrum.Error.ApiError
 
   setup :verify_on_exit!
 
@@ -62,6 +63,29 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
       end)
 
       assert ForumChannels.fetch_forum(@forum_id) == {:ok, expected}
+    end
+  end
+
+  # Discord's codes for a channel the bot cannot see (50001) and for a
+  # permission it lacks (50013) become refusals an admin can act on;
+  # anything else comes back as it is, for the log.
+  for {label, error, expected_refusal} <- [
+        {"Missing Access",
+         %ApiError{status_code: 403, response: %{code: 50_001, message: "Missing Access"}},
+         :missing_access},
+        {"Missing Permissions",
+         %ApiError{status_code: 403, response: %{code: 50_013, message: "Missing Permissions"}},
+         :missing_permissions},
+        {"another error", %ApiError{status_code: 500, response: "upstream connect error"},
+         %ApiError{status_code: 500, response: "upstream connect error"}}
+      ] do
+    test "fetch_forum reports Discord's #{label} as its refusal" do
+      error = unquote(Macro.escape(error))
+      expected = {:error, unquote(Macro.escape(expected_refusal))}
+
+      stub(Bot.DiscordApiMock, :fetch_channel, fn _channel_id -> {:error, error} end)
+
+      assert ForumChannels.fetch_forum(@forum_id) == expected
     end
   end
 end
