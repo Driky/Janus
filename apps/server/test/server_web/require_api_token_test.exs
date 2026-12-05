@@ -9,4 +9,24 @@ defmodule ServerWeb.RequireApiTokenTest do
 
     assert json_response(conn, expected_status) == expected_body
   end
+
+  # The bot's token as config/test.exs sets it.
+  @bot_token :janus_server |> Application.fetch_env!(:api_tokens) |> Keyword.fetch!(:bot)
+
+  for {label, header} <- [
+        {"an unknown token", "Bearer unknown-api-token-0123456789abcdef"},
+        {"another scheme", "Basic #{@bot_token}"},
+        {"no token", "Bearer"},
+        {"an empty token", "Bearer "},
+        {"extra parts", "Bearer #{@bot_token} extra"}
+      ] do
+    test "refuses an API request whose Authorization header has #{label}", %{conn: conn} do
+      header = unquote(header)
+      expected_status = 401
+
+      conn = conn |> put_req_header("authorization", header) |> get(~p"/api/ping")
+
+      assert conn.status == expected_status
+    end
+  end
 end
