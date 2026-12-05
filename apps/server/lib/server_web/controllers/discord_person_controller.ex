@@ -3,6 +3,7 @@ defmodule ServerWeb.DiscordPersonController do
   use OpenApiSpex.ControllerSpecs
 
   alias ServerWeb.Schemas.DiscordPersonResponse
+  alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.ResolveDiscordPersonRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
@@ -21,6 +22,7 @@ defmodule ServerWeb.DiscordPersonController do
       ok:
         {"A Person was already linked to the account, unchanged", "application/json",
          DiscordPersonResponse},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       unprocessable_entity:
         {"The body is not the request described here", "application/json",
          ValidationErrorResponse}

@@ -187,6 +187,16 @@
             },
             "description": "The account was seen for the first time: a Person was created for it"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
           "401": {
             "content": {
               "application/json": {
