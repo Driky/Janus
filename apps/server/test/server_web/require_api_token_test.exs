@@ -58,4 +58,14 @@ defmodule ServerWeb.RequireApiTokenTest do
 
     assert get_resp_header(conn, "www-authenticate") == expected_challenge
   end
+
+  for client <- [:bot, :web] do
+    test "tells later code that the #{client} called", %{conn: conn} do
+      client = unquote(client)
+
+      conn = conn |> put_api_token(client) |> get(~p"/api/ping")
+
+      assert conn.assigns.api_client == client
+    end
+  end
 end
