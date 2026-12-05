@@ -1,6 +1,8 @@
 defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   use ExUnit.Case, async: true
 
+  import Mox
+
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Nostrum.Struct.ApplicationCommandInteractionData
@@ -27,6 +29,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     def handle(_interaction, _button_id), do: raise("the click went to the wrong handler")
   end
 
+  setup :verify_on_exit!
+
   # Nothing but the custom ID on the message decides the route, so a button
   # posted before a restart reaches the same handler after it.
   test "routes a click to its action's handler, with the event ID from the custom ID" do
@@ -39,6 +43,33 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     ButtonRouter.route(interaction, routes)
 
     assert_received {:handled, ^interaction, ^expected_button_id}
+  end
+
+  # A button whose action was retired, or a custom ID the bot never made.
+  # Discord shows "This interaction failed" for a click left unanswered for
+  # 3 seconds, so the member who clicked is told, privately, instead.
+  for {label, custom_id} <- [
+        {"an action with no route", "rsvp"},
+        {"an action that is not lowercase snake case", "Ping"},
+        {"an event ID that is not a UUID", "interested:42"},
+        {"a third segment", "interested:0193f1a2-7b3c-7def-8123-456789abcdef:extra"}
+      ] do
+    test "answers privately that the button no longer works: #{label}" do
+      custom_id = unquote(custom_id)
+      routes = %{"interested" => UnexpectedHandler, "ping" => UnexpectedHandler}
+      interaction = button_interaction(custom_id)
+
+      expected_response = %{
+        type: 4,
+        data: %{content: "This button no longer works.", flags: 64}
+      }
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn
+        ^interaction, ^expected_response -> {:ok}
+      end)
+
+      ButtonRouter.route(interaction, routes)
+    end
   end
 
   # A button click as Nostrum hands it to consumers: a message component
