@@ -3,6 +3,7 @@ defmodule Janus.Client.DomainEventsTest do
 
   alias Janus.Client.Decoder
   alias Janus.Client.DomainEvents
+  alias Janus.Client.Error
   alias Janus.Client.EventCancelled
   alias Janus.Client.EventCancelledData
   alias Janus.Client.RosterChanged
@@ -35,6 +36,16 @@ defmodule Janus.Client.DomainEventsTest do
 
         assert DomainEvents.decode(envelope(variant)) == {:ok, decoded_envelope(variant, data)}
       end
+    end
+
+    # The server deploys before the bot, so it can publish an event the bot
+    # does not know yet; the bot must be able to tell that apart and skip it.
+    test "reports a type the client does not know as an unknown event type" do
+      unknown_type = "GuestTeleported"
+      envelope = Map.put(envelope(RosterChanged), "type", unknown_type)
+      expected_error = %Error{reason: :unknown_event_type, details: %{type: unknown_type}}
+
+      assert DomainEvents.decode(envelope) == {:error, expected_error}
     end
   end
 
