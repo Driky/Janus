@@ -189,6 +189,30 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  test "logs at debug an event it skips as already handled, and still moves its position",
+       context do
+    event = roster_changed("0193f1a2-0000-7000-8000-000000000601")
+    replayed_sequence = "14"
+
+    first_response =
+      {:end,
+       [
+         message("13", roster_changed_json(event.id)),
+         message(replayed_sequence, roster_changed_json(event.id))
+       ]}
+
+    expect_handled(Bot.DomainEventHandlerMock)
+
+    log =
+      capture_log([level: :debug], fn ->
+        assert reconnect_position(context, first_response) == replayed_sequence
+      end)
+
+    assert log =~
+             "[debug] Skipped the domain event #{event.id} (sequence #{replayed_sequence}), " <>
+               "which this bot handled already."
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
