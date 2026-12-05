@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   @error_body ~s({"errors":{}})
   @html_body "<html>pong</html>"
   @wrong_message_body ~s({"message":"ping"})
+  @unauthorized_body ~s({"errors":{"detail":"Unauthorized"}})
 
   setup do
     bypass = Bypass.open()
@@ -66,6 +67,17 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
         assert log =~ expected_line
       end
+    end
+
+    test "when the server rejects the bot's API token", %{bypass: bypass, base_url: base_url} do
+      expected_line =
+        "[warning] Ping to the server at #{base_url} failed: the server rejected the bot's API token (401); check SERVER_API_TOKEN."
+
+      answer(bypass, 401, @unauthorized_body)
+
+      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+      assert log =~ expected_line
     end
 
     # A proxy in front of the server may answer with a whole error page, on
