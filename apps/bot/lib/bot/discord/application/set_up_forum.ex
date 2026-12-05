@@ -30,7 +30,17 @@ defmodule Bot.Discord.Application.SetUpForum do
   def run(forums, server, %{guild_id: guild_id, channel_id: forum_id}) do
     {:ok, forum} = forums.fetch_forum(forum_id)
     {:ok, bot_user_id} = forums.bot_user_id()
-    {:ok, tags} = ForumLock.tags(forum)
+
+    # Checked before any write, so a forum the bot cannot fully lock is
+    # left as it was.
+    case ForumLock.tags(forum) do
+      {:ok, tags} -> lock_and_save(forums, server, guild_id, forum, bot_user_id, tags)
+      {:error, {:too_many_tags, tag_count}} -> {:too_many_tags, forum_id, tag_count}
+    end
+  end
+
+  defp lock_and_save(forums, server, guild_id, forum, bot_user_id, tags) do
+    forum_id = forum.id
     :ok = forums.put_overwrite(forum_id, ForumLock.everyone_overwrite(forum))
     :ok = forums.put_overwrite(forum_id, ForumLock.bot_overwrite(forum, bot_user_id))
     :ok = forums.set_tags(forum_id, tags)
