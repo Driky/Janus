@@ -61,9 +61,12 @@ COPY lib lib
 RUN mix compile
 
 # runtime.exs is read when the release starts, not at compile time, so a
-# change to it only rebuilds the release.
+# change to it only rebuilds the release. The runner's server user does not
+# own the release, so every file in it is made readable by all and writable
+# by its owner only, whatever modes the checkout gave the copied files.
 COPY config/runtime.exs config/
-RUN mix release
+RUN mix release \
+  && chmod -R a+rX,go-w _build/prod/rel/server
 
 # Debian 13 (trixie) slim, the release the builder's Erlang is built on, so
 # the ERTS copied into the release finds the same libraries. The dated tag
@@ -82,16 +85,20 @@ RUN apt-get update \
 
 ENV LANG=C.UTF-8
 
-# The server user owns /app itself, not only the files copied into it, so
-# the release can create tmp/ there: a release that reboots to apply its
-# runtime config writes that config under tmp/ when it starts. COPY --chown
-# alone leaves /app owned by root.
-RUN useradd --system --user-group --home-dir /app --shell /usr/sbin/nologin server \
-  && install -d -o server -g server /app
+RUN useradd --system --user-group --home-dir /app --shell /usr/sbin/nologin server
 
+# The release in /app belongs to root and the server runs as the server
+# user, which can read it but not change it: a compromised server process
+# cannot persist by rewriting its own code or config, which stays as built
+# until the next deploy. What the release writes at runtime goes to /tmp
+# instead: RELEASE_TMP, where the start script would write a runtime config
+# it reboots with, and the crash dump, which Erlang writes to the working
+# directory otherwise.
 # bin/server resolves from here, the directory `docker exec` commands run in.
 WORKDIR /app
-COPY --from=builder --chown=server:server /app/_build/prod/rel/server ./
+COPY --from=builder /app/_build/prod/rel/server ./
+ENV RELEASE_TMP=/tmp \
+  ERL_CRASH_DUMP=/tmp/erl_crash.dump
 
 USER server
 
