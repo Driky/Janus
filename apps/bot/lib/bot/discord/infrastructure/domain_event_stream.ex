@@ -88,6 +88,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     %{state | position: sequence}
   end
 
+  defp handle_item({:retry, retry}, state), do: %{state | retry: retry}
+
   # No data: the server moves the position past rows it skipped.
   defp handle_item({:message, sequence, nil = _data}, state) when is_binary(sequence),
     do: %{state | position: sequence}
