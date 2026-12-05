@@ -156,5 +156,13 @@ defmodule Janus.Client.DecoderTest do
 
       assert Decoder.decode(value, type) == {:ok, value}
     end
+
+    test "rejects a value it does not list" do
+      type = {:enum, ["draft", "open"]}
+      value = "closed"
+      expected_reason = :invalid_body
+
+      assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
+    end
   end
 end
