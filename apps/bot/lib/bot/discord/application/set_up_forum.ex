@@ -50,11 +50,18 @@ defmodule Bot.Discord.Application.SetUpForum do
            ),
          :ok <- step(:tags, forums.set_tags(forum_id, tags)),
          :ok <- step(:flags, forums.set_flags(forum_id, ForumLock.flags(forum))) do
-      :ok = server.set_forum_channel(guild_id, forum_id)
-      {:locked, forum_id}
+      save(server, guild_id, forum_id)
     else
       {:error, {:too_many_tags, tag_count}} -> {:too_many_tags, forum_id, tag_count}
       {:refused, step, refusal} -> {:discord_refused, forum_id, step, refusal}
+    end
+  end
+
+  # The server port has already logged why it failed.
+  defp save(server, guild_id, forum_id) do
+    case server.set_forum_channel(guild_id, forum_id) do
+      :ok -> {:locked, forum_id}
+      {:error, _reason} -> {:server_failed, forum_id}
     end
   end
 
