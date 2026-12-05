@@ -40,18 +40,24 @@ defmodule ServerWeb.DiscordPersonController do
   #
   # Only the bot reads Discord interactions, so only its token may state
   # the Discord server a member acts in and their admin rights there.
-  def resolve(%{body_params: %{server: %{}}, assigns: %{api_client: client}} = conn, _params)
-      when client != :bot do
+  def resolve(%{body_params: request, assigns: %{api_client: client}} = conn, _params) do
+    case server(request) do
+      %{} when client != :bot -> forbidden(conn)
+      server -> resolve_person(conn, request, server)
+    end
+  end
+
+  defp forbidden(conn) do
     conn
     |> put_status(:forbidden)
     |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
   end
 
-  def resolve(%{body_params: request} = conn, _params) do
+  defp resolve_person(conn, request, server) do
     input = %{
       discord_user_id: request.discord_user_id,
       display_name: request.display_name,
-      server: server(request)
+      server: server
     }
 
     case Server.Identity.resolve_discord_person(input) do
