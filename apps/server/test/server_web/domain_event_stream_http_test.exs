@@ -104,6 +104,44 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
     assert Enum.map(messages, & &1["id"]) == expected_ids
   end
 
+  # The check for a position from another database reads the database,
+  # which can be away for a moment (Postgres restarting, a pool checkout
+  # timing out). The stream is served then, as the stream itself waits for
+  # the database, and the client's next reconnect checks again. Here
+  # another process holds the test's connection, so the check waits in the
+  # pool's queue until the pool drops it.
+  test "serves the stream when the database cannot say whether a position is another database's",
+       %{port: port} do
+    expected_status = 200
+    # Past the pool dropping the queued check, about a second.
+    held_wait = 5_000
+    {:ok, _result, [handled]} = record([WireEvent.roster_changed()])
+    last_event_id = id_of(handled)
+
+    {client, log} =
+      with_log(fn ->
+        release = hold_connection()
+
+        client =
+          SseClient.get(
+            port,
+            @path,
+            request_headers([{"last-event-id", last_event_id}]),
+            held_wait
+          )
+
+        :ok = release.()
+        :ok = SseClient.close(client)
+        client
+      end)
+
+    assert client.status == expected_status
+
+    assert log =~
+             "domain event stream could not check whether position #{last_event_id} " <>
+               "comes from another database, so it serves it"
+  end
+
   # The bot restarting, or a deploy, closes the connection: routine. The
   # next keep-alive fails to write, and the request ends without a crash
   # or an error in the log.
@@ -154,6 +192,34 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
     {stop_us, :ok} = :timer.tc(fn -> stop_supervised(:server) end)
 
     assert div(stop_us, 1_000) < prompt_ms
+  end
+
+  # Holds the test's database connection in a process of its own until the
+  # returned function releases it. Meanwhile a query from any other process
+  # waits in the pool's queue, which drops it after about a second.
+  defp hold_connection do
+    test = self()
+
+    holder =
+      spawn_link(fn ->
+        Repo.checkout(fn ->
+          send(test, {:holding, self()})
+
+          receive do
+            :release -> :ok
+          end
+        end)
+
+        send(test, {:released, self()})
+      end)
+
+    assert_receive {:holding, ^holder}, @wait
+
+    fn ->
+      send(holder, :release)
+      assert_receive {:released, ^holder}, @wait
+      :ok
+    end
   end
 
   defp id_of(published), do: StreamPosition.event_id(Position.of(published))
