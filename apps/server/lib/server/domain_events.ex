@@ -1,0 +1,33 @@
+defmodule Server.DomainEvents do
+  @moduledoc """
+  Records the domain events of a command in the outbox, in the same
+  transaction as the command's state change.
+
+  A platform boundary beside `Server.Repo`, not a bounded context. A context
+  lists it in its root's `deps`, so its Infrastructure layer can run its
+  commands through `transact/2` and implement `Server.DomainEvents.Contract`
+  for its events.
+  """
+
+  use Boundary, deps: [Server.Repo], exports: [Contract]
+
+  alias Server.DomainEvents.Outbox
+  alias Server.Repo
+
+  @typedoc "A command's work: its result and the domain events it recorded, or a business error."
+  @type work(result, reason) :: (-> {:ok, result, [struct()]} | {:error, reason})
+
+  @doc """
+  Runs `work` in one transaction and appends one outbox row per event it
+  returns, in list order, before the transaction commits.
+  """
+  @spec transact(work(result, reason), keyword()) :: {:ok, result} | {:error, reason}
+        when result: term(), reason: term()
+  def transact(work, _opts \\ []) when is_function(work, 0) do
+    Repo.transact(fn ->
+      {:ok, result, events} = work.()
+      :ok = Outbox.append(events)
+      {:ok, result}
+    end)
+  end
+end
