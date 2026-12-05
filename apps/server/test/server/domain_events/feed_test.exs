@@ -63,6 +63,22 @@ defmodule Server.DomainEvents.FeedTest do
 
       assert Enum.map(listed, & &1.sequence) == [first.sequence, second.sequence]
     end
+
+    # The stream accepts any bigint sequence in a Last-Event-ID, and the
+    # outbox's identity column is a bigint: a read must take one that does
+    # not fit in 32 bits.
+    test "reads past a position whose sequence does not fit in 32 bits" do
+      notebook = Fixture.create_notebook!()
+      largest_sequence = 9_223_372_036_854_775_807
+      limit = 100
+
+      {:ok, _note_ids, [published]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]))
+
+      position = %Position{transaction_id: published.transaction_id, sequence: largest_sequence}
+
+      assert {[], _horizon} = Feed.list_after(position, limit)
+    end
   end
 
   describe "last_position/0" do
