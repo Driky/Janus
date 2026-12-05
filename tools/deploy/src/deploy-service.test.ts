@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import type { Application, Coolify, Deployment } from "./coolify.ts";
+import { deployService, type DeployOptions } from "./deploy-service.ts";
+import type { Service } from "./services.ts";
+
+const server: Service = {
+  name: "janus-server",
+  coolifyUuid: "server-uuid",
+  stage: 1,
+  watchPaths: ["apps/server/**", "api/openapi.json"],
+  healthChecked: true,
+};
+
+const deploymentUuid = "deployment-uuid";
+const pollIntervalMs = 5_000;
+
+const healthy: Application = {
+  gitBranch: "main",
+  watchPaths: ["apps/server/**", "api/openapi.json"],
+  status: "running:healthy",
+};
+const finished: Deployment = { status: "finished", url: null };
+
+// A Coolify whose application and deployment reads answer from scripts, one
+// entry per call, the last one repeating; an Error entry is thrown. Every
+// call is recorded.
+function fakeCoolify({
+  applications = [healthy],
+  deployments = [finished],
+}: {
+  applications?: (Application | Error)[];
+  deployments?: (Deployment | Error)[];
+}): { coolify: Coolify; calls: string[] } {
+  const calls: string[] = [];
+  const next = <T>(script: (T | Error)[]): T => {
+    const entry = script.length > 1 ? script.shift() : script[0];
+    if (entry instanceof Error) {
+      throw entry;
+    }
+    return entry as T;
+  };
+  const coolify: Coolify = {
+    application: async (uuid) => {
+      calls.push(`application ${uuid}`);
+      return next(applications);
+    },
+    deploy: async (uuid) => {
+      calls.push(`deploy ${uuid}`);
+      return deploymentUuid;
+    },
+    deployment: async (uuid) => {
+      calls.push(`deployment ${uuid}`);
+      return next(deployments);
+    },
+  };
+  return { coolify, calls };
+}
+
+// Options with a fake clock that only moves when the code sleeps, and a log
+// that keeps its lines.
+function options(coolify: Coolify): { options: DeployOptions; lines: string[]; sleeps: number[] } {
+  const lines: string[] = [];
+  const sleeps: number[] = [];
+  let time = 0;
+  return {
+    options: {
+      coolify,
+      branch: "main",
+      log: {
+        info: (message) => lines.push(message),
+        warning: (message) => lines.push(`warning: ${message}`),
+        error: (message) => lines.push(`error: ${message}`),
+      },
+      now: () => time,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        time += ms;
+      },
+      pollIntervalMs,
+      deploymentTimeoutMs: 25 * 60_000,
+      healthTimeoutMs: 3 * 60_000,
+    },
+    lines,
+    sleeps,
+  };
+}
+
+describe("deployService", () => {
+  it("deploys a service once its deployment finished and it reports healthy", async () => {
+    const { coolify, calls } = fakeCoolify({});
+    const expectedCalls = [
+      "application server-uuid",
+      "deploy server-uuid",
+      "deployment deployment-uuid",
+      "application server-uuid",
+    ];
+
+    const result = await deployService(server, options(coolify).options);
+
+    expect({ result, calls }).toEqual({ result: { ok: true }, calls: expectedCalls });
+  });
+});
