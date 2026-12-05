@@ -18,11 +18,24 @@ defmodule ServerWeb.RequireApiToken do
 
   @impl Plug
   def call(conn, _opts) do
-    with ["Bearer " <> token] <- get_req_header(conn, "authorization"),
+    with [header] <- get_req_header(conn, "authorization"),
+         {:ok, token} <- bearer_token(header),
          true <- known_token?(token) do
       conn
     else
       _refused -> refuse(conn)
+    end
+  end
+
+  # RFC 7235: the scheme is case-insensitive. Anything but the scheme, one
+  # space and a token without spaces is malformed.
+  defp bearer_token(header) do
+    case String.split(header, " ") do
+      [scheme, token] when token != "" ->
+        if String.downcase(scheme) == "bearer", do: {:ok, token}, else: :error
+
+      _malformed ->
+        :error
     end
   end
 
