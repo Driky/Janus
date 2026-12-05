@@ -1,3 +1,5 @@
+import { matchesGlob } from "node:path";
+
 import type { Service } from "./services.ts";
 
 // The git operations a plan needs, so the plan can be tested without a
@@ -50,6 +52,18 @@ export async function planService(
       service,
       deploy: true,
       reason: `last deployed from ${last}, which is not an ancestor of this commit (main was rewritten)`,
+    };
+  }
+  const changed = await git.changedFiles(previous, head);
+  const matching = changed.filter((file) =>
+    service.watchPaths.some((pattern) => matchesGlob(file, pattern)),
+  );
+  if (matching.length > 0) {
+    const files = matching.join(", ");
+    return {
+      service,
+      deploy: true,
+      reason: `1 changed file since ${last} matches its paths: ${files}`,
     };
   }
   return { service, deploy: false, reason: "" };
