@@ -341,6 +341,7 @@ defmodule Server.DomainEvents.Bus do
     :telemetry.execute(@failure_event, %{count: 1}, %{
       type: event.type,
       event_id: event.event_id,
+      transaction_id: event.transaction_id,
       sequence: event.sequence,
       handler: name,
       reason: reason
