@@ -63,6 +63,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp cause(%Error{reason: {:unexpected_status, status}}, _timeout_ms),
     do: "it answered with status #{status}"
 
+  defp cause(%Error{reason: {:error_response, status}, details: details}, _timeout_ms),
+    do: "it answered with status #{status}: #{inspect(details)}"
+
   defp cause(%Error{reason: :invalid_body, details: details}, _timeout_ms),
     do: "its answer is not the PingResponse the API spec describes: #{inspect(details)}"
 
