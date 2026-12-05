@@ -87,6 +87,10 @@ defmodule ServerWeb.Telemetry do
         description:
           "Wake-ups of outbox readers that failed after a command committed; readers poll instead"
       ),
+      counter("server.domain_events.stream.held_back.count",
+        description:
+          "Event streams held back by the visibility horizon past their warning threshold, once per stall"
+      ),
 
       # VM Metrics
       summary("vm.memory.total", unit: {:byte, :kilobyte}),

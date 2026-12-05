@@ -35,6 +35,26 @@ defmodule ServerWeb.DomainEventStream do
   nothing new, and the poll picks the row up once the older transaction
   has ended.
 
+  ## Held back by the horizon
+
+  A transaction left open anywhere on the cluster (a session idle in a
+  transaction, a prepared transaction never committed nor rolled back, a
+  long `CREATE INDEX CONCURRENTLY`, another application's database on the
+  same Postgres) holds the stream back for as long as it stays open, while
+  the keep-alives make the stream look healthy. Each read also says
+  whether committed rows past the stream's position wait behind the
+  horizon (`t:Server.DomainEvents.Feed.horizon/0`), in the same
+  statement, so watching for it costs no query. When the last read of a
+  catch-up has been held back for `:held_back_warning_after`, the stream
+  logs one warning per stall, naming its position, the horizon's
+  transaction ID and how long it has been held, and emits the
+  `[:server, :domain_events, :stream, :held_back]` telemetry event, with
+  the `duration` in milliseconds and the `position` and `xmin` as
+  metadata. Setting `idle_in_transaction_session_timeout` on the
+  database's roles ends sessions left idle in a transaction; a prepared
+  transaction must be ended by hand (`COMMIT PREPARED` or
+  `ROLLBACK PREPARED`, see `pg_prepared_xacts`).
+
   A read that fails because the database is away for a moment (see
   `Server.DomainEvents.Feed.retryable?/1`) logs a warning and leaves the
   stream open: keep-alives go on, and the next poll reads again from the
@@ -77,6 +97,9 @@ defmodule ServerWeb.DomainEventStream do
       sends a keep-alive, in milliseconds, 15000 by default. It counts from
       the last write, however often the stream is woken in between.
     * `:retry`: the `retry` field, in milliseconds, 3000 by default.
+    * `:held_back_warning_after`: how long the visibility horizon may hold
+      the stream back before it warns, in milliseconds, 30000 by default
+      (see "Held back by the horizon").
     * `:pubsub`: the `Phoenix.PubSub` to be woken on, as in
       `Server.DomainEvents.Feed.subscribe/1`.
   """
@@ -91,6 +114,9 @@ defmodule ServerWeb.DomainEventStream do
   @default_poll_interval 5_000
   @default_keep_alive_interval 15_000
   @default_retry 3_000
+  @default_held_back_warning_after 30_000
+
+  @held_back_event [:server, :domain_events, :stream, :held_back]
 
   @keep_alive ": keep-alive\n\n"
 
@@ -103,9 +129,15 @@ defmodule ServerWeb.DomainEventStream do
            batch_size: pos_integer(),
            poll_interval: pos_integer(),
            keep_alive_interval: pos_integer(),
+           held_back_warning_after: pos_integer(),
            next_poll_at: integer(),
-           last_sent_at: integer()
+           last_sent_at: integer(),
+           held_back: held_back()
          }
+
+  # Whether the visibility horizon holds the stream back: since when, and
+  # whether it warned about it yet, once per stall.
+  @typep held_back :: :no | {:since, integer(), warned? :: boolean()}
 
   # Every step returns the new state, or {:closed, conn} once a write
   # failed, which ends the stream.
@@ -146,8 +178,11 @@ defmodule ServerWeb.DomainEventStream do
       batch_size: Keyword.get(opts, :batch_size, @default_batch_size),
       poll_interval: Keyword.get(opts, :poll_interval, @default_poll_interval),
       keep_alive_interval: Keyword.get(opts, :keep_alive_interval, @default_keep_alive_interval),
+      held_back_warning_after:
+        Keyword.get(opts, :held_back_warning_after, @default_held_back_warning_after),
       next_poll_at: now,
-      last_sent_at: now
+      last_sent_at: now,
+      held_back: :no
     }
 
     :ok = warn_if_past_end(state)
@@ -258,12 +293,12 @@ defmodule ServerWeb.DomainEventStream do
   @spec catch_up(state()) :: step()
   defp catch_up(state) do
     case list_after(state) do
-      {:ok, {events, _horizon}} -> send_batch(state, events)
+      {:ok, {events, horizon}} -> send_batch(state, events, horizon)
       :error -> {:ok, state}
     end
   end
 
-  defp send_batch(state, events) do
+  defp send_batch(state, events, horizon) do
     sent =
       Enum.reduce_while(events, {:ok, state}, fn event, {:ok, state} ->
         case send_event(state, event) do
@@ -273,8 +308,50 @@ defmodule ServerWeb.DomainEventStream do
       end)
 
     with {:ok, state} <- send_position(sent) do
-      if length(events) == state.batch_size, do: catch_up(state), else: {:ok, state}
+      if length(events) == state.batch_size,
+        do: catch_up(state),
+        else: {:ok, note_horizon(state, horizon)}
     end
+  end
+
+  # A stream held back by the horizon looks healthy (its keep-alives go
+  # on) while it sends nothing: an open transaction anywhere on the
+  # Postgres cluster, such as a session idle in a transaction or a
+  # prepared transaction left open, holds it back until it ends. Past the
+  # threshold the stream says so, once per stall. Only the last read of a
+  # catch-up counts: a full batch is followed by another read anyway.
+  @spec note_horizon(state(), Feed.horizon()) :: state()
+  defp note_horizon(%{held_back: :no} = state, :clear), do: state
+
+  defp note_horizon(state, :clear), do: %{state | held_back: :no}
+
+  defp note_horizon(%{held_back: :no} = state, {:held_back, _xmin} = horizon),
+    do: note_horizon(%{state | held_back: {:since, now(), false}}, horizon)
+
+  defp note_horizon(%{held_back: {:since, _since, true}} = state, {:held_back, _xmin}), do: state
+
+  defp note_horizon(%{held_back: {:since, since, false}} = state, {:held_back, xmin}) do
+    held_for = now() - since
+
+    if held_for >= state.held_back_warning_after do
+      warn_held_back(state, xmin, held_for)
+      %{state | held_back: {:since, since, true}}
+    else
+      state
+    end
+  end
+
+  defp warn_held_back(state, xmin, held_for) do
+    position = event_id(state.after_position)
+
+    Logger.warning(
+      "domain event stream after position #{position} has been held back for #{held_for} ms " <>
+        "by the visibility horizon, transaction #{xmin}: committed events past it wait for " <>
+        "that transaction, the oldest still open on the Postgres cluster, to end (a session " <>
+        "idle in a transaction or a prepared transaction left open holds it until it ends)"
+    )
+
+    :telemetry.execute(@held_back_event, %{duration: held_for}, %{position: position, xmin: xmin})
   end
 
   # After a batch whose last events were skipped, the client's
