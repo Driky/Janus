@@ -24,7 +24,34 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
       assert ForumLock.everyone_overwrite(forum) == expected
     end
+
+    # A server that hides the forum from @everyone, or lets it do more,
+    # keeps doing so: only Send Messages changes.
+    property "keeps every other bit of an existing @everyone overwrite and never allows Send Messages" do
+      send_messages = ForumLock.send_messages()
+
+      check all allow <- permissions(), deny <- permissions() do
+        existing = %PermissionOverwrite{id: @guild_id, type: :role, allow: allow, deny: deny}
+        forum = forum(permission_overwrites: [member_overwrite(), existing])
+
+        expected = %PermissionOverwrite{
+          existing
+          | allow: allow &&& ~~~send_messages,
+            deny: deny ||| send_messages
+        }
+
+        assert ForumLock.everyone_overwrite(forum) == expected
+      end
+    end
   end
+
+  # Discord's permissions fit in 53 bits today.
+  defp permissions, do: integer(0..(2 ** 53 - 1))
+
+  # Another overwrite on the forum, which must not be mistaken for the one
+  # looked for: a member whose ID is the guild's.
+  defp member_overwrite,
+    do: %PermissionOverwrite{id: @guild_id, type: :member, allow: 1024, deny: 0}
 
   defp forum(fields) do
     struct!(
