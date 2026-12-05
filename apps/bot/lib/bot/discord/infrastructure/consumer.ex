@@ -26,7 +26,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   every interaction it handles starts with. A Person registered by this
   interaction is logged at info, by ID only. A failure is logged as a
   warning and a crash as an error, and the interaction goes on: the
-  `/ping` reply does not depend on it. A refused Discord call is logged, never raised.
+  `/ping` reply does not depend on its outcome. It does wait for it: the
+  resolution and the ping each have the server client's 3 second timeout,
+  one after the other, so when the server hangs the `Down` reply comes
+  after about 6 seconds. That is fine, since Discord lets the bot edit a
+  deferred response for 15 minutes.
+
+  A refused Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see
