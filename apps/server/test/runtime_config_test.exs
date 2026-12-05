@@ -8,7 +8,8 @@ defmodule Server.RuntimeConfigTest do
   # values only need the right shape.
   @required_env %{
     "DATABASE_URL" => "ecto://janus:secret@db.internal/janus",
-    "SECRET_KEY_BASE" => String.duplicate("k", 64)
+    "SECRET_KEY_BASE" => String.duplicate("k", 64),
+    "PHX_HOST" => "janus.example.test"
   }
 
   setup do
@@ -25,6 +26,17 @@ defmodule Server.RuntimeConfigTest do
     config = Config.Reader.read!(@runtime_config, env: :prod)
 
     assert config[:janus_server][ServerWeb.Endpoint][:http][:ip] == ipv4_any
+  end
+
+  # force_ssl redirects plain HTTP requests to the endpoint's host, so a
+  # silent default would send every client to a host that is not ours.
+  test "refuses to read the production config without PHX_HOST" do
+    missing_variable = "PHX_HOST"
+    System.delete_env(missing_variable)
+
+    error = assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_config, env: :prod) end
+
+    assert error.message =~ missing_variable
   end
 
   defp restore_env({name, nil}), do: System.delete_env(name)
