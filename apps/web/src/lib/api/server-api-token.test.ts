@@ -54,4 +54,14 @@ describe("server API token", () => {
 
     expect(() => serverApiToken(configured, { dev: true, building: false })).toThrow(expectedError);
   });
+
+  // The error stops the app at start and lands in the deploy logs.
+  it("keeps a refused token out of the error message", () => {
+    const sentinel = "sentinel-web-api-token-0123456789abcdef";
+    const configured = `${sentinel} `;
+
+    expect(() => serverApiToken(configured, { dev: false, building: false })).toThrow(
+      expect.objectContaining({ message: expect.not.stringContaining(sentinel) }),
+    );
+  });
 });
