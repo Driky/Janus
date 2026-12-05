@@ -85,7 +85,10 @@ defmodule Bot.Discord.Domain.StartHere do
   second, so every pinned post but the one kept is unpinned. Discord
   clears the pin when a post is closed (archived), as measured, so a
   closed post never counts as pinned here, and the flags `posts` were read
-  with, before any is reopened, are the ones to go by. A post the bot does not own is never deleted, only unpinned.
+  with, before any is reopened, are the ones to go by. A post the bot does
+  not own is never deleted, only unpinned. Posts are told apart by ID, so
+  two copies of one post, read at different moments, are one post: no
+  copy of the kept one is deleted or unpinned.
   """
   @spec reconcile([ForumPost.t()], String.t(), String.t()) :: reconciliation()
   def reconcile(posts, bot_user_id, start_here_tag_id) do
