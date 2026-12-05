@@ -20,5 +20,17 @@ defmodule Server.DomainEvents.BusTest do
 
       assert_receive {:handled, ^published}
     end
+
+    # A must-happen effect listed here would be lost if the node died
+    # between commit and dispatch; it belongs to a consumer of the outbox.
+    test "refuses to start with a handler that is not marked best effort" do
+      wiring = %{NoteWritten => [{:send_invitation, :durable, SpyHandler}]}
+
+      assert {:error, {%ArgumentError{message: message}, _stacktrace}} =
+               start_supervised({Bus, name: :misclassified_bus, handlers: wiring})
+
+      assert message =~ "send_invitation"
+      assert message =~ "consumer of the outbox"
+    end
   end
 end
