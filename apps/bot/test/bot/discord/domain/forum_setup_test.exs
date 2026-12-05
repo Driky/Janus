@@ -23,6 +23,11 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
          {:too_many_tags, "1578694137836732426", 23},
          "<#1578694137836732426> would have 23 tags once I add mine, and Discord allows 20. " <>
            "Delete some of its tags, then run /setup again."},
+        {"tags added during the setup would exceed Discord's limit",
+         {:too_many_tags_partly_locked, "1578694137836732426", 21},
+         "<#1578694137836732426> is partly locked: its tags changed while I set it up, and it " <>
+           "would now have 21 tags once I add mine, and Discord allows 20. Delete some of " <>
+           "its tags, then run /setup again."},
         {"the bot cannot see the forum",
          {:discord_refused, "1578694137836732426", :read, :missing_access},
          "I cannot see <#1578694137836732426>. Give me View Channel there, then run /setup again."},
