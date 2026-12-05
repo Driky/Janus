@@ -1,7 +1,7 @@
 import type { DeployResult } from "./deploy-service.ts";
 import type { GitHub } from "./github.ts";
 import type { Log } from "./log.ts";
-import { buildPlan, formatPlan, shortSha, type Git, type Stage } from "./plan.ts";
+import { buildPlan, formatPlan, planMarkdown, shortSha, type Git, type Stage } from "./plan.ts";
 import type { Service } from "./services.ts";
 
 export type ReleaseOptions = {
@@ -55,6 +55,7 @@ export async function release(options: ReleaseOptions): Promise<number> {
   }
   const plan = await buildPlan(services, head, (service) => records.get(service) ?? null, git);
   log.info(formatPlan(plan));
+  await options.writeSummary(planMarkdown(plan));
   for (const [index, stage] of plan.stages.entries()) {
     // Coolify deploys the tip of the branch, not a given commit (it cannot
     // take SHA-256 IDs), so once the branch moved on, a deploy would ship
