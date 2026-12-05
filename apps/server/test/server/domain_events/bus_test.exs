@@ -88,13 +88,15 @@ defmodule Server.DomainEvents.BusTest do
   end
 
   describe "new/2" do
-    # Without a finite timeout and a bounded concurrency, nothing bounds how
-    # long a committed command waits for its dispatch.
+    # Without a finite timeout, a bounded concurrency and a finite grace,
+    # nothing bounds how long a committed command waits for its dispatch.
     for {option, value} <- [
           timeout: :infinity,
           timeout: 0,
           max_concurrency: :infinity,
-          max_concurrency: 0
+          max_concurrency: 0,
+          grace: :infinity,
+          grace: 0
         ] do
       test "refuses a #{option} of #{inspect(value)}" do
         option = unquote(option)

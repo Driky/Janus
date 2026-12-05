@@ -9,8 +9,10 @@ defmodule Server.DomainEvents.Bus do
   the timeout counts as a failure, and the other handlers run all the
   same. Up to `:max_concurrency` handlers of a dispatch run at once; the
   others wait for a slot, and each one's timeout starts when it does. So
-  a dispatch of `n` deliveries keeps the command waiting at most
-  `ceil(n / max_concurrency)` timeouts. Handlers run in no particular order, so two steps that must run in sequence belong
+  a dispatch of `n` deliveries takes at most `ceil(n / max_concurrency)`
+  timeouts, and the command waits for it that long plus a grace at most:
+  past that, it reports the dispatch as failed and returns, while the
+  dispatch carries on. Handlers run in no particular order, so two steps that must run in sequence belong
   in one handler. A handler failure never fails the command, which has
   already committed. Each failure is logged with the handler's name, the
   event's type, ID and sequence, and emits the
@@ -60,7 +62,8 @@ defmodule Server.DomainEvents.Bus do
           supervisor: GenServer.server(),
           handlers: %{module() => [{atom(), handler()}]},
           timeout: pos_integer(),
-          max_concurrency: pos_integer()
+          max_concurrency: pos_integer(),
+          grace: pos_integer()
         }
 
   @typedoc """
@@ -70,11 +73,19 @@ defmodule Server.DomainEvents.Bus do
   @type wiring :: %{module() => [{atom(), :best_effort, module()}]}
 
   @default_timeout 5_000
+  # Covers the task start calls and the reports past the last timeout.
+  @default_grace 1_000
   # Ecto's own default, for a Repo configured without one.
   @default_pool_size 10
 
   @enforce_keys [:supervisor, :max_concurrency]
-  defstruct [:supervisor, :max_concurrency, handlers: %{}, timeout: @default_timeout]
+  defstruct [
+    :supervisor,
+    :max_concurrency,
+    handlers: %{},
+    timeout: @default_timeout,
+    grace: @default_grace
+  ]
 
   @doc """
   Starts the bus's `Task.Supervisor` and makes the bus available to
@@ -91,7 +102,7 @@ defmodule Server.DomainEvents.Bus do
       loaded or does not export `handle/1`.
     * `:name`: the atom `fetch/1` finds the bus by, and its supervisor's
       registered name. Defaults to this module.
-    * `:timeout` and `:max_concurrency`: as in `new/2`, which raises
+    * `:timeout`, `:max_concurrency` and `:grace`: as in `new/2`, which raises
       `ArgumentError` before the supervisor starts.
   """
   @spec start_link(keyword()) :: Supervisor.on_start()
@@ -157,19 +168,25 @@ defmodule Server.DomainEvents.Bus do
       others wait for a slot. Handlers may use the Repo, so it defaults to
       half the Repo's pool size (5 with the default pool of 10), leaving
       connections for the rest of the application.
+    * `:grace`: how much longer than that worst case below the command
+      waits, in milliseconds, for the task start calls and the reports.
+      Defaults to 1 second.
 
   A handler's timeout starts when it gets its slot, so a dispatch of `n`
-  deliveries keeps the command waiting at most
-  `ceil(n / max_concurrency) * timeout`. Both options must be positive
-  integers (`:infinity` would leave that wait unbounded): anything else
-  raises `ArgumentError`.
+  deliveries takes at most `ceil(n / max_concurrency) * timeout`. The
+  command waits that long plus the grace, then stops waiting, reports the
+  dispatch as failed and returns; the dispatcher carries on and still
+  reports its own failures. All three options must be positive integers
+  (`:infinity` would leave that wait unbounded): anything else raises
+  `ArgumentError`.
   """
   @spec new(GenServer.server(), keyword()) :: t()
   def new(supervisor, opts \\ []) do
     %__MODULE__{
       supervisor: supervisor,
       timeout: positive_integer!(opts, :timeout, fn -> @default_timeout end),
-      max_concurrency: positive_integer!(opts, :max_concurrency, &default_max_concurrency/0)
+      max_concurrency: positive_integer!(opts, :max_concurrency, &default_max_concurrency/0),
+      grace: positive_integer!(opts, :grace, fn -> @default_grace end)
     }
   end
 
@@ -236,10 +253,23 @@ defmodule Server.DomainEvents.Bus do
         run_reported(bus, deliveries, published)
       end)
 
+    deadline = deadline(bus, deliveries)
+
     receive do
       {:DOWN, ^ref, :process, ^dispatcher, :normal} -> :ok
       {:DOWN, ^ref, :process, ^dispatcher, reason} -> report_dispatch_failure(published, reason)
+    after
+      deadline ->
+        Process.demonitor(ref, [:flush])
+        report_dispatch_failure(published, {:deadline_passed, deadline})
     end
+  end
+
+  # Each batch of up to max_concurrency deliveries takes at most one
+  # timeout, since a handler's timer starts when it gets its slot.
+  defp deadline(bus, deliveries) do
+    batches = div(length(deliveries) + bus.max_concurrency - 1, bus.max_concurrency)
+    batches * bus.timeout + bus.grace
   end
 
   # The caller may be gone by the time the dispatch fails, so the
@@ -323,5 +353,9 @@ defmodule Server.DomainEvents.Bus do
 
   defp describe(reason) when is_binary(reason), do: reason
   defp describe({:unexpected_return, value}), do: "returned #{inspect(value)} instead of :ok"
+
+  defp describe({:deadline_passed, deadline}),
+    do: "it did not end within #{deadline} ms; it carries on and reports its own failures"
+
   defp describe(reason), do: inspect(reason)
 end
