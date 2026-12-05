@@ -130,4 +130,13 @@ describe("gitHubApi", () => {
 
     expect(calls).toEqual(expectedCalls);
   });
+
+  it("reads the commit a branch points at on GitHub", async () => {
+    const refUrl = "https://api.github.example/repos/owner/janus/git/ref/heads/main";
+    const { fetch } = fakeFetch({
+      [refUrl]: { ref: "refs/heads/main", object: { type: "commit", sha: newerSha } },
+    });
+
+    expect(await gitHubApi({ apiUrl, repository, token, fetch }).branchSha("main")).toBe(newerSha);
+  });
 });
