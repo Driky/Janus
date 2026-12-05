@@ -5,10 +5,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
   import Bitwise
   import ExUnit.CaptureLog
+  import Bot.Test.Interactions
   import Mox
 
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.PingButton
   alias Nostrum.Error.ApiError
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.Event.PartialApplication
@@ -519,7 +521,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # server client has already logged why the server call failed.
     test "answers the ping as usual and logs it went on when the Person cannot be resolved" do
       interaction = ping_interaction()
-      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+      expected_edit = %{
+        content: ~s(Up: the server answered "pong" to a ping.),
+        components: PingButton.components()
+      }
 
       expected_line =
         "[warning] Went on with interaction 1300000000000000001 without the acting Person: " <>
@@ -551,7 +557,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         ] do
       test "answers the ping as usual and logs the crash when resolving the Person #{label}" do
         interaction = ping_interaction()
-        expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+        expected_edit = %{
+          content: ~s(Up: the server answered "pong" to a ping.),
+          components: PingButton.components()
+        }
 
         expected_line =
           "[error] Resolving the acting Person of interaction 1300000000000000001 crashed: " <>
@@ -608,7 +618,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
     test "then pings the server and edits the response into the server's answer" do
       interaction = ping_interaction()
-      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+      expected_edit = %{
+        content: ~s(Up: the server answered "pong" to a ping.),
+        components: PingButton.components()
+      }
+
       expected_calls = [:deferred, :pinged, {:edited, expected_edit}]
       test_pid = self()
 
@@ -638,7 +653,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     test "goes on to ping and edit the response when the acknowledgement comes back with a body" do
       interaction = ping_interaction()
       acknowledgement_body = %{"type" => 5}
-      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+      expected_edit = %{
+        content: ~s(Up: the server answered "pong" to a ping.),
+        components: PingButton.components()
+      }
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
         {:ok, acknowledgement_body}
@@ -655,7 +674,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
     test "edits the response into the failure reply when the ping fails" do
       interaction = ping_interaction()
-      expected_edit = %{content: "Down: the ping to the server failed."}
+
+      expected_edit = %{
+        content: "Down: the ping to the server failed.",
+        components: PingButton.components()
+      }
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
       expect(Bot.ServerMock, :ping, fn -> {:error, :timeout} end)
@@ -678,7 +701,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       @tag :capture_log
       test "edits the response into the failure reply when the ping #{label}" do
         interaction = ping_interaction()
-        expected_edit = %{content: "Down: the ping to the server failed."}
+
+        expected_edit = %{
+          content: "Down: the ping to the server failed.",
+          components: PingButton.components()
+        }
 
         stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
         expect(Bot.ServerMock, :ping, unquote(failing_ping))
@@ -765,24 +792,284 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
-  # The bot registers no other command and sends no buttons yet, but Discord
-  # can still deliver, for example, a command left registered by an older
-  # version. No mock expects a call, so any call to Discord or the server
-  # fails the test.
-  describe "an interaction other than /ping" do
-    for {label, interaction_type, data} <- [
-          {"another command", 2, %{name: "event", type: 1}},
-          {"a button press", 3, %{custom_id: "rsvp", component_type: 2}}
-        ] do
-      test "is ignored: #{label}" do
-        interaction = %{
-          ping_interaction()
-          | type: unquote(interaction_type),
-            data: struct(ApplicationCommandInteractionData, unquote(Macro.escape(data)))
-        }
+  # The bot registers no other command, but Discord can still deliver, for
+  # example, a command left registered by an older version. No mock expects
+  # a call, so any call to Discord or the server fails the test.
+  describe "a command other than /ping" do
+    test "is ignored" do
+      interaction = %{
+        ping_interaction()
+        | data: %ApplicationCommandInteractionData{name: "event", type: 1}
+      }
 
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
+  end
+
+  # The click reaches its handler through the button router, which catches
+  # whatever the handler raises, a mock's unexpected call or unmatched
+  # arguments included. So the mocks send what they get to the test, which
+  # asserts on it there, and every click runs through capture_click_log/1,
+  # which fails on a crashed handler.
+  describe "on a Ping again click" do
+    # The click updates the private reply the button sits on, rather than
+    # posting a new one, and the server may take up to the ping's 3 seconds.
+    test "first acknowledges it with a deferred update of the reply it sits on" do
+      interaction = button_interaction("ping")
+      expected_response = %{type: 6}
+      test_pid = self()
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+        send(test_pid, {:acknowledged, received, response})
+        {:ok}
+      end)
+
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      capture_click_log(fn ->
         Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
-      end
+      end)
+
+      assert_received {:acknowledged, ^interaction, ^expected_response}
+    end
+
+    # A click is an interaction too, and may be the member's first: Discord's
+    # 3 seconds run until the acknowledgement, so the Person is resolved
+    # after it, and before the ping.
+    test "then resolves the clicking member's Person, before pinging" do
+      interaction = button_interaction("ping")
+      expected_member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+      expected_calls = [:deferred, {:resolved, expected_member}, :pinged]
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        send(test_pid, :deferred)
+        {:ok}
+      end)
+
+      expect(Bot.ServerMock, :resolve_person, fn member ->
+        send(test_pid, {:resolved, member})
+        {:ok, %{person_id: @person_id, created?: false}}
+      end)
+
+      expect(Bot.ServerMock, :ping, fn ->
+        send(test_pid, :pinged)
+        {:ok, "pong"}
+      end)
+
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      capture_click_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+      assert received_in_order(length(expected_calls)) == expected_calls
+    end
+
+    # The ping works without the member's Person, so the click is answered
+    # the same; the warning says which interaction went on without it.
+    test "answers the click as usual and logs it went on when the Person cannot be resolved" do
+      interaction = button_interaction("ping")
+
+      expected_edit = %{
+        content: ~s(Up: the server answered "pong" to a ping.),
+        components: PingButton.components()
+      }
+
+      expected_line =
+        "[warning] Went on with interaction 1300000000000000002 without the acting Person: " <>
+          "resolving it failed (:timeout)."
+
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn received, edit ->
+        send(test_pid, {:edited, received, edit})
+        {:ok, %{}}
+      end)
+
+      log =
+        capture_click_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert_received {:edited, ^interaction, ^expected_edit}
+      assert log =~ expected_line
+    end
+
+    # The edit carries the button again, so it can be clicked again.
+    test "then pings the server and edits the reply into the server's answer and the button" do
+      interaction = button_interaction("ping")
+
+      expected_edit = %{
+        content: ~s(Up: the server answered "pong" to a ping.),
+        components: PingButton.components()
+      }
+
+      expected_calls = [:deferred, :pinged, {:edited, interaction, expected_edit}]
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        send(test_pid, :deferred)
+        {:ok}
+      end)
+
+      expect(Bot.ServerMock, :ping, fn ->
+        send(test_pid, :pinged)
+        {:ok, "pong"}
+      end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn received, edit ->
+        send(test_pid, {:edited, received, edit})
+        {:ok, %{}}
+      end)
+
+      capture_click_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+      assert received_in_order(length(expected_calls)) == expected_calls
+    end
+
+    # A deferred update shows nothing new: the reply keeps the previous
+    # answer until it is edited, so a bug in the use case or the server port
+    # must still end in an edit with this ping's answer.
+    test "edits the reply into the failure reply when the ping crashes" do
+      interaction = button_interaction("ping")
+      crash_message = "bad ping"
+
+      expected_edit = %{
+        content: "Down: the ping to the server failed.",
+        components: PingButton.components()
+      }
+
+      expected_line =
+        "[error] The ping for the Ping again interaction 1300000000000000002 crashed: " <>
+          "** (ArgumentError) #{crash_message}"
+
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :ping, fn -> raise ArgumentError, crash_message end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn received, edit ->
+        send(test_pid, {:edited, received, edit})
+        {:ok, %{}}
+      end)
+
+      log =
+        capture_click_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert_received {:edited, ^interaction, ^expected_edit}
+      assert log =~ expected_line
+    end
+
+    # No expectation is set on the server or on editing, so either call
+    # raises inside the handler. The router catches that and logs the
+    # handler as crashed, and capture_click_log/1 fails the test on it.
+    test "logs a refused acknowledgement and goes no further" do
+      interaction = button_interaction("ping")
+
+      refusal = %ApiError{
+        status_code: 404,
+        response: %{code: 10_062, message: "Unknown interaction"}
+      }
+
+      expected_line =
+        "[error] Could not acknowledge the Ping again interaction 1300000000000000002: "
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        {:error, refusal}
+      end)
+
+      log =
+        capture_click_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
+
+    # For example once the click's interaction token has expired, 15
+    # minutes after the click.
+    test "logs a refused edit of the reply" do
+      interaction = button_interaction("ping")
+
+      refusal = %ApiError{
+        status_code: 401,
+        response: %{code: 50_027, message: "Invalid Webhook Token"}
+      }
+
+      expected_line =
+        "[error] Could not edit the response to the Ping again interaction " <>
+          "1300000000000000002: "
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ ->
+        {:error, refusal}
+      end)
+
+      log =
+        capture_click_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  describe "on a button click" do
+    # The click goes through the button router, which answers a button it
+    # has no route for, such as one an older version posted.
+    @tag :capture_log
+    test "answers privately that a button with no route no longer works" do
+      interaction = button_interaction("rsvp")
+
+      expected_response = %{
+        type: 4,
+        data: %{content: "This button no longer works.", flags: 64}
+      }
+
+      test_pid = self()
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+        send(test_pid, {:answered, received, response})
+        {:ok}
+      end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+      assert_received {:answered, ^interaction, ^expected_response}
+    end
+  end
+
+  # The bot posts no select menu yet, but the design plans some, and only a
+  # button's custom ID is a button ID. No mock expects a call, so any call
+  # to Discord or the server fails the test.
+  describe "a message component other than a button" do
+    test "is ignored: a choice in a string select menu" do
+      custom_id = "event_dates"
+      string_select = 3
+      chosen_values = ["2026-12-12"]
+
+      interaction = %{
+        button_interaction(custom_id)
+        | data: %ApplicationCommandInteractionData{
+            custom_id: custom_id,
+            component_type: string_select,
+            values: chosen_values
+          }
+      }
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end
   end
 

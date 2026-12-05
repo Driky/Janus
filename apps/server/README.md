@@ -184,12 +184,13 @@ The dependency direction is checked at compile time by [boundary](https://hex.pm
 | --- | --- | --- |
 | `Server` | The bounded contexts, as sub-boundaries, and the platform modules (`Health`, `Release`) | Its own sub-boundaries' exports |
 | `Server.Repo` | The Ecto repo; a sub-boundary that `Server` does not export | No other boundary |
-| `Server.<Context>` | One bounded context: its root module is its public API, plus the modules it exports | What it lists in `deps`: `Server.Repo`, other contexts |
+| `Server.DomainEvents` | The outbox of domain events, `transact/2` and the in-process bus (see [Domain events](#domain-events)); a sub-boundary that `Server` does not export | `Server.Repo` |
+| `Server.<Context>` | One bounded context: its root module is its public API, plus the modules it exports | What it lists in `deps`: `Server.Repo`, `Server.DomainEvents`, other contexts |
 | `Server.<Context>.Domain` | Entities, value objects, domain events | Nothing outside itself, not even a library |
 | `Server.<Context>.Application` | Use cases | `Domain` only |
 | `Server.<Context>.Infrastructure` | Repositories, gateways, other adapters | `Domain`, `Application` and the context's `deps` |
 | `ServerWeb` | Router, plugs such as `RequireApiToken`, controllers, JSON schemas, `ApiSpec`, and the `api.spec`, `api.gen.clients` and `api.drift` Mix tasks | `Server` and what it exports: each context's public API |
-| `Server.Application` | The composition root that starts everything | `Server`, `ServerWeb`; it also names unexported modules to supervise (see below) |
+| `Server.Application` | The composition root that starts everything, and `Server.Application.DomainEventHandlers`, the list of in-process domain event handlers | `Server`, `ServerWeb`; it also names unexported modules to supervise or to wire as handlers (see below) |
 
 boundary checks calls, not module names used as values: its `aliases` check is off. That lets the composition roots, `Server.Application` here and `Bot.Application` in the bot, name the processes they supervise (`Server.Repo`, `ServerWeb.Telemetry`, a context's infrastructure processes) without the boundaries that own them exporting them, since wiring the system is their job. Only a composition root may do this; everywhere else, use a module only through its boundary's exports, even as a value.
 
@@ -228,5 +229,34 @@ Then add `{Planning, :all}` to the `exports` of `Server`, so `ServerWeb` may use
 ### Identity
 
 `Server.Identity` is the Identity and Access context, the first one: the Person aggregate (`Domain.Person`, with its `PersonId`, `DisplayName` and linked identities, a `DiscordAccount` for now) and the use case that resolves the Person behind a Discord account (`Application.ResolveDiscordPerson`). Its root module's `resolve_discord_person/1` is what the web layer calls, and it exports three domain types the web layer reads through the boundary: `Domain.Person` and `Domain.PersonId`, the types of the Person it returns, and `Domain.DiscordUserId`, whose `pattern/0` the request schema checks a Discord user ID with and whose `rule/0` is the message of a 422 for one that breaks it. Its tables live in the Postgres schema `identity`, which its migration creates: `identity.persons`, and `identity.discord_accounts`, keyed by the Discord user ID, with a check constraint that holds the domain's rule, as the API spec's pattern does (that pattern also lets a final newline through, which the domain then refuses with the same 422). A Person and their Discord account are written in one transaction. New PersonIds are UUIDv7s from the `uniq` library, made by the repository (`EctoPersonRepository.next_id/0`) before the Person is stored, never by Postgres. When two first interactions of the same member race, the Discord account's key decides: the second insert skips its row, its transaction rolls back, and it returns the Person the first one stored (`test/server/identity/concurrent_first_interactions_test.exs` runs that race against real Postgres).
+
+## Domain events
+
+A command records its domain events in the outbox table `domain_events.outbox`, in the same transaction as its state change (see [Architecture](../../docs/design.md#architecture)). The outbox is the durable record: the SSE stream the bot reads will serve its rows by sequence number. For a context `Planning`:
+
+- **Depend on it:** list `Server.DomainEvents` in the context root's `deps`, beside `Server.Repo`. Only the Infrastructure layer inherits it.
+- **Run the command:** in the Infrastructure layer, pass the command's work to `Server.DomainEvents.transact/2`. The work writes the state change and returns `{:ok, result, events}`, the events being those the aggregate recorded, or `{:error, reason}` to roll back. `transact/2` appends one outbox row per event, commits, dispatches the events to the in-process handlers and returns `{:ok, result, published}`, where each `Server.DomainEvents.Published` carries the event with its `sequence`, `event_id` (a UUIDv7), `type` and `occurred_at`. It raises when called inside another transaction, which could still roll back after the handlers ran.
+- **Map each event to its row:** implement `Server.DomainEvents.Contract` in the Infrastructure layer, since a Domain layer depends on nothing. `type/1` is the event's name on the wire, PascalCase in the past tense; `payload/1` is a map of IDs and plain values that encodes to a JSON object. An event with no implementation raises, and its command rolls back.
+
+  ```elixir
+  defimpl Server.DomainEvents.Contract, for: Server.Planning.Domain.EventCancelled do
+    # Filed under the context's Infrastructure layer, not Server.DomainEvents.
+    use Boundary, classify_to: Server.Planning.Infrastructure
+
+    def type(_event), do: "EventCancelled"
+    def payload(event), do: %{event_id: event.event_id.value, reason: event.reason}
+  end
+  ```
+
+- **React in process, best effort:** write a `Server.DomainEvents.Handler` module in the Infrastructure layer and list it, with a name and the `:best_effort` marker, in `Server.Application.DomainEventHandlers`, under the event's module; the bus refuses to start if the module does not export `handle/1`. Handlers run after the commit, each in its own task, up to the bus's `:max_concurrency` at once (half the Repo's pool size by default, so 5 with the default pool of 10, leaving connections for requests); the others wait for a slot. The command waits for them: each handler may run for the bus's timeout (5 seconds by default) from its own start, so a dispatch of `n` deliveries takes at most `ceil(n / max_concurrency)` timeouts. The command waits that long plus a grace (1 second by default) at most; past it, the command returns and the dispatch is logged and counted as failed, while the dispatcher carries on and still reports its own failures. The timeout, `:max_concurrency` and grace must be positive integers, so this bound always holds. Only `:ok` is success. A failure (raise, throw, exit, `{:error, reason}`, any other return, or timeout) never fails the command: it is logged with the handler's name, the event's type, ID and sequence, and counted by the `server.domain_events.handler.failure.count` metric. A dispatch that cannot run at all (the bus's task supervisor is down) does not fail the command either: it is logged with every event it could not deliver and counted by `server.domain_events.dispatch.failure.count`.
+- **Know what best effort means:** the outbox row is the durable record, a handler is not. If the node dies between the commit and the end of the dispatch, unfinished handlers never run and nothing logs it. If the command's own process is killed during the dispatch, the dispatch carries on without it, still bounded by the timeout and still logging failures, but the command never learns the outcome. So an effect that must survive a crash is not a handler: it reads the outbox.
+
+Sequence numbers become visible in commit order: every append takes a transaction-scoped advisory lock first, so appending transactions take turns until they commit. A rolled-back append leaves a gap in the numbers; readers must not wait for it.
+
+**Testing a context that records events:** the append lock is taken in tests too, so they exercise the real path. Under the SQL sandbox, a test's transactions only end when the test does, so a test that records events holds the append lock until it ends, and every other test that records events waits for it: those tests run one after another, even in `async: true` modules. So:
+
+- keep tests that record events short, and do slow setup before the command runs rather than after;
+- prefer `async: false` for a test module whose tests record many events, since running them async gains nothing and only ties up connections while they wait;
+- never make a test that has recorded events wait for another test to record one (a message, a shared process, a poll): the other test waits for the lock, both stall until the query times out (15 seconds) and one fails.
 
 Setup steps are in the root [README](../../README.md#server).

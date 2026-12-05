@@ -1,8 +1,10 @@
 defmodule Bot.Discord.Infrastructure.DiscordApi do
   @moduledoc """
-  The calls the consumer makes to Discord's REST API. `NostrumApi` makes
-  them through Nostrum; the tests replace it with a mock (see
-  `config/config.exs`), since Nostrum does not run in tests.
+  The calls the bot makes to Discord's REST API: the consumer, the button
+  router and the button handlers all go through it, never through Nostrum
+  directly. `NostrumApi` makes them through Nostrum; the tests replace it
+  with a mock (see `config/config.exs`), since Nostrum does not run in
+  tests.
   """
 
   alias Nostrum.Struct.ApplicationCommand
