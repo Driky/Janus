@@ -197,6 +197,9 @@ async function releaseCommand(args: readonly string[], io: Io): Promise<number> 
     log,
     logUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`,
     writeSummary: summaryWriter(io),
+    now: io.now,
+    sleep: io.sleep,
+    retryIntervalMs: options.pollIntervalMs,
   });
 }
 

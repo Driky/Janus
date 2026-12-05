@@ -20,6 +20,11 @@ export type ReleaseOptions = {
   readonly logUrl: string;
   // Appends Markdown to the job summary.
   readonly writeSummary: (markdown: string) => Promise<void>;
+  readonly now: () => number;
+  readonly sleep: (ms: number) => Promise<void>;
+  // The wait before a read that failed for a transient reason is tried
+  // again.
+  readonly retryIntervalMs: number;
 };
 
 // The task a service's deployments are recorded under on GitHub.

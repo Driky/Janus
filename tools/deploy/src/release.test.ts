@@ -33,6 +33,7 @@ const services = [server, bot, web];
 // SHA-256 commit IDs: 64 hex characters.
 const head = "a".repeat(64);
 const logUrl = "https://github.example/owner/janus/actions/runs/42";
+const retryIntervalMs = 5_000;
 
 // Every recorded commit is an ancestor of head, and nothing changed since:
 // a service deploys only when it has no record.
@@ -108,8 +109,9 @@ function fakeGitHub({
   return { github, writes };
 }
 
-// Options whose deploys succeed unless the service is in `failing`, and that
-// keep the order deploys start and end in, the log lines and the summary.
+// Options whose deploys succeed unless the service is in `failing`, with a
+// fake clock that only moves when the code sleeps, and that keep the order
+// deploys start and end in, the log lines and the summary.
 function releaseOptions(
   github: GitHub,
   { failing = [] as Service[] }: { failing?: Service[] } = {},
@@ -117,6 +119,7 @@ function releaseOptions(
   const events: string[] = [];
   const lines: string[] = [];
   const summaries: string[] = [];
+  let time = 0;
   const deploy = async (service: Service): Promise<DeployResult> => {
     events.push(`start ${service.name}`);
     await Promise.resolve();
@@ -140,6 +143,11 @@ function releaseOptions(
       writeSummary: async (markdown) => {
         summaries.push(markdown);
       },
+      now: () => time,
+      sleep: async (ms) => {
+        time += ms;
+      },
+      retryIntervalMs,
     },
     events,
     lines,
@@ -210,6 +218,28 @@ describe("release", () => {
       events: ["start janus-server", "end janus-server"],
       warnings: [
         "warning: main moved on to bbbbbbbbbbbb before stage 2 (janus-bot, janus-web), so a deploy would ship commits whose checks have not passed. The run of the newer push deploys them.",
+      ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      events,
+      warnings: lines.filter((line) => line.startsWith("warning:")),
+    }).toEqual(expected);
+  });
+
+  // A proxy's 502 before a stage would otherwise end the release.
+  it("retries a read of main before a stage that got a server error, with a warning", async () => {
+    const serverError = new HttpError("GET /git/ref/heads/main answered 502: Bad Gateway", 502);
+    const { github } = fakeGitHub({ deployedAtHead: [bot, web], mainShas: [serverError, head] });
+    const { options, events, lines } = releaseOptions(github);
+    const expected = {
+      exitCode: 0,
+      events: ["start janus-server", "end janus-server"],
+      warnings: [
+        "warning: Reading main on GitHub failed, retrying: GET /git/ref/heads/main answered 502: Bad Gateway",
       ],
     };
 
