@@ -8,6 +8,7 @@ defmodule ServerWeb.ForumChannelController do
   alias Server.DiscordIntegration.Domain.ServerSettings
   alias ServerWeb.Schemas.ForumChannelResponse
   alias ServerWeb.Schemas.SetForumChannelRequest
+  alias ServerWeb.Schemas.ValidationErrorResponse
 
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
@@ -29,7 +30,10 @@ defmodule ServerWeb.ForumChannelController do
     responses: [
       ok:
         {"The forum channel is set for the Discord server", "application/json",
-         ForumChannelResponse}
+         ForumChannelResponse},
+      unprocessable_entity:
+        {"The Discord server ID in the path, or the body, is not what is described here",
+         "application/json", ValidationErrorResponse}
     ]
 
   # CastAndValidate leaves the path parameter, cast by the spec, in params
