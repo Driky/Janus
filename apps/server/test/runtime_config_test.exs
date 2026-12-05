@@ -103,14 +103,17 @@ defmodule Server.RuntimeConfigTest do
   end
 
   # The development defaults are in the repository, so anyone could call a
-  # production server that kept one.
-  for {variable, dev_default} <- [
-        {"BOT_API_TOKEN", "dev-only-bot-api-token-not-for-production"},
-        {"WEB_API_TOKEN", "dev-only-web-api-token-not-for-production"}
+  # production server that kept one. Either client's default is refused in
+  # either variable: pasting the web app's default into BOT_API_TOKEN would
+  # otherwise let anyone call the server as the bot.
+  for variable <- ["BOT_API_TOKEN", "WEB_API_TOKEN"],
+      {client, dev_default} <- [
+        {"bot", "dev-only-bot-api-token-not-for-production"},
+        {"web app", "dev-only-web-api-token-not-for-production"}
       ] do
-    test "refuses a #{variable} that is its development default" do
+    test "refuses a #{variable} that is the #{client}'s development default" do
       variable = unquote(variable)
-      expected_message = "#{variable} must not be its development default"
+      expected_message = "#{variable} must not be a development default"
       set_env({variable, unquote(dev_default)})
 
       error =
