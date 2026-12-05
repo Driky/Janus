@@ -13,6 +13,13 @@ defmodule Server.DomainEvents.Bus do
   with the handler's name, the event's type, ID and sequence, and emits the
   `[:server, :domain_events, :handler, :failure]` telemetry event with the
   same metadata.
+
+  The dispatch itself runs in a dispatcher process the command's process
+  monitors. If it cannot run at all (the bus's `Task.Supervisor` is down,
+  for example), the command still returns its result: the failure is
+  logged with the type, ID and sequence of every event whose handlers may
+  not have run, and emits the `[:server, :domain_events, :dispatch, :failure]`
+  telemetry event with those events.
   """
 
   require Logger
@@ -21,6 +28,8 @@ defmodule Server.DomainEvents.Bus do
 
   # Emitted once per handler failure; ServerWeb.Telemetry counts it.
   @failure_event [:server, :domain_events, :handler, :failure]
+  # Emitted once per dispatch that could not run; ServerWeb.Telemetry counts it.
+  @dispatch_failure_event [:server, :domain_events, :dispatch, :failure]
 
   @type handler :: (Published.t() -> :ok | {:error, term()})
   @type t :: %__MODULE__{
@@ -220,6 +229,11 @@ defmodule Server.DomainEvents.Bus do
       "domain event dispatch failed for #{events}, so their handlers may not have run: " <>
         describe(reason)
     )
+
+    :telemetry.execute(@dispatch_failure_event, %{count: 1}, %{
+      events: Enum.map(published, &Map.take(&1, [:type, :event_id, :sequence])),
+      reason: reason
+    })
   end
 
   defp describe(reason) when is_binary(reason), do: reason

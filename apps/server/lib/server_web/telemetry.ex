@@ -80,6 +80,9 @@ defmodule ServerWeb.Telemetry do
         tags: [:type, :handler],
         description: "In-process domain event handlers that failed after their command committed"
       ),
+      counter("server.domain_events.dispatch.failure.count",
+        description: "Dispatches of committed domain events that could not run their handlers"
+      ),
 
       # VM Metrics
       summary("vm.memory.total", unit: {:byte, :kilobyte}),
