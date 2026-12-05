@@ -8,12 +8,17 @@ defmodule Server.DomainEvents.Bus do
   `{:error, reason}` return, or running past the timeout counts as a
   failure, and the other handlers run all the same. A handler failure never
   fails the command, which has already committed. Each failure is logged
-  with the handler's name, the event's type, ID and sequence.
+  with the handler's name, the event's type, ID and sequence, and emits the
+  `[:server, :domain_events, :handler, :failure]` telemetry event with the
+  same metadata.
   """
 
   require Logger
 
   alias Server.DomainEvents.Published
+
+  # Emitted once per handler failure; ServerWeb.Telemetry counts it.
+  @failure_event [:server, :domain_events, :handler, :failure]
 
   @type handler :: (Published.t() -> :ok | {:error, term()})
   @type t :: %__MODULE__{
@@ -92,6 +97,14 @@ defmodule Server.DomainEvents.Bus do
       sequence: event.sequence,
       handler: name
     )
+
+    :telemetry.execute(@failure_event, %{count: 1}, %{
+      type: event.type,
+      event_id: event.event_id,
+      sequence: event.sequence,
+      handler: name,
+      reason: reason
+    })
   end
 
   defp describe(reason) when is_binary(reason), do: reason
