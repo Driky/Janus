@@ -22,6 +22,11 @@ defmodule Server.Identity.Domain.Actor do
           administrator?: boolean()
         }
 
+  @doc "A Person acting outside any Discord server, as in a direct message."
+  @spec outside_server(PersonId.t()) :: t()
+  def outside_server(%PersonId{} = person_id),
+    do: %__MODULE__{person_id: person_id, discord_server_id: nil, administrator?: false}
+
   @doc """
   A Person acting in the Discord server `discord_server_id`, holding admin
   rights there when `administrator?` is true.
