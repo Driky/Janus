@@ -7,8 +7,11 @@ defmodule Server.DomainEvents.Bus do
   is its own failure domain: a raise, throw or exit inside it, an
   `{:error, reason}` return, or running past the timeout counts as a
   failure, and the other handlers run all the same. A handler failure never
-  fails the command, which has already committed.
+  fails the command, which has already committed. Each failure is logged
+  with the handler's name, the event's type, ID and sequence.
   """
+
+  require Logger
 
   alias Server.DomainEvents.Published
 
@@ -51,20 +54,27 @@ defmodule Server.DomainEvents.Bus do
   def dispatch(%__MODULE__{} = bus, published) do
     deliveries =
       for %Published{event: %event_module{}} = event <- published,
-          {_name, handler} <- Map.get(bus.handlers, event_module, []),
-          do: {event, handler}
+          {name, handler} <- Map.get(bus.handlers, event_module, []),
+          do: {event, name, handler}
 
     bus.supervisor
     |> Task.Supervisor.async_stream_nolink(deliveries, &run_isolated/1,
       timeout: bus.timeout,
       on_timeout: :kill_task
     )
-    |> Stream.run()
+    # Results come back in delivery order, so zipping pairs each with its
+    # delivery. Every result is inspected: a failure must never go unseen.
+    |> Enum.zip(deliveries)
+    |> Enum.each(fn
+      {{:ok, :ok}, _delivery} -> :ok
+      {{:ok, {:error, reason}}, delivery} -> report_failure(delivery, reason)
+      {{:exit, reason}, delivery} -> report_failure(delivery, {:exit, reason})
+    end)
   end
 
   # Turns a raise, throw or exit inside the handler into a failure result,
   # so the task ends normally and its result says what happened.
-  defp run_isolated({event, handler}) do
+  defp run_isolated({event, _name, handler}) do
     case handler.(event) do
       {:error, reason} -> {:error, reason}
       _ok -> :ok
@@ -72,4 +82,18 @@ defmodule Server.DomainEvents.Bus do
   catch
     kind, reason -> {:error, Exception.format(kind, reason, __STACKTRACE__)}
   end
+
+  defp report_failure({%Published{} = event, name, _handler}, reason) do
+    Logger.error(
+      "domain event handler #{name} failed for #{event.type} #{event.event_id} " <>
+        "at sequence #{event.sequence}: #{describe(reason)}",
+      event_type: event.type,
+      event_id: event.event_id,
+      sequence: event.sequence,
+      handler: name
+    )
+  end
+
+  defp describe(reason) when is_binary(reason), do: reason
+  defp describe(reason), do: inspect(reason)
 end
