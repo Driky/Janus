@@ -38,9 +38,9 @@ defmodule Bot.DiscordSetup do
   @spec run(setup()) :: :ok | {:error, String.t()}
   def run(setup) do
     %{env_path: env_path, terminal: terminal, get: get} = setup
-    content = ""
 
-    with {:ok, token} <- TokenPrompt.read(nil, terminal),
+    with {:ok, content} <- read_env(env_path),
+         {:ok, token} <- TokenPrompt.read(EnvFile.value(content, @token_variable), terminal),
          {:ok, _bot} <- DiscordApi.current_bot(get, token),
          {:ok, application_id} <- DiscordApi.current_application_id(get, token),
          {:ok, guild} <-
@@ -54,6 +54,15 @@ defmodule Bot.DiscordSetup do
            ) do
       settings = [{@token_variable, token}, {@guild_variable, guild.id}]
       EnvFile.write(env_path, EnvFile.merge(content, settings), setup.ignored?)
+    end
+  end
+
+  # A missing .env is an empty one: the first run creates it.
+  defp read_env(env_path) do
+    case File.read(env_path) do
+      {:ok, content} -> {:ok, content}
+      {:error, :enoent} -> {:ok, ""}
+      {:error, reason} -> {:error, "Could not read #{env_path}: #{:file.format_error(reason)}"}
     end
   end
 end
