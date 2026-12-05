@@ -70,6 +70,26 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     end
   end
 
+  # A handler's top stack frame carries the interaction it was called with,
+  # which holds the member's names, when no clause of it matches.
+  test "logs a handler that crashes without the arguments its stack frames carry" do
+    custom_id = "ping"
+    member_name = "SecretMemberName"
+    routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
+    interaction = button_interaction(custom_id)
+    expected_crash = "** (FunctionClauseError)"
+
+    expect(Bot.ButtonHandlerMock, :handle, fn _interaction, _button_id ->
+      unmatched = fn %{display_name: "nobody"} -> :ok end
+      unmatched.(%{display_name: member_name})
+    end)
+
+    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+    assert log =~ expected_crash
+    refute log =~ member_name
+  end
+
   # A button whose action was retired, or a custom ID the bot never made.
   # Discord shows "This interaction failed" for a click left unanswered for
   # 3 seconds, so the member who clicked is told, privately, instead.
