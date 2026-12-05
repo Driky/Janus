@@ -5,6 +5,8 @@ defmodule Janus.Client.ClientTest do
 
   alias Janus.Client.Client
   alias Janus.Client.Error
+  alias Janus.Client.ErrorResponse
+  alias Janus.Client.ErrorResponseErrors
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
 
@@ -168,6 +170,23 @@ defmodule Janus.Client.ClientTest do
 
       assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
     end
+  end
+
+  test "reports the server refusing the API token as a 401 error response, with its typed body",
+       %{bypass: bypass, base_url: base_url} do
+    status = 401
+    unauthorized_body = ~s({"errors":{"detail":"Unauthorized"}})
+    expected_reason = {:error_response, status}
+    expected_details = %ErrorResponse{errors: %ErrorResponseErrors{detail: "Unauthorized"}}
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(status, unauthorized_body)
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason, details: ^expected_details}} =
+             Operations.ping(base_url: base_url)
   end
 
   # A spec may describe the body of an error status, such as Phoenix's
