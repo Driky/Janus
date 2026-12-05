@@ -17,6 +17,63 @@ defmodule Bot.DiscordSetup.EnvFile do
     |> Enum.map_join(&(&1 <> "\n"))
   end
 
+  @doc """
+  The value `content` gives the variable `name`, or `nil` when it does not
+  set it. When several lines set it, the last
+  one wins, as in the shell.
+
+  The value is read as the shell reads one word: single quotes, double
+  quotes and backslashes work as they do there. Expansions such as `$HOME`
+  are taken literally: the shell would expand them, this does not.
+  """
+  @spec value(String.t(), String.t()) :: String.t() | nil
+  def value(content, name) do
+    content
+    |> lines()
+    |> Enum.filter(&assigns?(&1, name))
+    |> List.last()
+    |> case do
+      nil -> nil
+      line -> line |> assigned_word(name) |> unquote_word([])
+    end
+  end
+
+  defp assigned_word(line, name) do
+    [_name, word] = String.split(line, name <> "=", parts: 2)
+    word
+  end
+
+  # Reads one shell word: it ends at the first unquoted space or tab. It
+  # goes byte by byte: every character with a meaning here is ASCII, and the
+  # bytes of any other character are copied as they come.
+  defp unquote_word("", read), do: read |> Enum.reverse() |> IO.iodata_to_binary()
+
+  defp unquote_word(<<blank, _rest::binary>>, read) when blank in [?\s, ?\t],
+    do: unquote_word("", read)
+
+  defp unquote_word("'" <> rest, read), do: single_quoted(rest, read)
+  defp unquote_word("\"" <> rest, read), do: double_quoted(rest, read)
+  defp unquote_word(<<?\\, char, rest::binary>>, read), do: unquote_word(rest, [char | read])
+  defp unquote_word(<<char, rest::binary>>, read), do: unquote_word(rest, [char | read])
+
+  # Inside single quotes every character stands for itself.
+  defp single_quoted(content, read) do
+    case String.split(content, "'", parts: 2) do
+      [quoted, rest] -> unquote_word(rest, [quoted | read])
+      [unterminated] -> unquote_word("", [unterminated | read])
+    end
+  end
+
+  # Inside double quotes a backslash escapes only these characters.
+  defp double_quoted("", read), do: unquote_word("", read)
+  defp double_quoted("\"" <> rest, read), do: unquote_word(rest, read)
+
+  defp double_quoted(<<?\\, char, rest::binary>>, read) when char in ~c"\"\\$`" do
+    double_quoted(rest, [char | read])
+  end
+
+  defp double_quoted(<<char, rest::binary>>, read), do: double_quoted(rest, [char | read])
+
   # The lines of the file, without the empty string that splitting leaves
   # after its final line ending.
   defp lines(content) do
