@@ -170,6 +170,38 @@ defmodule Bot.Discord.Application.PostStartHereTest do
     end
   end
 
+  # A rerun that raced another, or a post an admin had unpinned, leaves
+  # several of the bot's: only the one kept stays.
+  test "deletes the bot's other Start here posts, open or closed, before updating the one kept" do
+    kept = %ForumPost{our_post() | flags: @pinned}
+    open_extra = %ForumPost{our_post() | id: "1578694137836750002"}
+    closed_extra = %ForumPost{our_post() | id: "1578694137836750003", archived?: true}
+
+    expected_calls = [
+      {:delete, open_extra.id},
+      {:delete, closed_extra.id},
+      {:edit_message, @post_id}
+    ]
+
+    expect_listing([kept, open_extra], [closed_extra])
+    test_pid = self()
+
+    expect(Bot.ForumPostsMock, :delete_post, 2, fn post_id ->
+      send(test_pid, {:delete, post_id})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn post_id, _message ->
+      send(test_pid, {:edit_message, post_id})
+      :ok
+    end)
+
+    outcome = PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id)
+
+    assert {outcome, received_in_order(length(expected_calls))} ==
+             {{:ok, @post_id}, expected_calls}
+  end
+
   # Reading the locked forum and listing its posts, which succeed with
   # `open_posts` and `closed_posts`.
   defp expect_listing(open_posts, closed_posts) do
