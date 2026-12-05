@@ -296,6 +296,43 @@ defmodule Server.DomainEventsCommitTest do
     assert xmin <= first_transaction_id
   end
 
+  # A position is below the horizon whenever this database served it, but
+  # a reader can hold one at or past it: one in the oldest open
+  # transaction, or one a client sends from past the outbox's end. The
+  # probe for held-back rows still counts only committed rows past the
+  # position itself, never those at or before it.
+  test "a read from a position at or past the horizon is held back only by committed rows past that position",
+       %{notebook: notebook, tasks: tasks} do
+    events = [wire_event(notebook), wire_event(notebook)]
+
+    first =
+      hold_open_after(tasks, fn -> write_note_and_transaction_id(notebook) end)
+
+    assert_receive {:held_open, first_pid, first_transaction_id}
+
+    {:ok, [second_first, second_last]} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn -> {:ok, Outbox.append(events)} end)
+      end)
+
+    horizons =
+      Fixture.outside_sandbox(tasks, fn ->
+        for position <- [
+              %Position{transaction_id: first_transaction_id, sequence: 0},
+              Position.of(second_first),
+              Position.of(second_last)
+            ] do
+          {[], horizon} = Feed.list_after(position, @read_limit)
+          horizon
+        end
+      end)
+
+    send(first_pid, :commit)
+    {:ok, _first_transaction_id} = Task.await(first)
+
+    assert [{:held_back, _in_open}, {:held_back, _past_horizon}, :clear] = horizons
+  end
+
   # A transaction left open (a session idle in a transaction, a forgotten
   # prepared transaction) holds the stream back while it keeps sending
   # keep-alives and looks healthy: past a threshold, the stream says so,
