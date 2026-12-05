@@ -55,6 +55,19 @@ if config_env() != :test do
 
       {url, _env} ->
         case URI.new(url) do
+          # User information would be written into every failed ping's log
+          # line, and the client appends the operation's path to the base
+          # URL, behind a query or a fragment. The message leaves the value
+          # out, since it may hold a password.
+          {:ok, %URI{scheme: scheme, host: host} = uri}
+          when scheme in ["http", "https"] and host not in [nil, ""] and
+                 (uri.userinfo != nil or uri.query != nil or uri.fragment != nil) ->
+            raise """
+            environment variable SERVER_BASE_URL must not contain user information, a query or a fragment.
+            Set it to the server's scheme, host and port, and path if any,
+            for example http://server:4000.
+            """
+
           {:ok, %URI{scheme: scheme, host: host}}
           when scheme in ["http", "https"] and host not in [nil, ""] ->
             url
