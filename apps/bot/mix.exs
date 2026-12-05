@@ -39,8 +39,9 @@ defmodule Bot.MixProject do
   # bot never runs. It compiles in dev, where a developer runs them, and in
   # test, where their tests and Dialyzer need them, but not in prod: the
   # release holds none of their code, and `MIX_ENV=prod mix discord.setup`
-  # finds no such task.
-  defp elixirc_paths(env) when env in [:dev, :test], do: ["lib", "dev"]
+  # finds no such task. test/support holds code the tests share.
+  defp elixirc_paths(:test), do: ["lib", "dev", "test/support"]
+  defp elixirc_paths(:dev), do: ["lib", "dev"]
   defp elixirc_paths(_env), do: ["lib"]
 
   def cli do
