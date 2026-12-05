@@ -87,6 +87,13 @@ describe("gitHubApi", () => {
       expected:
         'GitHub answered the deployments of deploy:janus-server with no list: {"message":"Moved Permanently"}',
     },
+    {
+      label: "a deployment's statuses",
+      deployments: [{ id: 5, sha: newerSha }],
+      statuses: { message: "Moved Permanently" },
+      expected:
+        'GitHub answered the statuses of deployment 5 with no list: {"message":"Moved Permanently"}',
+    },
   ])(
     "fails when GitHub answers $label with no list",
     async ({ deployments, statuses, expected }) => {
