@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
   use ExUnit.Case, async: true
 
   import Bot.Test.DomainEvents
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
@@ -26,4 +27,43 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
         timeout: 1_000
       )
   end
+
+  # Each handler is its own failure domain: whatever way one fails, the
+  # failure is logged with what names it, and the others still run.
+  for kind <- [:raise, :throw, :exit] do
+    test "logs a handler that fails with #{kind} and still runs the others", %{
+      task_supervisor: task_supervisor
+    } do
+      event_id = "0193f1a2-0000-7000-8000-000000000002"
+      event = roster_changed(event_id)
+      sequence = "8"
+      test_process = self()
+      handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
+      expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event -> fail(unquote(kind)) end)
+
+      expect(Bot.OtherDomainEventHandlerMock, :handle_event, fn ^event ->
+        send(test_process, :other_handler_ran)
+        :ok
+      end)
+
+      log =
+        capture_log(fn ->
+          DomainEventDispatcher.dispatch(event, sequence,
+            handlers: handlers,
+            task_supervisor: task_supervisor,
+            timeout: 1_000
+          )
+        end)
+
+      assert_received :other_handler_ran
+
+      assert log =~
+               "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
+                 "#{event_id} (sequence #{sequence}):"
+    end
+  end
+
+  defp fail(:raise), do: raise("the handler broke")
+  defp fail(:throw), do: throw(:the_handler_broke)
+  defp fail(:exit), do: exit(:the_handler_broke)
 end
