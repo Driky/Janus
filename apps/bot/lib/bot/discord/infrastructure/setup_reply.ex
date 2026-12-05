@@ -52,10 +52,17 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
     ActingPerson.resolve(interaction)
     outcome = set_up(interaction, subject)
 
-    {:ok, _message} =
-      discord_api().edit_interaction_response(interaction, %{content: ForumSetup.reply(outcome)})
+    edit = %{content: ForumSetup.reply(outcome)}
 
-    :ok
+    case discord_api().edit_interaction_response(interaction, edit) do
+      {:ok, _message} ->
+        :ok
+
+      {:error, reason} ->
+        Logger.error(
+          "Could not edit the response to the #{subject} #{interaction.id}: #{inspect(reason)}"
+        )
+    end
   end
 
   defp set_up(interaction, subject) do
