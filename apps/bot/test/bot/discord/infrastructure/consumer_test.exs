@@ -589,24 +589,37 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
-  # The bot registers no other command and sends no buttons yet, but Discord
-  # can still deliver, for example, a command left registered by an older
-  # version. No mock expects a call, so any call to Discord or the server
-  # fails the test.
-  describe "an interaction other than /ping" do
-    for {label, interaction_type, data} <- [
-          {"another command", 2, %{name: "event", type: 1}},
-          {"a button press", 3, %{custom_id: "rsvp", component_type: 2}}
-        ] do
-      test "is ignored: #{label}" do
-        interaction = %{
-          ping_interaction()
-          | type: unquote(interaction_type),
-            data: struct(ApplicationCommandInteractionData, unquote(Macro.escape(data)))
-        }
+  # The bot registers no other command, but Discord can still deliver, for
+  # example, a command left registered by an older version. No mock expects
+  # a call, so any call to Discord or the server fails the test.
+  describe "a command other than /ping" do
+    test "is ignored" do
+      interaction = %{
+        ping_interaction()
+        | data: %ApplicationCommandInteractionData{name: "event", type: 1}
+      }
 
-        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
-      end
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
+  end
+
+  describe "on a button click" do
+    # The click goes through the button router, which answers a button it
+    # has no route for, such as one an older version posted.
+    @tag :capture_log
+    test "answers privately that a button with no route no longer works" do
+      interaction = button_interaction("rsvp")
+
+      expected_response = %{
+        type: 4,
+        data: %{content: "This button no longer works.", flags: 64}
+      }
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn
+        ^interaction, ^expected_response -> {:ok}
+      end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end
   end
 
@@ -666,6 +679,19 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
       data: %ApplicationCommandInteractionData{name: "ping", type: 1}
+    }
+  end
+
+  # A button click as Nostrum hands it to consumers: a message component
+  # interaction (type 3) on a button (component type 2).
+  defp button_interaction(custom_id) do
+    %Interaction{
+      id: 1_300_000_000_000_000_002,
+      application_id: @application_id,
+      type: 3,
+      token: "button-interaction-token",
+      guild_id: 1_100_000_000_000_000_001,
+      data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: 2}
     }
   end
 
