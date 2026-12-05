@@ -35,6 +35,24 @@ defmodule Server.DomainEvents.BusTest do
       assert message =~ "consumer of the outbox"
     end
 
+    # A bus value outlives a restart of its Task.Supervisor: a command may
+    # have fetched it just before.
+    @tag :capture_log
+    test "a bus fetched before its supervisor restarted still dispatches" do
+      notebook = Fixture.create_notebook!()
+      bus_name = :restarted_bus
+      wiring = %{NoteWritten => [{:spy, :best_effort, SpyHandler}]}
+      start_supervised!({Bus, name: bus_name, handlers: wiring})
+      bus = Bus.fetch(bus_name)
+      :ok = stop_supervised!(bus_name)
+      start_supervised!({Bus, name: bus_name, handlers: wiring})
+
+      {:ok, _note_ids, [published]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
+
+      assert_receive {:handled, ^published}
+    end
+
     # A typo in the wiring would otherwise start fine and then fail on every
     # event.
     for {label, handler_module} <- [
