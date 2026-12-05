@@ -218,6 +218,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
     # The server ships a new role before the bot learns it, so a bot still
     # on the previous build gets a role it does not know.
+    @tag :capture_log
     test "the bot knows, leaving out a role it does not know", %{bypass: bypass} do
       member = %DiscordMember{
         user_id: "80351110224678912",
