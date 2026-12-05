@@ -77,5 +77,32 @@ defmodule Server.DomainEvents.BusTest do
                "domain event dispatch failed for NoteWritten #{published.event_id} " <>
                  "at sequence #{published.sequence}"
     end
+
+    test "emits a telemetry event naming the events whose dispatch failed" do
+      notebook = Fixture.create_notebook!()
+      failure_event = [:server, :domain_events, :dispatch, :failure]
+      expected_type = "NoteWritten"
+      bus_name = :stopped_telemetry_bus
+      wiring = %{NoteWritten => [{:spy, :best_effort, SpyHandler}]}
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      start_supervised!({Bus, name: bus_name, handlers: wiring})
+      bus = Bus.fetch(bus_name)
+      :ok = stop_supervised!(bus_name)
+
+      {{:ok, _note_ids, [published]}, _log} =
+        with_log(fn ->
+          DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
+        end)
+
+      %{event_id: event_id, sequence: sequence} = published
+
+      assert_received {^failure_event, ^telemetry_ref, %{count: 1},
+                       %{
+                         events: [
+                           %{type: ^expected_type, event_id: ^event_id, sequence: ^sequence}
+                         ]
+                       }}
+    end
   end
 end
