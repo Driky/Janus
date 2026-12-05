@@ -165,10 +165,42 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "the Janus server could not be reached or failed to answer. Run /setup again."
   end
 
+  # The forum is locked and saved by then. A rerun finds the post again,
+  # by its owner and tag, so it finishes what this one left.
+  def reply({:start_here_failed, forum_id, step, refusal}) do
+    "#{mention(forum_id)} is locked and saved as this server's forum, but I could not " <>
+      "post or pin its Start here post. #{start_here_fix(step, refusal)} Running /setup " <>
+      "again is safe and finishes it."
+  end
+
   def reply(:crashed) do
     "Setup failed because of an error in the bot. Run /setup again; if it keeps failing, " <>
       "the bot's log says why."
   end
+
+  defp start_here_fix(_step, :missing_access), do: "Give me View Channel there."
+
+  defp start_here_fix(:read, :missing_permissions), do: "Give my role View Channel there."
+
+  defp start_here_fix(_step, :no_start_here_tag),
+    do: "Someone renamed or deleted its Start here tag, which /setup puts back."
+
+  # Listing a forum's closed (archived) posts takes Read Message History,
+  # which the bot does not give itself on the forum: a role without it
+  # could not grant it.
+  defp start_here_fix(:list_closed_posts, :missing_permissions),
+    do: "Give my role Read Message History there, which I need to find its closed posts."
+
+  defp start_here_fix(:create, :missing_permissions),
+    do: "Give my role Send Messages there, which I need to create the post."
+
+  defp start_here_fix(step, :missing_permissions)
+       when step in [:pin, :unpin, :reopen, :delete, :edit_post],
+       do:
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete " <>
+           "posts."
+
+  defp start_here_fix(_step, _refusal), do: "Discord refused, and the bot's log says why."
 
   defp mention(channel_id), do: "<##{channel_id}>"
 end
