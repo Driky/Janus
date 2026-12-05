@@ -153,4 +153,38 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
 
     assert ForumChannels.set_flags(@forum_id, flags) == :ok
   end
+
+  # Writing an overwrite takes Manage Roles, editing the forum Manage
+  # Channels: Discord refuses each with Missing Permissions without them.
+  for {label, write} <- [
+        {"put_overwrite",
+         quote(
+           do:
+             ForumChannels.put_overwrite(@forum_id, %PermissionOverwrite{
+               id: @guild_id,
+               type: :role,
+               allow: 0,
+               deny: 2048
+             })
+         )},
+        {"set_tags", quote(do: ForumChannels.set_tags(@forum_id, []))},
+        {"set_flags", quote(do: ForumChannels.set_flags(@forum_id, 16))}
+      ] do
+    test "#{label} reports Discord's refusal as one an admin can act on" do
+      error = %ApiError{
+        status_code: 403,
+        response: %{code: 50_013, message: "Missing Permissions"}
+      }
+
+      expected = {:error, :missing_permissions}
+
+      stub(Bot.DiscordApiMock, :edit_channel_permissions, fn _channel, _id, _info ->
+        {:error, error}
+      end)
+
+      stub(Bot.DiscordApiMock, :modify_channel, fn _channel, _changes -> {:error, error} end)
+
+      assert unquote(write) == expected
+    end
+  end
 end
