@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   import Mox
 
   alias Bot.Discord.Infrastructure.Consumer
+  alias Nostrum.Error.ApiError
   alias Nostrum.Struct.Event.PartialApplication
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
@@ -75,6 +76,35 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         Application.put_env(:bot, :test_guild_id, test_guild_id)
         ready = ready_event(bot_user, [guild_id])
         stub_command_registration({:ok, []})
+
+        log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+        assert log =~ expected_line
+      end
+    end
+
+    # For example when the bot was invited without the applications.commands
+    # scope, Discord refuses with 403 Missing Access.
+    for {label, test_guild_id, expected_line} <- [
+          {"in the test guild", 1_100_000_000_000_000_001,
+           "[error] Could not register the /ping command in test guild 1100000000000000001: "},
+          {"globally", nil, "[error] Could not register the /ping command globally: "}
+        ] do
+      test "logs a refused registration #{label} instead of crashing" do
+        test_guild_id = unquote(test_guild_id)
+        guild_id = 1_100_000_000_000_000_001
+        bot_user = %User{username: "Janus", discriminator: "4821"}
+
+        refusal = %ApiError{
+          status_code: 403,
+          response: %{code: 50_001, message: "Missing Access"}
+        }
+
+        expected_line = unquote(expected_line)
+
+        Application.put_env(:bot, :test_guild_id, test_guild_id)
+        ready = ready_event(bot_user, [guild_id])
+        stub_command_registration({:error, refusal})
 
         log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
 
