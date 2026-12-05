@@ -76,7 +76,8 @@ export function planMarkdown(plan: Plan): string {
   const head = shortSha(plan.head);
   const rows = plan.entries.map((entry) => {
     const action = actionOf(entry);
-    return `| ${entry.service.name} | ${entry.service.stage} | ${action} | ${entry.reason} |`;
+    const reason = tableCell(entry.reason);
+    return `| ${entry.service.name} | ${entry.service.stage} | ${action} | ${reason} |`;
   });
   return [
     `### Deploy plan for \`${head}\``,
@@ -86,6 +87,12 @@ export function planMarkdown(plan: Plan): string {
     ...rows,
     "",
   ].join("\n");
+}
+
+// Text that stays in one Markdown table cell: a reason names changed files,
+// and a file name may hold a pipe, which would end the cell.
+function tableCell(text: string): string {
+  return text.replaceAll("|", "\\|");
 }
 
 // Decides whether `service` deploys at `head`, given the commit it was last
