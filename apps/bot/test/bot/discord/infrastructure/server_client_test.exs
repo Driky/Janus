@@ -62,6 +62,20 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       end
     end
 
+    # The spec lists no error status for the ping yet; once it does, the
+    # server's error statuses come back as error responses.
+    test "when the server answers with an error status the spec lists", %{base_url: base_url} do
+      status = Bot.ErrorResponseTransport.status()
+
+      expected_line =
+        "[warning] Ping to the server at #{base_url} failed: it answered with status #{status}"
+
+      log =
+        capture_log(fn -> ServerClient.ping(@timeout_ms, client: Bot.ErrorResponseTransport) end)
+
+      assert log =~ expected_line
+    end
+
     test "when no server base URL is configured" do
       expected_line = "[warning] Ping to the server failed: no server base URL is configured"
 
