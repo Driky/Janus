@@ -156,7 +156,7 @@ One backend holds all the rules; the bot and the web app are thin clients of it,
 | Pinned post | "Start here", with New event and My to-do list buttons |
 | Event post | Title = event name. First message = status card, edited in place. Replies = milestones, digests, mentions and normal chat. |
 | Tags | Gauging interest, Picking a date, Scheduled, Settling up, Done, Cancelled |
-| Following | Clicking Interested or Going makes the person follow the post, so mentions reach them |
+| Following | Clicking Interested or Going makes the person follow the post, so mentions reach them. The bot does it by editing the status card to mention them, then editing the mention away, never with the add-member call, which leaves a system line per person. Any mention of a person in the post also makes them follow it |
 | Chat-channel notice | Optional one-line "new event" message with a link, in a channel the admin chooses |
 
 ### Commands
@@ -386,7 +386,7 @@ The decisions taken so far are in the Overview table; these are the questions st
 
 ### To verify in a prototype
 
-- [ ] Whether Discord posts a visible system line each time the bot makes someone follow a post.
+- [x] Whether Discord posts a visible system line each time the bot makes someone follow a post. It does for the add-member call, and the line cannot be deleted; a mention added to the status card by an edit, then removed, makes the person follow with no trace ([finding](spikes/forum-follow-system-line.md)).
 - [ ] The exact server count at which Discord reviews the Server Members permission.
 - [ ] That the forum can be locked so only the bot creates posts and sets tags while members still reply.
 - [ ] Dropdowns and user pickers inside pop-up forms, for the expense form's "shared by" field.
