@@ -62,5 +62,10 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
 
   defp field("id", value, parser), do: {[], %{parser | id: value}}
   defp field("data", value, parser), do: {[], %{parser | data: [value | parser.data || []]}}
-  defp field("retry", value, parser), do: {[{:retry, String.to_integer(value)}], parser}
+  # The SSE spec ignores a retry field that is not only ASCII digits.
+  defp field("retry", value, parser) do
+    if value =~ ~r/\A[0-9]+\z/,
+      do: {[{:retry, String.to_integer(value)}], parser},
+      else: {[], parser}
+  end
 end
