@@ -13,11 +13,28 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
 
   @routes %{}
 
+  # Seen only by the member who clicked (interaction response type 4,
+  # message flag EPHEMERAL).
+  @no_longer_works_response %{
+    type: 4,
+    data: %{content: "This button no longer works.", flags: 64}
+  }
+
   @doc "Hands the click `interaction` to the handler of its action in `routes`."
   @spec route(Interaction.t(), routes()) :: :ok
   def route(interaction, routes \\ @routes) do
-    {:ok, button_id} = ButtonId.decode(interaction.data.custom_id)
-    handler = Map.fetch!(routes, button_id.action)
-    handler.handle(interaction, button_id)
+    with {:ok, button_id} <- ButtonId.decode(interaction.data.custom_id),
+         {:ok, handler} <- Map.fetch(routes, button_id.action) do
+      handler.handle(interaction, button_id)
+    else
+      _no_route -> answer_no_longer_works(interaction)
+    end
   end
+
+  defp answer_no_longer_works(interaction) do
+    _result = discord_api().create_interaction_response(interaction, @no_longer_works_response)
+    :ok
+  end
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end
