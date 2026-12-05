@@ -70,11 +70,14 @@ RUN mix release
 # names the snapshot; the digest pins it.
 FROM debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runner
 
-# What ERTS and its crypto library link against (libtinfo, libstdc++,
-# libcrypto from libssl3t64), CA certificates for outbound TLS, and curl,
-# which Coolify's health check runs inside the container.
+# The runtime libraries the erlang image installs: what ERTS and its crypto
+# library link against (libtinfo, libstdc++, libcrypto from libssl3t64) and
+# libsctp1, which ERTS loads when it starts and warns about when missing.
+# Plus CA certificates for outbound TLS, and curl, which Coolify's health
+# check runs inside the container.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl libssl3t64 libstdc++6 libtinfo6 \
+  && apt-get install -y --no-install-recommends \
+    ca-certificates curl libsctp1 libssl3t64 libstdc++6 libtinfo6 \
   && rm -rf /var/lib/apt/lists/*
 
 ENV LANG=C.UTF-8
