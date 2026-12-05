@@ -32,8 +32,9 @@ defmodule Janus.Client.Generator do
   mapping names, found through that schema's synthetic operation. The run
   fails when a mapping is missing or names something other than a
   component schema, when the mapping and the `oneOf` name different
-  schemas, or when a variant does not fix the discriminator property to its
-  mapping value, so the module cannot drift from the spec.
+  schemas, or when a variant does not require the discriminator property or
+  does not fix it to its mapping value, so the module cannot drift from the
+  spec.
 
   It lives outside `lib/` because it uses oapi_generator, a dev and test
   dependency, like the renderer.
@@ -174,7 +175,7 @@ defmodule Janus.Client.Generator do
 
     for {value, component} <- Enum.sort(components) do
       schema = variant_schema!(name, component, context.schemas_by_component)
-      ensure_fixes_discriminator!(name, schema, property, value)
+      ensure_requires_and_fixes_discriminator!(name, schema, property, value)
       # As in the renderer, module names come from the committed API spec, at
       # generation time, never from a server's answer.
       # credo:disable-for-next-line Credo.Check.Warning.UnsafeToAtom
@@ -241,10 +242,13 @@ defmodule Janus.Client.Generator do
     end
   end
 
-  defp ensure_fixes_discriminator!(name, %Schema{fields: fields}, property, value) do
+  defp ensure_requires_and_fixes_discriminator!(name, %Schema{fields: fields}, property, value) do
     case Enum.find(fields, &(&1.name == property)) do
-      %Field{type: {:const, ^value}} ->
+      %Field{type: {:const, ^value}, required: true} ->
         :ok
+
+      %Field{type: {:const, ^value}} ->
+        raise "#{name}: the variant mapped from #{inspect(value)} does not require #{property}"
 
       _other ->
         raise "#{name}: the variant mapped from #{inspect(value)} does not fix #{property} to it"
