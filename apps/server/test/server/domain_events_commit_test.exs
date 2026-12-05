@@ -510,13 +510,27 @@ defmodule Server.DomainEventsCommitTest do
   # Every transaction still open on the Postgres cluster, from any database
   # (another checkout's test run, a psql session), holds the reader back.
   # So once the test's own transactions have committed, it reads until the
-  # expected events show up, within a deadline.
+  # expected events show up, within a deadline. This polls, and sleeps
+  # between reads, on purpose: the horizon moves when transactions the test
+  # does not own end, and nothing signals that, so there is no message or
+  # process state to wait on instead. Ordering between the test's own
+  # transactions never relies on it.
   defp await_notebook_events(tasks, notebook, position, count, waited \\ 0) do
-    case read_notebook(tasks, notebook, position) do
-      events when length(events) >= count or waited >= @horizon_wait ->
+    events = read_notebook(tasks, notebook, position)
+
+    cond do
+      length(events) >= count ->
         events
 
-      _fewer ->
+      waited >= @horizon_wait ->
+        flunk(
+          "read #{length(events)} of the #{count} events expected within #{@horizon_wait} ms. " <>
+            "Is a transaction open on the same Postgres cluster, such as a psql session idle " <>
+            "in a transaction or another checkout's test run? It holds the visibility " <>
+            "horizon back until it ends: see pg_stat_activity and pg_prepared_xacts"
+        )
+
+      true ->
         Process.sleep(@horizon_poll)
         await_notebook_events(tasks, notebook, position, count, waited + @horizon_poll)
     end
