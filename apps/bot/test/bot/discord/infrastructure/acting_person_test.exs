@@ -71,6 +71,19 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
     assert ActingPerson.resolve(interaction) == {:ok, expected_member}
   end
 
+  # A bug in a port must not reach the handler: it learns only that there
+  # is no member to gate on, the crash being logged here.
+  test "returns an error when resolving the Person crashes" do
+    interaction = guild_interaction()
+
+    stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild_without_admins()} end)
+    stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
+    {result, _log} = with_log(fn -> ActingPerson.resolve(interaction) end)
+
+    assert result == :error
+  end
+
   # A guild interaction as Nostrum hands it to consumers, by the member
   # Ada, who holds no role.
   defp guild_interaction do
