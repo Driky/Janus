@@ -38,7 +38,7 @@ defmodule Bot.DiscordSetup.GuildChoice do
     """)
 
     case terminal.ask.("Press Enter once the bot is in your server, or s to skip: ") do
-      "s" -> {:ok, nil}
+      skip when skip in ["s", :eof] -> {:ok, nil}
       _joined -> choose(source, terminal)
     end
   end
