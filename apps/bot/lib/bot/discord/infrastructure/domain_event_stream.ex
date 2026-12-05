@@ -207,6 +207,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   def handle_info(:reconnect, state), do: {:noreply, state, {:continue, :connect}}
 
+  # Nothing sends anything else today. A crash would restart the process,
+  # which then replays the whole outbox, so a stray message is only noted.
+  def handle_info(message, state) do
+    Logger.debug(
+      "The domain event stream ignored an unexpected message: " <>
+        inspect(message, limit: 10, printable_limit: 100)
+    )
+
+    {:noreply, state}
+  end
+
   defp handle_item({:retry, retry}, state), do: %{state | retry: retry}
 
   # No data: the server moves the position past rows it skipped.
