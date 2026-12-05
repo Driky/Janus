@@ -4,17 +4,76 @@ defmodule Bot.Discord.Domain.ForumSetup do
   with `/setup`, picking the forum, and the reply the bot gives them. The
   reply names the channel as a mention (`<#id>`), which Discord shows as
   its name, and, when the setup failed, says what to do in words an admin
-  can act on.
+  can act on. Running `/setup` again is always safe: the lock leaves what
+  is already in place as it is.
   """
 
+  @typedoc """
+  The step of the lock Discord refused: reading the forum, writing its
+  permission overwrites, its tags or its flags.
+  """
+  @type step :: :read | :permissions | :tags | :flags
+
+  @typedoc """
+  Why Discord refused a step: the bot cannot see the channel, lacks a
+  permission, or something else, which the reply does not detail.
+  """
+  @type refusal :: :missing_access | :missing_permissions | term()
+
   @typedoc "How the setup of the forum whose ID it holds went."
-  @type outcome :: {:locked, forum_id :: String.t()}
+  @type outcome ::
+          {:locked, forum_id :: String.t()}
+          | {:not_a_forum, channel_id :: String.t()}
+          | {:too_many_tags, forum_id :: String.t(), tag_count :: pos_integer()}
+          | {:discord_refused, forum_id :: String.t(), step(), refusal()}
+          | {:server_failed, forum_id :: String.t()}
+          | :crashed
 
   @doc "The text the bot replies with for the setup's outcome."
   @spec reply(outcome()) :: String.t()
   def reply({:locked, forum_id}) do
     "#{mention(forum_id)} is now the forum where I post events. It is locked: only I " <>
       "create posts and set tags; members can still reply, react and follow posts."
+  end
+
+  def reply({:not_a_forum, channel_id}),
+    do:
+      "#{mention(channel_id)} is not a forum channel. Run /setup again and pick a forum channel."
+
+  def reply({:too_many_tags, forum_id, tag_count}) do
+    "#{mention(forum_id)} would have #{tag_count} tags once I add mine, and Discord allows 20. " <>
+      "Delete some of its tags, then run /setup again."
+  end
+
+  def reply({:discord_refused, forum_id, _step, :missing_access}),
+    do: "I cannot see #{mention(forum_id)}. Give me View Channel there, then run /setup again."
+
+  # Writing an overwrite takes Manage Roles, and Discord lets the bot
+  # allow, in one, only permissions it holds in the server.
+  def reply({:discord_refused, forum_id, :permissions, :missing_permissions}) do
+    "Discord would not let me change who may post in #{mention(forum_id)}. Give my role " <>
+      "Manage Roles, and View Channel, Send Messages, Send Messages in Threads, Manage " <>
+      "Threads and Embed Links, which I give myself there, then run /setup again."
+  end
+
+  def reply({:discord_refused, forum_id, _step, :missing_permissions}) do
+    "Discord would not let me edit #{mention(forum_id)}. Give my role Manage Channels, " <>
+      "then run /setup again."
+  end
+
+  def reply({:discord_refused, forum_id, _step, _refusal}) do
+    "Discord refused to set up #{mention(forum_id)}. Run /setup again; if it keeps " <>
+      "failing, the bot's log says why."
+  end
+
+  def reply({:server_failed, forum_id}) do
+    "#{mention(forum_id)} is locked, but I could not save it as this server's forum: " <>
+      "the Janus server could not be reached. Run /setup again."
+  end
+
+  def reply(:crashed) do
+    "Setup failed because of an error in the bot. Run /setup again; if it keeps failing, " <>
+      "the bot's log says why."
   end
 
   defp mention(channel_id), do: "<##{channel_id}>"
