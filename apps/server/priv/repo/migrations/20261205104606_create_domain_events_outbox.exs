@@ -4,8 +4,11 @@ defmodule Server.Repo.Migrations.CreateDomainEventsOutbox do
   # The outbox of domain events, in the schema of the module that owns it
   # (one schema per module). sequence is the stream position that the SSE
   # stream will send as the event ID; event_id is a UUIDv7 that Postgres
-  # generates. Server.DomainEvents.Outbox explains why sequence numbers
-  # become visible in commit order and why gaps are expected.
+  # generates. occurred_at is clock_timestamp(), the time of the row's own
+  # insert, not now(), the start of its transaction: rows are inserted one
+  # by one after the append lock, so it rises with sequence.
+  # Server.DomainEvents.Outbox explains why sequence numbers become visible
+  # in commit order and why gaps are expected.
   def up do
     execute "CREATE SCHEMA domain_events"
 
@@ -15,7 +18,7 @@ defmodule Server.Repo.Migrations.CreateDomainEventsOutbox do
       event_id uuid NOT NULL UNIQUE DEFAULT uuidv7(),
       type text NOT NULL,
       payload jsonb NOT NULL,
-      occurred_at timestamptz NOT NULL DEFAULT now()
+      occurred_at timestamptz NOT NULL DEFAULT clock_timestamp()
     )
     """
   end
