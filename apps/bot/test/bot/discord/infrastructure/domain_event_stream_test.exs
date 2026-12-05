@@ -703,6 +703,29 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert crash =~ expected_hint
   end
 
+  # The connection process catches what its request raises, so only an exit
+  # signal from another process, such as one an operator sends from a
+  # remote console, ends it with any other reason. That reason can hold
+  # anything: the stream logs only its shape.
+  @tag :capture_log
+  test "logs only the shape of an exit signal that ends the connection", context do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
+    {:ok, port} = :inet.port(listener)
+    base_url = "http://localhost:#{port}"
+    exit_reason = {:stopped_by, @api_token}
+
+    expected_line =
+      "The domain event stream request to #{base_url} crashed: ** (exit) a tuple of 2 elements"
+
+    LogForwarder.forward_to_self()
+    stream = start_stream(context, base_url: base_url)
+    {:ok, _socket} = :gen_tcp.accept(listener, @network_wait)
+
+    Process.exit(:sys.get_state(stream).connection, exit_reason)
+
+    assert_receive {:log, :error, ^expected_line}, @network_wait
+  end
+
   # No process sends the stream anything else today, but a crash would cost
   # a replay of the whole outbox, so a stray message must not cause one.
   # The server here takes the request and never answers, so the stream's
