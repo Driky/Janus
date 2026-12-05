@@ -43,17 +43,20 @@ const git: Git = {
 
 // A GitHub whose records say which services were deployed at head, whose
 // main points at the commits of `mainShas` (one per read, the last one
-// repeating), and that keeps every write, or refuses it with `writeError`.
+// repeating), and that keeps every write, or refuses the creation of a
+// deployment with `writeError` and its statuses with `statusError`.
 // `readError` makes every record read fail.
 function fakeGitHub({
   deployedAtHead = [] as Service[],
   mainShas = [head],
   writeError = null as Error | null,
+  statusError = null as Error | null,
   readError = null as Error | null,
 }: {
   deployedAtHead?: Service[];
   mainShas?: string[];
   writeError?: Error | null;
+  statusError?: Error | null;
   readError?: Error | null;
 }): { github: GitHub; writes: string[] } {
   const writes: string[] = [];
@@ -74,6 +77,9 @@ function fakeGitHub({
       return id;
     },
     setDeploymentStatus: async (id: number, state: DeploymentState, url: string) => {
+      if (statusError !== null) {
+        throw statusError;
+      }
       writes.push(`status ${id} ${state} ${url}`);
     },
     branchSha: async () => (mainShas.length > 1 ? mainShas.shift() : mainShas[0]) ?? head,
@@ -258,6 +264,27 @@ describe("release", () => {
       warnings: [
         "warning: Could not record janus-server's deployment on GitHub, so its record lags and the next release deploys it again: POST /deployments answered 403: Resource not accessible",
       ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      events,
+      warnings: lines.filter((line) => line.startsWith("warning:")),
+    }).toEqual(expected);
+  });
+
+  it("deploys even when GitHub refuses a deployment's status, with a warning", async () => {
+    const refused = new Error("POST /deployments/1/statuses answered 403: Resource not accessible");
+    const { github } = fakeGitHub({ deployedAtHead: [bot, web], statusError: refused });
+    const { options, events, lines } = releaseOptions(github);
+    const warning =
+      "warning: Could not record janus-server's deployment on GitHub, so its record lags and the next release deploys it again: POST /deployments/1/statuses answered 403: Resource not accessible";
+    const expected = {
+      exitCode: 0,
+      events: ["start janus-server", "end janus-server"],
+      warnings: [warning, warning],
     };
 
     const exitCode = await release(options);
