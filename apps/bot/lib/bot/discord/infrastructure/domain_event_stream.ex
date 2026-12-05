@@ -86,15 +86,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   server's `retry` is bounded by `:max_backoff` as it arrives, so a `retry`
   of 0 cannot make a tight loop and a huge one cannot overflow a timer.
 
-  `401` is logged as an error naming `SERVER_API_TOKEN` and `406` as an
-  error naming `SERVER_BASE_URL`, and the process keeps trying, so a fixed
-  configuration recovers without a restart. `400` means the server refused
-  the position as `Last-Event-ID`: sending it again would be refused again,
-  so the process drops it, logs an error saying so, and its next connect
-  reads from the start of the outbox (replaying beats losing events, and
-  the remembered envelope IDs skip what it handled recently). No log line holds the API
-  token, and neither does the process's state when inspected, as in a
-  crash report.
+  `401` is logged as an error naming `SERVER_API_TOKEN`, and `406`, or a
+  `200` whose content type is not `text/event-stream` (parameters and
+  letter case aside), as an error naming `SERVER_BASE_URL`: the SSE spec
+  fails such a connection, its body is never read, and it counts as a
+  failed connect. The process keeps trying, so a fixed configuration
+  recovers without a restart. `400` means the server refused the position
+  as `Last-Event-ID`: sending it again would be refused again, so the
+  process drops it, logs an error saying so, and its next connect reads
+  from the start of the outbox (replaying beats losing events, and the
+  remembered envelope IDs skip what it handled recently). No log line
+  holds the API token, and neither does the process's state when
+  inspected, as in a crash report.
   """
 
   use GenServer
@@ -396,6 +399,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
+  defp log_end({:shutdown, {:content_type, content_type}}, state) do
+    Logger.error(
+      "The server at #{state.base_url} answered the domain event stream with " <>
+        "#{content_type || "no content type"}, not text/event-stream; check that " <>
+        "SERVER_BASE_URL is the Janus server."
+    )
+  end
+
   defp log_end({:shutdown, {:status, status}}, state) do
     Logger.warning(
       "The domain event stream at #{state.base_url} failed: the server answered with " <>
@@ -470,10 +481,38 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # crash report.
   defp read(request) do
     case Req.get(request) do
-      {:ok, %Req.Response{status: 200}} -> exit({:shutdown, :ended})
+      {:ok, %Req.Response{status: 200} = response} -> exit({:shutdown, ending(response)})
       {:ok, %Req.Response{status: status}} -> exit({:shutdown, {:status, status}})
       {:error, exception} -> exit({:shutdown, {:failed, exception}})
     end
+  end
+
+  # A 200 that is no event stream fails the connection, as the SSE spec
+  # has it: its body was never read.
+  defp ending(response) do
+    if event_stream?(response),
+      do: :ended,
+      else: {:content_type, content_type(response)}
+  end
+
+  # The media type decides, whatever its parameters and letter case.
+  defp event_stream?(response) do
+    case content_type(response) do
+      nil -> false
+      content_type -> media_type(content_type) == "text/event-stream"
+    end
+  end
+
+  defp content_type(response) do
+    case Req.Response.get_header(response, "content-type") do
+      [content_type | _rest] -> content_type
+      [] -> nil
+    end
+  end
+
+  defp media_type(content_type) do
+    [media_type | _parameters] = String.split(content_type, ";", parts: 2)
+    media_type |> String.trim() |> String.downcase()
   end
 
   # Runs in the connection process for each chunk of the body. A chunk of a
@@ -482,13 +521,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # wait in TCP's buffers and flow control, not in the stream's mailbox.
   # The wait needs no timeout: the stream process is linked, so the
   # connection dies with it, and the acknowledgement's reference is new for
-  # each chunk, so no other one can be taken for it. Another status's body
-  # is not read at all.
-  defp forward(chunk, {_request, %Req.Response{status: 200}} = acc, owner) do
-    ack = make_ref()
-    send(owner, {:data, self(), ack, chunk})
-    receive do: ({:ack, ^ack} -> {:cont, acc})
+  # each chunk, so no other one can be taken for it. The body of another
+  # status, or of a 200 that is no event stream, is not read at all.
+  defp forward(chunk, {_request, response} = acc, owner) do
+    if response.status == 200 and event_stream?(response) do
+      ack = make_ref()
+      send(owner, {:data, self(), ack, chunk})
+      receive do: ({:ack, ^ack} -> {:cont, acc})
+    else
+      {:halt, acc}
+    end
   end
-
-  defp forward(_chunk, acc, _owner), do: {:halt, acc}
 end
