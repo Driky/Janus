@@ -4,19 +4,63 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   generated client in `packages/client_ex`, at the base URL in the `:bot`
   application's `:server_base_url` (from `SERVER_BASE_URL`, see
   `config/runtime.exs`).
+
+  A failed ping is logged here with its cause, as a warning, and only its
+  reason goes back to the use case: members see that the ping failed, never
+  why.
   """
 
   @behaviour Bot.Discord.Application.Server
+
+  require Logger
 
   alias Janus.Client.Error
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
 
+  # The server answers a ping in milliseconds. The bot defers its reply to
+  # Discord first, so this need not fit in Discord's 3 seconds; it matches
+  # the web app's.
+  @timeout_ms 3_000
+
   @impl true
-  def ping do
-    case Operations.ping(base_url: Application.get_env(:bot, :server_base_url)) do
-      {:ok, %PingResponse{message: message}} -> {:ok, message}
-      {:error, %Error{reason: reason}} -> {:error, reason}
+  def ping, do: ping(@timeout_ms)
+
+  @doc """
+  Pings the server like `ping/0`, giving up after `timeout_ms` milliseconds.
+  """
+  @spec ping(pos_integer()) :: {:ok, String.t()} | {:error, Error.reason()}
+  def ping(timeout_ms) do
+    base_url = Application.get_env(:bot, :server_base_url)
+
+    case Operations.ping(base_url: base_url, timeout: timeout_ms) do
+      {:ok, %PingResponse{message: message}} ->
+        {:ok, message}
+
+      {:error, %Error{reason: reason} = error} ->
+        Logger.warning(failure_line(base_url, error, timeout_ms))
+        {:error, reason}
     end
   end
+
+  defp failure_line(nil = _base_url, %Error{reason: :missing_base_url}, _timeout_ms),
+    do: "Ping to the server failed: no server base URL is configured (SERVER_BASE_URL)."
+
+  defp failure_line(base_url, error, timeout_ms),
+    do: "Ping to the server at #{base_url} failed: #{cause(error, timeout_ms)}."
+
+  defp cause(%Error{reason: :unreachable, details: exception}, _timeout_ms),
+    do: "the server is unreachable (#{Exception.message(exception)})"
+
+  defp cause(%Error{reason: :timeout}, timeout_ms),
+    do: "it did not answer within #{timeout_ms} ms"
+
+  defp cause(%Error{reason: {:unexpected_status, status}}, _timeout_ms),
+    do: "it answered with status #{status}"
+
+  defp cause(%Error{reason: :invalid_body, details: details}, _timeout_ms),
+    do: "its answer is not the PingResponse the API spec describes: #{inspect(details)}"
+
+  defp cause(%Error{reason: :unsupported_type, details: details}, _timeout_ms),
+    do: "the client cannot decode a type the API spec uses: #{inspect(details)}"
 end
