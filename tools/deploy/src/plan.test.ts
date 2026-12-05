@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildPlan, planService, type Git } from "./plan.ts";
+import { buildPlan, formatPlan, planService, type Git, type Plan } from "./plan.ts";
 import type { Service } from "./services.ts";
 
 const server: Service = {
@@ -189,5 +189,29 @@ describe("buildPlan", () => {
     );
 
     expect(plan.stages).toEqual(expectedStages);
+  });
+});
+
+describe("formatPlan", () => {
+  it("lists every service's decision, then the stages to deploy", () => {
+    const plan: Plan = {
+      head,
+      entries: [
+        { service: server, deploy: true, reason: "no previous deploy recorded" },
+        { service: bot, deploy: false, reason: "already deployed from this commit" },
+        { service: web, deploy: true, reason: "no previous deploy recorded" },
+      ],
+      stages: [[server], [web]],
+    };
+    const expected = [
+      "Deploy plan for aaaaaaaaaaaa:",
+      "  janus-server  deploy  no previous deploy recorded",
+      "  janus-bot     skip    already deployed from this commit",
+      "  janus-web     deploy  no previous deploy recorded",
+      "Stage 1: janus-server",
+      "Stage 2: janus-web",
+    ].join("\n");
+
+    expect(formatPlan(plan)).toBe(expected);
   });
 });
