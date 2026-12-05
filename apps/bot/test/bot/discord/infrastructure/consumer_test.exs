@@ -867,6 +867,40 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert received_in_order(length(expected_calls)) == expected_calls
     end
 
+    # The ping works without the member's Person, so the click is answered
+    # the same; the warning says which interaction went on without it.
+    test "answers the click as usual and logs it went on when the Person cannot be resolved" do
+      interaction = button_interaction("ping")
+
+      expected_edit = %{
+        content: ~s(Up: the server answered "pong" to a ping.),
+        components: PingButton.components()
+      }
+
+      expected_line =
+        "[warning] Went on with interaction 1300000000000000002 without the acting Person: " <>
+          "resolving it failed (:timeout)."
+
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn received, edit ->
+        send(test_pid, {:edited, received, edit})
+        {:ok, %{}}
+      end)
+
+      log =
+        capture_click_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert_received {:edited, ^interaction, ^expected_edit}
+      assert log =~ expected_line
+    end
+
     # The edit carries the button again, so it can be clicked again.
     test "then pings the server and edits the reply into the server's answer and the button" do
       interaction = button_interaction("ping")
