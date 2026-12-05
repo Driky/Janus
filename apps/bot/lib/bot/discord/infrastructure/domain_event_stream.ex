@@ -315,7 +315,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
        do:
          "invalid_body at #{inspect(path)}, expected #{inspect(expected)}, got #{Crash.shape(got)}"
 
-  defp why_invalid(reason), do: inspect(reason, limit: 50, printable_limit: 500)
+  # Any other mismatch the client reports: its reason, without the details.
+  defp why_invalid(%Error{reason: reason}), do: inspect(reason)
+
+  # The JSON parser's error quotes the bytes it could not read, which are
+  # part of the data: only what went wrong and where is logged.
+  defp why_invalid({error, offset}), do: "it is not JSON (#{error} at byte #{offset})"
+  defp why_invalid({error, offset, _bytes}), do: "it is not JSON (#{error} at byte #{offset})"
 
   # A message without an ID keeps the position, as SSE keeps the last ID.
   defp move_position(state, nil = _sequence), do: state
