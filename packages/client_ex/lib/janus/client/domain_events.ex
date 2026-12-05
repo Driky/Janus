@@ -24,13 +24,19 @@ defmodule Janus.Client.DomainEvents do
   @doc """
   Decodes `envelope`, as `JSON.decode/1` returns it, into the struct of the
   variant its discriminator names.
+
+  A type this client does not know yet returns an error whose reason is
+  `:unknown_event_type` (see `Janus.Client.Error`).
   """
   @spec decode(term()) :: {:ok, Janus.Client.DomainEvent.t()} | {:error, Error.t()}
   def decode(envelope), do: decode(envelope, @union)
 
   defp decode(envelope, union) do
     type = Map.fetch!(envelope, union.__discriminator__())
-    variant = Map.fetch!(union.__variants__(), type)
-    Decoder.decode(envelope, {variant, :t})
+
+    case Map.fetch(union.__variants__(), type) do
+      {:ok, variant} -> Decoder.decode(envelope, {variant, :t})
+      :error -> {:error, %Error{reason: :unknown_event_type, details: %{type: type}}}
+    end
   end
 end
