@@ -1,0 +1,138 @@
+defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
+  # Not async, like the consumer's other tests: the consumer reads the
+  # application environment.
+  use ExUnit.Case, async: false
+
+  import ExUnit.CaptureLog
+  import Mox
+
+  alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Domain.ForumSetup
+  alias Bot.Discord.Infrastructure.Consumer
+  alias Nostrum.Struct.ApplicationCommandInteractionData
+  alias Nostrum.Struct.ApplicationCommandInteractionDataOption
+  alias Nostrum.Struct.ApplicationCommandInteractionDataResolved
+  alias Nostrum.Struct.Channel
+  alias Nostrum.Struct.Interaction
+  alias Nostrum.Struct.User
+  alias Nostrum.Struct.WSState
+
+  setup :verify_on_exit!
+
+  @guild_id 1_100_000_000_000_000_001
+  @forum_id 1_578_694_137_836_732_426
+  @bot_user_id 1_578_564_390_074_974_320
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+
+  # Discord's channel types for a text channel and a forum.
+  @text_channel 0
+  @forum_channel 15
+
+  # Every interaction resolves the acting member's Person first; the tests
+  # about something else find one already registered.
+  setup do
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false}}
+    end)
+
+    :ok
+  end
+
+  describe "on a /setup interaction" do
+    # Discord's 3 seconds run until the deferral, so the Person is resolved
+    # after it, before the forum is locked; the reply comes last.
+    test "acknowledges it privately, resolves the acting Person, locks and saves the forum, then edits the reply" do
+      interaction = setup_interaction(@forum_channel)
+      expected_member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+      expected_edit = %{content: ForumSetup.reply({:locked, Integer.to_string(@forum_id)})}
+
+      expected_calls = [
+        {:deferred, %{type: 5, data: %{flags: 64}}},
+        {:resolved, expected_member},
+        {:saved, "1100000000000000001", "1578694137836732426"},
+        {:edited, expected_edit}
+      ]
+
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn ^interaction, response ->
+        send(test_pid, {:deferred, response})
+        {:ok}
+      end)
+
+      expect(Bot.ServerMock, :resolve_person, fn member ->
+        send(test_pid, {:resolved, member})
+        {:ok, %{person_id: @person_id, created?: false}}
+      end)
+
+      stub_forum_lock()
+
+      expect(Bot.ServerMock, :set_forum_channel, fn guild_id, forum_id ->
+        send(test_pid, {:saved, guild_id, forum_id})
+        :ok
+      end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn ^interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+      assert received_in_order(length(expected_calls)) == expected_calls
+    end
+  end
+
+  # Discord's answers to the lock's calls, for a forum with nothing set.
+  defp stub_forum_lock do
+    channel = %{
+      "id" => Integer.to_string(@forum_id),
+      "type" => @forum_channel,
+      "guild_id" => Integer.to_string(@guild_id),
+      "flags" => 0,
+      "permission_overwrites" => [],
+      "available_tags" => []
+    }
+
+    stub(Bot.DiscordApiMock, :fetch_channel, fn @forum_id -> {:ok, channel} end)
+    stub(Bot.DiscordApiMock, :bot_user_id, fn -> @bot_user_id end)
+    stub(Bot.DiscordApiMock, :edit_channel_permissions, fn @forum_id, _id, _info -> {:ok} end)
+    stub(Bot.DiscordApiMock, :modify_channel, fn @forum_id, _changes -> {:ok, %Channel{}} end)
+  end
+
+  # The messages already in the test process's mailbox, oldest first.
+  defp received_in_order(count) do
+    for _message <- 1..count//1 do
+      receive do
+        message -> message
+      after
+        0 -> :nothing
+      end
+    end
+  end
+
+  # A /setup as Nostrum hands it to consumers: an application command
+  # interaction (type 2) for a slash command (data type 1), whose forum
+  # option (a channel, type 7) Discord resolved to a channel of
+  # `channel_type`.
+  defp setup_interaction(channel_type) do
+    %Interaction{
+      id: 1_300_000_000_000_000_003,
+      application_id: 1_200_000_000_000_000_001,
+      type: 2,
+      token: "setup-interaction-token",
+      guild_id: @guild_id,
+      data: %ApplicationCommandInteractionData{
+        name: "setup",
+        type: 1,
+        options: [
+          %ApplicationCommandInteractionDataOption{name: "forum", type: 7, value: @forum_id}
+        ],
+        resolved: %ApplicationCommandInteractionDataResolved{
+          channels: %{@forum_id => %Channel{id: @forum_id, name: "events", type: channel_type}}
+        }
+      },
+      user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
+    }
+  end
+end
