@@ -17,11 +17,23 @@ defmodule Bot.Discord.Domain.StartHere do
   @new_event "new_event"
   @my_to_do_list "my_to_do_list"
 
+  # The post's title, which is also the name of the tag it carries (see
+  # `Bot.Discord.Domain.ForumLock`).
+  @title "Start here"
+
+  @content "Plan an event with the people in this server. New event starts one; My to-do " <>
+             "list shows what is waiting on you: votes, answers, tasks and payments. Only " <>
+             "you see what these buttons open."
+
+  @doc "The post's title."
+  @spec title() :: String.t()
+  def title, do: @title
+
   @doc "The post's first message, with its New event and My to-do list buttons."
   @spec message() :: message()
   def message do
     %{
-      content: "",
+      content: @content,
       buttons: [button("New event", @new_event), button("My to-do list", @my_to_do_list)]
     }
   end
