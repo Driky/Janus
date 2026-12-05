@@ -117,7 +117,7 @@ defmodule Server.DomainEventsCommitTest do
     test_pid = self()
     first_event = NoteWritten.new(notebook, 1, "Bring the tent")
     second_event = NoteWritten.new(notebook, 2, "Bring the stove")
-    wait_for_second = 200
+    lock_wait_limit = 5_000
 
     first =
       Task.Supervisor.async(tasks, fn ->
@@ -146,8 +146,8 @@ defmodule Server.DomainEventsCommitTest do
         end)
       end)
 
-    refute_receive :second_appended, wait_for_second
-    assert Fixture.outside_sandbox(tasks, &waiting_advisory_locks/0) == 1
+    assert await_append_lock_waiter(tasks, lock_wait_limit) == :one_waiting
+    refute_received :second_appended
 
     send(first.pid, :commit)
     {:ok, first_sequence} = Task.await(first)
@@ -156,9 +156,42 @@ defmodule Server.DomainEventsCommitTest do
     assert second_sequence > first_sequence
   end
 
-  defp waiting_advisory_locks do
+  # Outbox's append lock key. Postgres shows a bigint advisory lock key as
+  # its high 32 bits in classid and its low 32 bits in objid, with objsubid 1.
+  @append_lock_key 0x6F7574626F78
+  @lock_poll_interval 10
+
+  # Nothing sends a message when the second append starts waiting on the
+  # lock, so this polls pg_locks, up to `remaining` milliseconds.
+  defp await_append_lock_waiter(tasks, remaining) do
+    case Fixture.outside_sandbox(tasks, &append_lock_waiters/0) do
+      0 when remaining > 0 ->
+        Process.sleep(@lock_poll_interval)
+        await_append_lock_waiter(tasks, remaining - @lock_poll_interval)
+
+      1 ->
+        :one_waiting
+
+      count ->
+        {:waiting, count}
+    end
+  end
+
+  # Only this database's waiters on the append lock: every checkout shares
+  # one Postgres, and other test runs may wait on their own outbox lock.
+  defp append_lock_waiters do
     %{rows: [[count]]} =
-      Repo.query!("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+      Repo.query!(
+        """
+        SELECT count(*) FROM pg_locks
+        WHERE locktype = 'advisory' AND NOT granted
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+          AND classid = ($1::bigint >> 32)::oid
+          AND objid = ($1::bigint & 4294967295)::oid
+          AND objsubid = 1
+        """,
+        [@append_lock_key]
+      )
 
     count
   end
