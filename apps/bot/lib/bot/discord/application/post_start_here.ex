@@ -28,10 +28,20 @@ defmodule Bot.Discord.Application.PostStartHere do
         {:ok, post_id}
 
       %{keep: post} ->
-        :ok = posts.edit_post(post.id, StartHere.title(), post.applied_tag_ids)
+        :ok = retitle(posts, post)
         :ok = posts.edit_first_message(post.id, message)
         :ok = posts.set_post_flags(post.id, ForumPost.pinned(post.flags))
         {:ok, post.id}
     end
+  end
+
+  # Discord lets a channel be renamed twice in 10 minutes and Nostrum waits
+  # out the limit, so a post that has its title is not renamed again.
+  defp retitle(posts, %ForumPost{} = post) do
+    title = StartHere.title()
+
+    if post.name == title,
+      do: :ok,
+      else: posts.edit_post(post.id, title, post.applied_tag_ids)
   end
 end
