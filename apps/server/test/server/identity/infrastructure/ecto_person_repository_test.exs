@@ -17,6 +17,21 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepositoryTest do
     assert EctoPersonRepository.find_by_discord_user_id(discord_user_id) == {:ok, person}
   end
 
+  # The version nibble is the first character of the third group, and the
+  # RFC 9562 variant puts 8, 9, a or b first in the fourth.
+  test "gives new PersonIds that are distinct UUIDv7s" do
+    count = 100
+
+    ids = for _ <- 1..count, do: EctoPersonRepository.next_id().value
+
+    assert Enum.all?(
+             ids,
+             &(&1 =~ ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/)
+           )
+
+    assert ids |> Enum.uniq() |> length() == count
+  end
+
   defp person(person_id, display_name, discord_user_id) do
     {:ok, person} =
       Person.new(PersonId.new!(person_id), DisplayName.new!(display_name), [
