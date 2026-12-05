@@ -11,4 +11,20 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
 
     assert items == expected
   end
+
+  # Bytes reach the bot in whatever chunks TCP and the server's writes make,
+  # so a line, a field name or a multibyte character can be cut anywhere.
+  @split_stream "id: 41\ndata: {\"name\":\"Café\"}\n\nid: 42\ndata: {}\n\n"
+  @split_expected [{:message, "41", ~s({"name":"Café"})}, {:message, "42", "{}"}]
+
+  for position <- 0..byte_size(@split_stream) do
+    test "parses the same messages when the stream is split at byte #{position}" do
+      <<first::binary-size(unquote(position)), second::binary>> = @split_stream
+
+      {first_items, parser} = ServerSentEvents.parse(ServerSentEvents.new(), first)
+      {second_items, _parser} = ServerSentEvents.parse(parser, second)
+
+      assert first_items ++ second_items == @split_expected
+    end
+  end
 end
