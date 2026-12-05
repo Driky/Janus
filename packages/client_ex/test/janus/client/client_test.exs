@@ -66,6 +66,20 @@ defmodule Janus.Client.ClientTest do
     assert_received {:authorization, ^expected_authorization}
   end
 
+  # Mint refuses a header value with a newline and returns it in its error,
+  # which the client would hand back in the error's details, and the caller
+  # write to its log.
+  test "keeps the API token out of the error when the header cannot be sent", %{
+    base_url: base_url
+  } do
+    sentinel = "sentinel-api-token-0123456789abcdef"
+    api_token = sentinel <> "\n"
+
+    {:error, error} = Operations.ping(base_url: base_url, api_token: api_token)
+
+    refute inspect(error, limit: :infinity, printable_limit: :infinity) =~ sentinel
+  end
+
   test "refuses to send a request without a base URL" do
     expected_reason = :missing_base_url
 
