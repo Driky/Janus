@@ -82,11 +82,14 @@ RUN apt-get update \
 
 ENV LANG=C.UTF-8
 
-RUN useradd --system --user-group --home-dir /app --shell /usr/sbin/nologin server
+# The server user owns /app itself, not only the files copied into it, so
+# the release can create tmp/ there: a release that reboots to apply its
+# runtime config writes that config under tmp/ when it starts. COPY --chown
+# alone leaves /app owned by root.
+RUN useradd --system --user-group --home-dir /app --shell /usr/sbin/nologin server \
+  && install -d -o server -g server /app
 
-# bin/server resolves from here, the directory Coolify's pre-deploy command
-# runs in. The release writes its runtime config under tmp/ when it starts,
-# so the server user owns the folder.
+# bin/server resolves from here, the directory `docker exec` commands run in.
 WORKDIR /app
 COPY --from=builder --chown=server:server /app/_build/prod/rel/server ./
 
