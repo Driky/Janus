@@ -6,6 +6,8 @@ defmodule Server.DomainEventsCommitTest do
   # horizon the readers here wait on.
   use Server.DataCase, async: false
 
+  import ExUnit.CaptureLog
+
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents
   alias Server.DomainEvents.{Bus, Feed, Outbox, Position, Published}
@@ -292,6 +294,76 @@ defmodule Server.DomainEventsCommitTest do
     assert Enum.filter(events, &(&1.payload["notebook"] == notebook)) == []
     assert {:held_back, xmin} = horizon
     assert xmin <= first_transaction_id
+  end
+
+  # A transaction left open (a session idle in a transaction, a forgotten
+  # prepared transaction) holds the stream back while it keeps sending
+  # keep-alives and looks healthy: past a threshold, the stream says so,
+  # once per stall, and emits a telemetry event.
+  test "the stream warns once, with its position and the horizon, when the horizon holds it back past the threshold",
+       %{notebook: notebook, tasks: tasks, test: test} do
+    held_back_warning_after = 100
+    poll_interval = 20
+    # Many polls past the threshold: a stream that warned on each would
+    # have warned again within them.
+    quiet_after_warning = poll_interval * 10
+    held_back_event = [:server, :domain_events, :stream, :held_back]
+    _pubsub = start_supervised!({Phoenix.PubSub, name: test})
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [held_back_event])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    after_position = Fixture.outside_sandbox(tasks, &Feed.last_position/0)
+    expected_position = StreamPosition.event_id(after_position)
+
+    first =
+      hold_open_after(tasks, fn ->
+        _note_id = Fixture.write_note(notebook, "Bring the tent")
+        %{rows: [[transaction_id]]} = Repo.query!("SELECT pg_current_xact_id()")
+        transaction_id
+      end)
+
+    assert_receive {:held_open, first_pid, first_transaction_id}
+
+    {:ok, _second_published} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn ->
+          {:ok, Outbox.append([NoteWritten.new(notebook, 2, "Bring the stove")])}
+        end)
+      end)
+
+    {warned, log} =
+      with_log(fn ->
+        _stream =
+          Task.Supervisor.async_nolink(tasks, fn ->
+            Sandbox.unboxed_run(Repo, fn ->
+              ChunkSpy.new()
+              |> ChunkSpy.conn("/api/domain-events")
+              |> DomainEventStream.serve(after_position,
+                pubsub: test,
+                poll_interval: poll_interval,
+                keep_alive_interval: 60_000,
+                held_back_warning_after: held_back_warning_after
+              )
+            end)
+          end)
+
+        assert_receive {^held_back_event, ^telemetry_ref, measurements, metadata}, @horizon_wait
+
+        refute_receive {^held_back_event, ^telemetry_ref, _measurements, _metadata},
+                       quiet_after_warning
+
+        {measurements, metadata}
+      end)
+
+    send(first_pid, :commit)
+    {:ok, _first_transaction_id} = Task.await(first)
+
+    assert {%{duration: duration}, %{position: ^expected_position, xmin: xmin}} = warned
+    assert duration >= held_back_warning_after
+    assert xmin <= first_transaction_id
+
+    assert log =~
+             "domain event stream after position #{expected_position} has been held back " <>
+               "for #{duration} ms by the visibility horizon, transaction #{xmin}"
   end
 
   # The same guarantee, end to end: the stream withholds the younger
