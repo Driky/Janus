@@ -154,6 +154,13 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.edit_first_message(@post_id, message) == :ok
   end
 
+  # Deleting a post deletes its messages with it.
+  test "delete_post deletes the post's channel" do
+    expect(Bot.DiscordApiMock, :delete_channel, fn 1_578_694_137_836_750_001 -> {:ok, %{}} end)
+
+    assert ForumThreads.delete_post(@post_id) == :ok
+  end
+
   # PATCH /channels/{post} changes a post as it does any channel. A tag
   # sent replaces the post's tags, so the ones it keeps go with it.
   for {label, write, expected_changes} <- [
