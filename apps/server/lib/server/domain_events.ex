@@ -14,9 +14,6 @@ defmodule Server.DomainEvents do
   alias Server.DomainEvents.{Bus, Outbox, Published}
   alias Server.Repo
 
-  # Started by Server.Application.
-  @task_supervisor Server.DomainEvents.TaskSupervisor
-
   @typedoc "A command's work: its result and the domain events it recorded, or a business error."
   @type work(result, reason) :: (-> {:ok, result, [struct()]} | {:error, reason})
 
@@ -38,7 +35,8 @@ defmodule Server.DomainEvents do
 
   Options:
 
-    * `:bus`: the `Server.DomainEvents.Bus` to dispatch to.
+    * `:bus`: the `Server.DomainEvents.Bus` to dispatch to. Defaults to
+      the application's bus, which `Server.Application` starts.
   """
   @spec transact(work(result, reason), keyword()) ::
           {:ok, result, [Published.t()]} | {:error, reason}
@@ -50,7 +48,7 @@ defmodule Server.DomainEvents do
               "transaction could still roll back after the events were dispatched"
     end
 
-    bus = Keyword.get_lazy(opts, :bus, fn -> Bus.new(@task_supervisor) end)
+    bus = Keyword.get_lazy(opts, :bus, &Bus.fetch/0)
 
     case Repo.transact(fn -> record(work) end) do
       {:ok, {result, published}} ->

@@ -30,6 +30,58 @@ defmodule Server.DomainEvents.Bus do
   @enforce_keys [:supervisor]
   defstruct [:supervisor, handlers: %{}, timeout: 5_000]
 
+  @typedoc """
+  Every in-process handler, per domain event module, each with its name,
+  its classification and the module whose `handle/1` it calls.
+  """
+  @type wiring :: %{module() => [{atom(), :best_effort, module()}]}
+
+  @doc """
+  Starts the bus's `Task.Supervisor` and makes the bus available to
+  `fetch/1`. The composition root starts the application's bus.
+
+  Options:
+
+    * `:handlers`: the `t:wiring/0`, required.
+    * `:name`: the name `fetch/1` finds the bus by. Defaults to this module.
+    * `:timeout`: as in `new/2`.
+  """
+  @spec start_link(keyword()) :: Supervisor.on_start()
+  def start_link(opts) do
+    name = Keyword.get(opts, :name, __MODULE__)
+    handlers = opts |> Keyword.fetch!(:handlers) |> handler_entries()
+
+    with {:ok, supervisor} <- Task.Supervisor.start_link() do
+      bus =
+        Enum.reduce(handlers, new(supervisor, opts), fn {event_module, name, handler}, bus ->
+          on(bus, event_module, name, handler)
+        end)
+
+      # Written once per start, read on every command.
+      :persistent_term.put({__MODULE__, name}, bus)
+      {:ok, supervisor}
+    end
+  end
+
+  @spec child_spec(keyword()) :: Supervisor.child_spec()
+  def child_spec(opts) do
+    %{
+      id: Keyword.get(opts, :name, __MODULE__),
+      start: {__MODULE__, :start_link, [opts]},
+      type: :supervisor
+    }
+  end
+
+  @doc "The bus started under `name` by `start_link/1`."
+  @spec fetch(term()) :: t()
+  def fetch(name \\ __MODULE__), do: :persistent_term.get({__MODULE__, name})
+
+  defp handler_entries(wiring) do
+    for {event_module, entries} <- wiring, {name, :best_effort, module} <- entries do
+      {event_module, name, &module.handle/1}
+    end
+  end
+
   @doc """
   A bus with no handlers, running them under `supervisor`.
 
