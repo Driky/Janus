@@ -473,6 +473,31 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert received_in_order(length(expected_calls)) == expected_calls
     end
 
+    # The Person ID only: the display name is personal data.
+    test "logs the Person registered on the member's first interaction, by ID only" do
+      interaction = ping_interaction()
+      new_person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
+
+      expected_line =
+        "[info] Registered Person #{new_person_id} for the member acting in interaction 1300000000000000001."
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+      expect(Bot.ServerMock, :resolve_person, fn _member ->
+        {:ok, %{person_id: new_person_id, created?: true}}
+      end)
+
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert {log =~ expected_line, log =~ "Ada"} == {true, false}
+    end
+
     test "then pings the server and edits the response into the server's answer" do
       interaction = ping_interaction()
       expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
