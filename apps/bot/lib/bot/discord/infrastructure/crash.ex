@@ -1,7 +1,7 @@
 defmodule Bot.Discord.Infrastructure.Crash do
   @moduledoc """
-  Formats a crash caught while handling an interaction for the log, without
-  the arguments its stack frames carry.
+  Formats a crash caught while handling an interaction, or a domain event,
+  for the log, without the arguments its stack frames carry.
   """
 
   @doc """

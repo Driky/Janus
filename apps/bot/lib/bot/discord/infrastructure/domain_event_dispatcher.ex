@@ -16,7 +16,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   type, its envelope ID and the sequence the stream delivered it at, such
   as `The domain event handler Bot.StatusCards failed on RosterChanged
   0193... (sequence 42): it did not finish within 5000 ms`, and emits the
-  `:telemetry` event `failure_telemetry_event/0`.
+  `:telemetry` event `failure_telemetry_event/0`. A crash is logged without
+  the arguments of its stack frames (see `Bot.Discord.Infrastructure.Crash`),
+  so no event payload reaches the log.
 
   A failed handler is not retried, and the event still counts as handled:
   the stream moves past it. The handlers render current state, as status
@@ -26,6 +28,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
 
   require Logger
 
+  alias Bot.Discord.Infrastructure.Crash
   alias Janus.Client.DomainEvent
 
   @typedoc """
@@ -70,11 +73,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   end
 
   # Inside the handler's task: a raise, throw or exit becomes a result, so
-  # it is logged once, here, rather than as a task crash report too.
+  # it is logged once, here, rather than as a task crash report too. It is
+  # formatted without the arguments of its stack frames, which can hold the
+  # event: payloads stay out of the log, as they do on the server.
   defp run(handler, event) do
     {:returned, handler.handle_event(event)}
   catch
-    kind, reason -> {:crashed, Exception.format(kind, reason, __STACKTRACE__)}
+    kind, reason -> {:crashed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
 
   defp report({:ok, {:returned, :ok}}, _handler, _event, _sequence, _timeout), do: :ok
