@@ -566,6 +566,31 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_received {:handled, Bot.DomainEventHandlerMock, ^after_restore}
   end
 
+  test "hands on again an event whose ID it forgot past its capacity", context do
+    capacity = 1
+    first = roster_changed("0193f1a2-0000-7000-8000-000000001101")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000001102")
+    test_process = self()
+
+    last_response =
+      {:last,
+       [
+         message("1", roster_changed_json(first.id)),
+         message("2", roster_changed_json(second.id)),
+         message("3", roster_changed_json(first.id))
+       ]}
+
+    serve_script(context, [last_response])
+    stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], recent_event_ids: capacity)
+
+    assert_receive {:handled, ^first}
+    assert_receive {:handled, ^second}
+    assert_receive {:handled, ^first}
+    finish(context)
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
