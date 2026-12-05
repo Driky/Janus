@@ -75,6 +75,27 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     assert log =~ expected_line
   end
 
+  # A session waiting in Nostrum's connection queue does not answer in
+  # time, check after check, until its turn comes. The first warning says
+  # why; the missing health file says it is still so.
+  test "warns once while the gateway sessions cannot be read for the same reason", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "healthy")
+    warning = "[warning] Could not read the Discord gateway sessions: :timeout"
+
+    stub(Bot.GatewaySessionsMock, :list, fn -> {:error, :timeout} end)
+    pid = start_health_file(path)
+
+    log =
+      capture_log(fn ->
+        check_now(pid)
+        check_now(pid)
+      end)
+
+    assert occurrences(log, warning) == 1
+  end
+
   # Docker restarts a container whose bot crashed with the same file system,
   # /tmp included, and the bot is not connected until Nostrum reconnects.
   test "removes a health file left by an earlier run when it starts", %{tmp_dir: tmp_dir} do
@@ -148,6 +169,8 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
        path: path, interval: @no_timer_interval, gateway_sessions: Bot.GatewaySessionsMock}
     )
   end
+
+  defp occurrences(log, line), do: length(String.split(log, line)) - 1
 
   # Runs one check and waits until the process has handled it.
   defp check_now(pid) do
