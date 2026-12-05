@@ -4,12 +4,16 @@ defmodule Bot.Discord.Domain.ButtonId do
   for a button tied to an event, that event's ID. Discord hands the bot
   back only the button's custom ID on a click, so the custom ID alone
   decides where the click goes, never anything the bot remembers.
+
+  Only `new/1`, `new/2` and `decode/1` build one, so every button ID the
+  bot encodes has a valid action and event ID and fits in a custom ID. The
+  type is opaque: read it with `action/1` and `event_id/1`.
   """
 
   @enforce_keys [:action, :event_id]
   defstruct [:action, :event_id]
 
-  @type t :: %__MODULE__{action: String.t(), event_id: String.t() | nil}
+  @opaque t :: %__MODULE__{action: String.t(), event_id: String.t() | nil}
 
   @type error :: :invalid_action | :invalid_event_id | :malformed
 
@@ -32,6 +36,14 @@ defmodule Bot.Discord.Domain.ButtonId do
   @doc "A button tied to the event `event_id`, such as a status card's."
   @spec new(String.t(), String.t()) :: {:ok, t()} | {:error, error()}
   def new(action, event_id), do: new_button_id(action, event_id)
+
+  @doc "The action a click on the button asks for."
+  @spec action(t()) :: String.t()
+  def action(%__MODULE__{action: action}), do: action
+
+  @doc "The ID of the event the button is tied to, or `nil` for none."
+  @spec event_id(t()) :: String.t() | nil
+  def event_id(%__MODULE__{event_id: event_id}), do: event_id
 
   @doc "The custom ID Discord stores on the button."
   @spec encode(t()) :: String.t()

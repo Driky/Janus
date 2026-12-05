@@ -30,7 +30,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   @spec route(Interaction.t(), routes()) :: :ok
   def route(interaction, routes \\ @routes) do
     with {:ok, button_id} <- ButtonId.decode(interaction.data.custom_id),
-         {:ok, handler} <- fetch_handler(routes, button_id.action) do
+         {:ok, handler} <- fetch_handler(routes, ButtonId.action(button_id)) do
       handler.handle(interaction, button_id)
     else
       {:error, reason} -> answer_no_longer_works(interaction, reason)
