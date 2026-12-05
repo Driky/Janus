@@ -22,6 +22,7 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
   alias Server.Identity.Domain.Person
   alias Server.Identity.Domain.RoleCheck
 
+  @server_rule "a Discord server is given as a map of its ID and the admin rights there"
   @administrator_rule "admin rights in a Discord server are true or false"
 
   @typedoc """
@@ -76,6 +77,8 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
          {:ok, administrator?} <- administrator(Map.get(server, :administrator)),
          do: {:ok, {discord_server_id, administrator?}}
   end
+
+  defp acting_in(_server), do: {:error, {:invalid, [:server], @server_rule}}
 
   # Discord either grants admin rights or does not: nothing else stands
   # for either.
