@@ -2,6 +2,7 @@
 // root, for example: node tools/deploy/src/main.ts plan --base <commit>
 
 import { appendFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
 import { coolifyApi } from "./coolify.ts";
@@ -236,5 +237,18 @@ function gitHub(io: Io): GitHub {
     repository: GITHUB_REPOSITORY,
     token: GITHUB_TOKEN,
     fetch: io.fetch,
+  });
+}
+
+// Run as a script (not imported by the tests): the real process, network
+// and clock.
+if (import.meta.main) {
+  process.exitCode = await run(process.argv.slice(2), {
+    env: process.env,
+    cwd: process.cwd(),
+    out: (line) => process.stdout.write(`${line}\n`),
+    fetch: globalThis.fetch,
+    now: Date.now,
+    sleep: (ms) => delay(ms),
   });
 }
