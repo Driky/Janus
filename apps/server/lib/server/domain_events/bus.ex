@@ -22,7 +22,9 @@ defmodule Server.DomainEvents.Bus do
   for example), the command still returns its result: the failure is
   logged with the type, ID and sequence of every event whose handlers may
   not have run, and emits the `[:server, :domain_events, :dispatch, :failure]`
-  telemetry event with those events.
+  telemetry event with those events. The dispatcher reports a failure it
+  meets itself, so it is reported even once the command's process is
+  gone; the command's process reports a dispatcher killed from outside.
 
   ## Best effort
 
@@ -37,7 +39,8 @@ defmodule Server.DomainEvents.Bus do
       failures are still logged. The command just never learns the
       outcome.
     * If the dispatch cannot run at all, the handlers do not run, and the
-      dispatch failure above is the only trace.
+      dispatch failure above is the only trace, whether or not the
+      command's process is still alive.
 
   An effect that must happen is therefore not a handler: it reads the
   outbox.
@@ -230,13 +233,28 @@ defmodule Server.DomainEvents.Bus do
       spawn_monitor(fn ->
         Process.put(:"$callers", callers)
         Logger.metadata(metadata)
-        run_deliveries(bus, deliveries)
+        run_reported(bus, deliveries, published)
       end)
 
     receive do
       {:DOWN, ^ref, :process, ^dispatcher, :normal} -> :ok
       {:DOWN, ^ref, :process, ^dispatcher, reason} -> report_dispatch_failure(published, reason)
     end
+  end
+
+  # The caller may be gone by the time the dispatch fails, so the
+  # dispatcher reports its own failure and then ends normally, which keeps
+  # the caller from reporting it twice. The task stream links the
+  # dispatcher to a helper process that makes the task start calls;
+  # trapping exits turns that helper's death (the supervisor stopped while
+  # it waited) into an exit raised here instead of a signal that kills the
+  # dispatcher unreported.
+  defp run_reported(bus, deliveries, published) do
+    Process.flag(:trap_exit, true)
+    run_deliveries(bus, deliveries)
+  catch
+    kind, reason ->
+      report_dispatch_failure(published, Exception.format(kind, reason, __STACKTRACE__))
   end
 
   # Up to max_concurrency deliveries run at once, each with the bus's
