@@ -58,6 +58,26 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
       assert ForumLock.bot_overwrite(forum, @bot_user_id) == expected
     end
+
+    # What an admin added to the bot's overwrite stays; only what the bot
+    # needs is allowed, and no longer denied.
+    property "keeps every other bit of the bot's existing overwrite and denies none of what it needs" do
+      bot_permissions = ForumLock.bot_permissions()
+
+      check all allow <- permissions(), deny <- permissions() do
+        existing = %PermissionOverwrite{id: @bot_user_id, type: :member, allow: allow, deny: deny}
+        role_with_bot_id = %PermissionOverwrite{existing | type: :role, allow: 0, deny: 1024}
+        forum = forum(permission_overwrites: [role_with_bot_id, existing])
+
+        expected = %PermissionOverwrite{
+          existing
+          | allow: allow ||| bot_permissions,
+            deny: deny &&& ~~~bot_permissions
+        }
+
+        assert ForumLock.bot_overwrite(forum, @bot_user_id) == expected
+      end
+    end
   end
 
   # Discord's permissions fit in 53 bits today.
