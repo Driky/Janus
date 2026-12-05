@@ -124,30 +124,35 @@ if config_env() == :prod do
     ],
     secret_key_base: secret_key_base
 
-  prod_api_token = fn variable, client ->
-    dev_default = Keyword.fetch!(api_token_dev_defaults, client)
+  # Either client's development default is refused in either variable: both
+  # are in the repository, so a production token equal to one, even pasted
+  # into the other client's field, lets anyone call the server.
+  dev_default_tokens = Keyword.values(api_token_dev_defaults)
 
-    case System.get_env(variable) do
-      unset when unset in [nil, ""] ->
+  prod_api_token = fn variable ->
+    token = System.get_env(variable)
+
+    cond do
+      token in [nil, ""] ->
         raise """
         environment variable #{variable} is missing.
         #{api_token_hint}
         """
 
-      ^dev_default ->
+      token in dev_default_tokens ->
         raise """
-        environment variable #{variable} must not be its development default,
+        environment variable #{variable} must not be a development default,
         which is in the repository.
         #{api_token_hint}
         """
 
-      token ->
+      true ->
         checked_api_token.(variable, token)
     end
   end
 
-  bot_api_token = prod_api_token.("BOT_API_TOKEN", :bot)
-  web_api_token = prod_api_token.("WEB_API_TOKEN", :web)
+  bot_api_token = prod_api_token.("BOT_API_TOKEN")
+  web_api_token = prod_api_token.("WEB_API_TOKEN")
 
   if bot_api_token == web_api_token do
     raise """

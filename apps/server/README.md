@@ -26,7 +26,7 @@ A token must be at least 32 characters, all visible ASCII (`0x21` to `0x7E`: no 
 openssl rand -hex 32
 ```
 
-Production refuses to start when either variable is missing or empty, breaks that rule, equals its development default, or equals the other one (revoking one client would revoke both), and the message names the variable and the rule, never the value. Development uses the variables when set, checked by the same shape rule, and otherwise the defaults `dev-only-bot-api-token-not-for-production` and `dev-only-web-api-token-not-for-production`, which the bot and the web app send when their own `SERVER_API_TOKEN` is unset, so the three apps work together with nothing set. The tests set fixed tokens in `config/test.exs`.
+Production refuses to start when either variable is missing or empty, breaks that rule, equals either development default, or equals the other one (revoking one client would revoke both), and the message names the variable and the rule, never the value. Development uses the variables when set, checked by the same shape rule, and otherwise the defaults `dev-only-bot-api-token-not-for-production` and `dev-only-web-api-token-not-for-production`, which the bot and the web app send when their own `SERVER_API_TOKEN` is unset, so the three apps work together with nothing set. The tests set fixed tokens in `config/test.exs`.
 
 To rotate one client's token, generate a new one, set it as that client's variable on the server (`BOT_API_TOKEN` or `WEB_API_TOKEN`) and as `SERVER_API_TOKEN` on that client, then redeploy both, the server first. Requests from that client fail with `401` between the two deploys; the other client is not affected.
 

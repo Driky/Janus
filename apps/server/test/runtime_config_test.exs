@@ -141,7 +141,7 @@ defmodule Server.RuntimeConfigTest do
         {"too short", %{"BOT_API_TOKEN" => "sentinel-short-token"}, "sentinel-short-token"},
         {"with a space", %{"BOT_API_TOKEN" => "sentinel-token-0123456789abcdef 0123456789"},
          "sentinel-token-0123456789abcdef"},
-        {"its development default",
+        {"a development default",
          %{"WEB_API_TOKEN" => "dev-only-web-api-token-not-for-production"},
          "dev-only-web-api-token-not-for-production"},
         {"shared by both clients",
