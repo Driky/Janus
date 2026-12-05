@@ -59,15 +59,26 @@ describe("localGit", () => {
   });
 
   it.each([
-    { label: "an older commit is an ancestor of a newer one", older: true, expected: true },
-    { label: "a newer commit is not an ancestor of an older one", older: false, expected: false },
-  ])("tells that $label", async ({ older, expected }) => {
+    {
+      label: "an older commit is an ancestor of a newer one",
+      ancestor: "first",
+      descendant: "second",
+      expected: true,
+    },
+    {
+      label: "a newer commit is not an ancestor of an older one",
+      ancestor: "second",
+      descendant: "first",
+      expected: false,
+    },
+  ] as const)("tells that $label", async ({ ancestor, descendant, expected }) => {
     write("README.md", "first\n");
     const first = commit("first");
     write("README.md", "second\n");
-    const second = commit("second");
-    const [ancestor, descendant] = older ? [first, second] : [second, first];
+    const commits = { first, second: commit("second") };
 
-    expect(await localGit(repository).isAncestor(ancestor, descendant)).toBe(expected);
+    expect(await localGit(repository).isAncestor(commits[ancestor], commits[descendant])).toBe(
+      expected,
+    );
   });
 });
