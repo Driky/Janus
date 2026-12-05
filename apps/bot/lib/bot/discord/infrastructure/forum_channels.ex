@@ -37,28 +37,31 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
       deny: Integer.to_string(overwrite.deny)
     }
 
-    {:ok} =
-      discord_api().edit_channel_permissions(
-        String.to_integer(forum_id),
-        String.to_integer(overwrite.id),
-        permission_info
-      )
-
-    :ok
+    forum_id
+    |> String.to_integer()
+    |> discord_api().edit_channel_permissions(String.to_integer(overwrite.id), permission_info)
+    |> written()
   end
 
   @impl true
   def set_tags(forum_id, tags) do
     changes = %{available_tags: Enum.map(tags, &discord_tag/1)}
-    {:ok, _channel} = discord_api().modify_channel(String.to_integer(forum_id), changes)
-    :ok
+    modify(forum_id, changes)
   end
 
   @impl true
-  def set_flags(forum_id, flags) do
-    {:ok, _channel} = discord_api().modify_channel(String.to_integer(forum_id), %{flags: flags})
-    :ok
+  def set_flags(forum_id, flags), do: modify(forum_id, %{flags: flags})
+
+  defp modify(forum_id, changes) do
+    forum_id
+    |> String.to_integer()
+    |> discord_api().modify_channel(changes)
+    |> written()
   end
+
+  defp written({:ok}), do: :ok
+  defp written({:ok, _channel}), do: :ok
+  defp written({:error, error}), do: {:error, refusal(error)}
 
   defp to_forum(channel) do
     %Forum{
