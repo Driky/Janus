@@ -237,9 +237,17 @@ defmodule Janus.Client.GeneratorTest do
       assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
     end
 
+    # The renderer refuses a schema in the synthetic operations' module, so
+    # the run fails inside oapi_generator, while the supplement is in use.
     test "removes its supplemental description when generation fails", context do
       supplement_dir = Path.join(Mix.Project.build_path(), "client_generator")
-      spec = update_in(spec(), union_path(["discriminator"]), &Map.delete(&1, "mapping"))
+      reserved_name = inspect(Generator.synthetic_module())
+
+      spec =
+        put_in(spec(), ["components", "schemas", reserved_name], %{
+          "type" => "object",
+          "properties" => %{"loud" => %{"type" => "boolean"}}
+        })
 
       assert_raise RuntimeError, fn -> generate!(context, spec) end
       refute File.exists?(supplement_dir)
