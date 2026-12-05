@@ -281,6 +281,19 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     }
   end
 
+  # A moderator can delete a post's first message and keep the post; the
+  # message can then no longer be edited (Unknown Message, 10008).
+  test "edit_first_message reports a deleted first message as an unknown message" do
+    error = %ApiError{status_code: 404, response: %{code: 10_008, message: "Unknown Message"}}
+    expected = {:error, :unknown_message}
+
+    expect(Bot.DiscordApiMock, :edit_message, fn _post_id, _message_id, _changes ->
+      {:error, error}
+    end)
+
+    assert ForumThreads.edit_first_message(@post_id, %{content: "", buttons: []}) == expected
+  end
+
   # A forum pins one post: Discord refuses to pin a second (30047), as when
   # another setup pinned its post between this one's listing and pinning.
   test "set_post_flags reports Discord's refusal to pin a second post as another post pinned" do
