@@ -115,6 +115,27 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     end
   end
 
+  # Nostrum returns {:ok, body} for a 200, which Discord sends instead of
+  # its usual 204 when asked for the created response.
+  test "goes on to set up the forum when the acknowledgement comes back with a body" do
+    interaction = setup_interaction(@forum_channel)
+    acknowledgement_body = %{"type" => 5}
+    expected_edit = %{content: ForumSetup.reply({:locked, Integer.to_string(@forum_id)})}
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+      {:ok, acknowledgement_body}
+    end)
+
+    stub_forum_lock()
+    expect(Bot.ServerMock, :set_forum_channel, fn _guild, _forum -> :ok end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+      ^interaction, ^expected_edit -> {:ok, %{}}
+    end)
+
+    Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+  end
+
   # Discord refuses a response that comes too late (10062 Unknown
   # interaction), and there is then no response to edit. No expectation is
   # set on the server, the forum or editing, so any of them fails the test.
