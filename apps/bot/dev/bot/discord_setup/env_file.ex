@@ -77,16 +77,49 @@ defmodule Bot.DiscordSetup.EnvFile do
   @doc """
   Writes `content` to `path`, if `ignored?` says git ignores that path, so
   the token never ends up in a commit.
+
+  The file is readable and writable by its owner only (mode 0600), so other
+  users of the machine cannot read the token. It is written to a temporary
+  file beside it, whose mode is set before anything goes in, then renamed
+  over `path`: a write cut short leaves the previous file whole.
   """
   @spec write(Path.t(), String.t(), (Path.t() -> boolean())) :: :ok | {:error, String.t()}
   def write(path, content, ignored?) do
     if ignored?.(path) do
-      File.write!(path, content)
+      write_atomically(path, content)
     else
       {:error,
        "git does not ignore #{path}, so the token could end up in a commit. " <>
          "Nothing was written. Add the file to .gitignore and run mix discord.setup again."}
     end
+  end
+
+  # The temporary file's name starts with the file's own, so `.env.*` in
+  # .gitignore covers it too. :exclusive fails if something, such as a link
+  # planted by another user, already has that name.
+  defp write_atomically(path, content) do
+    temporary_path = "#{path}.setup-#{System.unique_integer([:positive])}.tmp"
+
+    with {:ok, file} <- File.open(temporary_path, [:write, :exclusive, :binary]),
+         :ok <- owner_only_then_write(file, temporary_path, content),
+         :ok <- File.rename(temporary_path, path) do
+      :ok
+    else
+      {:error, reason} ->
+        _ = File.rm(temporary_path)
+        {:error, "Could not write #{path}: #{:file.format_error(reason)}"}
+    end
+  end
+
+  # Closes the file whatever happens, and reports the first error.
+  defp owner_only_then_write(file, temporary_path, content) do
+    written =
+      with :ok <- File.chmod(temporary_path, 0o600) do
+        IO.binwrite(file, content)
+      end
+
+    closed = File.close(file)
+    if written == :ok, do: closed, else: written
   end
 
   # The lines of the file, without the empty string that splitting leaves
