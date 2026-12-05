@@ -66,6 +66,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     %{state | position: sequence}
   end
 
+  # No data: the server moves the position past rows it skipped.
+  defp handle_item({:message, sequence, nil = _data}, state) when is_binary(sequence),
+    do: %{state | position: sequence}
+
   defp handle_item(_item, state), do: state
 
   defp handle_event(event, sequence, state) do
