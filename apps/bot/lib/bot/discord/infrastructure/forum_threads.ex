@@ -45,6 +45,11 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     {:ok, post_id}
   end
 
+  def delete_post(post_id) do
+    {:ok, _post} = discord_api().delete_channel(String.to_integer(post_id))
+    :ok
+  end
+
   # A post's first message has the post's ID.
   def edit_first_message(post_id, message) do
     id = String.to_integer(post_id)
