@@ -14,7 +14,16 @@ export function localGit(cwd: string): Git {
   };
 
   return {
-    commitExists: async () => true,
+    // A shallow or rewritten history may lack the commit; cat-file fails
+    // then, as it does for a malformed ID.
+    commitExists: async (sha) => {
+      try {
+        await git("cat-file", "-e", `${sha}^{commit}`);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     // Exit status 1 means "not an ancestor"; any other failure is an error.
     isAncestor: async (ancestor, descendant) => {
       try {
