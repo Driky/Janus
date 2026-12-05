@@ -83,6 +83,25 @@ defmodule Janus.Client.GeneratorTest do
       assert Map.keys(files) == expected_files
     end
 
+    # The renderer never writes the module the synthetic operations are
+    # filed under, so anything else filed there would vanish from the client.
+    test "fails when a component schema would go into the synthetic operations' module",
+         context do
+      reserved_name = inspect(Generator.synthetic_module())
+
+      expected_message =
+        "#{reserved_name} is reserved for the synthetic operations of Janus.Client.Generator, " <>
+          "yet the spec puts the schema #{reserved_name}.t() into it"
+
+      spec =
+        put_in(spec(), ["components", "schemas", reserved_name], %{
+          "type" => "object",
+          "properties" => %{"loud" => %{"type" => "boolean"}}
+        })
+
+      assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
+    end
+
     test "writes the same files on every run of the same spec", context do
       first_run = generate!(context, spec(), "first")
       second_run = generate!(context, spec(), "second")
