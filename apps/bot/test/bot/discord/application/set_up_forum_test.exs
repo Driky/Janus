@@ -28,6 +28,18 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   @text_channel 0
   @forum_channel 15
 
+  # Discord shows /setup by default to members with Administrator, a
+  # default a server admin can widen, so the bot checks the member's admin
+  # rights itself before any write. Neither mock expects a call, so
+  # touching Discord or the server fails the test.
+  test "refuses a member who is no server admin, touching nothing" do
+    member = %DiscordMember{@member | server_admin?: false}
+    request = %{member: member, channel_id: @forum_id, channel_type: @forum_channel}
+
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) ==
+             {:not_server_admin, @forum_id}
+  end
+
   # Neither mock expects a call, so touching Discord or the server fails
   # the test. Discord offers only forums in the option, but an older client
   # or a crafted request can send another channel.
