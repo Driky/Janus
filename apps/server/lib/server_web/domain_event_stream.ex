@@ -16,15 +16,18 @@ defmodule ServerWeb.DomainEventStream do
   @default_batch_size 100
   # How often the stream reads the outbox when no wake-up came, in ms.
   @default_poll_interval 5_000
+  # How long the stream may stay quiet before it sends a keep-alive, in ms.
+  @default_keep_alive_interval 15_000
   # How long a generic SSE client waits before it reconnects, in ms.
   @default_retry 3_000
+
+  @keep_alive ": keep-alive\n\n"
 
   @doc """
   Streams the events recorded after `after_sequence` on `conn`.
   """
   @spec serve(Plug.Conn.t(), non_neg_integer(), keyword()) :: Plug.Conn.t()
   def serve(conn, after_sequence, opts) do
-    batch_size = Keyword.get(opts, :batch_size, @default_batch_size)
     retry = Keyword.get(opts, :retry, @default_retry)
 
     # Before the first read, so an event committed between that read and
@@ -42,41 +45,79 @@ defmodule ServerWeb.DomainEventStream do
       |> Plug.Conn.put_resp_header("x-accel-buffering", "no")
       |> Plug.Conn.send_chunked(200)
 
-    {:ok, conn} = Plug.Conn.chunk(conn, ["retry: ", Integer.to_string(retry), "\n\n"])
+    state = %{
+      conn: conn,
+      after_sequence: after_sequence,
+      batch_size: Keyword.get(opts, :batch_size, @default_batch_size),
+      poll_interval: Keyword.get(opts, :poll_interval, @default_poll_interval),
+      keep_alive_interval: Keyword.get(opts, :keep_alive_interval, @default_keep_alive_interval),
+      next_poll_at: nil,
+      last_sent_at: nil
+    }
 
-    poll_interval = Keyword.get(opts, :poll_interval, @default_poll_interval)
-    {:ok, conn, last_sequence} = catch_up(conn, after_sequence, batch_size)
-    loop(conn, last_sequence, batch_size, poll_interval)
+    {:ok, state} = write(state, ["retry: ", Integer.to_string(retry), "\n\n"])
+    {:ok, state} = read(state)
+    loop(state)
   end
 
   # Reads on every wake-up, and polls when none came for a poll interval:
   # a wake-up is best effort, the poll is what makes the stream durable.
-  defp loop(conn, after_sequence, batch_size, poll_interval) do
+  # Sends a keep-alive whenever nothing was sent for the keep-alive interval.
+  defp loop(state) do
     receive do
       {DomainEvents, :appended} ->
-        {:ok, conn, last_sequence} = catch_up(conn, after_sequence, batch_size)
-        loop(conn, last_sequence, batch_size, poll_interval)
+        {:ok, state} = read(state)
+        loop(state)
     after
-      poll_interval ->
-        {:ok, conn, last_sequence} = catch_up(conn, after_sequence, batch_size)
-        loop(conn, last_sequence, batch_size, poll_interval)
+      wait(state) ->
+        {:ok, state} = poll_if_due(state)
+        {:ok, state} = keep_alive_if_due(state)
+        loop(state)
     end
+  end
+
+  # Until the first of the next poll and the next keep-alive.
+  defp wait(state) do
+    keep_alive_at = state.last_sent_at + state.keep_alive_interval
+    max(min(state.next_poll_at, keep_alive_at) - now(), 0)
+  end
+
+  defp poll_if_due(state) do
+    if now() >= state.next_poll_at, do: read(state), else: {:ok, state}
+  end
+
+  defp keep_alive_if_due(state) do
+    if now() >= state.last_sent_at + state.keep_alive_interval,
+      do: write(state, @keep_alive),
+      else: {:ok, state}
+  end
+
+  # Sends every event after the last one read, and schedules the next poll.
+  defp read(state) do
+    {:ok, state} = catch_up(state)
+    {:ok, %{state | next_poll_at: now() + state.poll_interval}}
   end
 
   # Sends every event after `after_sequence`, a batch at a time, until a
   # batch comes back short: the stream never loads a backlog whole, and holds
   # a database connection only for one batch's query.
-  defp catch_up(conn, after_sequence, batch_size) do
-    events = DomainEvents.list_after(after_sequence, batch_size)
+  defp catch_up(state) do
+    events = DomainEvents.list_after(state.after_sequence, state.batch_size)
 
-    case Enum.reduce(events, {:ok, conn}, fn event, {:ok, conn} -> send_event(conn, event) end) do
-      {:ok, conn} when length(events) < batch_size ->
-        {:ok, conn, last_sequence(events, after_sequence)}
+    {:ok, state} =
+      Enum.reduce(events, {:ok, state}, fn event, {:ok, state} -> send_event(state, event) end)
 
-      {:ok, conn} ->
-        catch_up(conn, last_sequence(events, after_sequence), batch_size)
-    end
+    state = %{state | after_sequence: last_sequence(events, state.after_sequence)}
+
+    if length(events) < state.batch_size, do: {:ok, state}, else: catch_up(state)
   end
+
+  defp write(state, data) do
+    {:ok, conn} = Plug.Conn.chunk(state.conn, data)
+    {:ok, %{state | conn: conn, last_sent_at: now()}}
+  end
+
+  defp now, do: System.monotonic_time(:millisecond)
 
   defp last_sequence([], after_sequence), do: after_sequence
   defp last_sequence(events, _after_sequence), do: List.last(events).sequence
@@ -84,16 +125,16 @@ defmodule ServerWeb.DomainEventStream do
   # A row whose type has no DomainEvent variant would be an event no client
   # can decode: it is logged and passed over, never sent, and the stream
   # moves on. Its payload stays out of the log.
-  defp send_event(conn, %StoredEvent{} = event) do
+  defp send_event(state, %StoredEvent{} = event) do
     if event.type in DomainEvent.types() do
-      Plug.Conn.chunk(conn, message(event))
+      write(state, message(event))
     else
       Logger.warning(
         "skipped domain event #{event.event_id} at sequence #{event.sequence}: " <>
           "its type #{event.type} has no DomainEvent variant"
       )
 
-      {:ok, conn}
+      {:ok, state}
     end
   end
 
