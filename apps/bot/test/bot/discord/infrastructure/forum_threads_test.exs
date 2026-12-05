@@ -137,7 +137,9 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
          quote(do: ForumThreads.edit_post(@post_id, "Start here", ["1", "2"])),
          %{name: "Start here", applied_tags: ["1", "2"]}},
         {"reopen_post opens and unlocks the post", quote(do: ForumThreads.reopen_post(@post_id)),
-         %{archived: false, locked: false}}
+         %{archived: false, locked: false}},
+        {"set_post_flags sends the post's flags",
+         quote(do: ForumThreads.set_post_flags(@post_id, 6)), %{flags: 6}}
       ] do
     test label do
       expected_changes = unquote(Macro.escape(expected_changes))
