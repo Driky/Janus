@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -203,5 +203,18 @@ describe("run plan", () => {
       firstRequest: expectedFirstRequest,
       decisions: expect.arrayContaining([expectedDecision]),
     });
+  });
+
+  it("appends the plan to the job summary when GitHub Actions gives one", async () => {
+    const summary = join(repository, "summary.md");
+    writeFileSync(summary, "Earlier step\n");
+    const { io: cli } = io({ GITHUB_STEP_SUMMARY: summary });
+    const expectedRow = `| janus-web | 2 | deploy | 1 changed file since ${base.slice(0, 12)} matches its paths: apps/web/src/app.html |`;
+
+    await run(["plan", "--base", base], { ...cli, cwd: repository });
+
+    expect(readFileSync(summary, "utf8")).toMatch(
+      new RegExp(`^Earlier step\n[^]*${RegExp.escape(expectedRow)}`),
+    );
   });
 });
