@@ -107,6 +107,29 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     assert Enum.map(fields, & &1["pointer"]) == expected_pointers
   end
 
+  # Plug.Parsers refuses a body that is not JSON before the controller runs,
+  # and Phoenix renders its 400 with ErrorJSON.
+  test "POST /api/persons/discord answers a malformed JSON body with the 400 the API spec describes",
+       %{conn: conn} do
+    malformed_json = ~s({"display_name": )
+    expected_status = 400
+    spec = ServerWeb.ApiSpec.spec()
+
+    {_status, _headers, body} =
+      assert_error_sent(expected_status, fn ->
+        conn
+        |> put_req_header("content-type", "application/json")
+        |> post(~p"/api/persons/discord", malformed_json)
+      end)
+
+    response = spec.paths["/api/persons/discord"].post.responses[expected_status]
+
+    %OpenApiSpex.Reference{"$ref": "#/components/schemas/" <> schema_title} =
+      response.content["application/json"].schema
+
+    assert_schema(Jason.decode!(body), schema_title, spec)
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, request) do
     conn
