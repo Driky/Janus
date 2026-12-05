@@ -185,7 +185,9 @@ describe("release", () => {
   // commits whose CI has not passed; that push's own run deploys them.
   it("stops, successfully, when main moved on before a stage", async () => {
     const newer = "b".repeat(64);
-    const { github } = fakeGitHub({ mainShas: [head, newer] });
+    // Main is read before stage 1, after the server's deploy, then before
+    // stage 2.
+    const { github } = fakeGitHub({ mainShas: [head, head, newer] });
     const { options, events, lines } = releaseOptions(github);
     const expected = {
       exitCode: 0,

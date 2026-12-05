@@ -126,6 +126,23 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
     await recording(() => github.setDeploymentStatus(id, "in_progress", logUrl));
   }
   const result = await options.deploy(service);
+  // Coolify clones main when the queued deployment starts, which can be
+  // after the check before the stage. When main moved on meanwhile, the
+  // deploy may have shipped commits whose checks have not passed, so its
+  // record must not say it deployed `head`: it lags, and the newer push's
+  // run deploys the service again.
+  const tip = result.ok ? await github.branchSha(options.branch) : options.head;
+  if (tip !== options.head) {
+    const newer = shortSha(tip);
+    log.warning(
+      `${options.branch} moved on to ${newer} while ${service.name} deployed, so Coolify may have shipped commits whose checks have not passed. Its record says it was not deployed, and the run of the newer push deploys it again.`,
+    );
+    if (id !== null) {
+      const description = `${options.branch} moved on to ${newer} during the deploy, so it may have shipped unchecked commits`;
+      await recording(() => github.setDeploymentStatus(id, "error", logUrl, description));
+    }
+    return result;
+  }
   if (id !== null) {
     const state = result.ok ? "success" : "failure";
     await recording(() => github.setDeploymentStatus(id, state, logUrl));

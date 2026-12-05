@@ -11,13 +11,21 @@ export type GitHub = {
   lastDeployedSha(task: string): Promise<string | null>;
   // Creates a deployment of `ref` in the environment and returns its ID.
   createDeployment(deployment: DeploymentRequest): Promise<number>;
-  // Adds a status to the deployment; `logUrl` links to the workflow run.
-  setDeploymentStatus(id: number, state: DeploymentState, logUrl: string): Promise<void>;
+  // Adds a status to the deployment; `logUrl` links to the workflow run,
+  // and `description`, when given, says why.
+  setDeploymentStatus(
+    id: number,
+    state: DeploymentState,
+    logUrl: string,
+    description?: string,
+  ): Promise<void>;
   // The commit the branch points at on GitHub now.
   branchSha(branch: string): Promise<string>;
 };
 
-export type DeploymentState = "in_progress" | "success" | "failure";
+// `error`: the deploy may have run, but the record cannot say it shipped
+// the released commit.
+export type DeploymentState = "in_progress" | "success" | "failure" | "error";
 
 export type DeploymentRequest = {
   readonly ref: string;
@@ -102,8 +110,12 @@ export function gitHubApi({ apiUrl, repository, token, fetch }: GitHubOptions): 
       }
       return sha;
     },
-    setDeploymentStatus: async (id, state, logUrl) => {
-      await request("POST", `/deployments/${id}/statuses`, { state, log_url: logUrl });
+    setDeploymentStatus: async (id, state, logUrl, description) => {
+      await request("POST", `/deployments/${id}/statuses`, {
+        state,
+        log_url: logUrl,
+        description,
+      });
     },
   };
 }
