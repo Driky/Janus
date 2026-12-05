@@ -120,7 +120,8 @@ From the repository root, with Postgres up (`docker compose up -d db`):
 | Health check | Path `/health`, port 4000, over HTTP |
 | Network aliases | `janus-server`: the stable name the web app calls on the Docker network. Coolify names the container `<resource uuid>-<timestamp>`, a new name on every deploy, and Consistent container name would keep it but turn off rolling updates; the alias keeps them. The web app's resource must be on the same destination (see the web app's [Coolify settings](../web/README.md#coolify-settings)) |
 | Environment variables | `DATABASE_URL={{environment.DATABASE_URL}}` (the shared variable), `SECRET_KEY_BASE`, `PHX_HOST`; `POOL_SIZE` if needed |
-| Auto deploy | Off: Coolify's own auto deploy builds every push, before CI has passed (see [Deployment](../../docs/design.md#deployment)) |
+| Watch paths | `apps/server/**` and `api/openapi.json`, one per line, as `node tools/deploy/src/main.ts watch-paths janus-server` prints them. Documentation only, since auto deploy is off: the release reads the same paths from `tools/deploy/src/services.ts` and warns when this setting differs |
+| Auto deploy | Off: Coolify's own auto deploy builds every push, before CI has passed (see [Deployment](../../docs/design.md#deployment)). Releases come from CI's `release` job once every check passed on main ([tools/deploy](../../tools/deploy/README.md)). To deploy by hand, run `node tools/deploy/src/main.ts deploy-service janus-server`, which always forces the deploy: Coolify tags every image `:HEAD`, since it cannot read SHA-256 commit IDs, so a deploy without force runs the previous image again |
 
 After a deploy, check the trust model against the real server. A request that claims it came over HTTP still gets HSTS, because Traefik overwrites the header with the real scheme, and a request that asks Traefik to drop the header is still redirected.
 
