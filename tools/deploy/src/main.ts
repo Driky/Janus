@@ -242,7 +242,7 @@ function duration(
   }
   const units = Number(value);
   if (!Number.isFinite(units) || units <= 0) {
-    throw new Error(`--${flag} takes a positive number, not ${value}.`);
+    throw new UsageError(`--${flag} takes a positive number, not ${value}.`);
   }
   return units * unitMs;
 }
