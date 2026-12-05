@@ -45,6 +45,17 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     refute File.exists?(path)
   end
 
+  # Docker restarts a container whose bot crashed with the same file system,
+  # /tmp included, and the bot is not connected until Nostrum reconnects.
+  test "removes a health file left by an earlier run when it starts", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, "healthy")
+
+    File.touch!(path)
+    start_health_file(path)
+
+    refute File.exists?(path)
+  end
+
   defp start_health_file(path) do
     start_supervised!(
       {HealthFile,
