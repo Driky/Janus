@@ -113,11 +113,18 @@ describe("gitHubApi", () => {
   );
 
   // required_contexts is empty because this run's own checks are still
-  // running: GitHub's default, every context green, would refuse it.
-  it("creates a production deployment of a commit for a service's task", async () => {
+  // running: GitHub's default, every context green, would refuse it. The
+  // ref is the branch, which an environment limited to main accepts, and
+  // GitHub answers the commit it resolved it to.
+  it("creates a production deployment of a branch for a service's task", async () => {
     const deploymentId = 7;
     const { fetch, calls } = fakeFetch(
-      { "https://api.github.example/repos/owner/janus/deployments": { id: deploymentId } },
+      {
+        "https://api.github.example/repos/owner/janus/deployments": {
+          id: deploymentId,
+          sha: newerSha,
+        },
+      },
       201,
     );
     const expectedCall = {
@@ -125,7 +132,7 @@ describe("gitHubApi", () => {
       url: "https://api.github.example/repos/owner/janus/deployments",
       authorization: "Bearer github-token",
       body: {
-        ref: newerSha,
+        ref: "main",
         task: "deploy:janus-server",
         environment: "production",
         auto_merge: false,
@@ -135,13 +142,16 @@ describe("gitHubApi", () => {
       },
     };
 
-    const id = await gitHubApi({ apiUrl, repository, token, fetch }).createDeployment({
-      ref: newerSha,
+    const created = await gitHubApi({ apiUrl, repository, token, fetch }).createDeployment({
+      ref: "main",
       task: "deploy:janus-server",
       description: "Deploy janus-server",
     });
 
-    expect({ id, calls }).toEqual({ id: deploymentId, calls: [expectedCall] });
+    expect({ created, calls }).toEqual({
+      created: { id: deploymentId, sha: newerSha },
+      calls: [expectedCall],
+    });
   });
 
   it("sets a deployment's state with a link to the workflow run", async () => {
