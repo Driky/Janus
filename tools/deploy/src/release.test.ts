@@ -43,7 +43,7 @@ const git: Git = {
 
 // A GitHub whose records say which services were deployed at head, whose
 // main points at the commits of `mainShas` (one per read, the last one
-// repeating), and that keeps every write, or refuses the creation of a
+// repeating; an Error entry is thrown), and that keeps every write, or refuses the creation of a
 // deployment with `writeError` and its statuses with `statusError`.
 // `readError` makes every record read fail.
 function fakeGitHub({
@@ -54,7 +54,7 @@ function fakeGitHub({
   readError = null as Error | null,
 }: {
   deployedAtHead?: Service[];
-  mainShas?: string[];
+  mainShas?: (string | Error)[];
   writeError?: Error | null;
   statusError?: Error | null;
   readError?: Error | null;
@@ -87,7 +87,13 @@ function fakeGitHub({
       }
       writes.push([`status ${id} ${state} ${url}`, description].filter(Boolean).join(" "));
     },
-    branchSha: async () => (mainShas.length > 1 ? mainShas.shift() : mainShas[0]) ?? head,
+    branchSha: async () => {
+      const answer = (mainShas.length > 1 ? mainShas.shift() : mainShas[0]) ?? head;
+      if (answer instanceof Error) {
+        throw answer;
+      }
+      return answer;
+    },
   };
   return { github, writes };
 }
@@ -252,6 +258,36 @@ describe("release", () => {
     expect({
       exitCode,
       writes,
+      warnings: lines.filter((line) => line.startsWith("warning:")),
+    }).toEqual(expected);
+  });
+
+  // A GitHub outage right after the deploy: the release cannot tell what
+  // Coolify shipped, and the other services of the stage still need their
+  // records.
+  it("records a service as not deployed when main cannot be read after its deploy", async () => {
+    const unreadable = new Error("GET /git/ref/heads/main answered 502: Bad Gateway");
+    const { github, writes } = fakeGitHub({
+      deployedAtHead: [server],
+      mainShas: [head, unreadable, head],
+    });
+    const { options, lines } = releaseOptions(github);
+    const expected = {
+      exitCode: 0,
+      outcomes: [
+        `status 1 error ${logUrl} could not read main after the deploy, so it may have shipped unchecked commits`,
+        `status 2 success ${logUrl}`,
+      ],
+      warnings: [
+        "warning: Could not read main after janus-bot deployed, so Coolify may have shipped commits whose checks have not passed. Its record says it was not deployed, and the next release deploys it again: GET /git/ref/heads/main answered 502: Bad Gateway",
+      ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      outcomes: writes.filter((write) => / (success|failure|error) /.test(write)).toSorted(),
       warnings: lines.filter((line) => line.startsWith("warning:")),
     }).toEqual(expected);
   });
