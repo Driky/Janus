@@ -449,7 +449,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # after it, and before the command itself runs.
     test "then resolves the acting member's Person, before pinging" do
       interaction = ping_interaction()
-      expected_member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+
+      expected_member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001"
+      }
+
       expected_calls = [:deferred, {:resolved, expected_member}, :pinged]
       test_pid = self()
 
@@ -839,7 +845,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # after it, and before the ping.
     test "then resolves the clicking member's Person, before pinging" do
       interaction = button_interaction("ping")
-      expected_member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+
+      expected_member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001"
+      }
+
       expected_calls = [:deferred, {:resolved, expected_member}, :pinged]
       test_pid = self()
 

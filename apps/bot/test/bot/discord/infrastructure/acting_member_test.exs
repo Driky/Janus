@@ -36,9 +36,11 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
       ] do
     test "takes the user's ID as a decimal string and their global display name #{label}" do
       interaction = Interaction.to_struct(unquote(Macro.escape(payload)))
-      expected = %DiscordMember{user_id: "18446744073709551615", display_name: "Ada Lovelace"}
+      expected = %{user_id: "18446744073709551615", display_name: "Ada Lovelace"}
 
-      assert ActingMember.from_interaction(interaction) == expected
+      member = ActingMember.from_interaction(interaction)
+
+      assert Map.take(member, [:user_id, :display_name]) == expected
     end
   end
 

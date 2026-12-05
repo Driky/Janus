@@ -19,8 +19,17 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   guild, the Person to all.
   """
   @spec from_interaction(Interaction.t()) :: DiscordMember.t()
-  def from_interaction(%Interaction{user: %User{} = user}),
-    do: %DiscordMember{user_id: Integer.to_string(user.id), display_name: display_name(user)}
+  def from_interaction(%Interaction{user: %User{} = user} = interaction) do
+    %DiscordMember{
+      user_id: Integer.to_string(user.id),
+      display_name: display_name(user),
+      server_id: server_id(interaction.guild_id)
+    }
+  end
+
+  # Discord sends no guild ID for an interaction in a DM.
+  defp server_id(nil), do: nil
+  defp server_id(guild_id), do: Integer.to_string(guild_id)
 
   # A global name that is only whitespace (String.trim/1 trims Unicode
   # whitespace, as the server does) would be refused as blank, so it counts
