@@ -108,6 +108,29 @@ defmodule ServerWeb.DomainEventStreamTest do
     refute log =~ secret
   end
 
+  # Without it, the client's Last-Event-ID stays behind the skipped events,
+  # and each reconnect reads them and warns about them again. A message with
+  # an id and no data moves the client's last event ID without dispatching
+  # an event.
+  test "sends an id with no data after events it skipped, so the client resumes past them",
+       %{pubsub: pubsub, tasks: tasks} do
+    unknown = WireEvent.new("GuestTeleported", %{"destination" => "the moon"})
+
+    {:ok, _result, [sent, skipped]} =
+      record([WireEvent.roster_changed(), unknown], pubsub)
+
+    expected_sent_id = Integer.to_string(sent.sequence)
+    expected_id_only = %{"id" => Integer.to_string(skipped.sequence)}
+
+    {messages, _log} =
+      with_log(fn ->
+        _stream = start_stream(tasks, sent.sequence - 1, pubsub: pubsub)
+        receive_messages(2, &Map.has_key?(&1, "id"))
+      end)
+
+    assert [%{"id" => ^expected_sent_id, "data" => _data}, ^expected_id_only] = messages
+  end
+
   # A backlog is read a batch at a time, so it is never loaded whole.
   test "sends a backlog larger than one batch, every event in sequence order",
        %{pubsub: pubsub, tasks: tasks} do
