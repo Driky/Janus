@@ -116,6 +116,33 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
     refute GatewayHealth.connected?(sessions, GatewayHealth.connections(sessions), now)
   end
 
+  # When a bot that was connected loses its token, Nostrum resumes at once,
+  # Discord closes each connection with 4004 within a second, and the loop
+  # starts again. A heartbeat Nostrum sends before one of those closes
+  # stays recent, and the next upgrade counts as its acknowledgement. Every
+  # reconnect opens a new gun connection, so a session counts only on the
+  # connection the previous check saw it on, ten seconds earlier: a
+  # connection that lives under a second never does.
+  test "does not count a connected session whose connection changed since the previous check" do
+    now = ~U[2026-12-05 12:00:00.000Z]
+    shard_num = 0
+    connection = :c.pid(0, 250, 0)
+    previous_connection = :c.pid(0, 251, 0)
+    sent_at = DateTime.add(now, -30_000, :millisecond)
+
+    ws_state = %WSState{
+      shard_num: shard_num,
+      conn: connection,
+      heartbeat_interval: @heartbeat_interval,
+      last_heartbeat_send: sent_at,
+      last_heartbeat_ack: now
+    }
+
+    previous_connections = %{shard_num => previous_connection}
+
+    refute GatewayHealth.connected?([{:connected, ws_state}], previous_connections, now)
+  end
+
   # Between a heartbeat and its acknowledgement, one round trip to Discord,
   # nothing shows yet that Discord still answers, so the session counts as
   # not connected. A check rarely falls in that window, and when it does the
