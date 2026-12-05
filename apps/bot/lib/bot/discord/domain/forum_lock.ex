@@ -84,8 +84,9 @@ defmodule Bot.Discord.Domain.ForumLock do
 
   @doc """
   The forum's tags once locked: its own tags, in their order, with their
-  IDs and emojis, then the bot's tags it lacks, matched by exact name.
-  Every one is moderated, an admin's own included, so only the bot and
+  IDs and emojis, then the bot's tags it lacks. A forum's tag named like
+  one of the bot's, whatever its case and the whitespace around it,
+  counts as that tag and keeps its own name. Every one is moderated, an admin's own included, so only the bot and
   moderators set them: with a tag required on every post, one tag members
   could set would let them create posts again.
 
@@ -145,7 +146,7 @@ defmodule Bot.Discord.Domain.ForumLock do
   defp tag_key(name), do: name |> String.trim() |> String.downcase()
 
   defp open_start_here(%ForumTag{name: name} = tag),
-    do: %{tag | moderated: tag.moderated and tag_key(name) != tag_key(@start_here)}
+    do: %{tag | moderated: tag_key(name) != tag_key(@start_here)}
 
   @doc """
   The forum's flags once locked: its own, plus Require tag. With every tag
