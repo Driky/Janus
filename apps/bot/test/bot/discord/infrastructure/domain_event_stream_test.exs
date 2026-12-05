@@ -571,6 +571,31 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert {:ok, _reconnect} = :gen_tcp.accept(listener, @network_wait)
   end
 
+  # The server answered, so it is reachable, but no byte of the stream came
+  # before the connection closed.
+  @tag :capture_log
+  test "logs a 200 that closes before its first byte of stream as failed before it began",
+       context do
+    {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
+    {:ok, port} = :inet.port(listener)
+    base_url = "http://localhost:#{port}"
+    expected_start = "The domain event stream at #{base_url} failed before the stream began ("
+
+    response_head =
+      "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n" <>
+        "transfer-encoding: chunked\r\n\r\n"
+
+    LogForwarder.forward_to_self()
+    start_stream(context, base_url: base_url)
+
+    {:ok, socket} = :gen_tcp.accept(listener, @network_wait)
+    {:ok, _request} = :gen_tcp.recv(socket, 0, @network_wait)
+    :ok = :gen_tcp.send(socket, response_head)
+    :ok = :gen_tcp.close(socket)
+
+    assert_receive {:log, :warning, ^expected_start <> _cause}, @network_wait
+  end
+
   # A connection can die without either side closing it (a vanished peer, a
   # proxy that drops it), and a request can hang before any answer. The
   # server writes at least a keep-alive comment every 15 seconds, so
