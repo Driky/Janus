@@ -33,6 +33,10 @@ defmodule Bot.DiscordSetup.TokenPrompt do
     end
   end
 
-  defp present(""), do: {:error, "No bot token was given, so nothing was written."}
-  defp present(token), do: {:ok, token}
+  defp present(given) do
+    case String.trim(given) do
+      "" -> {:error, "No bot token was given, so nothing was written."}
+      token -> {:ok, token}
+    end
+  end
 end
