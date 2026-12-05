@@ -1,0 +1,14 @@
+defmodule Bot.DiscordSetup.TokenPromptTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.DiscordSetup.FakeTerminal
+  alias Bot.DiscordSetup.TokenPrompt
+
+  # A password manager's command line piped into the task, for example.
+  test "reads the token from standard input when it is not a terminal" do
+    token = "piped-token"
+    terminal = FakeTerminal.new([token], interactive?: false)
+
+    assert TokenPrompt.read(nil, terminal) == {:ok, token}
+  end
+end
