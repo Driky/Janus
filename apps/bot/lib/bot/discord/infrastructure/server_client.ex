@@ -3,7 +3,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   The server port (`Bot.Discord.Application.Server`) over HTTP, through the
   generated client in `packages/client_ex`, at the base URL in the `:bot`
   application's `:server_base_url` (from `SERVER_BASE_URL`, see
-  `config/runtime.exs`).
+  `config/runtime.exs`), with the API token in its `:server_api_token` (from
+  `SERVER_API_TOKEN`).
 
   A failed ping is logged here with its cause, as a warning, and only its
   reason goes back to the use case: members see that the ping failed, never
@@ -37,7 +38,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @spec ping(pos_integer(), keyword()) :: {:ok, String.t()} | {:error, Error.reason()}
   def ping(timeout_ms, client_options \\ []) do
     base_url = Application.get_env(:bot, :server_base_url)
-    options = [base_url: base_url, timeout: timeout_ms] ++ client_options
+    api_token = Application.get_env(:bot, :server_api_token)
+    options = [base_url: base_url, api_token: api_token, timeout: timeout_ms] ++ client_options
 
     case Operations.ping(options) do
       {:ok, %PingResponse{message: message}} ->
