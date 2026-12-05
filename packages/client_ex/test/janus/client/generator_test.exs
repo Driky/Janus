@@ -1,0 +1,234 @@
+defmodule Janus.Client.GeneratorTest do
+  # Not async: every run writes its supplemental description into the same
+  # folder of _build.
+  use ExUnit.Case, async: false
+
+  alias Janus.Client.Generator
+
+  # oapi_generator logs each file it reads at debug level.
+  @moduletag :capture_log
+  @moduletag :tmp_dir
+
+  @base_module GeneratedClient
+  @schemas_ref "#/components/schemas/"
+
+  describe "run/1" do
+    test "writes a module for every component schema, referenced by an operation or not",
+         context do
+      expected_files = [
+        "operations.ex",
+        "pong.ex",
+        "shout.ex",
+        "utterance.ex",
+        "whisper.ex"
+      ]
+
+      files = generate!(context, spec())
+
+      assert Map.keys(files) == expected_files
+    end
+
+    test "writes the union of a discriminated oneOf, with its variants and their mapping",
+         context do
+      expected_union = """
+      defmodule GeneratedClient.Utterance do
+        @moduledoc \"""
+        Provides the type of a Utterance: one of its variants, told apart by their `kind`
+        \"""
+
+        @type t :: GeneratedClient.Shout.t() | GeneratedClient.Whisper.t()
+
+        @doc false
+        @spec __discriminator__() :: String.t()
+        def __discriminator__, do: "kind"
+
+        @doc false
+        @spec __variants__() :: %{String.t() => module()}
+        def __variants__, do: %{"Shout" => GeneratedClient.Shout, "Whisper" => GeneratedClient.Whisper}
+      end
+      """
+
+      files = generate!(context, spec())
+
+      assert files["utterance.ex"] == expected_union
+    end
+
+    # The synthetic operations that reach the unreferenced schemas are a
+    # means of generation only: neither they nor their module are written.
+    test "writes no synthetic operation or module", context do
+      synthetic_markers = ["janus-client-generator", inspect(Generator.synthetic_module())]
+
+      files = generate!(context, spec())
+
+      leaks =
+        for {file, source} <- files,
+            marker <- synthetic_markers,
+            source =~ marker,
+            do: {file, marker}
+
+      assert leaks == []
+    end
+
+    test "writes the same files on every run of the same spec", context do
+      first_run = generate!(context, spec(), "first")
+      second_run = generate!(context, spec(), "second")
+
+      assert first_run == second_run
+    end
+
+    test "fails naming the union when its discriminator has no mapping", context do
+      expected_message =
+        "Utterance: its discriminator needs a mapping for the client to be generated"
+
+      spec = update_in(spec(), union_path(["discriminator"]), &Map.delete(&1, "mapping"))
+
+      assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
+    end
+
+    test "fails naming the union when its mapping points into another document", context do
+      external_target = "other.json#/components/schemas/Shout"
+
+      expected_message =
+        "Utterance: its discriminator maps to #{external_target}, not to a component schema"
+
+      spec = put_in(spec(), union_path(["discriminator", "mapping", "Shout"]), external_target)
+
+      assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
+    end
+
+    test "fails naming the union when a variant is not an object schema", context do
+      expected_message =
+        "Utterance: its discriminator maps to Name, which is not an object schema"
+
+      spec =
+        spec()
+        |> put_in(["components", "schemas", "Name"], %{"type" => "string"})
+        |> put_in(union_path(["discriminator", "mapping", "Name"]), @schemas_ref <> "Name")
+        |> update_in(union_path(["oneOf"]), &(&1 ++ [%{"$ref" => @schemas_ref <> "Name"}]))
+
+      assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
+    end
+
+    test "fails naming the union when a variant does not fix the discriminator to its value",
+         context do
+      expected_message = ~s(Utterance: the variant mapped from "Whisper" does not fix kind to it)
+
+      spec =
+        put_in(spec(), variant_path("Whisper", ["properties", "kind"]), %{"type" => "string"})
+
+      assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
+    end
+
+    # oapi_generator writes a component named like the union, apart from its
+    # case, into the file the union's module would go to.
+    test "fails naming the union when its file is already written", context do
+      clashing_name = "utterance"
+      expected_message = ~r/^Utterance: .*utterance\.ex already exists$/
+
+      spec =
+        put_in(spec(), ["components", "schemas", clashing_name], %{
+          "type" => "object",
+          "properties" => %{"loud" => %{"type" => "boolean"}}
+        })
+
+      assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
+    end
+
+    test "removes its supplemental description when generation fails", context do
+      supplement_dir = Path.join(Mix.Project.build_path(), "client_generator")
+      spec = update_in(spec(), union_path(["discriminator"]), &Map.delete(&1, "mapping"))
+
+      assert_raise RuntimeError, fn -> generate!(context, spec) end
+      refute File.exists?(supplement_dir)
+    end
+  end
+
+  # Runs the generator on `spec`, written to the test's tmp_dir, with a
+  # configuration profile of its own named after the test, and returns the
+  # files it wrote under `output_name`, by path relative to the output
+  # folder.
+  defp generate!(%{test: profile, tmp_dir: tmp_dir}, spec, output_name \\ "out") do
+    spec_file = Path.join(tmp_dir, "openapi.json")
+    output_dir = Path.join(tmp_dir, output_name)
+    File.write!(spec_file, JSON.encode!(spec))
+
+    Application.put_env(:oapi_generator, profile,
+      reader: [file: spec_file],
+      processor: Janus.Client.Generator.Processor,
+      renderer: Janus.Client.Generator.Renderer,
+      output: [base_module: @base_module, location: output_dir]
+    )
+
+    try do
+      _state = Generator.run(Atom.to_string(profile))
+    after
+      Application.delete_env(:oapi_generator, profile)
+    end
+
+    for file <- output_dir |> File.ls!() |> Enum.sort(), into: %{} do
+      {file, File.read!(Path.join(output_dir, file))}
+    end
+  end
+
+  # A spec with one operation, answering Pong, and a union, Utterance, of two
+  # variants, Shout and Whisper, told apart by `kind`, that no operation
+  # references.
+  defp spec do
+    %{
+      "openapi" => "3.0.0",
+      "info" => %{"title" => "Generator test", "version" => "1"},
+      "paths" => %{
+        "/api/ping" => %{
+          "get" => %{
+            "operationId" => "ping",
+            "responses" => %{
+              "200" => %{
+                "description" => "Pong",
+                "content" => %{"application/json" => %{"schema" => ref("Pong")}}
+              }
+            }
+          }
+        }
+      },
+      "components" => %{
+        "schemas" => %{
+          "Pong" => %{
+            "type" => "object",
+            "required" => ["message"],
+            "properties" => %{"message" => %{"type" => "string"}}
+          },
+          "Utterance" => %{
+            "type" => "object",
+            "oneOf" => [ref("Shout"), ref("Whisper")],
+            "discriminator" => %{
+              "propertyName" => "kind",
+              "mapping" => %{
+                "Shout" => @schemas_ref <> "Shout",
+                "Whisper" => @schemas_ref <> "Whisper"
+              }
+            }
+          },
+          "Shout" => variant("Shout"),
+          "Whisper" => variant("Whisper")
+        }
+      }
+    }
+  end
+
+  defp variant(kind) do
+    %{
+      "type" => "object",
+      "required" => ["kind", "words"],
+      "properties" => %{
+        "kind" => %{"type" => "string", "enum" => [kind]},
+        "words" => %{"type" => "string"}
+      }
+    }
+  end
+
+  defp ref(name), do: %{"$ref" => @schemas_ref <> name}
+
+  defp union_path(path), do: ["components", "schemas", "Utterance" | path]
+
+  defp variant_path(name, path), do: ["components", "schemas", name | path]
+end

@@ -207,8 +207,8 @@ pre-push:
                 - name: client-ex-format
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix format --check-formatted
-                # Counts the generator, a dev-only dependency, even here in
-                # test, and reads it from deps/, so it needs `mix deps.get` in
+                # Counts the generator, a dev and test dependency, and reads
+                # it from deps/, so it needs `mix deps.get` in
                 # packages/client_ex first.
                 - name: client-ex-lockfile
                   script: run-in.sh
@@ -224,8 +224,8 @@ pre-push:
                   script: run-in.sh
                   args: packages/client_ex mise exec -- mix compile --warnings-as-errors
                 # generator/, the code `mix generate` runs oapi_generator with,
-                # compiles only in dev, where its oapi_generator dependency is. Needs `mix
-                # deps.get` in packages/client_ex first, as above.
+                # compiles in dev too, where `mix generate` runs it. Needs
+                # `mix deps.get` in packages/client_ex first, as above.
                 - name: client-ex-compile-dev
                   env:
                     MIX_ENV: dev

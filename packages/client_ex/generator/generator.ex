@@ -32,7 +32,7 @@ defmodule Janus.Client.Generator do
   component schema, or when a variant does not fix the discriminator
   property to its mapping value, so the module cannot drift from the spec.
 
-  It lives outside `lib/` because it uses oapi_generator, a dev-only
+  It lives outside `lib/` because it uses oapi_generator, a dev and test
   dependency, like the renderer.
   """
 
@@ -51,7 +51,7 @@ defmodule Janus.Client.Generator do
   The module, relative to the base module, that the synthetic operations
   are filed under, and that is never written.
   """
-  @spec synthetic_module() :: module()
+  @spec synthetic_module() :: SyntheticOperations
   def synthetic_module, do: SyntheticOperations
 
   @doc "Whether `path` is the path of a synthetic operation."
@@ -83,7 +83,7 @@ defmodule Janus.Client.Generator do
         File.rm_rf!(supplement_dir)
       end
 
-    write_unions(state, profile)
+    _written = write_unions(state, profile)
     state
   end
 

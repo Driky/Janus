@@ -19,9 +19,9 @@ defmodule Janus.Client.Generator.Renderer do
   (`Janus.Client.Generator.synthetic_module/0`), so they appear nowhere in
   the generated code.
 
-  It lives outside `lib/` because it uses oapi_generator, a dev-only
-  dependency: it compiles in dev only (`elixirc_paths/1` in `mix.exs`), so it
-  stays out of the bot.
+  It lives outside `lib/` because it uses oapi_generator, a dev and test
+  dependency: it compiles in dev and test only (`elixirc_paths/1` in
+  `mix.exs`), so it stays out of the bot.
   """
 
   use OpenAPI.Renderer

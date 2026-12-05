@@ -1,9 +1,9 @@
 import Config
 
-# Settings for `mix client.gen default`, which `mix generate` runs. oapi_generator
-# is a dev-only dependency, so it is configured in dev only. A dependency's
-# config is not loaded by the project that depends on it, so none of this
-# reaches the bot.
+# Settings for `mix client.gen default`, which `mix generate` runs in dev. The
+# tests of generator/ pass a profile of their own, so this one is set in dev
+# only. A dependency's config is not loaded by the project that depends on it,
+# so none of this reaches the bot.
 if config_env() == :dev do
   config :oapi_generator,
     default: [

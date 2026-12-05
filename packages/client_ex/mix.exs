@@ -17,17 +17,19 @@ defmodule ClientEx.MixProject do
   # test/support holds code the tests share, such as the schema modules that
   # stand in for generated ones. generator/ holds the generation step, the
   # processor and the renderer `mix generate` uses, which need oapi_generator,
-  # a dev-only dependency.
-  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  # a dev and test dependency: it compiles in test too, for its own tests.
+  defp elixirc_paths(:test), do: ["lib", "test/support", "generator"]
   defp elixirc_paths(:dev), do: ["lib", "generator"]
   defp elixirc_paths(_env), do: ["lib"]
 
   # Dialyzer runs in the test environment (see cli/0), like the bot's, and
   # keeps its PLTs in _plts/ (gitignored) so CI can cache them on their own:
   # core/ holds the Erlang and Elixir PLTs, project/ the one with the
-  # dependencies.
+  # dependencies. generator/ compiles in test, so the PLT also holds Mix and
+  # oapi_generator, which it calls.
   defp dialyzer do
     [
+      plt_add_apps: [:mix, :oapi_generator],
       plt_core_path: "_plts/core",
       plt_local_path: "_plts/project",
       ignore_warnings: ".dialyzer_ignore.exs",
@@ -47,10 +49,10 @@ defmodule ClientEx.MixProject do
 
   defp deps do
     [
-      # Only `mix generate` uses it, through `mix client.gen` (generator/).
-      # Being dev-only, it does not reach the bot, which takes this package
-      # as a path dependency.
-      {:oapi_generator, "0.4.0", only: :dev, runtime: false},
+      # Only `mix generate` uses it, through `mix client.gen` (generator/),
+      # and the tests of generator/. Being dev and test only, it does not
+      # reach the bot, which takes this package as a path dependency.
+      {:oapi_generator, "0.4.0", only: [:dev, :test], runtime: false},
       # The HTTP transport of Janus.Client.Client. A runtime dependency, so the
       # bot gets it through this package.
       {:req, "0.7.5"},

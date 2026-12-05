@@ -10,6 +10,7 @@ erl_crash.dump
 .fetch
 # The folders ExUnit's @tag :tmp_dir creates for tests
 /apps/*/tmp/
+/packages/*/tmp/
 
 # Node and Vite+
 node_modules/

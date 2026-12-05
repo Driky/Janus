@@ -6,7 +6,7 @@ defmodule Janus.Client.Generator.Processor do
   `Janus.Client.Generator.synthetic_module/0`, a module the renderer never
   writes (see `Janus.Client.Generator.Renderer`).
 
-  It lives outside `lib/` because it uses oapi_generator, a dev-only
+  It lives outside `lib/` because it uses oapi_generator, a dev and test
   dependency, like the renderer.
   """
 
