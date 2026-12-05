@@ -39,11 +39,12 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
     requires_code_grant = on_off(bot_require_code_grant)
     privileged_intents = privileged_intents(flags)
     owner = owner(team)
+    install_link = install_link(application)
 
     "Discord application #{id} (#{name}): public bot #{public_bot}, " <>
       "requires code grant #{requires_code_grant}, " <>
       "privileged intents #{privileged_intents} (flags #{flags}), " <>
-      "owned by #{owner}, install link none."
+      "owned by #{owner}, install link #{install_link}."
   end
 
   defp on_off(true), do: "on"
@@ -53,6 +54,13 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
   # line shows is that no team owns it.
   defp owner(nil), do: "a user, not a team"
   defp owner(%{"id" => team_id, "name" => team_name}), do: "team #{team_id} (#{team_name})"
+
+  # The Install Link setting of the Installation page: Discord Provided Link
+  # sets install_params, Custom URL sets custom_install_url, None neither.
+  # Discord leaves out the key of a setting that is not chosen.
+  defp install_link(%{"custom_install_url" => _url}), do: "custom URL"
+  defp install_link(%{"install_params" => _params}), do: "Discord provided"
+  defp install_link(_application), do: "none"
 
   defp privileged_intents(flags) do
     names =
