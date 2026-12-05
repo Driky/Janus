@@ -58,8 +58,12 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
 
   defp connected?(gateway_sessions) do
     case gateway_sessions.list() do
-      {:ok, sessions} -> GatewayHealth.connected?(sessions, DateTime.utc_now())
-      {:error, _reason} -> false
+      {:ok, sessions} ->
+        GatewayHealth.connected?(sessions, DateTime.utc_now())
+
+      {:error, reason} ->
+        Logger.warning("Could not read the Discord gateway sessions: #{inspect(reason)}")
+        false
     end
   end
 
