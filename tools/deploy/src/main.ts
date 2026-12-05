@@ -10,7 +10,7 @@ import { headSha, localGit } from "./git.ts";
 import { annotationLog, type Log } from "./log.ts";
 import { gitHubApi, type GitHub } from "./github.ts";
 import { buildPlan, formatPlan, planMarkdown } from "./plan.ts";
-import { readRecords } from "./release.ts";
+import { readRecords, release } from "./release.ts";
 import {
   COOLIFY_BASE_URL,
   findService,
@@ -76,6 +76,9 @@ async function runCommand(argv: readonly string[], io: Io): Promise<number> {
   if (command === "plan") {
     return planCommand(args, io);
   }
+  if (command === "release") {
+    return releaseCommand(args, io);
+  }
   if (command === "deploy-service") {
     return deployServiceCommand(args, io);
   }
@@ -123,6 +126,32 @@ async function planCommand(args: readonly string[], io: Io): Promise<number> {
   io.out(formatPlan(plan));
   await summaryWriter(io)(planMarkdown(plan));
   return 0;
+}
+
+// Deploys what changed on main since each service's last recorded deploy.
+// Run by CI's release job, on the commit that passed the checks.
+async function releaseCommand(args: readonly string[], io: Io): Promise<number> {
+  const { values } = parseArgs({ args: [...args], options: TIMING_OPTIONS });
+  const env = requiredEnv(io.env, [
+    "COOLIFY_TOKEN",
+    "GITHUB_SHA",
+    "GITHUB_SERVER_URL",
+    "GITHUB_REPOSITORY",
+    "GITHUB_RUN_ID",
+  ]);
+  const log = annotationLog(io.out);
+  const options = deployOptions(io, values, RELEASE_BRANCH, log);
+  return release({
+    services: SERVICES,
+    head: env.GITHUB_SHA,
+    branch: RELEASE_BRANCH,
+    git: localGit(io.cwd),
+    github: gitHub(io),
+    deploy: (service) => deployService(service, options),
+    log,
+    logUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`,
+    writeSummary: summaryWriter(io),
+  });
 }
 
 async function deployServiceCommand(args: readonly string[], io: Io): Promise<number> {
