@@ -2,6 +2,8 @@ defmodule Server.DomainEventsTest do
   use Server.DataCase, async: true
   use ExUnitProperties
 
+  import ExUnit.CaptureLog
+
   alias Server.DomainEvents
   alias Server.DomainEvents.Bus
   alias Server.DomainEventsFixture, as: Fixture
@@ -175,6 +177,29 @@ defmodule Server.DomainEventsTest do
                  DomainEvents.transact(Fixture.write_notes(notebook, [body]), bus: bus)
 
         assert_receive {:handled, ^body}
+      end
+    end
+
+    for kind <- [:raise, :throw, :exit, :error_tuple, :timeout] do
+      test "logs a handler failing with #{kind}, naming the handler, event type, event ID and sequence" do
+        notebook = Fixture.create_notebook!()
+        handler_timeout = 100
+
+        bus =
+          start_supervised!(Task.Supervisor)
+          |> Bus.new(timeout: handler_timeout)
+          |> Bus.on(NoteWritten, :send_reminder, failing_handler(unquote(kind)))
+
+        {{:ok, _note_ids, [published]}, log} =
+          with_log(fn ->
+            DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
+          end)
+
+        expected =
+          "domain event handler send_reminder failed for NoteWritten #{published.event_id} " <>
+            "at sequence #{published.sequence}"
+
+        assert log =~ expected
       end
     end
   end
