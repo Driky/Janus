@@ -218,6 +218,7 @@ Cancelled is reachable from any state before Took place. Other state sets: parti
 - **Bot process:** keeps a permanent connection to Discord, needed to see people leaving posts, and holds no state of its own.
 - **Scheduler:** poll and commitment deadlines, digests, "event took place".
 - **Storage:** one relational database, one schema per module. Ledger and roster changes are append-only for the audit trail.
+- **Domain events:** a command's state change and its events commit in one transaction. Each event becomes a row of the `domain_events.outbox` table, with a sequence number and a UUIDv7 event ID that Postgres generates. In-process handlers run once the command has committed and are best effort: a node that dies between the commit and the dispatch loses them. An effect that must survive a crash reads the outbox instead.
 - **Email:** a transactional mail provider for sign-in links and web-only notifications.
 - **Button IDs:** each carries the action and the event ID, so buttons on old messages keep working after a restart.
 - **Status card edits:** coalesced per card, latest state wins: the first change after a quiet spell is published at once, later ones at most every 2 seconds, rendered from the current state when sent, one edit in flight per card, and at most 10 card edits per second for the whole bot. Discord lets a channel, so each forum post, take a burst of 5 edits, then 1 per second, and Nostrum answers a 429 by pausing all the bot's requests, interaction replies included, for up to 5 seconds ([finding](spikes/status-card-edit-rate.md)).
@@ -336,7 +337,7 @@ Only the bot talks to Discord; the server publishes domain events and never know
 | Bot → Discord | Discord REST, via Nostrum | Discord's |
 
 - **Event contract:** each event (`RosterChanged`, `EventCancelled`, …) is a schema in the OpenAPI spec, inside a `oneOf` envelope keyed by `type`, so both generators emit typed structs and the drift check covers them. The SSE transport is a thin hand-written layer that decodes into those types.
-- **Delivery:** every outbox row carries a sequence number used as the SSE event ID. The bot reconnects with `Last-Event-ID` and resumes after the last event it handled.
+- **Delivery:** every outbox row carries a sequence number used as the SSE event ID. The bot reconnects with `Last-Event-ID` and resumes after the last event it handled. Appends to the outbox take turns under a transaction-scoped advisory lock, so sequence numbers become visible in commit order and a reader never meets a lower number after a higher one. A rolled-back append leaves a gap in the numbers, which is expected.
 - **At-least-once:** the bot may see an event twice, so every handler is idempotent; status-card edits already are.
 - **Later:** if AsyncAPI or OpenAPI 3.2 streaming gains Elixir generator support, the description can move there without changing payloads.
 
