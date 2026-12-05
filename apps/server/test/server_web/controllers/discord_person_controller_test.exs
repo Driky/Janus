@@ -122,6 +122,26 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     assert_operation_response(conn, operation_id)
   end
 
+  # The bot-only rule comes before the spec's: a client other than the bot
+  # learns nothing from how the spec would read a Discord server it may
+  # not state at all.
+  test "POST /api/persons/discord answers 403 to a client other than the bot stating a malformed Discord server",
+       %{conn: conn} do
+    server = %{"discord_server_id" => "01100000000000000001"}
+
+    request = %{
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => server
+    }
+
+    expected_status = 403
+
+    conn = conn |> put_api_token(:web) |> post_json(request)
+
+    assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+  end
+
   describe "POST /api/persons/discord with a body the API spec refuses" do
     for {label, request, pointer} <- [
           {"a Discord user ID with a leading zero",
