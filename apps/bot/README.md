@@ -83,7 +83,7 @@ The server publishes its domain events on `GET /api/domain-events`, a stream of 
 - **Supervision:** `DomainEventStreamSupervisor` runs `DomainEventHandlerSupervisor` and then the stream, `rest_for_one`, so a stream that keeps crashing is restarted there before it counts against the bot's top supervisor. It still stops the bot if it crashes again at once on every start, after four rounds of three restarts within 5 seconds, rather than leave the bot up without the server's events.
 - **Reconnecting:** when the stream ends (the server ends it on every deploy) or breaks, the bot reconnects after the server's `retry` time (3 seconds). A connect that gets no `200` (the server unreachable, an error status) doubles the delay for each such failure in a row, up to 30 seconds, until a connect succeeds. When nothing at all, not even the server's keep-alive comment, arrives for 45 seconds, the bot drops the connection and reconnects. Req retries nothing itself and has no receive timeout: the stream owns both.
 
-The settings are in `config/config.exs` under `:domain_event_stream`: `retry`, `max_backoff`, `stall_timeout`, `handler_timeout` (in milliseconds) and `recent_event_ids` (how many envelope IDs to remember). The log lines to expect, none of which holds the API token:
+The settings are in `config/config.exs` under `:domain_event_stream`: `retry`, `min_delay`, `max_backoff`, `stall_timeout`, `handler_timeout` (in milliseconds) and `recent_event_ids` (how many envelope IDs to remember). The log lines to expect, none of which holds the API token:
 
 ```
 [info] Connected to the domain event stream at http://janus-server:4000, reading from the start of the outbox.

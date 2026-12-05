@@ -24,6 +24,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisorTest do
          handlers: [],
          handler_timeout: 1_000,
          retry: @never,
+         min_delay: @never,
          max_backoff: @never,
          stall_timeout: @never,
          recent_event_ids: 100}

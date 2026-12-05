@@ -31,6 +31,8 @@ config :bot,
 # milliseconds unless said otherwise:
 # - retry: the reconnect delay until the server sends its own (it sends
 #   3000);
+# - min_delay: the shortest reconnect delay, whatever the server's retry
+#   says, so a retry of 0 cannot make the bot reconnect in a tight loop;
 # - max_backoff: the cap on that delay, doubled after each failed connect
 #   in a row;
 # - stall_timeout: how long a connection may send nothing at all before the
@@ -41,6 +43,7 @@ config :bot,
 #   remembers, to skip an event delivered again.
 config :bot, :domain_event_stream,
   retry: :timer.seconds(3),
+  min_delay: :timer.seconds(1),
   max_backoff: :timer.seconds(30),
   stall_timeout: :timer.seconds(45),
   handler_timeout: :timer.seconds(5),

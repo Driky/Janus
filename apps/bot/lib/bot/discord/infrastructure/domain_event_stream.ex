@@ -98,6 +98,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - `:task_supervisor`: the `Task.Supervisor` the handlers run under.
   - `:handler_timeout`: how long each handler may run per event, in ms.
   - `:retry`: the reconnect delay until the server sends a `retry`, in ms.
+  - `:min_delay`: the shortest reconnect delay, whatever `retry` says, in ms.
   - `:max_backoff`: the cap on the delay after failed connects, in ms.
   - `:stall_timeout`: how long a connection may send nothing, in ms.
   - `:recent_event_ids`: how many handled envelope IDs to remember.
@@ -109,6 +110,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           | {:task_supervisor, Supervisor.supervisor()}
           | {:handler_timeout, pos_integer()}
           | {:retry, non_neg_integer()}
+          | {:min_delay, pos_integer()}
           | {:max_backoff, non_neg_integer()}
           | {:stall_timeout, pos_integer()}
           | {:recent_event_ids, pos_integer()}
@@ -120,6 +122,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :api_token,
     :dispatch_options,
     :retry,
+    :min_delay,
     :max_backoff,
     :stall_timeout,
     :watchdog,
@@ -148,6 +151,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
         timeout: Keyword.fetch!(options, :handler_timeout)
       ],
       retry: Keyword.fetch!(options, :retry),
+      min_delay: Keyword.fetch!(options, :min_delay),
       max_backoff: Keyword.fetch!(options, :max_backoff),
       stall_timeout: Keyword.fetch!(options, :stall_timeout),
       handled: RecentEventIds.new(Keyword.fetch!(options, :recent_event_ids))
@@ -197,7 +201,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   def handle_info({:EXIT, connection, reason}, %{connection: connection} = state) do
     log_end(reason, state)
     failures = if state.connected?, do: 0, else: state.failures + 1
-    delay = reconnect_delay(state.retry, failures, state.max_backoff)
+    delay = reconnect_delay(state, failures)
 
     Logger.info("Reconnecting to the domain event stream at #{state.base_url} in #{delay} ms.")
 
@@ -311,11 +315,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   # The server's retry time after a connection that worked, doubled for each
-  # failed connect in a row after the first, up to the cap.
-  defp reconnect_delay(retry, 0 = _failures, _max_backoff), do: retry
+  # failed connect in a row after the first, up to the cap, and never less
+  # than the minimum delay.
+  defp reconnect_delay(state, 0 = _failures), do: max(state.retry, state.min_delay)
 
-  defp reconnect_delay(retry, failures, max_backoff),
-    do: min(retry * Integer.pow(2, failures - 1), max(max_backoff, retry))
+  defp reconnect_delay(state, failures) do
+    delay = min(state.retry * Integer.pow(2, failures - 1), max(state.max_backoff, state.retry))
+    max(delay, state.min_delay)
+  end
 
   defp log_end({:shutdown, :ended}, state),
     do: Logger.info("The server ended the domain event stream at #{state.base_url}.")
