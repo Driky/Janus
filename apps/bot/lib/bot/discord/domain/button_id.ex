@@ -15,7 +15,12 @@ defmodule Bot.Discord.Domain.ButtonId do
   @spec new(String.t()) :: {:ok, t()}
   def new(action), do: {:ok, %__MODULE__{action: action, event_id: nil}}
 
+  @doc "A button tied to the event `event_id`, such as a status card's."
+  @spec new(String.t(), String.t()) :: {:ok, t()}
+  def new(action, event_id), do: {:ok, %__MODULE__{action: action, event_id: event_id}}
+
   @doc "The custom ID Discord stores on the button."
   @spec encode(t()) :: String.t()
   def encode(%__MODULE__{action: action, event_id: nil}), do: action
+  def encode(%__MODULE__{action: action, event_id: event_id}), do: "#{action}:#{event_id}"
 end
