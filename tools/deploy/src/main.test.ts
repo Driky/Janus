@@ -179,11 +179,12 @@ describe("run", () => {
     });
   });
 
-  it.each(["0", "-5", "soon"])("refuses a poll interval of %s", async (interval) => {
+  // A command line the tool cannot read, not a failed deploy.
+  it.each(["0", "-5", "soon"])("refuses a poll interval of %s with the usage", async (interval) => {
     const { io: cli, out } = io({ COOLIFY_TOKEN: "coolify-token" });
     const expected = {
-      exitCode: 1,
-      out: [`::error::--poll-interval takes a positive number, not ${interval}.`],
+      exitCode: 2,
+      out: [`::error::--poll-interval takes a positive number, not ${interval}.`, USAGE],
     };
 
     const exitCode = await run(
