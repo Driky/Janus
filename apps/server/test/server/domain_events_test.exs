@@ -93,5 +93,37 @@ defmodule Server.DomainEventsTest do
       assert Fixture.outbox(notebook) == []
       refute_received {:handled, _published}
     end
+
+    # A raise, a throw or an exit in a command is a bug, not a business error.
+    for {kind, reason} <- [
+          error: %RuntimeError{message: "notebook is on fire"},
+          throw: :notebook_lost,
+          exit: :notebook_closed
+        ] do
+      test "rolls back a command that ends with #{kind}, dispatches nothing and lets the #{kind} through" do
+        notebook = Fixture.create_notebook!()
+        kind = unquote(kind)
+        reason = unquote(Macro.escape(reason))
+        test_pid = self()
+        bus = Bus.on(Bus.new(), NoteWritten, :spy, &send(test_pid, {:handled, &1}))
+
+        work = fn ->
+          {:ok, _note_ids, _events} = Fixture.write_notes(notebook, ["Bring the tent"]).()
+          :erlang.raise(kind, reason, [])
+        end
+
+        assert caught(fn -> DomainEvents.transact(work, bus: bus) end) == {kind, reason}
+
+        assert Fixture.notes(notebook) == []
+        assert Fixture.outbox(notebook) == []
+        refute_received {:handled, _published}
+      end
+    end
+  end
+
+  defp caught(fun) do
+    fun.()
+  catch
+    kind, reason -> {kind, reason}
   end
 end
