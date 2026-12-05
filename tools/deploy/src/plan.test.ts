@@ -64,4 +64,18 @@ describe("planService", () => {
 
     expect(await planService(server, recorded, head, git)).toEqual(expected);
   });
+
+  // main was force-pushed past the recorded commit, which the fresh clone
+  // then no longer has.
+  it("deploys a service whose last deployed commit is not in this clone's history", async () => {
+    const git = fakeGit({ commits: [head] });
+    const expected = {
+      service: server,
+      deploy: true,
+      reason:
+        "last deployed from bbbbbbbbbbbb, which is not in this clone's history (main was rewritten)",
+    };
+
+    expect(await planService(server, recorded, head, git)).toEqual(expected);
+  });
 });
