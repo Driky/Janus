@@ -114,6 +114,8 @@ defmodule ServerWeb.DomainEventStream do
       last_sent_at: now
     }
 
+    :ok = warn_if_past_end(state)
+
     result =
       with {:ok, state} <- write(state, ["retry: ", Integer.to_string(retry), "\n\n"]),
            {:ok, state} <- read(state),
@@ -216,12 +218,35 @@ defmodule ServerWeb.DomainEventStream do
 
   defp send_position(step), do: step
 
+  defp list_after(state),
+    do: read_outbox(state, fn -> Feed.list_after(state.after_sequence, state.batch_size) end)
+
+  # A client resuming past the outbox's last event (the database was
+  # restored from a backup) hears nothing until the outbox passes its
+  # position again. It is still served, but the log says why it is quiet.
+  # Without a Last-Event-ID, the stream starts at 0, never past the end.
+  defp warn_if_past_end(%{after_sequence: 0}), do: :ok
+
+  defp warn_if_past_end(state) do
+    case read_outbox(state, &Feed.last_sequence/0) do
+      {:ok, last_sequence} when state.after_sequence > last_sequence ->
+        Logger.warning(
+          "domain event stream resumes after sequence #{state.after_sequence}, " <>
+            "past the outbox's last sequence #{last_sequence}: it sends nothing " <>
+            "until the outbox passes it (was the database restored?)"
+        )
+
+      _read ->
+        :ok
+    end
+  end
+
   # The database can be away for a moment (Postgres restarting, a pool
   # checkout timing out). The stream stays open, its keep-alives go on, and
   # the next poll reads again from the same sequence, so the client sees a
   # healthy connection and nothing is lost.
-  defp list_after(state) do
-    {:ok, Feed.list_after(state.after_sequence, state.batch_size)}
+  defp read_outbox(state, read) do
+    {:ok, read.()}
   rescue
     error in [DBConnection.ConnectionError, Postgrex.Error] ->
       Logger.warning(
