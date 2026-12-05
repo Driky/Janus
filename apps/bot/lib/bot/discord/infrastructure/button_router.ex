@@ -41,7 +41,9 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   end
 
   defp answer_no_longer_works(interaction, reason) do
-    custom_id = inspect(interaction.data.custom_id)
+    # Discord caps a custom ID at 100 characters; the gateway's word is not
+    # taken for it, so the log gets at most that much of one.
+    custom_id = inspect(interaction.data.custom_id, printable_limit: 100, limit: 10)
 
     Logger.warning(
       "Answered the button interaction #{interaction.id} that the button no longer works: " <>
