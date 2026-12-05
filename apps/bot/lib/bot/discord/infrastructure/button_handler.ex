@@ -17,6 +17,13 @@ defmodule Bot.Discord.Infrastructure.ButtonHandler do
   the handler left it, so a handler that must always answer, as one that
   defers first, guards its own risky steps.
 
+  A click is an interaction with the bot, and may be the member's first, so
+  every handler resolves the acting Person, as every interaction does: right
+  after its answer to Discord, it calls
+  `Bot.Discord.Infrastructure.ActingPerson.resolve/1`, which never raises
+  and logs its own failures. The Ping again handler does so through
+  `Bot.Discord.Infrastructure.PingReply`.
+
   Each click is its own interaction, handled in its own process, and
   nothing orders the handlers of quick repeated clicks: their edits of the
   same message can land in any order, an earlier click's after a later
