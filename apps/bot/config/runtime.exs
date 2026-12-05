@@ -37,5 +37,20 @@ if config_env() != :test do
       end
   end
 
-  config :bot, server_base_url: System.get_env("SERVER_BASE_URL")
+  # The server's base URL. The bot reaches the server only over HTTP, through
+  # the generated client in packages/client_ex.
+  server_base_url =
+    case System.get_env("SERVER_BASE_URL") do
+      unset when unset in [nil, ""] ->
+        raise """
+        environment variable SERVER_BASE_URL is missing.
+        Set it to the server's base URL, for example http://server:4000
+        (see apps/bot/README.md).
+        """
+
+      url ->
+        url
+    end
+
+  config :bot, server_base_url: server_base_url
 end
