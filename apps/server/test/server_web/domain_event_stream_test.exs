@@ -47,6 +47,25 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert_schema(second_message["data"], "DomainEvent", spec)
   end
 
+  # Coolify's Traefik and any proxy in between must pass each message on at
+  # once: no caching, no buffering, no compression (which holds bytes back
+  # until a block fills).
+  test "answers 200 with the event stream's content type and headers that keep proxies from holding it back",
+       %{pubsub: pubsub, tasks: tasks} do
+    expected_status = 200
+
+    expected_headers = [
+      {"content-type", "text/event-stream"},
+      {"cache-control", "no-cache, no-transform"},
+      {"x-accel-buffering", "no"}
+    ]
+
+    _stream = start_stream(tasks, 0, pubsub: pubsub)
+
+    assert_receive {:chunk_spy, :headers, ^expected_status, headers}, @receive_wait
+    assert expected_headers -- headers == []
+  end
+
   # A PubSub of the test's own, so no other command wakes its stream.
   defp start_pubsub do
     name = :"#{__MODULE__}.PubSub#{System.unique_integer([:positive])}"
