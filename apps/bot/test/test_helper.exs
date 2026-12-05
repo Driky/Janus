@@ -8,4 +8,9 @@ Mox.defmock(Bot.GatewaySessionsMock, for: Bot.Discord.Infrastructure.GatewaySess
 Mox.defmock(Bot.ButtonHandlerMock, for: Bot.Discord.Infrastructure.ButtonHandler)
 Mox.defmock(Bot.OtherButtonHandlerMock, for: Bot.Discord.Infrastructure.ButtonHandler)
 
+# Two handlers of the domain events the server streams, which the
+# dispatcher's and the event stream's tests configure.
+Mox.defmock(Bot.DomainEventHandlerMock, for: Bot.Discord.Infrastructure.DomainEventHandler)
+Mox.defmock(Bot.OtherDomainEventHandlerMock, for: Bot.Discord.Infrastructure.DomainEventHandler)
+
 ExUnit.start()
