@@ -60,5 +60,10 @@ defmodule Janus.Client.ClientTest do
 
     assert {:error, %Error{reason: ^expected_reason}} =
              Operations.ping(base_url: base_url, timeout: timeout_ms)
+
+    # The client closed the connection while the handler was still waiting,
+    # so Cowboy shut the handler down, which Bypass would otherwise report as
+    # this test failing.
+    Bypass.pass(bypass)
   end
 end

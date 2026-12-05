@@ -5,29 +5,49 @@ defmodule Janus.Client.Client do
 
   alias Janus.Client.Error
 
+  @default_timeout_ms 3_000
+
   @doc false
   def request(%{method: method, url: url, response: responses, opts: opts}) do
+    timeout_ms = Keyword.get(opts, :timeout, @default_timeout_ms)
+
     case Keyword.fetch(opts, :base_url) do
       {:ok, base_url} when is_binary(base_url) ->
-        send_request(method, base_url, url, responses)
+        send_request(method, base_url, url, responses, timeout_ms)
 
       _missing ->
         {:error, %Error{reason: :missing_base_url}}
     end
   end
 
-  defp send_request(method, base_url, url, responses) do
+  defp send_request(method, base_url, url, responses, timeout_ms) do
     request_options = [
       method: method,
       base_url: base_url,
       url: url,
       decode_body: false,
-      retry: false
+      retry: false,
+      connect_options: [timeout: timeout_ms],
+      receive_timeout: timeout_ms
     ]
 
-    case Req.request(request_options) do
-      {:ok, response} -> decode_response(response, responses)
-      {:error, exception} -> {:error, %Error{reason: :unreachable, details: exception}}
+    # Req's timeouts bound each connect and each receive, not the whole
+    # exchange: a server that keeps sending a little at a time never trips
+    # them. The task bounds the whole request, connect included.
+    task = Task.async(fn -> Req.request(request_options) end)
+
+    case Task.yield(task, timeout_ms) || Task.shutdown(task, :brutal_kill) do
+      {:ok, {:ok, response}} ->
+        decode_response(response, responses)
+
+      {:ok, {:error, %Req.TransportError{reason: :timeout} = exception}} ->
+        {:error, %Error{reason: :timeout, details: exception}}
+
+      {:ok, {:error, exception}} ->
+        {:error, %Error{reason: :unreachable, details: exception}}
+
+      nil ->
+        {:error, %Error{reason: :timeout, details: {:no_answer_within_ms, timeout_ms}}}
     end
   end
 
