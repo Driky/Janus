@@ -13,6 +13,18 @@ defmodule Bot.Discord.Domain.ForumLock do
   # SEND_MESSAGES, which in a forum is the permission to create a post.
   @send_messages 1 <<< 11
 
+  # What the bot does in the forum needs these, found by removing one at a
+  # time: VIEW_CHANNEL, SEND_MESSAGES, EMBED_LINKS, MANAGE_THREADS and
+  # SEND_MESSAGES_IN_THREADS.
+  @bot_permissions 1 <<< 10 ||| @send_messages ||| 1 <<< 14 ||| 1 <<< 34 ||| 1 <<< 38
+
+  @doc """
+  The permissions the bot needs in the forum: View Channel, Send Messages,
+  Embed Links, Manage Threads and Send Messages in Threads.
+  """
+  @spec bot_permissions() :: pos_integer()
+  def bot_permissions, do: @bot_permissions
+
   @doc "The Send Messages permission bit, which in a forum lets one create a post."
   @spec send_messages() :: pos_integer()
   def send_messages, do: @send_messages
@@ -29,6 +41,16 @@ defmodule Bot.Discord.Domain.ForumLock do
     |> overwrite(guild_id, :role)
     |> denying(@send_messages)
   end
+
+  @doc """
+  The bot's own member overwrite in the forum, which gives back the Send
+  Messages the `@everyone` overwrite takes away, and pins down the rest of
+  what the bot needs there, so a later change to its role cannot break
+  the forum.
+  """
+  @spec bot_overwrite(Forum.t(), String.t()) :: PermissionOverwrite.t()
+  def bot_overwrite(%Forum{}, bot_user_id),
+    do: %PermissionOverwrite{id: bot_user_id, type: :member, allow: @bot_permissions, deny: 0}
 
   defp overwrite(%Forum{permission_overwrites: overwrites}, id, type) do
     Enum.find(overwrites, %PermissionOverwrite{id: id, type: type, allow: 0, deny: 0}, fn
