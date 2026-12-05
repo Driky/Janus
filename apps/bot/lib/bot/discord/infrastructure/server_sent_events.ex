@@ -21,8 +21,11 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   # carriage return alone.
   @line_end ~r/\r\n|\n|\r/
 
-  @typedoc "What a parsed stream holds: a message, with its `id` and `data`."
-  @type item :: {:message, String.t() | nil, String.t() | nil}
+  @typedoc """
+  What a parsed stream holds: a message, with its `id` and `data`, or the
+  reconnection time a `retry` field sets, in milliseconds.
+  """
+  @type item :: {:message, String.t() | nil, String.t() | nil} | {:retry, non_neg_integer()}
 
   @doc "A parser at the start of a stream."
   @spec new() :: t()
@@ -54,9 +57,10 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
 
   defp line(line, parser) do
     [name, value] = String.split(line, ": ", parts: 2)
-    {[], field(name, value, parser)}
+    field(name, value, parser)
   end
 
-  defp field("id", value, parser), do: %{parser | id: value}
-  defp field("data", value, parser), do: %{parser | data: [value | parser.data || []]}
+  defp field("id", value, parser), do: {[], %{parser | id: value}}
+  defp field("data", value, parser), do: {[], %{parser | data: [value | parser.data || []]}}
+  defp field("retry", value, parser), do: {[{:retry, String.to_integer(value)}], parser}
 end
