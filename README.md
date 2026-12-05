@@ -22,7 +22,7 @@ mise.toml        pinned Erlang and Elixir
 
 The Elixir apps are separate Mix projects linked by path dependencies. The TypeScript side uses pnpm workspaces driven by Vite+. The server's OpenAPI spec in `api/` is the only contract between the server and its two clients, and both clients in `packages/` are generated from it.
 
-Each folder has a README saying what it holds. The three apps are scaffolded and each does its first job: the server answers `/health` and `/api/ping`, the web app's home page shows whether the server is up, and the bot connects to Discord. The sections below set up, check and run each of them.
+Each folder has a README saying what it holds. The three apps are scaffolded and each does its first job: the server answers `/health` and `/api/ping`, the web app's home page shows whether the server is up, and the bot connects to Discord and answers `/ping` with whether it reaches the server. The sections below set up, check and run each of them.
 
 ## Setup
 
@@ -290,9 +290,9 @@ The TypeScript workspace runs on Vite+ 1.9.0 (`vp`). The root `package.json` pin
 
 ### API clients
 
-Both clients in `packages/` are generated from `api/openapi.json` and committed: the Elixir client in `packages/client_ex` by oapi_generator, the TypeScript types in `packages/client_ts` by openapi-typescript. Never edit them by hand. Generating them needs the Elixir toolchain and Vite+ with the workspace dependencies installed (steps 1 and 3 of the web app above); Postgres is not needed.
+Both clients in `packages/` are generated from `api/openapi.json` and committed: the Elixir client in `packages/client_ex` by oapi_generator, the TypeScript types in `packages/client_ts` by openapi-typescript. Never edit the generated code by hand. The Elixir client also holds a hand-written HTTP transport, outside the generated folder ([packages/README.md](packages/README.md#client_ex) explains it). Generating them needs the Elixir toolchain and Vite+ with the workspace dependencies installed (steps 1 and 3 of the web app above); Postgres is not needed.
 
-1. From the repository root, fetch the Elixir client's generator (once, and again when `packages/client_ex/mix.lock` changes):
+1. From the repository root, fetch the Elixir client's dependencies, its generator included (once, and again when `packages/client_ex/mix.lock` changes):
 
    ```bash
    cd packages/client_ex
@@ -302,7 +302,7 @@ Both clients in `packages/` are generated from `api/openapi.json` and committed:
    mix deps.get
    ```
 
-2. Check that the Elixir client is formatted, that its `mix.lock` holds no entry that no dependency uses any more, and that it compiles without warnings. Its generator formats what it writes, so only a hand edit fails the first check. The second reads the generator from `deps/`, so it needs step 1:
+2. Check that the Elixir client is formatted, that its `mix.lock` holds no entry that no dependency uses any more, that its hand-written code passes Credo in strict mode (`.credo.exs` leaves `lib/generated` out), that it compiles without warnings, that Dialyzer finds nothing (it builds PLTs into `_plts/` on its first run, like the bot's), and run its tests, which start a local HTTP server with Bypass and need no network. Its generator formats what it writes, so only a hand edit fails the first check. The second reads the generator from `deps/`, so it needs step 1:
 
    ```bash
    mix format --check-formatted
@@ -313,7 +313,19 @@ Both clients in `packages/` are generated from `api/openapi.json` and committed:
    ```
 
    ```bash
+   mix credo --strict
+   ```
+
+   ```bash
    mix compile --warnings-as-errors
+   ```
+
+   ```bash
+   mix dialyzer
+   ```
+
+   ```bash
+   mix test
    ```
 
 3. From the repository root, check the TypeScript client's formatting, lint rules and types:
@@ -426,7 +438,7 @@ The bot lives in `apps/bot`; [its README](apps/bot/README.md) explains how to cr
    mise exec -- mix run --no-halt
    ```
 
-   It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Connected to test guild ...`.
+   It logs `Discord bot ready as ...` with its guilds and whether the test guild is among them, then `Registered the /ping command in test guild ...` and `Connected to test guild ...`. In development it pings the server at `http://localhost:4000`, so start the server first ([Server](#server), step 11) and run `/ping` in your test guild: only you see the answer, `Up: the server answered "pong" to a ping.`, or `Down: the ping to the server failed.` when the server is not running. Set `SERVER_BASE_URL` to ping a server elsewhere; outside development it is required (see the bot's [Configuration](apps/bot/README.md#configuration)).
 
 ### Git hooks
 
@@ -469,11 +481,11 @@ When a property fails, the output shows the smallest input that still fails (the
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request, with one job per app: `server`, `bot` and `web`. The checks are not listed in the workflow: each job installs the toolchain pinned in `mise.toml` and the root `package.json` (lefthook included), then runs its app's part of the pre-push gate in `lefthook.yml` with `vp exec lefthook run pre-push --force --job <app>`, the same commands a push runs locally ([Git hooks](#git-hooks)). Run this way, outside a `git push`, every check of the app runs whatever the commit changed, so the Playwright smoke test runs on every change in CI. A failing check is named in the gate step's log, where its output is printed under its name, and in the summary at the end of that step.
 
 - `server`: `mix format --check-formatted`, `mix deps.unlock --check-unused`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit, property and integration tests), against a Postgres service container that uses the image pinned in `compose.yaml`. A step before the gate fails if the two image references differ, so move them in the same commit. A last step runs the `contract-drift` job, `mix api.check`, which fails on contract drift: a server change committed without regenerating the spec and both clients.
-- `bot`: `mix format --check-formatted`, `mix deps.unlock --check-unused`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix format --check-formatted`, `mix deps.unlock --check-unused` and `mix compile --warnings-as-errors` in `packages/client_ex`, the generated Elixir client the bot will use. The job fetches that client's generator first, since the second check reads it from `deps/`.
+- `bot`: `mix format --check-formatted`, `mix deps.unlock --check-unused`, `mix credo --strict`, `mix compile --warnings-as-errors` in the test and production environments, `mix dialyzer` and `mix test --warnings-as-errors` (unit and property tests), then `mix format --check-formatted`, `mix deps.unlock --check-unused`, `mix credo --strict`, `mix compile --warnings-as-errors`, `mix dialyzer` and `mix test --warnings-as-errors` in `packages/client_ex`, the Elixir client the bot calls the server through. The job restores that client's dependencies and build from the cache and fetches its dependencies first, its generator included, since the lockfile check reads them from `deps/`.
 - `web`: `vp check`, `vp run web#svelte-check`, `vp run web#fallow`, `vp run web#depcruise`, `vp build` and `vp test` (unit and property tests), `vp check` in `packages/client_ts`, the generated TypeScript client the web app will use, then the smoke test with `vp run web#e2e`, after the workflow installed Playwright's headless Chromium.
 
 Besides the gate, the workflow fails when a lock file is out of date, while it installs the dependencies (`mix deps.get --check-locked`, `vp install --frozen-lockfile`), and when the Postgres images differ.
 
 In the `server` and `bot` jobs, `mix compile` also checks the dependency direction between layers and contexts with boundary, so a wrong-way call fails the build (see [Boundaries](apps/server/README.md#boundaries)).
 
-The Elixir jobs cache each app's Dialyzer PLTs (`apps/<app>/_plts`) through [`.github/actions/dialyzer-plts`](.github/actions/dialyzer-plts/restore/action.yml), keyed on `mise.toml`, the app's `mix.lock` and its `mix.exs`. With an exact hit Dialyzer starts at once. After a change to `mix.lock` or `mix.exs`, the newest PLTs built with the same toolchain are restored and the gate's `mix dialyzer` only analyses the changed dependencies again; a change to `mise.toml` builds them from scratch. After the gate, even when it fails, `mix dialyzer --plt` brings the PLTs up to date, since the gate may have stopped before Dialyzer ran, and they are saved, so a run that finds a type error or fails an earlier check still keeps them. When the app does not compile, they are left unsaved rather than saved out of date.
+The Elixir jobs cache each app's Dialyzer PLTs (`apps/<app>/_plts`, and `packages/client_ex/_plts` in the `bot` job) through [`.github/actions/dialyzer-plts`](.github/actions/dialyzer-plts/restore/action.yml), keyed on `mise.toml`, the app's `mix.lock` and its `mix.exs`. With an exact hit Dialyzer starts at once. After a change to `mix.lock` or `mix.exs`, the newest PLTs built with the same toolchain are restored and the gate's `mix dialyzer` only analyses the changed dependencies again; a change to `mise.toml` builds them from scratch. After the gate, even when it fails, `mix dialyzer --plt` brings the PLTs up to date, since the gate may have stopped before Dialyzer ran, and they are saved, so a run that finds a type error or fails an earlier check still keeps them. When the app does not compile, they are left unsaved rather than saved out of date.

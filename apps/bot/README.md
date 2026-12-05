@@ -1,8 +1,12 @@
 # apps/bot
 
-The Discord bot: its own Mix project and release, built on [Nostrum](https://hex.pm/packages/nostrum) 0.10.4. It holds no state and will reach the server only over HTTP, through the generated Elixir client in `packages/client_ex`. See [Stack](../../docs/design.md#stack) and [Bot and server communication](../../docs/design.md#bot-and-server-communication).
+The Discord bot: its own Mix project and release, built on [Nostrum](https://hex.pm/packages/nostrum) 0.10.4. It holds no state and reaches the server only over HTTP, through the Elixir client in `packages/client_ex`. See [Stack](../../docs/design.md#stack) and [Bot and server communication](../../docs/design.md#bot-and-server-communication).
 
-So far it connects to Discord and logs that it is ready, with the guilds (Discord servers) it is in.
+So far it connects to Discord, logs that it is ready with the guilds (Discord servers) it is in, and answers one slash command, `/ping`, which checks that it reaches the server:
+
+- On READY it registers `/ping` in the test guild when `DISCORD_TEST_GUILD_ID` is set, where the command shows up at once, and globally otherwise, as in production. It logs where, or why Discord refused.
+- When a member runs `/ping`, it first answers with a deferred response that only that member sees, which Discord shows as the bot thinking, because the server may take up to the ping's 3 second timeout and Discord drops an interaction that gets no response within 3 seconds. It then pings the server's `/api/ping` through the client and edits the response into `Up: the server answered "pong" to a ping.`, with what the server answered, or `Down: the ping to the server failed.`, the same wording as the web app's home page.
+- Every failure gives the same `Down` reply: the server refusing the connection, an error status, no answer within 3 seconds, or a body that is not the `PingResponse` the API spec describes. The cause goes to the log only, one warning line per cause, such as `Ping to the server at http://localhost:4000 failed: it answered with status 503.`
 
 ## Layers
 
@@ -14,20 +18,23 @@ The bot is the Discord Integration bounded context, `Bot.Discord`, split like ev
 | Application | `Bot.Discord.Application` | Domain |
 | Infrastructure | `Bot.Discord.Infrastructure` | Domain, Application and libraries such as Nostrum |
 
-Put a module under the layer it belongs to (the Nostrum consumer is `Bot.Discord.Infrastructure.Consumer`). A call the table does not allow fails `mix compile`, and so `mix test`. `Bot.Application` is the composition root and may call `Bot.Discord` and what it exports. It also names the context's processes to supervise, such as the consumer, without the context exporting them: boundary checks calls, not module names used as values (its `aliases` check is off), so this compiles, and only the composition root may do it. Domain and Application are strict, so they reach no library outside Elixir's standard library (`Logger` counts as one); to allow one, list it in that layer's `deps` and in `Bot.Discord`'s.
+Put a module under the layer it belongs to: the Nostrum consumer is `Bot.Discord.Infrastructure.Consumer`, the ping reply `Bot.Discord.Domain.ServerPing`, the `/ping` use case `Bot.Discord.Application.PingServer`, the server port it calls `Bot.Discord.Application.Server`, and the port's implementation over the client `Bot.Discord.Infrastructure.ServerClient`. A layer exports the modules the layers above it use (`exports` in its `use Boundary`). A call the table does not allow fails `mix compile`, and so `mix test`. `Bot.Application` is the composition root and may call `Bot.Discord` and what it exports. It also names the context's processes to supervise, such as the consumer, without the context exporting them: boundary checks calls, not module names used as values (its `aliases` check is off), so this compiles, and only the composition root may do it. Domain and Application are strict, so they reach no library outside Elixir's standard library (`Logger` counts as one); to allow one, list it in that layer's `deps` and in `Bot.Discord`'s.
 
 Developer tools that the bot never runs live in `dev/`, which compiles in dev and test only, outside `Bot.Discord`: `mix discord.setup` is the boundary `Bot.DiscordSetup`, which uses no other part of the bot.
 
 ## Configuration
 
-Settings come from environment variables, read in `config/runtime.exs`. Never commit them. `mix discord.setup` writes the two below to `apps/bot/.env`, which git ignores (see [Create a bot and a test guild](#create-a-bot-and-a-test-guild)).
+Settings come from environment variables, read in `config/runtime.exs`. Never commit them. `mix discord.setup` writes the two Discord ones to `apps/bot/.env`, which git ignores (see [Create a bot and a test guild](#create-a-bot-and-a-test-guild)).
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
 | `DISCORD_BOT_TOKEN` | Yes | The bot's token, from the Bot tab of the application in the Discord Developer Portal |
-| `DISCORD_TEST_GUILD_ID` | No | The ID of the guild (Discord server) you test the bot in. When set, the bot logs whether it reached that guild |
+| `DISCORD_TEST_GUILD_ID` | No | The ID of the guild (Discord server) you test the bot in. When set, the bot logs whether it reached that guild and registers its commands there |
+| `SERVER_BASE_URL` | In production | The server's base URL, an absolute http or https URL such as `http://server:4000`; the same variable as the web app's. In development it defaults to `http://localhost:4000`, where `mix phx.server` listens |
 
-Without `DISCORD_BOT_TOKEN` the bot refuses to start and says which variable is missing. Tests need neither variable: Nostrum does not start in the test environment, so tests use no token and no network.
+Without `DISCORD_BOT_TOKEN`, or outside development without `SERVER_BASE_URL`, the bot refuses to start and says which variable is missing. It also refuses a `SERVER_BASE_URL` that is not an absolute http or https URL with a host.
+
+Which modules the consumer reaches Discord's REST API and the server through is wired in `config/config.exs` (`:discord_api` and `:server`): Nostrum calls the consumer without arguments, in a new process for each event, so they cannot be passed to it. The tests wire Mox mocks there instead. Tests need neither variable: Nostrum does not start in the test environment, so tests use no token and no network.
 
 ## Create a bot and a test guild
 
@@ -79,7 +86,16 @@ Once connected, the bot logs lines like these:
 [info] Connected to test guild Janus test (1100000000000000001).
 ```
 
-If the test guild is not among the bot's guilds, the first line is a warning that asks you to invite the bot to it. A wrong token stops Nostrum at start-up with `Authentication rejected, invalid token`.
+If the test guild is not among the bot's guilds, the first line is a warning that asks you to invite the bot to it. A wrong token stops Nostrum at start-up with `Authentication rejected, invalid token`. The bot then registers `/ping` and logs `Registered the /ping command in test guild 1100000000000000001.`
+
+### Try /ping
+
+1. Start the server on `http://localhost:4000` (see [Server](../../README.md#server), step 11 of the root README).
+2. In the terminal where you loaded `.env`, start the bot as above. In development it pings `http://localhost:4000`; to ping a server elsewhere, set `SERVER_BASE_URL` first, for example `export SERVER_BASE_URL=http://localhost:4123`.
+3. In your test guild, type `/ping` and pick the bot's command. Only you see the answer: `Up: the server answered "pong" to a ping.`
+4. Stop the server and run `/ping` again: the answer is `Down: the ping to the server failed.`, and the bot's log says why, for example `Ping to the server at http://localhost:4000 failed: the server is unreachable (connection refused).`
+
+Without `DISCORD_TEST_GUILD_ID` the command is registered globally instead, which Discord can take a while to show in every guild.
 
 ## Test
 
@@ -87,4 +103,4 @@ If the test guild is not among the bot's guilds, the first line is a warning tha
 mix test
 ```
 
-The tests feed the consumer the event structs Nostrum would deliver, so Discord is mocked at the Nostrum boundary. Property tests written with StreamData run with them.
+The tests feed the consumer the event structs Nostrum would deliver, and replace Discord's REST API, behind `Bot.Discord.Infrastructure.DiscordApi`, with a [Mox](https://hex.pm/packages/mox) mock, so Discord is mocked at the Nostrum boundary. The server client's tests, and one test that runs `/ping` through the consumer, the use case and the real client, ping a local HTTP server started by [Bypass](https://hex.pm/packages/bypass) that answers like the server's `/api/ping`. Property tests written with StreamData run with them.
