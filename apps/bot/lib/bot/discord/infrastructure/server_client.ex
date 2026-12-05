@@ -8,14 +8,15 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @behaviour Bot.Discord.Application.Server
 
+  alias Janus.Client.Error
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
 
   @impl true
   def ping do
-    {:ok, %PingResponse{message: message}} =
-      Operations.ping(base_url: Application.get_env(:bot, :server_base_url))
-
-    {:ok, message}
+    case Operations.ping(base_url: Application.get_env(:bot, :server_base_url)) do
+      {:ok, %PingResponse{message: message}} -> {:ok, message}
+      {:error, %Error{reason: reason}} -> {:error, reason}
+    end
   end
 end
