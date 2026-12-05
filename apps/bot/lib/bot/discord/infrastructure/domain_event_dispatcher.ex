@@ -3,6 +3,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   Hands one domain event to every `Bot.Discord.Infrastructure.DomainEventHandler`.
   """
 
+  require Logger
+
   alias Janus.Client.DomainEvent
 
   @typedoc """
@@ -16,15 +18,31 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
           | {:timeout, pos_integer()}
 
   @doc "Runs every handler on `event`, which the stream delivered at `sequence`."
-  @spec dispatch(DomainEvent.t(), String.t() | integer(), [option()]) :: :ok
-  def dispatch(event, _sequence, options) do
+  @spec dispatch(DomainEvent.t(), String.t(), [option()]) :: :ok
+  def dispatch(event, sequence, options) do
+    handlers = Keyword.fetch!(options, :handlers)
+
     options
     |> Keyword.fetch!(:task_supervisor)
-    |> Task.Supervisor.async_stream_nolink(
-      Keyword.fetch!(options, :handlers),
-      & &1.handle_event(event),
+    |> Task.Supervisor.async_stream_nolink(handlers, &run(&1, event),
       timeout: Keyword.fetch!(options, :timeout)
     )
-    |> Stream.run()
+    |> Enum.zip(handlers)
+    |> Enum.each(fn {result, handler} -> report(result, handler, event, sequence) end)
+  end
+
+  defp run(handler, event) do
+    handler.handle_event(event)
+  catch
+    kind, reason -> {:crashed, Exception.format(kind, reason, __STACKTRACE__)}
+  end
+
+  defp report({:ok, :ok}, _handler, _event, _sequence), do: :ok
+
+  defp report({:ok, {:crashed, crash}}, handler, event, sequence) do
+    Logger.error(
+      "The domain event handler #{inspect(handler)} failed on #{event.type} #{event.id} " <>
+        "(sequence #{sequence}): #{crash}"
+    )
   end
 end
