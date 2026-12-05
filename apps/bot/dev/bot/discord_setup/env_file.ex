@@ -19,8 +19,7 @@ defmodule Bot.DiscordSetup.EnvFile do
 
   @doc """
   The value `content` gives the variable `name`, or `nil` when it does not
-  set it. When several lines set it, the last
-  one wins, as in the shell.
+  set it. When several lines set it, the last one wins, as in the shell.
 
   The value is read as the shell reads one word: single quotes, double
   quotes and backslashes work as they do there. Expansions such as `$HOME`

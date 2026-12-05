@@ -1,8 +1,9 @@
 defmodule Bot.DiscordSetup.DiscordApi do
   @moduledoc """
-  The three calls to Discord's REST API that `mix discord.setup` makes, and
-  what their answers mean. The HTTP request itself is the `t:get/0`
-  function the caller passes in.
+  The three calls to Discord's REST API (v10) that `mix discord.setup`
+  makes, what their answers mean, and the link that adds the bot to a
+  guild. The HTTP request itself is the `t:get/0` function the caller
+  passes in.
   """
 
   @base_url "https://discord.com/api/v10"

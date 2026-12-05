@@ -70,13 +70,9 @@ defmodule Bot.DiscordSetup.GuildChoice do
         {:ok, nil}
 
       answer ->
-        case listed_guild(guilds, answer) do
-          {:ok, guild} ->
-            {:ok, guild}
-
-          :error ->
-            terminal.info.("#{answer} is not one of the numbers listed.")
-            ask_number(guilds, default, terminal)
+        with :error <- listed_guild(guilds, answer) do
+          terminal.info.("#{answer} is not one of the numbers listed.")
+          ask_number(guilds, default, terminal)
         end
     end
   end
