@@ -48,4 +48,17 @@ describe("coolifyApi", () => {
 
     expect({ started, calls }).toEqual({ started: deploymentUuid, calls: [expectedCall] });
   });
+
+  it("fails when Coolify answers without a deployment UUID", async () => {
+    const answer = {
+      deployments: [{ message: "Deployment already queued.", resource_uuid: applicationUuid }],
+    };
+    const { fetch } = fakeFetch(200, answer);
+    const expected =
+      'Coolify started no deployment of server-uuid. It answered: {"deployments":[{"message":"Deployment already queued.","resource_uuid":"server-uuid"}]}';
+
+    await expect(coolifyApi({ baseUrl, token, fetch }).deploy(applicationUuid)).rejects.toThrow(
+      expected,
+    );
+  });
 });
