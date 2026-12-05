@@ -92,6 +92,14 @@ if config_env() == :prod do
         """
 
       token ->
+        unless String.match?(token, ~r/\A[\x21-\x7E]+\z/) do
+          raise """
+          environment variable #{variable} must hold visible ASCII characters only
+          (no spaces, control characters or newlines).
+          Generate one with: openssl rand -hex 32 (see apps/server/README.md)
+          """
+        end
+
         token
     end
   end
