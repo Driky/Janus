@@ -97,11 +97,11 @@ defmodule Bot.Discord.Domain.ForumLock do
   @spec tags(Forum.t()) ::
           {:ok, [ForumTag.t()]} | {:error, {:too_many_tags, pos_integer()}}
   def tags(%Forum{available_tags: existing}) do
-    existing_names = MapSet.new(existing, & &1.name)
+    existing_names = MapSet.new(existing, &tag_key(&1.name))
 
     missing =
       for name <- @tag_names,
-          name not in existing_names,
+          tag_key(name) not in existing_names,
           do: %ForumTag{id: nil, name: name, moderated: false, emoji_id: nil, emoji_name: nil}
 
     tags = existing ++ missing
@@ -139,6 +139,10 @@ defmodule Bot.Discord.Domain.ForumLock do
       end
     end
   end
+
+  # Tag names are matched whatever their case and surrounding whitespace,
+  # so an admin's "done " counts as Done.
+  defp tag_key(name), do: name |> String.trim() |> String.downcase()
 
   defp open_start_here(%ForumTag{name: @start_here} = tag), do: %{tag | moderated: false}
   defp open_start_here(%ForumTag{} = tag), do: tag
