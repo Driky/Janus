@@ -16,7 +16,15 @@ defmodule Bot.DiscordSetup.TokenPrompt do
     {:ok, terminal.ask.("")}
   end
 
-  def read(_existing_token, terminal) do
+  def read(nil, terminal), do: ask_new_token(terminal)
+
+  def read(existing_token, terminal) do
+    case terminal.ask.(".env already holds a bot token. Keep it? [Y/n] ") do
+      _keep -> {:ok, existing_token}
+    end
+  end
+
+  defp ask_new_token(terminal) do
     terminal.ask_secret.("Bot token (the input stays hidden): ")
   end
 end
