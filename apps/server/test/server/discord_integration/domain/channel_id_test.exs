@@ -14,4 +14,9 @@ defmodule Server.DiscordIntegration.Domain.ChannelIdTest do
       assert {:ok, %ChannelId{value: ^decimal}} = ChannelId.new(decimal)
     end
   end
+
+  # Clients read it in the 422 for a refused forum channel ID.
+  test "states its rule in words" do
+    assert ChannelId.rule() == "a Discord channel ID is the decimal string of a 64-bit snowflake"
+  end
 end
