@@ -38,25 +38,51 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
     end
   end
 
-  # The Person and their Discord accounts, in one transaction.
+  # The Person and their Discord accounts, in one transaction. The Discord
+  # user ID is the accounts' key, so it decides a race between two first
+  # interactions: the insert that comes second waits for the first one's
+  # transaction, then skips its row, and this one rolls back, so the losing
+  # Person is never stored. ON CONFLICT DO NOTHING rather than catching the
+  # unique violation keeps the transaction usable until the rollback.
   @impl true
-  @spec add(Person.t()) :: :ok
+  @spec add(Person.t()) :: :ok | {:error, :discord_account_taken}
   def add(%Person{} = person) do
-    {:ok, :ok} =
+    result =
       Repo.transaction(fn ->
-        Repo.insert!(%PersonRecord{id: person.id.value, display_name: person.display_name.value})
+        now = DateTime.utc_now()
 
-        for %DiscordAccount{user_id: user_id} <- person.identities do
-          Repo.insert!(%DiscordAccountRecord{
-            discord_user_id: user_id.value,
-            person_id: person.id.value
-          })
+        Repo.insert!(%PersonRecord{
+          id: person.id.value,
+          display_name: person.display_name.value,
+          inserted_at: now,
+          updated_at: now
+        })
+
+        accounts =
+          for %DiscordAccount{user_id: user_id} <- person.identities do
+            %{
+              discord_user_id: user_id.value,
+              person_id: person.id.value,
+              inserted_at: now,
+              updated_at: now
+            }
+          end
+
+        linked = length(accounts)
+
+        case Repo.insert_all(DiscordAccountRecord, accounts,
+               on_conflict: :nothing,
+               conflict_target: [:discord_user_id]
+             ) do
+          {^linked, nil} -> :ok
+          {_fewer, nil} -> Repo.rollback(:discord_account_taken)
         end
-
-        :ok
       end)
 
-    :ok
+    case result do
+      {:ok, :ok} -> :ok
+      {:error, :discord_account_taken} -> {:error, :discord_account_taken}
+    end
   end
 
   # Stored values passed the domain's rules when they were written, so they
