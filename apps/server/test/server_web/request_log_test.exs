@@ -3,6 +3,8 @@ defmodule ServerWeb.RequestLogTest do
 
   import ExUnit.CaptureLog
 
+  alias Server.Repo
+
   # Production logs at info, the level of the endpoint's request lines
   # ("GET /api/ping", "Sent 200 in ..."); the test environment logs only
   # warnings. A process level cannot let through what the primary level
@@ -33,5 +35,34 @@ defmodule ServerWeb.RequestLogTest do
 
     [request_id] = get_resp_header(conn, request_id_header)
     refute log =~ request_id
+  end
+
+  # A failing health check is what explains Coolify restarting the server,
+  # so its response line must stay in the log next to the restart.
+  test "logs a health check that answers unavailable", %{conn: conn} do
+    # Nothing listens on port 1, so every connection attempt is refused.
+    closed_port = 1
+    fast_give_up_ms = 10
+    expected_line = "Sent 503"
+
+    # A second Repo instance outside the SQL sandbox, used only by this test
+    # process. The short queue settings make checkouts give up within
+    # milliseconds instead of the default second.
+    unreachable_repo =
+      start_supervised!(
+        {Repo,
+         name: nil,
+         port: closed_port,
+         pool: DBConnection.ConnectionPool,
+         pool_size: 1,
+         queue_target: fast_give_up_ms,
+         queue_interval: fast_give_up_ms}
+      )
+
+    Repo.put_dynamic_repo(unreachable_repo)
+
+    log = capture_log([level: :info], fn -> get(conn, ~p"/health") end)
+
+    assert log =~ expected_line
   end
 end
