@@ -55,9 +55,10 @@ defmodule ServerWeb.DomainEventStream do
       last_sent_at: nil
     }
 
-    {:ok, state} = write(state, ["retry: ", Integer.to_string(retry), "\n\n"])
-    {:ok, state} = read(state)
-    loop(state)
+    with {:ok, state} <- write(state, ["retry: ", Integer.to_string(retry), "\n\n"]),
+         {:ok, state} <- read(state) do
+      loop(state)
+    end
   end
 
   # Reads on every wake-up, and polls when none came for a poll interval:
@@ -66,13 +67,12 @@ defmodule ServerWeb.DomainEventStream do
   defp loop(state) do
     receive do
       {DomainEvents, :appended} ->
-        {:ok, state} = read(state)
-        loop(state)
+        with {:ok, state} <- read(state), do: loop(state)
     after
       wait(state) ->
-        {:ok, state} = poll_if_due(state)
-        {:ok, state} = keep_alive_if_due(state)
-        loop(state)
+        with {:ok, state} <- poll_if_due(state),
+             {:ok, state} <- keep_alive_if_due(state),
+             do: loop(state)
     end
   end
 
@@ -94,8 +94,8 @@ defmodule ServerWeb.DomainEventStream do
 
   # Sends every event after the last one read, and schedules the next poll.
   defp read(state) do
-    {:ok, state} = catch_up(state)
-    {:ok, %{state | next_poll_at: now() + state.poll_interval}}
+    with {:ok, state} <- catch_up(state),
+         do: {:ok, %{state | next_poll_at: now() + state.poll_interval}}
   end
 
   # Sends every event after `after_sequence`, a batch at a time, until a
@@ -104,17 +104,36 @@ defmodule ServerWeb.DomainEventStream do
   defp catch_up(state) do
     events = DomainEvents.list_after(state.after_sequence, state.batch_size)
 
-    {:ok, state} =
-      Enum.reduce(events, {:ok, state}, fn event, {:ok, state} -> send_event(state, event) end)
+    sent =
+      Enum.reduce_while(events, {:ok, state}, fn event, {:ok, state} ->
+        case send_event(state, event) do
+          {:ok, state} -> {:cont, {:ok, state}}
+          %Plug.Conn{} = conn -> {:halt, conn}
+        end
+      end)
 
-    state = %{state | after_sequence: last_sequence(events, state.after_sequence)}
-
-    if length(events) < state.batch_size, do: {:ok, state}, else: catch_up(state)
+    with {:ok, state} <- sent do
+      state = %{state | after_sequence: last_sequence(events, state.after_sequence)}
+      if length(events) < state.batch_size, do: {:ok, state}, else: catch_up(state)
+    end
   end
 
+  # A write that fails means the client has gone (it closed the connection,
+  # or a proxy did): the stream ends, and returns the conn for the plug to
+  # return. That is routine, so it is logged at info only.
   defp write(state, data) do
-    {:ok, conn} = Plug.Conn.chunk(state.conn, data)
-    {:ok, %{state | conn: conn, last_sent_at: now()}}
+    case Plug.Conn.chunk(state.conn, data) do
+      {:ok, conn} ->
+        {:ok, %{state | conn: conn, last_sent_at: now()}}
+
+      {:error, reason} ->
+        Logger.info(
+          "domain event stream ended after sequence #{state.after_sequence}: " <>
+            "the client has gone (#{inspect(reason)})"
+        )
+
+        state.conn
+    end
   end
 
   defp now, do: System.monotonic_time(:millisecond)
