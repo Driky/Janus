@@ -19,7 +19,7 @@ if config_env() == :dev do
       renderer: Janus.Client.Generator.Renderer,
       output: [
         base_module: Janus.Client,
-        # Everything under it is generated; `mix generate` empties it first.
+        # Everything under it is generated; `mix generate` replaces it whole.
         location: "lib/generated",
         # Every operation returns {:error, Janus.Client.Error.t()} on failure,
         # the error the hand-written transport (Janus.Client.Client) builds,

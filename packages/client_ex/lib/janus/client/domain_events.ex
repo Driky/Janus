@@ -17,9 +17,9 @@ defmodule Janus.Client.DomainEvents do
   alias Janus.Client.DomainEvent
   alias Janus.Client.Error
 
-  # `mix generate` empties lib/generated and compiles this module before it
-  # writes the generated DomainEvent again, so the calls to it would warn
-  # then.
+  # `mix generate` compiles this module before it writes the generated
+  # DomainEvent, which is missing then on a first generation or after the
+  # union was renamed in the spec, so the calls to it would warn.
   @compile {:no_warn_undefined, DomainEvent}
 
   @doc """

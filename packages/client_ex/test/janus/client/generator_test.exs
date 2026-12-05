@@ -122,8 +122,8 @@ defmodule Janus.Client.GeneratorTest do
       assert first_run == second_run
     end
 
-    # As when `mix client.gen` runs again without `mix generate` emptying
-    # the folder first: the union written by the first run is no clash.
+    # As when `mix generate` runs again: the union the first run wrote is no
+    # clash.
     test "runs again into the folder of a previous run", context do
       output_name = "out"
 
