@@ -87,6 +87,28 @@ defmodule ServerWeb.ForumChannelControllerTest do
     refute Server.Repo.exists?(ServerSettingsRecord)
   end
 
+  # Setup only exists inside a Discord server, so the request must say
+  # which one the member acts in.
+  test "PUT /api/discord-servers/:id/forum-channel answers the 422 the API spec describes to a request stating no Discord server",
+       %{conn: conn} do
+    discord_server_id = "1100000000000000001"
+
+    body = %{
+      "forum_channel_id" => "1578694137836732426",
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada"
+    }
+
+    expected_status = 422
+    expected_pointers = ["/server"]
+
+    conn = put_body(conn, discord_server_id, body)
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @operation_id)
+  end
+
   describe "PUT /api/discord-servers/:id/forum-channel with a request the API spec refuses" do
     for {label, discord_server_id, request, pointer} <- [
           {"a forum channel ID with a leading zero", "1100000000000000001",
@@ -192,9 +214,11 @@ defmodule ServerWeb.ForumChannelControllerTest do
   # As the bot sends it: a JSON body, said to be one. The tests about
   # something else send the member as a server admin of the Discord server
   # @admin_server_id; a request's own fields win.
-  defp put_json(conn, discord_server_id, request) do
-    body = Map.merge(admin_member(), request)
+  defp put_json(conn, discord_server_id, request),
+    do: put_body(conn, discord_server_id, Map.merge(admin_member(), request))
 
+  # As put_json/3, with `body` as it is.
+  defp put_body(conn, discord_server_id, body) do
     conn
     |> put_req_header("content-type", "application/json")
     |> put(~p"/api/discord-servers/#{discord_server_id}/forum-channel", Jason.encode!(body))
