@@ -108,4 +108,10 @@ ENV RELEASE_DISTRIBUTION=none
 # Documents the port only; it publishes nothing.
 EXPOSE 4000
 
-CMD ["bin/server", "start"]
+# Migrates, then starts the server, in the new container. Coolify's
+# pre-deployment command would run in the container already serving (the old
+# image, or none on the first deploy), so it is left empty; see "Deployment"
+# in README.md. A failed migration exits non-zero, so the new container never
+# turns healthy and Coolify keeps the old one serving. exec hands the shell's
+# PID to the release, so `docker stop`'s SIGTERM reaches the BEAM.
+CMD ["sh", "-c", "bin/server eval 'Server.Release.migrate()' && exec bin/server start"]
