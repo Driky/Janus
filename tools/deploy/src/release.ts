@@ -155,6 +155,9 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
   const doubt = result.ok ? await doubtAfterDeploy(service, options) : null;
   if (doubt !== null) {
     log.warning(doubt.warning);
+    // A run that only warns stays green, and this is the one green outcome
+    // where production may run a commit whose checks have not passed.
+    await options.writeSummary(`\n- **${service.name}**: ${doubt.summary}\n`);
     if (id !== null) {
       await recording(() => github.setDeploymentStatus(id, "error", logUrl, doubt.description));
     }
@@ -177,8 +180,12 @@ function shortCause(error: unknown, message: string): string {
 }
 
 // Why a successful deploy's record cannot say it shipped `head`: a warning
-// for the log and a description for the record.
-type Doubt = { readonly warning: string; readonly description: string };
+// for the log, a line for the job summary and a description for the record.
+type Doubt = {
+  readonly warning: string;
+  readonly summary: string;
+  readonly description: string;
+};
 
 // Coolify clones main when the queued deployment starts, which can be after
 // the check before the stage. When main moved on meanwhile, or cannot be
@@ -196,6 +203,7 @@ async function doubtAfterDeploy(service: Service, options: ReleaseOptions): Prom
     const message = error instanceof Error ? error.message : String(error);
     return {
       warning: `Could not read ${branch} after ${service.name} deployed, ${unchecked}. Its record says it was not deployed, and the next release deploys it again: ${message}`,
+      summary: `${branch} could not be read after its deploy, so production may run a newer commit whose checks have not passed; the next release deploys it again.`,
       description: `could not read ${branch} after the deploy, so it may have shipped unchecked commits`,
     };
   }
@@ -205,6 +213,7 @@ async function doubtAfterDeploy(service: Service, options: ReleaseOptions): Prom
   const newer = shortSha(tip);
   return {
     warning: `${branch} moved on to ${newer} while ${service.name} deployed, ${unchecked}. Its record says it was not deployed, and the run of the newer push deploys it again.`,
+    summary: `${branch} moved on to ${newer} during its deploy, so production may run that commit, whose checks have not passed; the run of the newer push deploys it again.`,
     description: `${branch} moved on to ${newer} during the deploy, so it may have shipped unchecked commits`,
   };
 }
