@@ -82,3 +82,12 @@ export const SERVICES: readonly Service[] = [
 export function watchPathsText(service: Service): string {
   return service.watchPaths.join("\n");
 }
+
+export function findService(services: readonly Service[], name: string): Service {
+  const service = services.find((candidate) => candidate.name === name);
+  if (service === undefined) {
+    const known = services.map((candidate) => candidate.name).join(", ");
+    throw new Error(`Unknown service ${name}. Known services: ${known}.`);
+  }
+  return service;
+}
