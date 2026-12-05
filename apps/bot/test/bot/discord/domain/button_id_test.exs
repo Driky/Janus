@@ -27,7 +27,7 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
   # The colon separates the action from the event ID, so an action never
   # holds one.
   for {label, action} <- [
-        {"an empty action", ""},
+        {"no character", ""},
         {"an uppercase letter", "Interested"},
         {"a leading digit", "1st_choice"},
         {"a leading underscore", "_interested"},

@@ -11,13 +11,19 @@ defmodule Bot.Discord.Domain.ButtonId do
 
   @type t :: %__MODULE__{action: String.t(), event_id: String.t() | nil}
 
+  @type error :: :invalid_action
+
+  # Lowercase snake case, so an action never holds the colon that separates
+  # it from the event ID.
+  @action_format ~r/\A[a-z][a-z0-9_]*\z/
+
   @doc "A button not tied to an event, such as the pinned post's."
-  @spec new(String.t()) :: {:ok, t()}
-  def new(action), do: {:ok, %__MODULE__{action: action, event_id: nil}}
+  @spec new(String.t()) :: {:ok, t()} | {:error, error()}
+  def new(action), do: new_button_id(action, nil)
 
   @doc "A button tied to the event `event_id`, such as a status card's."
-  @spec new(String.t(), String.t()) :: {:ok, t()}
-  def new(action, event_id), do: {:ok, %__MODULE__{action: action, event_id: event_id}}
+  @spec new(String.t(), String.t()) :: {:ok, t()} | {:error, error()}
+  def new(action, event_id), do: new_button_id(action, event_id)
 
   @doc "The custom ID Discord stores on the button."
   @spec encode(t()) :: String.t()
@@ -25,11 +31,19 @@ defmodule Bot.Discord.Domain.ButtonId do
   def encode(%__MODULE__{action: action, event_id: event_id}), do: "#{action}:#{event_id}"
 
   @doc "The button ID a custom ID from Discord stands for."
-  @spec decode(String.t()) :: {:ok, t()}
+  @spec decode(String.t()) :: {:ok, t()} | {:error, error()}
   def decode(custom_id) do
     case String.split(custom_id, ":") do
       [action] -> new(action)
       [action, event_id] -> new(action, event_id)
+    end
+  end
+
+  defp new_button_id(action, event_id) do
+    if Regex.match?(@action_format, action) do
+      {:ok, %__MODULE__{action: action, event_id: event_id}}
+    else
+      {:error, :invalid_action}
     end
   end
 end
