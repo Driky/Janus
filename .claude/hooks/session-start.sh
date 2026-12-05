@@ -13,17 +13,18 @@
 # session (CLAUDE_CODE_REMOTE is not "true") it does nothing at all.
 #
 # Claude Code adds the hook's stdout to the session's context, so stdout gets
-# one short line and everything else goes to the log file. The hook never
-# blocks the session: every failure ends with exit 0 and a warning naming the
-# manual commands. It is synchronous on purpose, so the first test run does
-# not race it; when everything already runs it only checks and prints.
+# one short line and everything else goes to the log file. It is synchronous
+# on purpose, so the first test run does not race it: it can hold session
+# start for up to about three minutes, but it never stops the session from
+# starting, since every failure ends with exit 0 and a warning naming the
+# manual commands. When everything already runs it only checks and prints.
 #
 # A failed run is remembered for ten minutes in /tmp/janus-session-start.failed.
 # Until then a run that does not find everything ready repeats the warning
 # at once instead of trying again; deleting the file makes the next run try.
 #
-# It relies on bash, docker and dockerd, coreutils (cat, date, dirname, id,
-# nohup, rm, sleep, timeout, touch) and util-linux (flock, setsid) only, and
+# It relies on bash, docker and dockerd, coreutils (date, dirname, id, nohup,
+# rm, sleep, timeout, touch) and util-linux (flock, setsid) only, and
 # on pgrep from procps when it is installed: no mise, vp or profile scripts,
 # which may not be set up yet when a session starts.
 set -uo pipefail
