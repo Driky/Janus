@@ -80,6 +80,60 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
+  # The bot handles events 1 to N, the connection drops, the bot reconnects,
+  # and the server delivers an event the bot already handled (same envelope
+  # ID, another sequence, as after a restore) along with a new one.
+  test "resumes after the last handled event and handles a replayed event only once", context do
+    first = roster_changed("0193f1a2-0000-7000-8000-000000000301")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000000302")
+    third = roster_changed("0193f1a2-0000-7000-8000-000000000304")
+    new_event = roster_changed("0193f1a2-0000-7000-8000-000000000305")
+    last_handled_sequence = "4"
+    reconnect_delay = 10
+
+    first_response =
+      {:end,
+       [
+         message("1", roster_changed_json(first.id)),
+         message("2", roster_changed_json(second.id)),
+         message("4", roster_changed_json(third.id))
+       ]}
+
+    second_response =
+      {:hold,
+       [
+         message("5", roster_changed_json(second.id)),
+         message("6", roster_changed_json(new_event.id))
+       ]}
+
+    test_process = self()
+    serve_script(context, [first_response, second_response])
+    stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+    assert_receive {:request, _first_headers}
+    assert_receive {:request, second_headers}
+    assert {"last-event-id", last_handled_sequence} in second_headers
+    assert_receive {:handled, ^new_event}
+    finish(context)
+    assert handled_events() == [first, second, third]
+  end
+
+  defp report_handled(event, test_process) do
+    send(test_process, {:handled, event})
+    :ok
+  end
+
+  # The events handled so far, in the order they were handled.
+  defp handled_events do
+    receive do
+      {:handled, event} -> [event | handled_events()]
+    after
+      0 -> []
+    end
+  end
+
   defp message(id, data), do: "id: #{id}\ndata: #{data}\n\n"
 
   # Answers the requests in turn with the responses in `responses`, then
@@ -87,6 +141,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   #
   # - `{:end, chunks}`: a 200 that writes the chunks, then ends, as the
   #   server's stream does when it shuts down.
+  # - `{:hold, chunks}`: a 200 that writes the chunks, then stays open until
+  #   `finish/1`, as the server's stream does while it runs. It must be the
+  #   last of the script.
   #
   # Each request is reported to the test process as `{:request, headers}`.
   defp serve_script(context, responses) do
@@ -101,7 +158,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   defp next_response([response | rest]), do: {response, rest}
-  defp next_response([]), do: {:hold, []}
+  defp next_response([]), do: {{:hold, []}, []}
 
   defp respond(conn, {:end, chunks}, test_process) do
     conn = write_chunks(conn, chunks)
@@ -109,8 +166,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     conn
   end
 
-  defp respond(conn, :hold, test_process) do
-    conn = Plug.Conn.send_chunked(conn, 200)
+  defp respond(conn, {:hold, chunks}, test_process) do
+    conn = write_chunks(conn, chunks)
     send(test_process, {:holding, self()})
     receive do: (:release -> :ok)
     send(test_process, :served)
@@ -174,7 +231,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       handlers: [],
       task_supervisor: context.task_supervisor,
       handler_timeout: 1_000,
-      retry: @never
+      retry: @never,
+      recent_event_ids: 100
     ]
 
     start_supervised!({DomainEventStream, Keyword.merge(defaults, options)})
