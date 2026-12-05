@@ -62,16 +62,30 @@ defmodule Server.DomainEvents.Feed do
   # of the two would be a filter, and walk every held-back row past the
   # position. Whether a committed row past the position waits behind the
   # horizon is one more probe of the same index, stopping at the first
-  # such row, rather than another query. The page joins the one row of
-  # the horizon, so a read that finds nothing still returns the horizon.
-  # The horizon's column is not named xmin: every row has a system column
-  # of that name.
+  # such row, rather than another query.
+  #
+  # The probe starts at the later of the position and the horizon, as one
+  # row bound: with the two as separate bounds the index scan starts at
+  # the position, and walks every row between it and the horizon, the
+  # whole backlog of a reader far behind. When the horizon is past the
+  # position's transaction, every row of the horizon's transaction and
+  # later is past the position, so the bound starts before the horizon's
+  # first row (no sequence is negative); otherwise it is the position
+  # itself. Either way it selects the same rows as the two bounds. The
+  # sequence is cast in the CASE, its first use in the statement: bare,
+  # Postgres would type it as an integer, too small for a bigint.
+  #
+  # The page joins the one row of the horizon, so a read that finds
+  # nothing still returns the horizon. The horizon's column is not named
+  # xmin: every row has a system column of that name.
   @list_after """
   WITH horizon AS (
     SELECT snapshot_xmin,
       EXISTS (
         SELECT FROM domain_events.outbox
-        WHERE (transaction_id, sequence) > ($1::xid8, $2)
+        WHERE (transaction_id, sequence) >
+            (GREATEST($1::xid8, snapshot_xmin),
+             CASE WHEN snapshot_xmin > $1::xid8 THEN -1 ELSE $2::bigint END)
           AND transaction_id >= snapshot_xmin
           AND transaction_id IS DISTINCT FROM pg_current_xact_id_if_assigned()
       ) AS held_back
