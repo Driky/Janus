@@ -124,6 +124,18 @@ defmodule Bot.DiscordSetupTest do
     refute FakeTerminal.output() =~ @token
   end
 
+  # .env can exist and still be unreadable, for example when another user
+  # owns it.
+  @tag :tmp_dir
+  test "stops when .env cannot be read", %{tmp_dir: tmp_dir} do
+    env_path = Path.join(tmp_dir, ".env")
+    File.mkdir!(env_path)
+    terminal = FakeTerminal.new([], secrets: [@token])
+
+    assert {:error, message} = Bot.DiscordSetup.run(setup(env_path, terminal, &discord/2))
+    assert message =~ "Could not read #{env_path}"
+  end
+
   defp setup(env_path, terminal, get) do
     %{env_path: env_path, terminal: terminal, get: get, ignored?: fn _path -> true end}
   end
