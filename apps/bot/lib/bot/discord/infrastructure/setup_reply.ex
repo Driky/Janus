@@ -27,7 +27,7 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.ForumChannels
   alias Bot.Discord.Infrastructure.ForumThreads
-  alias Bot.Discord.Infrastructure.SetupCommand
+  alias Bot.Discord.Infrastructure.SetupRequest
 
   require Logger
 
@@ -94,7 +94,7 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
       ForumChannels,
       ForumThreads,
       server(),
-      SetupCommand.request(interaction, member)
+      SetupRequest.request(interaction, member)
     )
   catch
     kind, reason ->

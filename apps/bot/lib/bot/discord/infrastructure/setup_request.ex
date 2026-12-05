@@ -1,4 +1,4 @@
-defmodule Bot.Discord.Infrastructure.SetupCommand do
+defmodule Bot.Discord.Infrastructure.SetupRequest do
   @moduledoc """
   Translates a `/setup` interaction from Nostrum into the request of
   `Bot.Discord.Application.SetUpForum`: the acting member, already
