@@ -64,6 +64,17 @@ defmodule Bot.DiscordSetupTest do
     assert File.read!(env_path) == expected
   end
 
+  @tag :tmp_dir
+  test "stops before asking for the token when git does not ignore .env", %{tmp_dir: tmp_dir} do
+    env_path = Path.join(tmp_dir, ".env")
+    terminal = FakeTerminal.new([], secrets: [@token])
+    not_ignored = %{setup(env_path, terminal, &discord/2) | ignored?: fn _path -> false end}
+
+    assert {:error, message} = Bot.DiscordSetup.run(not_ignored)
+    assert message =~ "git does not ignore"
+    refute FakeTerminal.output() =~ "Bot token"
+  end
+
   defp setup(env_path, terminal, get) do
     %{env_path: env_path, terminal: terminal, get: get, ignored?: fn _path -> true end}
   end
