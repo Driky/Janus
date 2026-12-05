@@ -32,6 +32,7 @@ defmodule Server.DomainEvents.Outbox do
 
   defp published(%OutboxRow{} = row, event) do
     %Published{
+      transaction_id: row.transaction_id,
       sequence: row.sequence,
       event_id: row.event_id,
       type: row.type,

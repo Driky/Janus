@@ -51,7 +51,8 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
       expected_status = 400
 
       expected_detail =
-        "Last-Event-ID must be one sequence number: decimal digits, at most 9223372036854775807"
+        "Last-Event-ID must be one position the stream sent: " <>
+          "<transaction>-<sequence>, in decimal digits"
 
       # put_req_header/3 would keep one value; a client can send several.
       conn = put_api_token(conn, :bot)

@@ -6,7 +6,7 @@ defmodule Server.DomainEventsCommitTest do
 
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Bus, Feed, Outbox, Published}
+  alias Server.DomainEvents.{Bus, Feed, Outbox, Position, Published}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.NoteWritten
 
@@ -148,7 +148,7 @@ defmodule Server.DomainEventsCommitTest do
        %{notebook: notebook, tasks: tasks} do
     first_event = NoteWritten.new(notebook, 1, "Bring the tent")
     second_event = NoteWritten.new(notebook, 2, "Bring the stove")
-    start = 0
+    start = Position.start()
 
     first = hold_open_after(tasks, fn -> Outbox.append([first_event]) end)
     assert_receive {:held_open, first_pid, [first_published]}
@@ -180,7 +180,7 @@ defmodule Server.DomainEventsCommitTest do
        %{notebook: notebook, tasks: tasks} do
     first_body = "Bring the tent"
     second_event = NoteWritten.new(notebook, 2, "Bring the stove")
-    start = 0
+    start = Position.start()
     test_pid = self()
 
     first =

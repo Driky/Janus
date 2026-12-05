@@ -3,11 +3,9 @@ defmodule ServerWeb.DomainEventStreamController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
-  alias ServerWeb.DomainEventStream
+  alias Server.DomainEvents.Position
+  alias ServerWeb.{DomainEventStream, StreamPosition}
   alias ServerWeb.Schemas.{DomainEvent, ErrorResponse}
-
-  # The largest sequence number: the outbox's sequence is a Postgres bigint.
-  @max_sequence 9_223_372_036_854_775_807
 
   operation :stream,
     operation_id: "streamDomainEvents",
@@ -34,8 +32,8 @@ defmodule ServerWeb.DomainEventStreamController do
 
   def stream(conn, _params) do
     case last_event_id(conn) do
-      {:ok, after_sequence} ->
-        DomainEventStream.serve(conn, after_sequence, stream_options())
+      {:ok, position} ->
+        DomainEventStream.serve(conn, position, stream_options())
 
       :error ->
         conn
@@ -43,7 +41,8 @@ defmodule ServerWeb.DomainEventStreamController do
         |> json(%{
           errors: %{
             detail:
-              "Last-Event-ID must be one sequence number: decimal digits, at most #{@max_sequence}"
+              "Last-Event-ID must be one position the stream sent: " <>
+                "<transaction>-<sequence>, in decimal digits"
           }
         })
     end
@@ -52,21 +51,15 @@ defmodule ServerWeb.DomainEventStreamController do
   # The poll and keep-alive intervals, which config/test.exs shortens.
   defp stream_options, do: Application.get_env(:janus_server, DomainEventStream, [])
 
-  # Absent or empty, the stream starts from the beginning of the outbox:
-  # sequence numbers start at 1. Some SSE libraries send the header empty
-  # on their first connect, and an empty last event ID is no position.
+  # Absent or empty, the stream starts from the beginning of the outbox.
+  # Some SSE libraries send the header empty on their first connect, and an
+  # empty last event ID is no position.
   defp last_event_id(conn) do
     case get_req_header(conn, "last-event-id") do
-      [] -> {:ok, 0}
-      [""] -> {:ok, 0}
-      [value] -> sequence(value)
+      [] -> {:ok, Position.start()}
+      [""] -> {:ok, Position.start()}
+      [value] -> StreamPosition.parse(value)
       _several -> :error
     end
-  end
-
-  defp sequence(value) do
-    if value =~ ~r/\A[0-9]+\z/ and String.to_integer(value) <= @max_sequence,
-      do: {:ok, String.to_integer(value)},
-      else: :error
   end
 end

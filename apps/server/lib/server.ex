@@ -20,6 +20,7 @@ defmodule Server do
       {DiscordIntegration, :all},
       {Identity, :all},
       DomainEvents.Feed,
+      DomainEvents.Position,
       DomainEvents.StoredEvent
     ]
 end

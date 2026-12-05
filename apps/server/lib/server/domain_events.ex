@@ -18,7 +18,9 @@ defmodule Server.DomainEvents do
   are lost if the node dies between the commit and the dispatch.
   """
 
-  use Boundary, deps: [Server.Repo], exports: [Contract, Feed, Handler, Published, StoredEvent]
+  use Boundary,
+    deps: [Server.Repo],
+    exports: [Contract, Feed, Handler, Position, Published, StoredEvent]
 
   require Logger
 

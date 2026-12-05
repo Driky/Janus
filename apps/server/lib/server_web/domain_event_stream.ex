@@ -73,8 +73,9 @@ defmodule ServerWeb.DomainEventStream do
 
   require Logger
 
-  alias Server.DomainEvents.{Feed, StoredEvent}
+  alias Server.DomainEvents.{Feed, Position, StoredEvent}
   alias ServerWeb.Schemas.DomainEvent
+  alias ServerWeb.StreamPosition
 
   @default_batch_size 100
   @default_poll_interval 5_000
@@ -87,8 +88,8 @@ defmodule ServerWeb.DomainEventStream do
            conn: Plug.Conn.t(),
            parent: pid() | :undefined,
            wire_types: MapSet.t(String.t()),
-           after_sequence: non_neg_integer(),
-           client_sequence: non_neg_integer(),
+           after_position: Position.t(),
+           client_position: Position.t(),
            batch_size: pos_integer(),
            poll_interval: pos_integer(),
            keep_alive_interval: pos_integer(),
@@ -101,11 +102,11 @@ defmodule ServerWeb.DomainEventStream do
   @typep step :: {:ok, state()} | {:closed, Plug.Conn.t()}
 
   @doc """
-  Streams the events recorded after `after_sequence` on `conn`, and returns
-  the conn once the client has gone.
+  Streams the events past `after_position` on `conn`, and returns the conn
+  once the client has gone.
   """
-  @spec serve(Plug.Conn.t(), non_neg_integer(), keyword()) :: Plug.Conn.t()
-  def serve(conn, after_sequence, opts \\ []) do
+  @spec serve(Plug.Conn.t(), Position.t(), keyword()) :: Plug.Conn.t()
+  def serve(conn, %Position{} = after_position, opts \\ []) do
     retry = Keyword.get(opts, :retry, @default_retry)
 
     # Before the first read, so an event committed between that read and
@@ -130,8 +131,8 @@ defmodule ServerWeb.DomainEventStream do
       parent: parent(),
       # Once per stream, not once per event sent.
       wire_types: MapSet.new(DomainEvent.types()),
-      after_sequence: after_sequence,
-      client_sequence: after_sequence,
+      after_position: after_position,
+      client_position: after_position,
       batch_size: Keyword.get(opts, :batch_size, @default_batch_size),
       poll_interval: Keyword.get(opts, :poll_interval, @default_poll_interval),
       keep_alive_interval: Keyword.get(opts, :keep_alive_interval, @default_keep_alive_interval),
@@ -193,7 +194,7 @@ defmodule ServerWeb.DomainEventStream do
   # serves it next.
   defp end_for_parent_exit(state, {:EXIT, _parent, reason} = exit) do
     Logger.info(
-      "domain event stream ended after sequence #{state.after_sequence}: " <>
+      "domain event stream ended after position #{event_id(state.after_position)}: " <>
         "the connection's supervisor exited (#{inspect(reason)}), as when the server shuts down"
     )
 
@@ -256,7 +257,7 @@ defmodule ServerWeb.DomainEventStream do
     sent =
       Enum.reduce_while(events, {:ok, state}, fn event, {:ok, state} ->
         case send_event(state, event) do
-          {:ok, state} -> {:cont, {:ok, %{state | after_sequence: event.sequence}}}
+          {:ok, state} -> {:cont, {:ok, %{state | after_position: Position.of(event)}}}
           {:closed, conn} -> {:halt, {:closed, conn}}
         end
       end)
@@ -271,34 +272,35 @@ defmodule ServerWeb.DomainEventStream do
   # them again: a message with an id and no data moves it past them without
   # dispatching an event.
   @spec send_position(step()) :: step()
-  defp send_position({:ok, %{after_sequence: sequence, client_sequence: sent} = state})
-       when sequence > sent do
-    with {:ok, state} <- write(state, ["id: ", Integer.to_string(sequence), "\n\n"]),
-         do: {:ok, %{state | client_sequence: sequence}}
+  defp send_position({:ok, state} = step) do
+    if Position.compare(state.after_position, state.client_position) == :gt do
+      with {:ok, state} <- write(state, ["id: ", event_id(state.after_position), "\n\n"]),
+           do: {:ok, %{state | client_position: state.after_position}}
+    else
+      step
+    end
   end
 
   defp send_position(step), do: step
 
   defp list_after(state),
-    do: read_outbox(state, fn -> Feed.list_after(state.after_sequence, state.batch_size) end)
+    do: read_outbox(state, fn -> Feed.list_after(state.after_position, state.batch_size) end)
 
-  # A client resuming past the outbox's last event (the database was
-  # restored from a backup) hears nothing until the outbox passes its
-  # position again. It is still served, but the log says why it is quiet.
-  # Without a Last-Event-ID, the stream starts at 0, never past the end.
-  defp warn_if_past_end(%{after_sequence: 0}), do: :ok
-
+  # A client resuming past the outbox's last event hears nothing until the
+  # outbox passes its position. It is still served, but the log says why
+  # it is quiet. Without a Last-Event-ID, the stream starts at the start,
+  # never past the end.
   defp warn_if_past_end(state) do
-    case read_outbox(state, &Feed.last_sequence/0) do
-      {:ok, last_sequence} when state.after_sequence > last_sequence ->
-        Logger.warning(
-          "domain event stream resumes after sequence #{state.after_sequence}, " <>
-            "past the outbox's last sequence #{last_sequence}: it sends nothing " <>
-            "until the outbox passes it (was the database restored?)"
-        )
-
-      _read ->
-        :ok
+    with false <- state.after_position == Position.start(),
+         {:ok, last_position} <- read_outbox(state, &Feed.last_position/0),
+         :gt <- Position.compare(state.after_position, last_position) do
+      Logger.warning(
+        "domain event stream resumes after position #{event_id(state.after_position)}, " <>
+          "past the outbox's last position #{event_id(last_position)}: it sends nothing " <>
+          "until the outbox passes it"
+      )
+    else
+      _not_past_end -> :ok
     end
   end
 
@@ -316,8 +318,8 @@ defmodule ServerWeb.DomainEventStream do
       if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
 
       Logger.warning(
-        "domain event stream could not read the outbox after sequence " <>
-          "#{state.after_sequence}, it reads again at the next poll: " <>
+        "domain event stream could not read the outbox after position " <>
+          "#{event_id(state.after_position)}, it reads again at the next poll: " <>
           Exception.message(error)
       )
 
@@ -330,10 +332,10 @@ defmodule ServerWeb.DomainEventStream do
   defp send_event(state, %StoredEvent{} = event) do
     if MapSet.member?(state.wire_types, event.type) do
       with {:ok, state} <- write(state, message(event)),
-           do: {:ok, %{state | client_sequence: event.sequence}}
+           do: {:ok, %{state | client_position: Position.of(event)}}
     else
       Logger.warning(
-        "skipped domain event #{event.event_id} at sequence #{event.sequence}: " <>
+        "skipped domain event #{event.event_id} at position #{event_id(Position.of(event))}: " <>
           "its type #{event.type} has no DomainEvent variant"
       )
 
@@ -349,8 +351,10 @@ defmodule ServerWeb.DomainEventStream do
       data: event.payload
     }
 
-    ["id: ", Integer.to_string(event.sequence), "\ndata: ", JSON.encode!(envelope), "\n\n"]
+    ["id: ", event_id(Position.of(event)), "\ndata: ", JSON.encode!(envelope), "\n\n"]
   end
+
+  defp event_id(position), do: StreamPosition.event_id(position)
 
   # A write that fails means the client has gone (it closed the connection,
   # or a proxy did). That is routine, so it is logged at info only.
@@ -362,7 +366,7 @@ defmodule ServerWeb.DomainEventStream do
 
       {:error, reason} ->
         Logger.info(
-          "domain event stream ended after sequence #{state.after_sequence}: " <>
+          "domain event stream ended after position #{event_id(state.after_position)}: " <>
             "the client has gone (#{inspect(reason)})"
         )
 

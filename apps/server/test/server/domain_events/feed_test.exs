@@ -4,11 +4,11 @@ defmodule Server.DomainEvents.FeedTest do
   use Server.DataCase, async: false
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Feed, StoredEvent}
+  alias Server.DomainEvents.{Feed, Position, StoredEvent}
   alias Server.DomainEventsFixture, as: Fixture
 
   describe "list_after/2" do
-    test "returns the events recorded after a sequence number, in sequence order" do
+    test "returns the events past a position, in reading order" do
       notebook = Fixture.create_notebook!()
       bodies = ["Bring the tent", "Bring the stove"]
       limit = 100
@@ -16,12 +16,10 @@ defmodule Server.DomainEvents.FeedTest do
       {:ok, _note_ids, [first, second]} =
         DomainEvents.transact(Fixture.write_notes(notebook, bodies))
 
-      %{rows: [[transaction_id]]} = Repo.query!("SELECT pg_current_xact_id()")
-
       expected =
         for published <- [first, second] do
           %StoredEvent{
-            transaction_id: transaction_id,
+            transaction_id: published.transaction_id,
             sequence: published.sequence,
             event_id: published.event_id,
             type: published.type,
@@ -34,7 +32,7 @@ defmodule Server.DomainEvents.FeedTest do
           }
         end
 
-      assert Feed.list_after(first.sequence - 1, limit) == expected
+      assert Feed.list_after(just_before(first), limit) == expected
     end
 
     # A reader orders the outbox by the transaction that wrote each row, so
@@ -50,12 +48,12 @@ defmodule Server.DomainEvents.FeedTest do
       # The SQL sandbox runs the whole test in one transaction.
       %{rows: [[transaction_id]]} = Repo.query!("SELECT pg_current_xact_id()")
 
-      listed = Feed.list_after(first.sequence - 1, limit)
+      listed = Feed.list_after(just_before(first), limit)
 
       assert Enum.map(listed, & &1.transaction_id) == [transaction_id, transaction_id]
     end
 
-    test "returns at most limit events, the first ones after the sequence number" do
+    test "returns at most limit events, the first ones past the position" do
       notebook = Fixture.create_notebook!()
       bodies = ["Bring the tent", "Bring the stove", "Bring the map"]
       limit = 2
@@ -63,31 +61,31 @@ defmodule Server.DomainEvents.FeedTest do
       {:ok, _note_ids, [first, second, _third]} =
         DomainEvents.transact(Fixture.write_notes(notebook, bodies))
 
-      listed = Feed.list_after(first.sequence - 1, limit)
+      listed = Feed.list_after(just_before(first), limit)
 
       assert Enum.map(listed, & &1.sequence) == [first.sequence, second.sequence]
     end
   end
 
-  describe "last_sequence/0" do
-    test "returns the highest sequence number in the outbox" do
+  describe "last_position/0" do
+    test "returns the position of the last row in reading order" do
       notebook = Fixture.create_notebook!()
       bodies = ["Bring the tent", "Bring the stove"]
 
       {:ok, _note_ids, [_first, last]} =
         DomainEvents.transact(Fixture.write_notes(notebook, bodies))
 
-      assert Feed.last_sequence() == last.sequence
+      assert Feed.last_position() == Position.of(last)
     end
 
     # Before the first command records an event, or after the outbox was
     # restored from an empty backup.
-    test "returns 0 when the outbox is empty" do
-      expected = 0
+    test "returns the start when the outbox is empty" do
+      expected = Position.start()
       # Rolled back with the test.
       _deleted = Repo.query!("DELETE FROM domain_events.outbox")
 
-      assert Feed.last_sequence() == expected
+      assert Feed.last_position() == expected
     end
   end
 
@@ -133,4 +131,9 @@ defmodule Server.DomainEvents.FeedTest do
       end
     end
   end
+
+  # The position just before a recorded event, so a read past it starts
+  # with that event.
+  defp just_before(published),
+    do: %Position{transaction_id: published.transaction_id, sequence: published.sequence - 1}
 end

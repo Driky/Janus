@@ -8,8 +8,9 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
+  alias Server.DomainEvents.Position
   alias Server.DomainEventsFixture.WireEvent
-  alias ServerWeb.SseClient
+  alias ServerWeb.{SseClient, StreamPosition}
 
   @path "/api/domain-events"
   @wait 2_000
@@ -49,7 +50,7 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
       # Rolled back with the test: only this test's events are left.
       _deleted = Repo.query!("DELETE FROM domain_events.outbox")
       {:ok, _result, published} = record([WireEvent.roster_changed(), WireEvent.roster_changed()])
-      expected_ids = Enum.map(published, &Integer.to_string(&1.sequence))
+      expected_ids = Enum.map(published, &id_of/1)
 
       client = SseClient.get(port, @path, request_headers(position_headers), @wait)
       {messages, client} = SseClient.receive_messages(client, 2, &Map.has_key?(&1, "id"), @wait)
@@ -62,12 +63,12 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
 
   # An SSE client sends the id of the last message it handled when it
   # reconnects, and must not see that message or any before it again.
-  test "resumes after the sequence number the client sends as Last-Event-ID", %{port: port} do
+  test "resumes after the position the client sends as Last-Event-ID", %{port: port} do
     {:ok, _result, [handled, missed]} =
       record([WireEvent.roster_changed(), WireEvent.roster_changed()])
 
-    last_event_id = Integer.to_string(handled.sequence)
-    expected_id = Integer.to_string(missed.sequence)
+    last_event_id = id_of(handled)
+    expected_id = id_of(missed)
 
     client =
       SseClient.get(port, @path, request_headers([{"last-event-id", last_event_id}]), @wait)
@@ -129,6 +130,8 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
 
     assert div(stop_us, 1_000) < prompt_ms
   end
+
+  defp id_of(published), do: StreamPosition.event_id(Position.of(published))
 
   defp record(events), do: DomainEvents.transact(fn -> {:ok, :recorded, events} end)
 
