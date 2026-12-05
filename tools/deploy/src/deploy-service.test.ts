@@ -310,4 +310,25 @@ describe("deployService", () => {
 
     expect(await deployService(server, options(coolify).options)).toEqual(expected);
   });
+
+  it("retries a health poll that got a server error, with a warning", async () => {
+    const serverError = new HttpError(
+      "GET /applications/server-uuid answered 503: Unavailable",
+      503,
+    );
+    const { coolify } = fakeCoolify({ applications: [healthy, serverError, healthy] });
+    const { options: deployOptions, lines } = options(coolify);
+    const expected = {
+      result: { ok: true },
+      warnings: [
+        "warning: Reading janus-server's Coolify application failed, retrying: GET /applications/server-uuid answered 503: Unavailable",
+      ],
+    };
+
+    const result = await deployService(server, deployOptions);
+
+    expect({ result, warnings: lines.filter((line) => line.startsWith("warning:")) }).toEqual(
+      expected,
+    );
+  });
 });
