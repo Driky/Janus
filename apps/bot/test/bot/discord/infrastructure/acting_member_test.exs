@@ -233,6 +233,39 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     refute log =~ username
   end
 
+  # Nostrum's REST call can crash: its ratelimiter call exits when the
+  # ratelimiter dies mid-call, picking one raises when none is registered,
+  # and decoding raises on a payload it cannot read. The line names the
+  # cause by its kind and the exception's module or the reason's tag only,
+  # since the rest of an error can carry the member's names.
+  for {label, failing_fetch, expected_cause} <- [
+        {"raises", quote(do: fn _guild_id -> raise ArgumentError, "no guild for ada" end),
+         "error ArgumentError"},
+        {"exits",
+         quote(do: fn _guild_id -> exit({:noproc, {:gen_statem, :call, [:limiter, "ada"]}}) end),
+         "exit :noproc"},
+        {"throws", quote(do: fn _guild_id -> throw({:no_guild, "ada"}) end), "throw :no_guild"}
+      ] do
+    test "holds no admin rights, and says why by IDs only, when fetching the guild #{label}" do
+      username = "ada"
+
+      expected_line =
+        "Could not read the admin rights of Discord user #{@user_id} in guild #{@guild_id}, " <>
+          "so they count as no server admin: the guild cache does not hold the guild and " <>
+          "fetching it crashed (#{unquote(expected_cause)})."
+
+      stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:error, :not_found} end)
+      stub(Bot.DiscordApiMock, :fetch_guild, unquote(failing_fetch))
+
+      {member, log} =
+        with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
+
+      refute member.server_admin?
+      assert log =~ "[warning] " <> expected_line
+      refute log =~ username
+    end
+  end
+
   # Discord documents member as sent with every guild interaction, but
   # Nostrum's interaction makes it optional, so a payload without it, from a
   # Discord change or a Nostrum bug, must not cost the member their Person.
