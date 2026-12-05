@@ -1,0 +1,26 @@
+defmodule Janus.Client.DecoderTest do
+  use ExUnit.Case, async: true
+
+  alias Janus.Client.Decoder
+  alias Janus.Client.Error
+  alias Janus.Client.PingResponse
+
+  @ping_response_type {PingResponse, :t}
+
+  describe "a constant" do
+    for {label, body} <- [
+          {"holds another value", %{"message" => "ping"}},
+          {"is null", %{"message" => nil}},
+          {"is missing", %{}},
+          {"holds another type", %{"message" => 1}}
+        ] do
+      test "is rejected when it #{label}" do
+        body = unquote(Macro.escape(body))
+        expected_reason = :invalid_body
+
+        assert {:error, %Error{reason: ^expected_reason}} =
+                 Decoder.decode(body, @ping_response_type)
+      end
+    end
+  end
+end
