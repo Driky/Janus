@@ -73,7 +73,7 @@ The model rests on a person who is independent of Discord, an event with its ros
 | Aggregate | Holds | Main rules |
 | --- | --- | --- |
 | Person | Internal ID, display name, linked identities (Discord account, email with sign-in link, passkeys), notification preferences | At least one identity, and none linked twice. Linking a second identity merges two persons into one and keeps both histories. A member's first interaction with the bot registers their Person, with their Discord global display name (or their username when they set none, or one that is only whitespace) as display name; a Discord user ID is a snowflake, carried as its decimal string. |
-| Server settings | Forum channel, optional notice channel, defaults for new events, server admins | One per Discord server. |
+| Server settings | Forum channel, optional notice channel, defaults for new events | One per Discord server. |
 | Event | Organizers, title, description, schedule, place, status, commitment deadline, settings (auto-accept, require payment confirmation), invite links, forum post reference | At least one organizer. Status follows the lifecycle in the design model. |
 | Date poll | Options, deadline, auto-accept flag, one ballot per person | Votes only while open. The chosen date is one of the options. A tie is never auto-accepted. |
 | Participation | Person, event, status (Interested, Going, Declined, Withdrawn, Removed), number of plus-ones with optional names | Going is possible only once the event is scheduled. Plus-ones count in headcount and their shares belong to the host participant. |
@@ -91,6 +91,8 @@ The model rests on a person who is independent of Discord, an event with its ros
 | Organizer or co-organizer | One event | Everything a participant can, plus: pick the date, set deadlines and settings, assign tasks, remove participants, edit any expense, reassign shares, settle up, cancel |
 | Server admin | One Discord server | Configure server settings; act as organizer on any event in the server |
 | Bot admin | Everything | Last line of moderation; not involved in normal operation. Every action is audited like any other. |
+
+A member is server admin of a Discord server when they hold the Administrator permission there; the server's owner always does, since Discord grants the owner every permission. Discord is the authority, and nothing about it is stored. The bot reads the right from each interaction (Discord Integration turns Discord's permissions into a plain fact: this member holds admin rights in this Discord server) and sends it with the request that resolves who is acting. The role check of Identity and Access answers from that fact, for the Discord server the member acts in only, and every other context asks it. So a member who loses Administrator in Discord loses server admin on their very next interaction, and outside any server, as in a direct message, nobody is server admin.
 
 ### Read models
 
