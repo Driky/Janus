@@ -36,8 +36,22 @@ export async function release(options: ReleaseOptions): Promise<number> {
   }
   const plan = await buildPlan(services, head, (service) => records.get(service) ?? null, git);
   log.info(formatPlan(plan));
-  for (const stage of plan.stages) {
-    await Promise.all(stage.services.map((service) => options.deploy(service)));
+  for (const [index, stage] of plan.stages.entries()) {
+    const results = await Promise.all(stage.services.map((service) => options.deploy(service)));
+    let failed = false;
+    for (const result of results) {
+      if (!result.ok) {
+        log.error(result.error);
+        failed = true;
+      }
+    }
+    if (failed) {
+      for (const later of plan.stages.slice(index + 1)) {
+        const names = later.services.map((service) => service.name).join(", ");
+        log.info(`Skipped stage ${later.number} (${names}) because stage ${stage.number} failed.`);
+      }
+      return 1;
+    }
   }
   return 0;
 }
