@@ -134,6 +134,35 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       assert ForumLock.tags(forum) == {:ok, expected_tags}
     end
 
+    # An admin who already made a tag for one of the bot's, written their
+    # own way, keeps it, with its name and ID, so posts keep it.
+    test "count an admin's tag named like one of the bot's, whatever its case and surrounding spaces" do
+      done = %ForumTag{
+        id: "1578694137836730003",
+        name: " done ",
+        moderated: false,
+        emoji_id: nil,
+        emoji_name: nil
+      }
+
+      forum = forum(available_tags: [done])
+
+      added =
+        for name <- [
+              "Gauging interest",
+              "Picking a date",
+              "Scheduled",
+              "Settling up",
+              "Cancelled",
+              "Start here"
+            ],
+            do: %ForumTag{id: nil, name: name, moderated: true, emoji_id: nil, emoji_name: nil}
+
+      expected_tags = [%{done | moderated: true} | added]
+
+      assert ForumLock.tags(forum) == {:ok, expected_tags}
+    end
+
     # Discord allows a forum at most 20 tags. Deleting an admin's tags
     # would take them off their posts, so the bot refuses instead.
     for {label, admin_tag_count, expected} <- [
