@@ -1,5 +1,9 @@
 defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
-  use ExUnit.Case, async: true
+  # Not async: some tests make a button handler crash on purpose, and the
+  # tests that run a click through capture_click_log/1 fail on any such
+  # crash they capture, from whichever process, as a log capture takes
+  # every process's lines.
+  use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
   import ExUnit.CaptureLog
