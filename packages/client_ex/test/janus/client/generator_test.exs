@@ -102,6 +102,19 @@ defmodule Janus.Client.GeneratorTest do
       assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
     end
 
+    test "fails when a real operation would go into the synthetic operations' module",
+         context do
+      reserved_name = inspect(Generator.synthetic_module())
+
+      expected_message =
+        "#{reserved_name} is reserved for the synthetic operations of Janus.Client.Generator, " <>
+          "yet the spec puts the operation GET /api/ping into it"
+
+      spec = put_in(spec(), ["paths", "/api/ping", "get", "tags"], [reserved_name])
+
+      assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
+    end
+
     test "writes the same files on every run of the same spec", context do
       first_run = generate!(context, spec(), "first")
       second_run = generate!(context, spec(), "second")
