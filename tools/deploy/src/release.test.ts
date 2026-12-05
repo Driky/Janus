@@ -503,6 +503,27 @@ describe("release", () => {
     }).toEqual(expected);
   });
 
+  it("lists a record that was not written once when GitHub refuses every status", async () => {
+    const refused = new HttpError(
+      "POST /deployments/1/statuses answered 403: Resource not accessible",
+      403,
+    );
+    const { github } = fakeGitHub({ deployedAtHead: [bot, web], statusError: refused });
+    const { options, summaries } = releaseOptions(github);
+    const expectedLines = [
+      "- **janus-server**: its deployment record was not written (GitHub answered 403), so the next release deploys it again.",
+    ];
+
+    await release(options);
+
+    expect(
+      summaries
+        .join("")
+        .split("\n")
+        .filter((line) => line.includes("**janus-server**")),
+    ).toEqual(expectedLines);
+  });
+
   it("fails before deploying anything when the records cannot be read", async () => {
     const unreadable = new Error("GET /deployments answered 401: Bad credentials");
     const { github } = fakeGitHub({ readError: unreadable });
