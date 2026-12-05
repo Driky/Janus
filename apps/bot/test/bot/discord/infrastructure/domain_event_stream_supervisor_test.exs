@@ -9,6 +9,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisorTest do
   # Long enough that the stream does not reconnect during a test.
   @never 60_000
 
+  # How long the test waits for a process to go down and restart: generous,
+  # so a loaded machine does not fail a test that only waits.
+  @restart_wait 2_000
+
   # The stream hands its events to tasks of the handler supervisor, so it
   # must not outlive one that restarted.
   @tag :capture_log
@@ -36,7 +40,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisorTest do
 
     Process.exit(Process.whereis(DomainEventHandlerSupervisor), :kill)
 
-    assert_receive {:DOWN, ^stream_monitor, :process, ^stream, _reason}
+    assert_receive {:DOWN, ^stream_monitor, :process, ^stream, _reason}, @restart_wait
     assert is_pid(child(supervisor, DomainEventStream))
     refute child(supervisor, DomainEventStream) == stream
   end

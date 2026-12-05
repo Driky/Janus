@@ -646,17 +646,20 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # A connection can die without either side closing it (a vanished peer, a
   # proxy that drops it), and a request can hang before any answer. The
   # server writes at least a keep-alive comment every 15 seconds, so
-  # silence past the stall timeout means the connection is gone.
-  for {label, sent_before_silence, expected_position} <- [
-        {"before the server answers", "", nil},
+  # silence past the stall timeout means the connection is gone. The stall
+  # timeout counts from the connect, so while streaming it outlasts the
+  # accept, read and write of a loaded machine, or the watchdog could fire
+  # before the id arrives.
+  for {label, sent_before_silence, stall_timeout, expected_position} <- [
+        {"before the server answers", "", 100, nil},
         {"while streaming",
          "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n" <>
-           "transfer-encoding: chunked\r\n\r\n7\r\nid: 7\n\n\r\n", "7"}
+           "transfer-encoding: chunked\r\n\r\n7\r\nid: 7\n\n\r\n", 1_000, "7"}
       ] do
     @tag :capture_log
     test "drops a connection that sends nothing for the stall timeout #{label} and reconnects",
          context do
-      stall_timeout = 100
+      stall_timeout = unquote(stall_timeout)
       reconnect_delay = 10
       {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
       {:ok, port} = :inet.port(listener)
@@ -678,7 +681,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       {:ok, _request} = :gen_tcp.recv(socket, 0, @network_wait)
       :ok = :gen_tcp.send(socket, unquote(sent_before_silence))
 
-      assert_receive {:log, :warning, ^expected_line}, @network_wait
+      assert_receive {:log, :warning, ^expected_line}, stall_timeout + @network_wait
       {:ok, reconnect} = :gen_tcp.accept(listener, @network_wait)
       {:ok, request} = :gen_tcp.recv(reconnect, 0, @network_wait)
       assert last_event_id(request) == unquote(expected_position)
@@ -1162,8 +1165,19 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # Waits until the script's last response was written: the stream then
   # sends no request for the rest of the test, so the test ends with no
-  # response Bypass still serves.
-  defp finish(_context), do: assert_receive(:last_served, @network_wait)
+  # response Bypass still serves. It waits one round trip at a time, each
+  # request of the script starting the wait over, so that a script of
+  # several responses and reconnect delays does not share one wait on a
+  # loaded machine.
+  defp finish(context) do
+    receive do
+      :last_served -> :ok
+      {:request, _headers} -> finish(context)
+    after
+      @network_wait ->
+        flunk("The script's next request or last response took over #{@network_wait} ms.")
+    end
+  end
 
   # Answers like the server: a chunked 200 that writes each chunk, then
   # ends, as the server's stream does when it shuts down. It tells the test
