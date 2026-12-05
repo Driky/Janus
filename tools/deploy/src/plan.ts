@@ -61,7 +61,8 @@ export function formatPlan(plan: Plan): string {
   const decisions = plan.entries.map((entry) => {
     const name = entry.service.name.padEnd(width);
     const action = actionOf(entry).padEnd("deploy".length);
-    return `  ${name}  ${action}  ${entry.reason}`;
+    const reason = oneLine(entry.reason);
+    return `  ${name}  ${action}  ${reason}`;
   });
   const stages = plan.stages.map((stage) => {
     const names = stage.services.map((service) => service.name).join(", ");
@@ -87,6 +88,14 @@ export function planMarkdown(plan: Plan): string {
     ...rows,
     "",
   ].join("\n");
+}
+
+// Text that stays on one log line: a reason names changed files, and a line
+// break in a file name would start a line of its own, which GitHub Actions
+// reads as a workflow command when it starts with `::`. A break shows as
+// `\n` or `\r`, as git quotes it.
+function oneLine(text: string): string {
+  return text.replaceAll("\n", "\\n").replaceAll("\r", "\\r");
 }
 
 // Text that stays in one Markdown table cell: a reason names changed files,
