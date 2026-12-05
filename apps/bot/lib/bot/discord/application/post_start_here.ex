@@ -11,8 +11,10 @@ defmodule Bot.Discord.Application.PostStartHere do
   for the Start here tag's ID, which the lock may just have created, lists
   the forum's open posts, then its closed ones, then:
 
-  1. deletes every other post of the bot's tagged Start here, so a rerun,
-     or two setups at once, never leaves two;
+  1. deletes every other post of the bot's tagged Start here, so a rerun
+     leaves one: two setups of one forum at the same moment can each
+     create a post, since each lists the forum before the other creates,
+     and the next `/setup` deletes the extra one;
   2. creates the post with the Start here tag, which the locked forum
      requires, or reopens the one kept if it is closed or locked, retitles
      it if its title changed, and edits its first message to the current

@@ -64,10 +64,11 @@ defmodule Bot.Discord.Domain.StartHere do
 
   The bot's posts are those it owns that carry the Start here tag. It
   keeps the pinned one among them, else the oldest, else none, so one is
-  created, and deletes every other one, so a rerun of `/setup`, or two
-  setups at once, never leaves two. A forum pins one post, and Discord
-  refuses to pin a second, so every pinned post but the one kept is
-  unpinned. A post the bot does not own is never deleted, only unpinned.
+  created, and deletes every other one, so a rerun of `/setup` leaves one.
+  Two setups of one forum at the same moment can each create a post, since
+  each lists the forum before the other creates; the next `/setup` deletes
+  the extra one. A forum pins one post, and Discord refuses to pin a
+  second, so every pinned post but the one kept is unpinned. A post the bot does not own is never deleted, only unpinned.
   """
   @spec reconcile([ForumPost.t()], String.t(), String.t()) :: reconciliation()
   def reconcile(posts, bot_user_id, start_here_tag_id) do

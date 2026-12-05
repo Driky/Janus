@@ -68,8 +68,9 @@ defmodule Bot.Discord.Domain.StartHereTest do
       assert StartHere.reconcile([newer, oldest], @bot_user_id, @start_here_tag_id) == expected
     end
 
-    # A rerun of /setup, or two setups at once, can leave several posts of
-    # the bot's tagged Start here; posts others own, or the bot's other
+    # Two setups of one forum at the same moment can each create a post,
+    # so a rerun of /setup can find several posts of the bot's tagged Start
+    # here, and deletes all but one; posts others own, or the bot's other
     # posts, are never the Start here post.
     property "keeps one Start here post of the bot's and deletes every other one, touching no other post" do
       check all posts <- forum_posts() do
