@@ -12,4 +12,44 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
 
     assert ForumSetup.reply({:locked, @forum_id}) == expected_reply
   end
+
+  # Each failure says what went wrong and what the admin can do about it.
+  for {label, outcome, expected_reply} <- [
+        {"the picked channel is not a forum", {:not_a_forum, "1578694137836732426"},
+         "<#1578694137836732426> is not a forum channel. Run /setup again and pick a forum channel."},
+        {"the forum's tags would exceed Discord's limit",
+         {:too_many_tags, "1578694137836732426", 23},
+         "<#1578694137836732426> would have 23 tags once I add mine, and Discord allows 20. " <>
+           "Delete some of its tags, then run /setup again."},
+        {"the bot cannot see the forum",
+         {:discord_refused, "1578694137836732426", :read, :missing_access},
+         "I cannot see <#1578694137836732426>. Give me View Channel there, then run /setup again."},
+        {"the bot may not change the forum's permissions",
+         {:discord_refused, "1578694137836732426", :permissions, :missing_permissions},
+         "Discord would not let me change who may post in <#1578694137836732426>. Give my role " <>
+           "Manage Roles, and View Channel, Send Messages, Send Messages in Threads, Manage " <>
+           "Threads and Embed Links, which I give myself there, then run /setup again."},
+        {"the bot may not edit the forum's tags",
+         {:discord_refused, "1578694137836732426", :tags, :missing_permissions},
+         "Discord would not let me edit <#1578694137836732426>. Give my role Manage Channels, " <>
+           "then run /setup again."},
+        {"the bot may not edit the forum's flags",
+         {:discord_refused, "1578694137836732426", :flags, :missing_permissions},
+         "Discord would not let me edit <#1578694137836732426>. Give my role Manage Channels, " <>
+           "then run /setup again."},
+        {"Discord refuses for another reason",
+         {:discord_refused, "1578694137836732426", :tags, {:status, 500}},
+         "Discord refused to set up <#1578694137836732426>. Run /setup again; if it keeps " <>
+           "failing, the bot's log says why."},
+        {"the server cannot save the locked forum", {:server_failed, "1578694137836732426"},
+         "<#1578694137836732426> is locked, but I could not save it as this server's forum: " <>
+           "the Janus server could not be reached. Run /setup again."},
+        {"the setup crashed", :crashed,
+         "Setup failed because of an error in the bot. Run /setup again; if it keeps failing, " <>
+           "the bot's log says why."}
+      ] do
+    test "replies what to do when #{label}" do
+      assert ForumSetup.reply(unquote(Macro.escape(outcome))) == unquote(expected_reply)
+    end
+  end
 end
