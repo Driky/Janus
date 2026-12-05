@@ -18,10 +18,18 @@ defmodule ServerWeb.DomainEventStream do
   large backlog is never loaded whole and no database connection is held
   between reads. It reads when it starts, whenever `Server.DomainEvents.Feed`
   wakes it after a command committed, and every poll interval with no
-  wake-up: a wake-up is best effort (lost while the PubSub restarts, never
-  sent by another node), the poll is what makes the stream durable. It
-  subscribes before its first read, so an event committed in between still
-  wakes it, and handles all the wake-ups queued at once with one read.
+  wake-up: a wake-up is best effort (lost while the PubSub restarts, and
+  it reaches only the nodes connected to the one that committed), the poll
+  is what makes the stream durable and covers anything else. It subscribes
+  before its first read, so an event committed in between still wakes it,
+  and handles all the wake-ups queued at once with one read.
+
+  A read that fails because the database is away for a moment
+  (`DBConnection.ConnectionError`, `Postgrex.Error`) logs a warning and
+  leaves the stream open: keep-alives go on, and the next poll reads again
+  from the same sequence. A client that resumes past the outbox's last
+  sequence (the database was restored from a backup) is still served, and
+  a warning names both numbers.
 
   An outbox row whose type has no `DomainEvent` variant is an event no
   client could decode: it is never sent, a warning names its type, event ID
@@ -39,13 +47,18 @@ defmodule ServerWeb.DomainEventStream do
   finds out a client has gone: the stream only learns it from a write that
   fails. It then ends normally, logging one line at info.
 
+  When the server shuts down (a deploy), the stream ends its response at
+  once, rather than hold the shutdown for Thousand Island's
+  `shutdown_timeout`, and the client reconnects with its Last-Event-ID.
+
   ## Options
 
     * `:batch_size`: the most events read at once, 100 by default.
     * `:poll_interval`: how long the stream waits for a wake-up before it
       reads anyway, in milliseconds, 5000 by default.
     * `:keep_alive_interval`: how long the stream may stay quiet before it
-      sends a keep-alive, in milliseconds, 15000 by default.
+      sends a keep-alive, in milliseconds, 15000 by default. It counts from
+      the last write, however often the stream is woken in between.
     * `:retry`: the `retry` field, in milliseconds, 3000 by default.
     * `:pubsub`: the `Phoenix.PubSub` to be woken on, as in
       `Server.DomainEvents.Feed.subscribe/1`.
