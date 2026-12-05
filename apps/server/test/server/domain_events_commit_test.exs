@@ -59,6 +59,48 @@ defmodule Server.DomainEventsCommitTest do
     assert {[^body], [%{type: ^expected_type}]} = committed
   end
 
+  test "another connection sees a command's state change and outbox row only once it commits",
+       %{notebook: notebook} do
+    body = "Bring the tent"
+    expected_type = "NoteWritten"
+    handler_id = {__MODULE__, notebook}
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:server, :repo, :query],
+        &__MODULE__.read_committed_at_outbox_insert/4,
+        %{test_pid: self(), notebook: notebook}
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+
+    {:ok, _note_ids, _published} =
+      Sandbox.unboxed_run(Repo, fn ->
+        DomainEvents.transact(Fixture.write_notes(notebook, [body]))
+      end)
+
+    assert_received {:committed_at_outbox_insert, {[], []}}
+
+    assert {[^body], [%{type: ^expected_type, payload: %{"body" => ^body}}]} =
+             Fixture.outside_sandbox(fn ->
+               {Fixture.notes(notebook), Fixture.outbox(notebook)}
+             end)
+  end
+
+  # Runs in the transacting process right after the outbox insert, before the
+  # commit, and reports what another connection sees at that point.
+  def read_committed_at_outbox_insert(_event, _measurements, metadata, config) do
+    if self() == config.test_pid and metadata.source == "outbox" do
+      committed =
+        Fixture.outside_sandbox(fn ->
+          {Fixture.notes(config.notebook), Fixture.outbox(config.notebook)}
+        end)
+
+      send(config.test_pid, {:committed_at_outbox_insert, committed})
+    end
+  end
+
   # An SSE reader that resumes after sequence N must never meet a lower
   # number committed later, or it skips that event for good. These two
   # transactions call Outbox.append/1 directly, because transact/2 commits
