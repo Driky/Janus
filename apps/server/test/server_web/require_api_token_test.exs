@@ -1,6 +1,8 @@
 defmodule ServerWeb.RequireApiTokenTest do
   use ServerWeb.ConnCase, async: true
 
+  import ExUnit.CaptureLog
+
   test "refuses an API request without a token with 401 and the error body", %{conn: conn} do
     expected_status = 401
     expected_body = %{"errors" => %{"detail" => "Unauthorized"}}
@@ -66,6 +68,25 @@ defmodule ServerWeb.RequireApiTokenTest do
       conn = conn |> put_api_token(client) |> get(~p"/api/ping")
 
       assert conn.assigns.api_client == client
+    end
+  end
+
+  for {label, headers, expected_reason} <- [
+        {"no header", [], "no Authorization header"},
+        {"a malformed header", [{"authorization", "Basic #{@bot_token}"}],
+         "a malformed Authorization header"},
+        {"an unknown token", [{"authorization", "Bearer unknown-api-token-0123456789abcdef"}],
+         "an unknown token"}
+      ] do
+    test "logs a refusal for #{label} once, with its reason", %{conn: conn} do
+      headers = unquote(headers)
+      expected_line = "[warning] Refused an API request with #{unquote(expected_reason)}."
+      conn = %{conn | req_headers: headers ++ conn.req_headers}
+
+      log = capture_log(fn -> get(conn, ~p"/api/ping") end)
+
+      assert {String.contains?(log, expected_line), length(String.split(log, "Refused")) - 1} ==
+               {true, 1}
     end
   end
 end
