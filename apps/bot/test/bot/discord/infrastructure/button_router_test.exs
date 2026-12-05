@@ -51,7 +51,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   for {label, crash, expected_crash} <- [
         {"raises", quote(do: raise("handler bug")), "** (RuntimeError) handler bug"},
         {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
-        {"throws", quote(do: throw(:handler_bug)), "** (throw) :handler_bug"}
+        {"throws", quote(do: throw(:handler_bug)), "** (throw) an atom"}
       ] do
     test "logs a handler that #{label} as an error and returns" do
       custom_id = "ping"

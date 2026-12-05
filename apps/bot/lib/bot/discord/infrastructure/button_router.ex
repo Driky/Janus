@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.PingButton
   alias Nostrum.Struct.Interaction
 
@@ -57,12 +58,13 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
 
   # The handler may have answered before it crashed, and an interaction is
   # answered only once, so the router answers nothing more (see
-  # `ButtonHandler`). The crash is logged, and the consumer's task goes on.
+  # `ButtonHandler`). The crash is logged, without the arguments its stack
+  # frames carry (see `Crash`), and the consumer's task goes on.
   defp handle(handler, interaction, button_id) do
     handler.handle(interaction, button_id)
   catch
     kind, reason ->
-      crash = Exception.format(kind, reason, __STACKTRACE__)
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
       action = ButtonId.action(button_id)
 
       Logger.error(
