@@ -51,7 +51,7 @@
             "additionalProperties": false,
             "properties": {
               "detail": {
-                "description": "The status's reason, such as Unauthorized.",
+                "description": "Why: the status's reason, such as Unauthorized, or what was wrong with the request.",
                 "type": "string"
               }
             },
@@ -270,6 +270,78 @@
   },
   "openapi": "3.0.0",
   "paths": {
+    "/api/domain-events": {
+      "get": {
+        "callbacks": {},
+        "description": "Holds the connection open and sends every domain event recorded after the `Last-Event-ID` header, in order, then each new one as it is recorded. OpenAPI 3.0 cannot describe a stream of messages, so the `200` response gives the schema of one message's `data`.",
+        "operationId": "streamDomainEvents",
+        "parameters": [
+          {
+            "description": "The sequence number of the last event the client handled, as an SSE client sends it when it reconnects: the stream resumes after it. Without it, the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). Decimal digits only, at most 9223372036854775807.",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "required": false,
+            "schema": {
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainEvent"
+                }
+              }
+            },
+            "description": "A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is the event's sequence number in the server's outbox, the value to send back as `Last-Event-ID`, and its `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. Event types the client does not know yet are skipped, since the server deploys first."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The Last-Event-ID header is not one sequence number: the stream does not start, rather than start from a position the client did not ask for"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream"
+          }
+        },
+        "summary": "Stream the domain events the server publishes, as server-sent events",
+        "tags": []
+      }
+    },
     "/api/persons/discord": {
       "post": {
         "callbacks": {},
@@ -344,7 +416,7 @@
                 }
               }
             },
-            "description": "The request's Accept header takes no JSON, the one format the API answers in"
+            "description": "The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream"
           },
           "413": {
             "content": {
@@ -414,7 +486,7 @@
                 }
               }
             },
-            "description": "The request's Accept header takes no JSON, the one format the API answers in"
+            "description": "The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream"
           }
         },
         "summary": "Check that the server answers",
