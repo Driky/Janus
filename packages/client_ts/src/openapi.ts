@@ -164,6 +164,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+      /** @description The request's Accept header takes no JSON, the one format the API answers in */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
       /** @description The body is not the request described here */
       422: {
         headers: {
@@ -198,6 +207,15 @@ export interface operations {
         headers: {
           /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
           "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes no JSON, the one format the API answers in */
+      406: {
+        headers: {
           [name: string]: unknown;
         };
         content: {

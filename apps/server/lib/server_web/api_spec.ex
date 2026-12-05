@@ -12,6 +12,10 @@ defmodule ServerWeb.ApiSpec do
   (`ServerWeb.RequireApiToken` checks it). The document says so once, at its
   top level, and adds the `401` response to every operation itself, so a
   controller cannot leave either out.
+
+  It adds the other answers the router's `/api` pipelines give before any
+  controller runs the same way: `406` to every operation, for a request
+  whose `Accept` header takes no JSON (`accepts`).
   """
 
   @behaviour OpenApiSpex.OpenApi
@@ -35,12 +39,13 @@ defmodule ServerWeb.ApiSpec do
 
   @security_scheme "bearerAuth"
   @unauthorized_status 401
+  @not_acceptable_status 406
 
   @impl OpenApi
   def spec do
     %OpenApi{
       info: %Info{title: @title, version: @version},
-      paths: ServerWeb.Router |> Paths.from_router() |> Map.new(&with_unauthorized_response/1),
+      paths: ServerWeb.Router |> Paths.from_router() |> Map.new(&with_pipeline_responses/1),
       components: %Components{
         securitySchemes: %{
           @security_scheme => %SecurityScheme{
@@ -56,19 +61,19 @@ defmodule ServerWeb.ApiSpec do
     |> OpenApiSpex.resolve_schema_modules()
   end
 
-  defp with_unauthorized_response({path, %PathItem{} = item}) do
+  defp with_pipeline_responses({path, %PathItem{} = item}) do
     item =
       item
       |> Map.from_struct()
       |> Map.new(fn
-        {method, %Operation{} = operation} -> {method, add_unauthorized_response(operation)}
+        {method, %Operation{} = operation} -> {method, add_pipeline_responses(operation)}
         field -> field
       end)
 
     {path, struct!(PathItem, item)}
   end
 
-  defp add_unauthorized_response(%Operation{responses: responses} = operation) do
+  defp add_pipeline_responses(%Operation{responses: responses} = operation) do
     unauthorized =
       Operation.response("The request has no valid API token", "application/json", ErrorResponse,
         headers: %{
@@ -79,6 +84,18 @@ defmodule ServerWeb.ApiSpec do
         }
       )
 
-    %{operation | responses: Map.put_new(responses, @unauthorized_status, unauthorized)}
+    not_acceptable =
+      Operation.response(
+        "The request's Accept header takes no JSON, the one format the API answers in",
+        "application/json",
+        ErrorResponse
+      )
+
+    responses =
+      responses
+      |> Map.put_new(@unauthorized_status, unauthorized)
+      |> Map.put_new(@not_acceptable_status, not_acceptable)
+
+    %{operation | responses: responses}
   end
 end

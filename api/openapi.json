@@ -216,6 +216,16 @@
               }
             }
           },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes no JSON, the one format the API answers in"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -265,6 +275,16 @@
                 "style": "simple"
               }
             }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes no JSON, the one format the API answers in"
           }
         },
         "summary": "Check that the server answers",
