@@ -26,11 +26,18 @@ export async function requestJson(
   } catch (error) {
     throw new HttpError(`${request} failed: ${messageOf(error)}`, null);
   }
+  const body = await response.text();
   if (!response.ok) {
-    const body = await response.text();
     throw new HttpError(`${request} answered ${response.status}: ${body}`, response.status);
   }
-  return response.json();
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new HttpError(
+      `${request} answered ${response.status} with invalid JSON: ${body}`,
+      response.status,
+    );
+  }
 }
 
 // The error's message, followed by its cause's, where Node's fetch keeps the
