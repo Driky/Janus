@@ -22,7 +22,13 @@ defmodule Bot.Discord.PingIntegrationTest do
 
   setup :verify_on_exit!
 
-  @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false})
+  # Every interaction in a guild reads the acting member's admin rights
+  # there; the tests about something else find none.
+  setup do
+    stub_guild_without_admin_rights()
+  end
+
+  @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false,"roles":[]})
 
   setup do
     bypass = Bypass.open()
@@ -185,8 +191,16 @@ defmodule Bot.Discord.PingIntegrationTest do
        %{bypass: bypass} do
     interaction = ping_interaction()
     expected_authorization = ["Bearer " <> Application.fetch_env!(:bot, :server_api_token)]
-    expected_body = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
-    created_body = ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":true})
+
+    expected_body = %{
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false}
+    }
+
+    created_body =
+      ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":true,"roles":[]})
+
     ping_body = ~s({"message":"pong"})
     test_process = self()
 
@@ -232,6 +246,7 @@ defmodule Bot.Discord.PingIntegrationTest do
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
       data: %ApplicationCommandInteractionData{name: "ping", type: 1},
+      member: member(),
       user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
     }
   end

@@ -6,5 +6,15 @@ defmodule Server.Identity.Domain do
 
   use Server.Layer,
     layer: :domain,
-    exports: [DiscordAccount, DiscordUserId, DisplayName, Person, PersonId, PersonRepository]
+    exports: [
+      Actor,
+      DiscordAccount,
+      DiscordServerId,
+      DiscordUserId,
+      DisplayName,
+      Person,
+      PersonId,
+      PersonRepository,
+      RoleCheck
+    ]
 end

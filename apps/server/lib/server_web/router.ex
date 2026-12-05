@@ -18,9 +18,10 @@ defmodule ServerWeb.Router do
   # cannot make the server decode one.
   #
   # `length` caps the body at 64 KB, far below Plug.Parsers' default of
-  # 8 MB: the largest body the API takes is a Discord user ID and a display
-  # name of at most 100 characters, so anything near the cap is not a client
-  # of ours, and a larger body gets 413 before it is read any further.
+  # 8 MB: the largest body the API takes is a Discord user ID, a display
+  # name of at most 100 characters and a Discord server with its ID and one
+  # boolean, well under 1 KB, so anything near the cap is not a client of
+  # ours, and a larger body gets 413 before it is read any further.
   pipeline :parse_body do
     plug Plug.Parsers,
       parsers: [:urlencoded, :multipart, :json],

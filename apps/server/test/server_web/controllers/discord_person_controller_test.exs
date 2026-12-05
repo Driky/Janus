@@ -3,6 +3,7 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
   import OpenApiSpex.TestAssertions
 
+  alias Server.Identity.Domain.DiscordServerId
   alias Server.Identity.Domain.DiscordUserId
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
@@ -30,7 +31,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
     assert json_response(conn, expected_status) == %{
              "person_id" => first["person_id"],
-             "created" => false
+             "created" => false,
+             "roles" => []
            }
   end
 
@@ -44,6 +46,122 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
     assert_operation_response(created, operation_id)
     assert_operation_response(found, operation_id)
+  end
+
+  # The bot reads the admin right from the interaction and sends it; the
+  # role check answers with the role for the Discord server they act in.
+  test "POST /api/persons/discord answers the server admin role of a member with admin rights where they act",
+       %{conn: conn} do
+    server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+
+    request = %{
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => server
+    }
+
+    expected_status = 201
+    expected_roles = ["server_admin"]
+    operation_id = "resolveDiscordPerson"
+
+    conn = post_json(conn, request)
+
+    assert %{"roles" => ^expected_roles} = json_response(conn, expected_status)
+    assert_operation_response(conn, operation_id)
+  end
+
+  # Discord states the member holds no admin rights there.
+  test "POST /api/persons/discord answers no role to a member without admin rights where they act",
+       %{conn: conn} do
+    server = %{"discord_server_id" => "1100000000000000001", "administrator" => false}
+
+    request = %{
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => server
+    }
+
+    expected_status = 201
+    expected_roles = []
+
+    conn = post_json(conn, request)
+
+    assert %{"roles" => ^expected_roles} = json_response(conn, expected_status)
+  end
+
+  # Only a Discord server is the bot's alone to state: any client may
+  # resolve a Person without one.
+  test "POST /api/persons/discord resolves the Person for a client other than the bot stating no Discord server",
+       %{conn: conn} do
+    request = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+    expected_status = 201
+
+    conn = conn |> put_api_token(:web) |> post_json(request)
+
+    assert %{"created" => true, "roles" => []} = json_response(conn, expected_status)
+  end
+
+  # Only the bot reads Discord interactions, so only its token may state
+  # where a member acts and their admin rights there.
+  test "POST /api/persons/discord answers 403 to a client other than the bot stating a Discord server",
+       %{conn: conn} do
+    server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+
+    request = %{
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => server
+    }
+
+    expected_status = 403
+    operation_id = "resolveDiscordPerson"
+
+    conn = conn |> put_api_token(:web) |> post_json(request)
+
+    assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+    assert_operation_response(conn, operation_id)
+  end
+
+  # A refused request must store nothing: the account is still unseen when
+  # the bot resolves it next.
+  test "POST /api/persons/discord registers no Person for a request it answers 403",
+       %{conn: conn} do
+    server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+    discord_user_id = "80351110224678912"
+
+    refused_request = %{
+      "discord_user_id" => discord_user_id,
+      "display_name" => "Ada",
+      "server" => server
+    }
+
+    bot_request = %{"discord_user_id" => discord_user_id, "display_name" => "Ada"}
+    expected_status = 201
+
+    conn |> put_api_token(:web) |> post_json(refused_request) |> json_response(403)
+    conn = post_json(conn, bot_request)
+
+    assert %{"created" => true} = json_response(conn, expected_status)
+  end
+
+  # The bot-only rule comes before the spec's: a client other than the bot
+  # learns nothing from how the spec would read a Discord server it may
+  # not state at all.
+  test "POST /api/persons/discord answers 403 to a client other than the bot stating a malformed Discord server",
+       %{conn: conn} do
+    server = %{"discord_server_id" => "01100000000000000001"}
+
+    request = %{
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => server
+    }
+
+    expected_status = 403
+
+    conn = conn |> put_api_token(:web) |> post_json(request)
+
+    assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
   end
 
   describe "POST /api/persons/discord with a body the API spec refuses" do
@@ -65,6 +183,15 @@ defmodule ServerWeb.DiscordPersonControllerTest do
              "display_name" => String.duplicate("a", 101)
            }, "/display_name"},
           {"no display name", %{"discord_user_id" => "80351110224678912"}, "/display_name"},
+          {"a Discord server without admin rights",
+           %{
+             "discord_user_id" => "80351110224678912",
+             "display_name" => "Ada",
+             "server" => %{"discord_server_id" => "1100000000000000001"}
+           }, "/server/administrator"},
+          {"a null Discord server",
+           %{"discord_user_id" => "80351110224678912", "display_name" => "Ada", "server" => nil},
+           "/server"},
           {"a field the spec does not describe",
            %{
              "discord_user_id" => "80351110224678912",
@@ -92,6 +219,28 @@ defmodule ServerWeb.DiscordPersonControllerTest do
       expected_status = 422
       {:error, {:invalid, domain_message}} = DiscordUserId.new(request["discord_user_id"])
       expected_fields = [%{"pointer" => "/discord_user_id", "message" => domain_message}]
+
+      conn = post_json(conn, request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+      assert fields == expected_fields
+    end
+
+    # As for the Discord user ID: the client reads the domain's rule, at
+    # the pointer into the server object.
+    test "answers 422 with the domain's message for a Discord server ID that is not a snowflake",
+         %{conn: conn} do
+      server = %{"discord_server_id" => "01100000000000000001", "administrator" => true}
+
+      request = %{
+        "discord_user_id" => "80351110224678912",
+        "display_name" => "Ada",
+        "server" => server
+      }
+
+      expected_status = 422
+      {:error, {:invalid, domain_message}} = DiscordServerId.new(server["discord_server_id"])
+      expected_fields = [%{"pointer" => "/server/discord_server_id", "message" => domain_message}]
 
       conn = post_json(conn, request)
 
@@ -138,7 +287,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
     assert json_response(conn, expected_status) == %{
              "person_id" => first["person_id"],
-             "created" => false
+             "created" => false,
+             "roles" => []
            }
   end
 
@@ -159,9 +309,9 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     assert_error_body_described(body, :post, "/api/persons/discord", expected_status)
   end
 
-  # The one request body is two short strings, so Plug.Parsers reads at
-  # most 64 KB of it and refuses the rest before decoding anything, and
-  # Phoenix renders its 413 with ErrorJSON.
+  # The one request body is a few short strings and a boolean, so
+  # Plug.Parsers reads at most 64 KB of it and refuses the rest before
+  # decoding anything, and Phoenix renders its 413 with ErrorJSON.
   test "POST /api/persons/discord answers a body over 64 KB with the 413 the API spec describes",
        %{conn: conn} do
     body_limit_bytes = 65_536
