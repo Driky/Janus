@@ -11,11 +11,19 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.PermissionOverwrite
+  alias Nostrum.Error.ApiError
+
+  # Discord's JSON error codes for a channel the bot cannot see and for a
+  # permission it lacks.
+  @missing_access 50_001
+  @missing_permissions 50_013
 
   @impl true
   def fetch_forum(forum_id) do
-    {:ok, channel} = discord_api().fetch_channel(String.to_integer(forum_id))
-    {:ok, to_forum(channel)}
+    case discord_api().fetch_channel(String.to_integer(forum_id)) do
+      {:ok, channel} -> {:ok, to_forum(channel)}
+      {:error, error} -> {:error, refusal(error)}
+    end
   end
 
   @impl true
@@ -61,6 +69,10 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
       emoji_name: tag["emoji_name"]
     }
   end
+
+  defp refusal(%ApiError{response: %{code: @missing_access}}), do: :missing_access
+  defp refusal(%ApiError{response: %{code: @missing_permissions}}), do: :missing_permissions
+  defp refusal(error), do: error
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end
