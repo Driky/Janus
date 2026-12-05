@@ -55,4 +55,14 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
       assert GatewayHealth.connected?([{:connected, ws_state}], now) == expected
     end
   end
+
+  # Nostrum enters the connected state on the websocket upgrade, before
+  # Discord's HELLO gives the heartbeat interval: until then no heartbeat has
+  # been exchanged.
+  test "does not count a connected session that has no heartbeat interval yet as connected" do
+    now = ~U[2026-12-05 12:00:00.000Z]
+    ws_state = %WSState{heartbeat_interval: nil, last_heartbeat_ack: now}
+
+    refute GatewayHealth.connected?([{:connected, ws_state}], now)
+  end
 end
