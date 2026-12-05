@@ -94,9 +94,8 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
 
   # A button posted before a restart is routed from its custom ID alone.
   property "decodes every custom ID it encodes back into the same button ID" do
-    check all action <- action(),
-              event_id <- one_of([constant(nil), event_id()]) do
-      button_id = %ButtonId{action: action, event_id: event_id}
+    check all built <- built_button_id() do
+      {:ok, button_id} = built
 
       assert button_id |> ButtonId.encode() |> ButtonId.decode() == {:ok, button_id}
     end
@@ -132,6 +131,17 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
     check all event_id <- invalid_event_id() do
       assert ButtonId.new(action, event_id) == {:error, :invalid_event_id}
     end
+  end
+
+  # What new/1 or new/2 returns for a valid action and, half the time, a
+  # valid event ID: the only way the bot builds a button ID.
+  defp built_button_id do
+    one_of([
+      map(action(), &ButtonId.new/1),
+      map(tuple({action(), event_id()}), fn {action, event_id} ->
+        ButtonId.new(action, event_id)
+      end)
+    ])
   end
 
   # Lowercase snake case of 1 to `max_length` characters, by default the
