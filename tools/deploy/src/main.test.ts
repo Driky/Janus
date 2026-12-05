@@ -76,6 +76,16 @@ describe("run", () => {
       argv: ["plan", "--base"],
       error: "::error::Option '--base <value>' argument missing",
     },
+    {
+      label: "deploy-service without a service",
+      argv: ["deploy-service"],
+      error: "::error::deploy-service takes one service name.",
+    },
+    {
+      label: "deploy-service with two services",
+      argv: ["deploy-service", "janus-server", "janus-web"],
+      error: "::error::deploy-service takes one service name.",
+    },
   ])("prints the usage and exits with 2 for $label", async ({ argv, error }) => {
     const { io: cli, out } = io();
     const expected = { exitCode: 2, out: [error, USAGE] };
