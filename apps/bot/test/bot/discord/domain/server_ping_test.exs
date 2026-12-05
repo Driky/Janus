@@ -9,4 +9,10 @@ defmodule Bot.Discord.Domain.ServerPingTest do
 
     assert ServerPing.reply({:answered, server_message}) == expected_reply
   end
+
+  test "the reply to a failed ping says it failed, without the cause" do
+    expected_reply = "Down: the ping to the server failed."
+
+    assert ServerPing.reply(:failed) == expected_reply
+  end
 end
