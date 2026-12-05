@@ -59,10 +59,11 @@ defmodule Bot.Discord.Infrastructure.Consumer do
     type: 1
   }
 
-  # Only members with Administrator see /setup (default_member_permissions
-  # "8"), and only in a server (context 0): Discord itself keeps everyone
-  # else from running it. Its one option is a channel (option type 7) among
-  # the server's forums (channel type 15).
+  # By default only members with Administrator see /setup
+  # (default_member_permissions "8"), and only in a server (context 0). That
+  # is a default: a server admin can give it to others under Server
+  # Settings > Integrations. Its one option is a channel (option type 7)
+  # among the server's forums (channel type 15).
   @setup_command %{
     name: "setup",
     description: "Pick the forum channel where the bot posts events",
