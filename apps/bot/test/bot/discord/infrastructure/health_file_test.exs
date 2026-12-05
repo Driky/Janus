@@ -55,6 +55,35 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     refute File.exists?(path)
   end
 
+  # Every reconnect opens a new gun connection. The file is touched before
+  # the second check, so that check is the one that removes it.
+  test "does not refresh the health file when the connection changed since the previous check",
+       %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, "healthy")
+    connection = :c.pid(0, 250, 0)
+    next_connection = :c.pid(0, 251, 0)
+
+    results =
+      start_supervised!(
+        {Agent,
+         fn ->
+           [{:ok, [connected_session(connection)]}, {:ok, [connected_session(next_connection)]}]
+         end}
+      )
+
+    stub(Bot.GatewaySessionsMock, :list, fn ->
+      Agent.get_and_update(results, fn [result | rest] -> {result, rest} end)
+    end)
+
+    pid = start_health_file(path)
+    check_now(pid)
+    File.touch!(path)
+
+    check_now(pid)
+
+    refute File.exists?(path)
+  end
+
   # The bot lost the gateway, or has not reached it yet.
   test "removes the health file when the gateway is not connected", %{tmp_dir: tmp_dir} do
     path = Path.join(tmp_dir, "healthy")
