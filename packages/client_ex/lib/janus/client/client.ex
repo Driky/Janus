@@ -3,6 +3,7 @@ defmodule Janus.Client.Client do
   The HTTP transport every generated operation of `Janus.Client` calls.
   """
 
+  alias Janus.Client.Decoder
   alias Janus.Client.Error
 
   @default_timeout_ms 3_000
@@ -62,15 +63,10 @@ defmodule Janus.Client.Client do
     end
   end
 
-  defp decode_body(raw_body, {module, type}) do
+  defp decode_body(raw_body, type) do
     case JSON.decode(raw_body) do
       {:ok, body} ->
-        fields =
-          for {name, _field_type} <- module.__fields__(type) do
-            {name, Map.get(body, Atom.to_string(name))}
-          end
-
-        {:ok, struct(module, fields)}
+        Decoder.decode(body, type)
 
       {:error, json_error} ->
         {:error, %Error{reason: :invalid_body, details: {json_error, raw_body}}}
