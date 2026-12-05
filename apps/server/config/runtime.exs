@@ -66,11 +66,11 @@ if config_env() == :prod do
   config :janus_server, ServerWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],
     http: [
-      # Every IPv4 address, not the IPv6 wildcard the generator binds:
-      # Coolify's default Docker networks have no IPv6, and binding an IPv6
-      # address there fails with :eafnosupport, so the release would not
-      # start. Coolify's proxy and the other containers reach the server
-      # over IPv4 on that network.
+      # Every IPv4 address, not the IPv6 wildcard the generator binds. IPv4
+      # is all the server needs: Coolify's proxy and the other containers
+      # reach it over the Docker network's IPv4. Binding the IPv6 wildcard
+      # fails with :eafnosupport on a host whose kernel has no IPv6 support,
+      # and the release would not start there.
       ip: {0, 0, 0, 0}
     ],
     secret_key_base: secret_key_base

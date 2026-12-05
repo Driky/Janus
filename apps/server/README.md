@@ -42,7 +42,7 @@ The release reads its configuration when it starts (`config/runtime.exs`), so no
 | `POOL_SIZE` | No | Database connections, 10 by default |
 | `ECTO_IPV6` | No | `true` or `1` to reach the database over IPv6 |
 
-The server listens on every IPv4 address (`0.0.0.0`), not the IPv6 wildcard Phoenix generates: Coolify's default Docker networks have no IPv6, and binding an IPv6 address there makes the release exit with `eafnosupport`.
+The server listens on every IPv4 address (`0.0.0.0`), not the IPv6 wildcard Phoenix generates. IPv4 is all it needs, since Traefik and the other containers reach it over the Docker network's IPv4, and binding the IPv6 wildcard makes the release exit with `eafnosupport` on a host whose kernel has no IPv6 support.
 
 ### Migrations
 

@@ -18,8 +18,9 @@ defmodule Server.RuntimeConfigTest do
     on_exit(fn -> Enum.each(previous_env, &restore_env/1) end)
   end
 
-  # Coolify's default Docker networks have no IPv6, so binding the IPv6
-  # wildcard there fails with :eafnosupport and the release never starts.
+  # The proxy and the other containers reach the server over IPv4, and
+  # binding the IPv6 wildcard fails with :eafnosupport on a host whose kernel
+  # has no IPv6 support, so the release would not start there.
   test "binds the production endpoint to every IPv4 address" do
     ipv4_any = {0, 0, 0, 0}
 
