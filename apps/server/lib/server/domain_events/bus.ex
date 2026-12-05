@@ -47,7 +47,8 @@ defmodule Server.DomainEvents.Bus do
   Options:
 
     * `:handlers`: the `t:wiring/0`, required. Raises `ArgumentError` on
-      a handler not classified `:best_effort`.
+      a handler not classified `:best_effort`, or whose module is not
+      loaded or does not export `handle/1`.
     * `:name`: the name `fetch/1` finds the bus by. Defaults to this module.
     * `:timeout`: as in `new/2`.
   """
@@ -89,6 +90,12 @@ defmodule Server.DomainEvents.Bus do
                 "#{inspect(classification)}, but the bus only runs :best_effort handlers. " <>
                 "An effect that must survive a crash is not a bus handler: " <>
                 "it is a consumer of the outbox"
+      end
+
+      unless Code.ensure_loaded?(module) and function_exported?(module, :handle, 1) do
+        raise ArgumentError,
+              "handler #{name} of #{inspect(event_module)} is #{inspect(module)}, " <>
+                "which is not a loaded module exporting handle/1"
       end
 
       {event_module, name, &module.handle/1}
