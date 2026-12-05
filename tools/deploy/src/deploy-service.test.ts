@@ -267,4 +267,19 @@ describe("deployService", () => {
 
     expect(lines.filter((line) => line.startsWith("janus-server: deploying"))).toEqual([expected]);
   });
+
+  // Coolify finishes a rolling update once the new container passes its
+  // health check, but the application's status can lag behind.
+  it("waits for a health-checked service to report running:healthy", async () => {
+    const unhealthy = { ...healthy, status: "running:unhealthy" };
+    const { coolify, calls } = fakeCoolify({ applications: [healthy, unhealthy, healthy] });
+    const expected = { result: { ok: true }, applicationReads: 3 };
+
+    const result = await deployService(server, options(coolify).options);
+
+    expect({
+      result,
+      applicationReads: calls.filter((call) => call.startsWith("application ")).length,
+    }).toEqual(expected);
+  });
 });
