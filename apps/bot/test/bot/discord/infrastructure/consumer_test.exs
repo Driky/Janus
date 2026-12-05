@@ -308,6 +308,19 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       end
     end
 
+    # Discord leaves out the key of a setting that is not chosen, but may
+    # also answer it as null.
+    for key <- ["install_params", "custom_install_url"] do
+      test "read a null #{key} as no install link" do
+        application = Map.put(production_application(), unquote(key), nil)
+        expected_fragment = "install link none."
+
+        log = ready_log_with_application({:ok, application})
+
+        assert log =~ expected_fragment
+      end
+    end
+
     # For example when Discord's API is down. The /ping registration, which
     # comes first, still happens: its expectation is verified on exit.
     test "are replaced by a warning when Discord refuses to give them" do
