@@ -42,9 +42,14 @@ defmodule Bot.DiscordSetup.GuildChoice do
     |> Enum.with_index(1)
     |> Enum.each(fn {guild, number} -> terminal.info.("  #{number}. #{label(guild)}") end)
 
-    answer = terminal.ask.("Test guild number: ")
-    {number, ""} = Integer.parse(answer)
-    {:ok, Enum.at(guilds, number - 1)}
+    case terminal.ask.("Test guild number, or Enter to skip: ") do
+      "" ->
+        {:ok, nil}
+
+      answer ->
+        {number, ""} = Integer.parse(answer)
+        {:ok, Enum.at(guilds, number - 1)}
+    end
   end
 
   defp label(guild), do: "#{guild.name} (#{guild.id})"
