@@ -208,6 +208,17 @@ defmodule Server.DomainEventsTest do
 
       assert_receive {DomainEvents, :appended}
     end
+
+    # Nothing new is in the outbox, so a woken reader would read for nothing.
+    test "does not wake a subscriber for a command that recorded no events" do
+      result = :nothing_to_record
+      pubsub = start_pubsub()
+      :ok = DomainEvents.subscribe(pubsub: pubsub)
+
+      {:ok, ^result, []} = DomainEvents.transact(fn -> {:ok, result, []} end, pubsub: pubsub)
+
+      refute_received {DomainEvents, :appended}
+    end
   end
 
   describe "list_after/2" do
