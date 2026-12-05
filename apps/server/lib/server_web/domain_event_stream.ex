@@ -116,6 +116,7 @@ defmodule ServerWeb.DomainEventStream do
   @default_keep_alive_interval 15_000
   @default_retry 3_000
   @default_held_back_warning_after 30_000
+  @default_held_back_retry 50
 
   @held_back_event [:server, :domain_events, :stream, :held_back]
 
@@ -130,7 +131,9 @@ defmodule ServerWeb.DomainEventStream do
            batch_size: pos_integer(),
            poll_interval: pos_integer(),
            keep_alive_interval: pos_integer(),
-           held_back_warning_after: pos_integer(),
+           held_back_warning_after: non_neg_integer(),
+           held_back_retry: pos_integer(),
+           retry_after: pos_integer() | nil,
            next_poll_at: integer(),
            last_sent_at: integer(),
            held_back: held_back()
@@ -183,6 +186,8 @@ defmodule ServerWeb.DomainEventStream do
       keep_alive_interval: Keyword.get(opts, :keep_alive_interval, @default_keep_alive_interval),
       held_back_warning_after:
         Keyword.get(opts, :held_back_warning_after, @default_held_back_warning_after),
+      held_back_retry: Keyword.get(opts, :held_back_retry, @default_held_back_retry),
+      retry_after: nil,
       next_poll_at: now,
       last_sent_at: now,
       held_back: :no
@@ -285,11 +290,13 @@ defmodule ServerWeb.DomainEventStream do
       else: {:ok, state}
   end
 
-  # Sends every event after the last one read, and schedules the next poll.
+  # Sends every event after the last one read, and schedules the next poll:
+  # soon while the last read was held back by the horizon, the poll
+  # interval otherwise.
   @spec read(state()) :: step()
   defp read(state) do
     with {:ok, state} <- catch_up(state),
-         do: {:ok, %{state | next_poll_at: now() + state.poll_interval}}
+         do: {:ok, %{state | next_poll_at: now() + (state.retry_after || state.poll_interval)}}
   end
 
   # A batch at a time, until a batch comes back short or a read fails.
@@ -297,7 +304,8 @@ defmodule ServerWeb.DomainEventStream do
   defp catch_up(state) do
     case list_after(state) do
       {:ok, {events, horizon}} -> send_batch(state, events, horizon)
-      :error -> {:ok, state}
+      # The database is away: reading again soon would only fail again.
+      :error -> {:ok, %{state | retry_after: nil}}
     end
   end
 
@@ -313,9 +321,22 @@ defmodule ServerWeb.DomainEventStream do
     with {:ok, state} <- send_position(sent) do
       if length(events) == state.batch_size,
         do: catch_up(state),
-        else: {:ok, note_horizon(state, horizon)}
+        else: {:ok, state |> note_horizon(horizon) |> retry_if_held_back(horizon)}
     end
   end
+
+  # Held back rows wait for an older transaction to end, and nothing wakes
+  # the stream when it does unless it recorded an event: most such
+  # transactions are short, so the stream reads again soon, after a delay
+  # that doubles up to the poll interval while it stays held back.
+  @spec retry_if_held_back(state(), Feed.horizon()) :: state()
+  defp retry_if_held_back(state, :clear), do: %{state | retry_after: nil}
+
+  defp retry_if_held_back(%{retry_after: nil} = state, {:held_back, _xmin}),
+    do: %{state | retry_after: min(state.held_back_retry, state.poll_interval)}
+
+  defp retry_if_held_back(state, {:held_back, _xmin}),
+    do: %{state | retry_after: min(state.retry_after * 2, state.poll_interval)}
 
   # A stream held back by the horizon looks healthy (its keep-alives go
   # on) while it sends nothing: an open transaction anywhere on the
