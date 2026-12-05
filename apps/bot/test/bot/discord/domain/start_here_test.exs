@@ -57,6 +57,17 @@ defmodule Bot.Discord.Domain.StartHereTest do
       assert StartHere.reconcile([older, pinned], @bot_user_id, @start_here_tag_id) == expected
     end
 
+    # A snowflake grows with time, and one with more digits is newer even
+    # when it sorts first as text.
+    test "keeps the bot's oldest Start here post when none is pinned, comparing IDs as numbers" do
+      newer = post("10000000000000000000", @bot_user_id, 0)
+      oldest = post("9999999999999999999", @bot_user_id, 0)
+
+      expected = %{keep: oldest, delete: [newer], unpin: []}
+
+      assert StartHere.reconcile([newer, oldest], @bot_user_id, @start_here_tag_id) == expected
+    end
+
     # A rerun of /setup, or two setups at once, can leave several posts of
     # the bot's tagged Start here; posts others own, or the bot's other
     # posts, are never the Start here post.
