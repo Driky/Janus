@@ -25,7 +25,11 @@ defmodule ServerWeb.DomainEventStream do
 
   An outbox row whose type has no `DomainEvent` variant is an event no
   client could decode: it is never sent, a warning names its type, event ID
-  and sequence (never its payload), and the stream moves past it.
+  and sequence (never its payload), and the stream moves past it. When the
+  last rows of a batch were skipped, the stream then sends a message with
+  only an `id`, their last sequence number: it moves the client's
+  Last-Event-ID past them without dispatching an event, so a reconnect
+  does not read them again.
 
   ## Keep-alive and the end of the stream
 
@@ -62,6 +66,7 @@ defmodule ServerWeb.DomainEventStream do
   @typep state :: %{
            conn: Plug.Conn.t(),
            after_sequence: non_neg_integer(),
+           client_sequence: non_neg_integer(),
            batch_size: pos_integer(),
            poll_interval: pos_integer(),
            keep_alive_interval: pos_integer(),
@@ -101,6 +106,7 @@ defmodule ServerWeb.DomainEventStream do
     state = %{
       conn: conn,
       after_sequence: after_sequence,
+      client_sequence: after_sequence,
       batch_size: Keyword.get(opts, :batch_size, @default_batch_size),
       poll_interval: Keyword.get(opts, :poll_interval, @default_poll_interval),
       keep_alive_interval: Keyword.get(opts, :keep_alive_interval, @default_keep_alive_interval),
@@ -192,11 +198,23 @@ defmodule ServerWeb.DomainEventStream do
         end
       end)
 
-    case sent do
-      {:ok, state} when length(events) == state.batch_size -> catch_up(state)
-      step -> step
+    with {:ok, state} <- send_position(sent) do
+      if length(events) == state.batch_size, do: catch_up(state), else: {:ok, state}
     end
   end
+
+  # After a batch whose last events were skipped, the client's
+  # Last-Event-ID would stay behind them, and each reconnect would read
+  # them again: a message with an id and no data moves it past them without
+  # dispatching an event.
+  @spec send_position(step()) :: step()
+  defp send_position({:ok, %{after_sequence: sequence, client_sequence: sent} = state})
+       when sequence > sent do
+    with {:ok, state} <- write(state, ["id: ", Integer.to_string(sequence), "\n\n"]),
+         do: {:ok, %{state | client_sequence: sequence}}
+  end
+
+  defp send_position(step), do: step
 
   # The database can be away for a moment (Postgres restarting, a pool
   # checkout timing out). The stream stays open, its keep-alives go on, and
@@ -220,7 +238,8 @@ defmodule ServerWeb.DomainEventStream do
   @spec send_event(state(), StoredEvent.t()) :: step()
   defp send_event(state, %StoredEvent{} = event) do
     if event.type in DomainEvent.types() do
-      write(state, message(event))
+      with {:ok, state} <- write(state, message(event)),
+           do: {:ok, %{state | client_sequence: event.sequence}}
     else
       Logger.warning(
         "skipped domain event #{event.event_id} at sequence #{event.sequence}: " <>
