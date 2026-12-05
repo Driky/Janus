@@ -34,7 +34,10 @@ defmodule Bot.Discord.Infrastructure.GatewayHealth do
     send_age_ms = DateTime.diff(now, ws_state.last_heartbeat_send, :millisecond)
     ack_age_ms = DateTime.diff(now, ws_state.last_heartbeat_ack, :millisecond)
 
-    send_age_ms <= 2 * ws_state.heartbeat_interval and
+    acknowledged? =
+      DateTime.compare(ws_state.last_heartbeat_ack, ws_state.last_heartbeat_send) != :lt
+
+    acknowledged? and send_age_ms <= 2 * ws_state.heartbeat_interval and
       ack_age_ms <= 2 * ws_state.heartbeat_interval
   end
 
