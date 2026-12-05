@@ -7,7 +7,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.Outbox
+  alias Server.DomainEvents.{Feed, Outbox}
   alias Server.DomainEventsFixture.WireEvent
   alias ServerWeb.{ChunkSpy, DomainEventStream, Sse}
 
@@ -173,6 +173,28 @@ defmodule ServerWeb.DomainEventStreamTest do
              receive_messages(1, &Map.has_key?(&1, "comment"))
   end
 
+  # Wake-ups that bring nothing to send (events of a type with no
+  # DomainEvent variant, or a command whose events an earlier read already
+  # sent) must not hold the keep-alive back: proxies only see writes. Here
+  # every read of the outbox queues the next wake-up, so one is always
+  # waiting when the stream looks for one.
+  test "sends a keep-alive when nothing was sent for the keep-alive interval, however often it is woken",
+       %{pubsub: pubsub, tasks: tasks, test: test} do
+    keep_alive_interval = 50
+    expected_comment = "keep-alive"
+    {:ok, _result, [latest]} = record([WireEvent.roster_changed()], pubsub)
+    :ok = wake_on_every_outbox_read(test, pubsub)
+
+    _stream =
+      start_stream(tasks, latest.sequence,
+        pubsub: pubsub,
+        keep_alive_interval: keep_alive_interval
+      )
+
+    assert [%{"comment" => ^expected_comment}] =
+             receive_messages(1, &Map.has_key?(&1, "comment"))
+  end
+
   # A client that goes away is routine (the bot restarts, a deploy): the
   # stream ends without a crash or an error in the log.
   test "ends normally, logging nothing above info, once a write fails because the client has gone",
@@ -200,6 +222,24 @@ defmodule ServerWeb.DomainEventStreamTest do
   defp start_pubsub(test) do
     _pid = start_supervised!({Phoenix.PubSub, name: test})
     test
+  end
+
+  # Each query on the outbox announces new events, from the reading process,
+  # so the wake-up is queued before that read has even returned.
+  defp wake_on_every_outbox_read(test, pubsub) do
+    query_event = [:server, :repo, :query]
+
+    :ok =
+      :telemetry.attach(
+        test,
+        query_event,
+        fn _event, _measurements, metadata, _config ->
+          _woken = metadata.source == "outbox" and Feed.announce(pubsub: pubsub)
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(test) end)
   end
 
   defp record(events, pubsub),
