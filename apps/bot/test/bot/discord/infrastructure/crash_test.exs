@@ -14,6 +14,15 @@ defmodule Bot.Discord.Infrastructure.CrashTest do
     assert banner(:exit, reason) == expected_banner
   end
 
+  # A thrown value can be anything the handler held, the member's names
+  # included, so the banner says only what kind of value it was.
+  test "prints a throw as the type of the value thrown, not the value" do
+    thrown = %{display_name: "Ada"}
+    expected_banner = "** (throw) a map"
+
+    assert banner(:throw, thrown) == expected_banner
+  end
+
   # The crash as formatted with no stack frames, which leaves the banner.
   defp banner(kind, reason),
     do: kind |> Crash.format_without_arguments(reason, []) |> String.trim_trailing()
