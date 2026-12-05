@@ -1,6 +1,8 @@
 defmodule Bot.Discord.Infrastructure.ActingMemberTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
+
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ActingMember
   alias Nostrum.Struct.Guild
@@ -179,6 +181,28 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     expect(Bot.DiscordApiMock, :fetch_guild, fn @guild_id -> {:ok, guild} end)
 
     assert ActingMember.from_interaction(guild_interaction([@admin_role_id])).server_admin?
+  end
+
+  # Not knowing the rights must never grant them. The line names the guild
+  # and the user by ID: never the member's names.
+  test "holds no admin rights, and says why by IDs only, when neither the cache nor Discord gives the guild" do
+    refusal = {:error, :timeout}
+    username = "ada"
+
+    expected_line =
+      "Could not read the admin rights of Discord user #{@user_id} in guild #{@guild_id}, " <>
+        "so they count as no server admin: the guild cache does not hold the guild and " <>
+        "fetching it failed (:timeout)."
+
+    stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:error, :not_found} end)
+    stub(Bot.DiscordApiMock, :fetch_guild, fn @guild_id -> refusal end)
+
+    {member, log} =
+      with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
+
+    refute member.server_admin?
+    assert log =~ "[warning] " <> expected_line
+    refute log =~ username
   end
 
   # A /ping in the guild, by a member holding the roles `role_ids`.
