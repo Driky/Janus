@@ -65,6 +65,20 @@ defmodule Server.RuntimeConfigTest do
     end
   end
 
+  for variable <- ["BOT_API_TOKEN", "WEB_API_TOKEN"] do
+    test "refuses a #{variable} shorter than 32 characters" do
+      variable = unquote(variable)
+      short_token = String.duplicate("s", 31)
+      expected_message = "#{variable} must be at least 32 characters long"
+      set_env({variable, short_token})
+
+      error =
+        assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_config, env: :prod) end
+
+      assert error.message =~ expected_message
+    end
+  end
+
   defp set_env({name, nil}), do: System.delete_env(name)
   defp set_env({name, value}), do: System.put_env(name, value)
 end
