@@ -257,6 +257,30 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end
 
+    # Once the response is deferred, Discord shows the bot thinking until it
+    # is edited, so a bug in the use case or the server port must not leave
+    # it there.
+    for {label, failing_ping} <- [
+          {"raises", quote(do: fn -> raise ArgumentError, "bad ping" end)},
+          {"exits", quote(do: fn -> exit(:bad_ping) end)},
+          {"throws", quote(do: fn -> throw(:bad_ping) end)}
+        ] do
+      @tag :capture_log
+      test "edits the response into the failure reply when the ping #{label}" do
+        interaction = ping_interaction()
+        expected_edit = %{content: "Down: the ping to the server failed."}
+
+        stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+        expect(Bot.ServerMock, :ping, unquote(failing_ping))
+
+        expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+          ^interaction, ^expected_edit -> {:ok, %{}}
+        end)
+
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end
+    end
+
     # Discord refuses a response that comes too late (10062 Unknown
     # interaction), and there is then no response to edit. No expectation is
     # set on the server or on editing, so either call fails the test.
