@@ -104,14 +104,16 @@ function stageNames(stage: Stage): string {
 // which is the safe way to err. The write is reported as a warning.
 async function deployRecorded(service: Service, options: ReleaseOptions): Promise<DeployResult> {
   const { github, logUrl, log } = options;
+  const recordLags = (why: string): void => {
+    log.warning(
+      `Could not record ${service.name}'s deployment on GitHub, so its record lags and the next release deploys it again: ${why}`,
+    );
+  };
   const recording = async <T>(write: () => Promise<T>): Promise<T | null> => {
     try {
       return await write();
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      log.warning(
-        `Could not record ${service.name}'s deployment on GitHub, so its record lags and the next release deploys it again: ${message}`,
-      );
+      recordLags(error instanceof Error ? error.message : String(error));
       return null;
     }
   };
@@ -124,7 +126,20 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
       description: `Deploy ${service.name} to production`,
     }),
   );
-  const id = created?.id ?? null;
+  // GitHub resolves the branch when it creates the deployment; when main
+  // moved on since the check before the stage, the deployment names a
+  // commit this release does not deploy, so it cannot be the record.
+  let id = created?.id ?? null;
+  if (created !== null && created.sha !== options.head) {
+    id = null;
+    const other = shortSha(created.sha);
+    const released = shortSha(options.head);
+    recordLags(
+      `GitHub created it for ${other}, not the released ${released}, since ${options.branch} moved on.`,
+    );
+    const description = `created for ${other}, not the released ${released}: ${options.branch} moved on`;
+    await recording(() => github.setDeploymentStatus(created.id, "error", logUrl, description));
+  }
   if (id !== null) {
     await recording(() => github.setDeploymentStatus(id, "in_progress", logUrl));
   }
