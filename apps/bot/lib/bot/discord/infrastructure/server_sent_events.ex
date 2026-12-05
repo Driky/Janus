@@ -1,11 +1,14 @@
 defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   @moduledoc """
   Parses a `text/event-stream` body, as the server's event stream sends it.
+  Bytes arrive in whatever chunks the connection makes, so the parser
+  keeps an incomplete line, and the fields of an incomplete message, for
+  the next chunk.
   """
 
-  @opaque t :: %__MODULE__{}
+  @opaque t :: %__MODULE__{buffer: binary(), id: String.t() | nil, data: [String.t()] | nil}
 
-  defstruct []
+  defstruct buffer: "", id: nil, data: nil
 
   @typedoc "What a parsed stream holds: a message, with its `id` and `data`."
   @type item :: {:message, String.t() | nil, String.t() | nil}
@@ -17,23 +20,23 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   @doc "Parses `chunk`, returning the items it completes and the parser for the next chunk."
   @spec parse(t(), binary()) :: {[item()], t()}
   def parse(%__MODULE__{} = parser, chunk) do
-    items =
-      chunk
-      |> String.split("\n\n", trim: true)
-      |> Enum.map(&message/1)
-
-    {items, parser}
+    {lines, [rest]} = (parser.buffer <> chunk) |> String.split("\n") |> Enum.split(-1)
+    {items, parser} = Enum.flat_map_reduce(lines, parser, &line/2)
+    {items, %{parser | buffer: rest}}
   end
 
-  defp message(block) do
-    fields =
-      block
-      |> String.split("\n")
-      |> Map.new(fn line ->
-        [name, value] = String.split(line, ": ", parts: 2)
-        {name, value}
-      end)
+  defp line("", %__MODULE__{id: nil, data: nil} = parser), do: {[], parser}
 
-    {:message, fields["id"], fields["data"]}
+  defp line("", parser) do
+    data = if parser.data, do: parser.data |> Enum.reverse() |> Enum.join("\n")
+    {[{:message, parser.id, data}], %{parser | id: nil, data: nil}}
   end
+
+  defp line(line, parser) do
+    [name, value] = String.split(line, ": ", parts: 2)
+    {[], field(name, value, parser)}
+  end
+
+  defp field("id", value, parser), do: %{parser | id: value}
+  defp field("data", value, parser), do: %{parser | data: [value | parser.data || []]}
 end
