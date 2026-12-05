@@ -137,6 +137,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
+  defp log_end({:shutdown, {:unreachable, exception}}, state) do
+    Logger.warning(
+      "The domain event stream at #{state.base_url} failed: the server is unreachable " <>
+        "(#{Exception.message(exception)})."
+    )
+  end
+
   defp log_end(_reason, _state), do: :ok
 
   defp handle_item({:retry, retry}, state), do: %{state | retry: retry}
@@ -187,14 +194,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # The connection process: it sends the request, then hands every chunk of
   # the body to the stream process.
   defp read(request, owner) do
-    case Req.get!(request) do
-      %Req.Response{status: 200} = response ->
+    case Req.get(request) do
+      {:ok, %Req.Response{status: 200} = response} ->
         send(owner, {:connected, self()})
         forward(response, owner)
 
-      %Req.Response{status: status} = response ->
+      {:ok, %Req.Response{status: status} = response} ->
         :ok = Req.cancel_async_response(response)
         exit({:shutdown, {:status, status}})
+
+      {:error, exception} ->
+        exit({:shutdown, {:unreachable, exception}})
     end
   end
 
