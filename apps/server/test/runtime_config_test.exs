@@ -26,6 +26,15 @@ defmodule Server.RuntimeConfigTest do
     assert endpoint_ip() == expected_ip
   end
 
+  # BIND_ADDRESS is set by hand in Coolify, so a typo there must stop the
+  # release at boot with a message that names the variable.
+  test "refuses a BIND_ADDRESS that is not an IP address" do
+    bind_address = "localhost"
+    put_env("BIND_ADDRESS", bind_address)
+
+    assert_raise RuntimeError, ~r/BIND_ADDRESS.*"localhost"/s, fn -> endpoint_ip() end
+  end
+
   defp endpoint_ip do
     @runtime_config
     |> Config.Reader.read!(env: :prod)
