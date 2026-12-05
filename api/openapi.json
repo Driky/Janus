@@ -474,12 +474,12 @@
         "operationId": "streamDomainEvents",
         "parameters": [
           {
-            "description": "The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615, the sequence at most 9223372036854775807), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). A bare sequence of decimal digits (at most 9223372036854775807), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the events recorded before positions were tokens, then sends every event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start.",
+            "description": "The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615 and 20 digits, the sequence at most 9223372036854775807 and 19 digits; leading zeros are read, and count toward the digits), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). A bare sequence of decimal digits (at most 9223372036854775807 and 20 digits, leading zeros included), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the events recorded before positions were tokens, then sends every event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start.",
             "in": "header",
             "name": "Last-Event-ID",
             "required": false,
             "schema": {
-              "pattern": "^([0-9]+(-[0-9]+)?)?$",
+              "pattern": "^([0-9]{1,20}(-[0-9]{1,19})?)?$",
               "type": "string"
             }
           }
