@@ -102,6 +102,22 @@ describe("server status", () => {
     expect(console.warn).toHaveBeenCalledWith(expect.any(String), expectedDetail);
   });
 
+  // The web README's troubleshooting relies on the log naming the host that
+  // did not resolve or answer, such as a missing network alias.
+  it("logs the host a failed request tried", async () => {
+    const baseUrl = "http://janus-server:4000";
+    const host = "janus-server";
+    const fetch = async () => {
+      throw new TypeError("fetch failed", {
+        cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: "ENOTFOUND" }),
+      });
+    };
+
+    await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
+
+    expect(console.warn).toHaveBeenCalledWith(expect.any(String), expect.stringContaining(host));
+  });
+
   it("logs the server rejecting the API token as such", async () => {
     const baseUrl = "http://server.test:4000";
     const unauthorizedStatus = 401;
