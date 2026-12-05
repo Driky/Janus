@@ -27,6 +27,13 @@ config :bot, :health_file,
 # test/test_helper.exs. gateway_sessions is what the health file process
 # reads the shard sessions through; Bot.Application hands it over when it
 # starts that process, which it does only outside tests.
+# How long, in milliseconds, ActingMember waits for Discord's REST API to
+# answer when it fetches a guild its cache does not hold, before the member
+# counts as no server admin. Nostrum queues the call behind Discord's rate
+# limits with no time limit of its own. The tests wait less, to stay fast.
+config :bot,
+  guild_fetch_timeout_ms: if(config_env() == :test, do: 200, else: :timer.seconds(2))
+
 if config_env() == :test do
   config :bot,
     server: Bot.ServerMock,

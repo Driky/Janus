@@ -205,6 +205,34 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     refute log =~ username
   end
 
+  # Nostrum queues a REST call behind Discord's rate limits with no time
+  # limit, so a fetch that hangs must not hold up the interaction.
+  test "holds no admin rights, and says why by IDs only, when fetching the guild takes too long" do
+    timeout_ms = Application.fetch_env!(:bot, :guild_fetch_timeout_ms)
+    username = "ada"
+
+    expected_line =
+      "Could not read the admin rights of Discord user #{@user_id} in guild #{@guild_id}, " <>
+        "so they count as no server admin: the guild cache does not hold the guild and " <>
+        "fetching it did not answer within #{timeout_ms} ms."
+
+    stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:error, :not_found} end)
+
+    # Discord never answers: no message is ever sent to the fetching process.
+    stub(Bot.DiscordApiMock, :fetch_guild, fn @guild_id ->
+      receive do
+        :never_sent -> {:error, :never_sent}
+      end
+    end)
+
+    {member, log} =
+      with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
+
+    refute member.server_admin?
+    assert log =~ "[warning] " <> expected_line
+    refute log =~ username
+  end
+
   # Discord documents member as sent with every guild interaction, but
   # Nostrum's interaction makes it optional, so a payload without it, from a
   # Discord change or a Nostrum bug, must not cost the member their Person.
