@@ -9,7 +9,13 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
 
   test "counts a connected session whose last heartbeat was just acknowledged as connected" do
     now = ~U[2026-12-05 12:00:00.000Z]
-    ws_state = %WSState{heartbeat_interval: @heartbeat_interval, last_heartbeat_ack: now}
+    sent_at = ~U[2026-12-05 11:59:59.900Z]
+
+    ws_state = %WSState{
+      heartbeat_interval: @heartbeat_interval,
+      last_heartbeat_send: sent_at,
+      last_heartbeat_ack: now
+    }
 
     assert GatewayHealth.connected?([{:connected, ws_state}], now)
   end
@@ -49,6 +55,7 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
 
       ws_state = %WSState{
         heartbeat_interval: @heartbeat_interval,
+        last_heartbeat_send: last_heartbeat_ack,
         last_heartbeat_ack: last_heartbeat_ack
       }
 

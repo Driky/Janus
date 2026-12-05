@@ -154,7 +154,14 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
   end
 
   defp connected_session do
-    ws_state = %WSState{heartbeat_interval: 41_250, last_heartbeat_ack: DateTime.utc_now()}
+    now = DateTime.utc_now()
+
+    ws_state = %WSState{
+      heartbeat_interval: 41_250,
+      last_heartbeat_send: now,
+      last_heartbeat_ack: now
+    }
+
     {:connected, ws_state}
   end
 end
