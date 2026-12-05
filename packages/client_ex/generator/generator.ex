@@ -124,12 +124,17 @@ defmodule Janus.Client.Generator do
   defp write_unions(state, profile) do
     %OpenAPI.State{operations: operations, schemas: schemas, spec: spec} = state
     output = profile |> config() |> Keyword.fetch!(:output)
-    schemas_by_component = schemas_by_component(operations, schemas)
+
+    context = %{
+      components: spec.components.schemas,
+      schemas_by_component: schemas_by_component(operations, schemas),
+      base_module: output[:base_module]
+    }
 
     for {name,
          %SchemaSpec{one_of: [_ | _] = one_of, discriminator: %Discriminator{} = discriminator}} <-
           spec.components.schemas do
-      variants = variants(name, discriminator, one_of, schemas_by_component, output[:base_module])
+      variants = variants(name, discriminator, one_of, context)
       write_union(name, discriminator.property_name, variants, output)
     end
   end
@@ -150,30 +155,39 @@ defmodule Janus.Client.Generator do
   end
 
   # The variants of the union `name`, as {discriminator value, module} pairs
-  # sorted by value.
-  defp variants(name, %Discriminator{mapping: mapping}, _one_of, _schemas, _base)
-       when mapping == %{},
-       do: raise("#{name}: its discriminator needs a mapping for the client to be generated")
+  # sorted by value. `context` holds the spec's component schemas, the
+  # processed schema of each, by name, and the base module.
+  defp variants(name, %Discriminator{mapping: mapping}, _one_of, _context) when mapping == %{},
+    do: raise("#{name}: its discriminator needs a mapping for the client to be generated")
 
-  defp variants(name, discriminator, one_of, schemas_by_component, base_module) do
+  defp variants(name, discriminator, one_of, context) do
     %Discriminator{property_name: property, mapping: mapping} = discriminator
-    components = Map.new(mapping, fn {value, target} -> {value, component!(name, target)} end)
+
+    components =
+      Map.new(mapping, fn {value, target} ->
+        {value, component!(name, target, context.components)}
+      end)
+
     ensure_same_members!(name, one_of, Map.values(components))
 
     for {value, component} <- Enum.sort(components) do
-      schema = variant_schema!(name, component, schemas_by_component)
+      schema = variant_schema!(name, component, context.schemas_by_component)
       ensure_fixes_discriminator!(name, schema, property, value)
       # As in the renderer, module names come from the committed API spec, at
       # generation time, never from a server's answer.
       # credo:disable-for-next-line Credo.Check.Warning.UnsafeToAtom
-      {value, Module.concat(base_module, schema.module_name)}
+      {value, Module.concat(context.base_module, schema.module_name)}
     end
   end
 
-  # The name of the component schema a mapping value targets.
-  defp component!(_name, "#/components/schemas/" <> component), do: component
+  # The name of the existing component schema a mapping value targets.
+  defp component!(name, "#/components/schemas/" <> component, components) do
+    if Map.has_key?(components, component),
+      do: component,
+      else: raise("#{name}: its discriminator maps to #{component}, which does not exist")
+  end
 
-  defp component!(name, target),
+  defp component!(name, target, _components),
     do: raise("#{name}: its discriminator maps to #{target}, not to a component schema")
 
   # The mapping must name exactly the schemas of the oneOf: a member it left
