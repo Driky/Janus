@@ -247,6 +247,27 @@ describe("run plan", () => {
 });
 
 describe("run release", () => {
+  // The Io's fetch fails any request, so an exit before the first one shows
+  // the check ran first.
+  it("stops before any request when a variable is missing, naming it", async () => {
+    const env = {
+      COOLIFY_TOKEN: "coolify-token",
+      GITHUB_TOKEN: "github-token",
+      GITHUB_REPOSITORY: "owner/janus",
+      GITHUB_SHA: "a".repeat(64),
+      GITHUB_SERVER_URL: "https://github.com",
+    };
+    const { io: cli, out } = io(env);
+    const expected = {
+      exitCode: 1,
+      out: ["::error::Missing environment variables: GITHUB_RUN_ID."],
+    };
+
+    const exitCode = await run(["release"], cli);
+
+    expect({ exitCode, out }).toEqual(expected);
+  });
+
   it("deploys every service without a record and records each deploy against the run", async () => {
     const head = "a".repeat(64);
     const env = {
