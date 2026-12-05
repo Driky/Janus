@@ -11,7 +11,11 @@ export type GitHub = {
   lastDeployedSha(task: string): Promise<string | null>;
   // Creates a deployment of `ref` in the environment and returns its ID.
   createDeployment(deployment: DeploymentRequest): Promise<number>;
+  // Adds a status to the deployment; `logUrl` links to the workflow run.
+  setDeploymentStatus(id: number, state: DeploymentState, logUrl: string): Promise<void>;
 };
+
+export type DeploymentState = "in_progress" | "success" | "failure";
 
 export type DeploymentRequest = {
   readonly ref: string;
@@ -84,6 +88,9 @@ export function gitHubApi({ apiUrl, repository, token, fetch }: GitHubOptions): 
         );
       }
       return id;
+    },
+    setDeploymentStatus: async (id, state, logUrl) => {
+      await request("POST", `/deployments/${id}/statuses`, { state, log_url: logUrl });
     },
   };
 }
