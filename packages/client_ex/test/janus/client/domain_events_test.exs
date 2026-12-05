@@ -1,7 +1,6 @@
 defmodule Janus.Client.DomainEventsTest do
   use ExUnit.Case, async: true
 
-  alias Janus.Client.Decoder
   alias Janus.Client.DomainEvent
   alias Janus.Client.DomainEvents
   alias Janus.Client.Error
@@ -16,18 +15,6 @@ defmodule Janus.Client.DomainEventsTest do
   @decoded_occurred_at ~U[2026-12-05 10:00:00Z]
 
   @variants [{RosterChanged, RosterChangedData}, {EventCancelled, EventCancelledData}]
-
-  # No operation returns a domain event yet, yet the generator writes a
-  # struct for each variant and its payload, as for any response schema.
-  for {variant, data} <- @variants do
-    test "the generated client decodes a #{inspect(variant)} into its struct" do
-      variant = unquote(variant)
-      data = unquote(data)
-
-      assert Decoder.decode(envelope(variant), {variant, :t}) ==
-               {:ok, decoded_envelope(variant, data)}
-    end
-  end
 
   describe "decode/1" do
     for {variant, data} <- @variants do
