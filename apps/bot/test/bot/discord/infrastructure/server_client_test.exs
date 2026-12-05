@@ -118,6 +118,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     Bypass.pass(bypass)
 
     Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
+      # The sleep stands in for server latency, not process synchronisation.
       Process.sleep(@timeout_ms * 5)
       Plug.Conn.resp(conn, 200, @ping_body)
     end)

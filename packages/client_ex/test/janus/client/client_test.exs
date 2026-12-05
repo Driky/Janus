@@ -74,6 +74,7 @@ defmodule Janus.Client.ClientTest do
     expected_reason = :timeout
 
     Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
+      # The sleep stands in for server latency, not process synchronisation.
       Process.sleep(answer_delay_ms)
       Plug.Conn.resp(conn, 200, ping_body)
     end)
@@ -104,6 +105,7 @@ defmodule Janus.Client.ClientTest do
 
       conn =
         Enum.reduce(1..leading_space_count, conn, fn _piece, conn ->
+          # The sleep stands in for server latency, not process synchronisation.
           Process.sleep(piece_interval_ms)
           {:ok, conn} = Plug.Conn.chunk(conn, " ")
           conn
