@@ -277,7 +277,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   # A line or message that never ends would grow the parser without bound,
   # and cutting it short would hand on a truncated event: the connection is
-  # dropped, and the next one reads it again from the position.
+  # dropped, and the next one reads it again from the position. A server
+  # that sends it again would be reconnected to at once, so the drop counts
+  # as a failed connect, whatever the connection delivered before.
   defp drop_too_large(state) do
     Logger.warning(
       "The domain event stream at #{state.base_url} sent more than " <>
@@ -286,7 +288,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
 
     Process.exit(state.connection, :kill)
-    disarm_watchdog(state)
+    %{disarm_watchdog(state) | healthy?: false}
   end
 
   # The server sends its retry with its 200, before it first reads the
