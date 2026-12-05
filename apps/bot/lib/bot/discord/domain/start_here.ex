@@ -91,9 +91,12 @@ defmodule Bot.Discord.Domain.StartHere do
   def reconcile(posts, bot_user_id, start_here_tag_id) do
     ours = Enum.filter(posts, &ours?(&1, bot_user_id, start_here_tag_id))
     keep = kept(ours)
-    unpin = Enum.filter(posts, &(ForumPost.pinned?(&1) and &1 != keep))
+    # Compared by ID: a post handed over twice, as copies read at different
+    # moments, is one post, so no copy of the kept one is deleted or unpinned.
+    kept_id = keep && keep.id
+    unpin = Enum.filter(posts, &(ForumPost.pinned?(&1) and &1.id != kept_id))
 
-    %{keep: keep, delete: List.delete(ours, keep), unpin: unpin}
+    %{keep: keep, delete: Enum.reject(ours, &(&1.id == kept_id)), unpin: unpin}
   end
 
   # The pinned one, which members already see on top, else the oldest: a
