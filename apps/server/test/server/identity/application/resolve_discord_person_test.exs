@@ -170,6 +170,19 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
               %{person: existing, created?: false, actor: expected_actor, roles: expected_roles}}
   end
 
+  # The API spec's pattern lets a valid ID with a final newline through;
+  # the domain refuses it. The repository mock expects nothing, so the
+  # request is refused before any lookup.
+  test "refuses a Discord server ID that is not a snowflake, naming the field by its path" do
+    server = %{discord_server_id: "1100000000000000001\n", administrator: true}
+    input = %{discord_user_id: "80351110224678912", display_name: "Ada", server: server}
+    expected_field_path = [:server, :discord_server_id]
+    expected_message = DiscordServerId.rule()
+
+    assert ResolveDiscordPerson.run(PersonRepositoryMock, input) ==
+             {:error, {:invalid, expected_field_path, expected_message}}
+  end
+
   defp person(person_id, display_name, discord_user_id) do
     discord_account = discord_user_id |> DiscordUserId.new!() |> DiscordAccount.new()
 
