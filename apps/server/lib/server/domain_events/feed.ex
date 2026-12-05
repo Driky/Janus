@@ -180,6 +180,14 @@ defmodule Server.DomainEvents.Feed do
   can send one. Every position this database serves is the position of a
   transaction that has ended, so below `xmax`.
 
+  This is a safety net for the case it can see, not a way to detect every
+  restore: a position the old database handed out is foreign only while
+  this database's IDs have not reached it, so one close to this
+  database's `xmax` passes as soon as a few transactions have run, and a
+  point-in-time restore of the same cluster rewinds the IDs, leaving
+  positions it cannot tell from its own. After a restore the operator
+  restarts the bot, which then reads from the start.
+
   The reading transaction's own ID can be at or above `xmax` too, while
   no later transaction has ended, so a position in it is not foreign: as
   in `list_after/2`, this only happens in tests, where the SQL sandbox

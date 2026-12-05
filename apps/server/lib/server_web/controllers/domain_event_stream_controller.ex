@@ -74,7 +74,9 @@ defmodule ServerWeb.DomainEventStreamController do
   # A position from another database (a restore into a new Postgres
   # cluster, another environment) would be served nothing until this
   # database's transaction IDs pass it, possibly millions of transactions
-  # later: refused, so the client reads from the start. The check reads the
+  # later: refused, so the client reads from the start. A safety net only:
+  # it cannot catch every restore (see Feed.foreign?/1), so the operator
+  # still restarts the bot after one. The check reads the
   # database, which can be away for a moment; the stream is then served, as
   # the safe default, since the stream itself waits for the database and a
   # later reconnect checks again. Any other failure raises, as a read of

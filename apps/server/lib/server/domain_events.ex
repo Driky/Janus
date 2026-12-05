@@ -107,6 +107,15 @@ defmodule Server.DomainEvents do
   safe to run at every start: `Server.Release.migrate/0` runs it after the
   migrations. A restore done any other way (a development `mix ecto`
   flow) needs it run by hand, with `bin/server eval` or `mix run -e`.
+
+  It is what makes a restored outbox readable at all, not what keeps a
+  reader from skipping events: the fold reorders the restored history
+  against every position the old database handed out with a transaction
+  ID above 0, so a reader holding one skips the restored rows it had not
+  read yet. And it sees only rows whose transaction ID this database has
+  not reached, which a point-in-time restore of the same cluster never
+  leaves. So after a restore the operator restarts the bot, which then
+  reads from the start.
   """
   @spec adopt_restored_rows() :: non_neg_integer()
   defdelegate adopt_restored_rows, to: Outbox
