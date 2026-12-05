@@ -54,6 +54,22 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
     assert result == {:ok, %{person: expected, created?: true}}
   end
 
+  # The repository mock expects nothing, so any call to it fails the test.
+  for {label, input, field} <- [
+        {"a Discord user ID that is not a snowflake",
+         %{discord_user_id: "0123", display_name: "Ada"}, :discord_user_id},
+        {"a blank display name", %{discord_user_id: "80351110224678912", display_name: "  "},
+         :display_name}
+      ] do
+    test "refuses #{label}, naming the field" do
+      input = unquote(Macro.escape(input))
+      field = unquote(field)
+
+      assert {:error, {:invalid, ^field, _message}} =
+               ResolveDiscordPerson.run(PersonRepositoryMock, input)
+    end
+  end
+
   defp person(person_id, display_name, discord_user_id) do
     discord_account = discord_user_id |> DiscordUserId.new!() |> DiscordAccount.new()
 
