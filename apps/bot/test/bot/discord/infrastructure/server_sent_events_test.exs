@@ -81,6 +81,17 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     assert items == expected
   end
 
+  # The connection can cut the stream anywhere, the mark included.
+  test "skips a byte order mark split between the first chunks" do
+    chunks = [<<0xEF>>, <<0xBB>>, <<0xBF, "id: 1\ndata: {}\n\n">>]
+    expected = [{:message, "1", "{}"}]
+
+    {items, _parser} =
+      Enum.flat_map_reduce(chunks, ServerSentEvents.new(), &ServerSentEvents.parse(&2, &1))
+
+    assert items == expected
+  end
+
   test "reads the retry field as the reconnection time in milliseconds" do
     stream = "retry: 3000\n\n"
     expected = [{:retry, 3000}]
