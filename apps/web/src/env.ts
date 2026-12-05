@@ -7,7 +7,7 @@ import { defineEnvVars } from "@sveltejs/kit/env";
 export const variables = defineEnvVars({
   SERVER_BASE_URL: {
     description:
-      "Base URL of the server's HTTP API, such as http://server:4000. Optional in development, where it defaults to http://localhost:4000.",
+      "Base URL of the server's HTTP API, such as http://janus-server:4000. Optional in development, where it defaults to http://localhost:4000.",
     schema: (value: string | undefined) => serverBaseUrl(value, { dev, building }),
   },
 });

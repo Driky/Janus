@@ -7,8 +7,9 @@ defmodule ServerWeb.ForceSSL do
   terminates TLS and sets `X-Forwarded-Proto` on every request it forwards,
   overwriting any value the client sent. The web app and the bot call the
   server directly on the container network, at a URL such as
-  `http://server:4000`, so their requests carry no such header. Redirecting
-  them would send them to `https://server/...`, where nothing listens.
+  `http://janus-server:4000`, so their requests carry no such header.
+  Redirecting them would send them to `https://janus-server/...`, where
+  nothing listens.
   """
 
   import Plug.Conn, only: [get_req_header: 2]

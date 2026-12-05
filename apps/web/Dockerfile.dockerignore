@@ -1,0 +1,21 @@
+# The web image's build context is the repository root (Coolify's base
+# directory is /), but the image only needs the workspace manifests, the
+# lockfile, the web app's build inputs and the client_ts package. BuildKit
+# reads this file instead of a root .dockerignore because it sits next to the
+# Dockerfile under its name, so it applies to this image only. Everything else
+# stays out: the Elixir apps, installed dependencies, build output, tests and
+# local tooling files. static/, SvelteKit's folder for files served as they
+# are, does not exist yet; it is listed so it is picked up once it does.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/web/package.json
+!apps/web/svelte-runes.ts
+!apps/web/tsconfig.json
+!apps/web/vite.config.ts
+!apps/web/src/
+!apps/web/static/
+!packages/client_ts/package.json
+!packages/client_ts/src/
+apps/web/src/**/*.test.ts
