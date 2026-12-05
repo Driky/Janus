@@ -82,6 +82,7 @@ defmodule ServerWeb.DomainEventStream do
   @typep state :: %{
            conn: Plug.Conn.t(),
            parent: pid() | :undefined,
+           wire_types: MapSet.t(String.t()),
            after_sequence: non_neg_integer(),
            client_sequence: non_neg_integer(),
            batch_size: pos_integer(),
@@ -123,6 +124,8 @@ defmodule ServerWeb.DomainEventStream do
     state = %{
       conn: conn,
       parent: parent(),
+      # Once per stream, not once per event sent.
+      wire_types: MapSet.new(DomainEvent.types()),
       after_sequence: after_sequence,
       client_sequence: after_sequence,
       batch_size: Keyword.get(opts, :batch_size, @default_batch_size),
@@ -321,7 +324,7 @@ defmodule ServerWeb.DomainEventStream do
   # kept out of the log.
   @spec send_event(state(), StoredEvent.t()) :: step()
   defp send_event(state, %StoredEvent{} = event) do
-    if event.type in DomainEvent.types() do
+    if MapSet.member?(state.wire_types, event.type) do
       with {:ok, state} <- write(state, message(event)),
            do: {:ok, %{state | client_sequence: event.sequence}}
     else
