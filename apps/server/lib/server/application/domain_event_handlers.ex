@@ -21,6 +21,9 @@ defmodule Server.Application.DomainEventHandlers do
   `apps/server/README.md`).
   """
 
+  # While the list is empty, Dialyzer infers %{} and reports the spec below
+  # as wider than the code. The spec states the shape entries must have.
+  @dialyzer {:nowarn_function, wiring: 0}
   @spec wiring() :: %{module() => [{atom(), :best_effort, module()}]}
   def wiring, do: %{}
 end

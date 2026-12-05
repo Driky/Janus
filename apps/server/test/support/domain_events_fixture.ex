@@ -21,9 +21,10 @@ defmodule Server.DomainEventsFixture do
   def create_notebook! do
     notebook = "notebook_#{System.unique_integer([:positive])}"
 
-    Repo.query!(
-      "CREATE TABLE #{notebook} (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, body text NOT NULL)"
-    )
+    _created =
+      Repo.query!(
+        "CREATE TABLE #{notebook} (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, body text NOT NULL)"
+      )
 
     notebook
   end
@@ -34,8 +35,10 @@ defmodule Server.DomainEventsFixture do
   """
   @spec drop_notebook!(String.t()) :: :ok
   def drop_notebook!(notebook) do
-    Repo.query!("DELETE FROM domain_events.outbox WHERE payload->>'notebook' = $1", [notebook])
-    Repo.query!("DROP TABLE IF EXISTS #{notebook}")
+    _deleted =
+      Repo.query!("DELETE FROM domain_events.outbox WHERE payload->>'notebook' = $1", [notebook])
+
+    _dropped = Repo.query!("DROP TABLE IF EXISTS #{notebook}")
     :ok
   end
 
