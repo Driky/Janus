@@ -23,8 +23,9 @@ defmodule Janus.Client.Client do
   or exit while sending the request is an error too, never a crash of the
   caller. It never retries: a caller that wants to try again decides when.
 
-  It sends what the current operations need: a method, a URL and the
-  Authorization header, with no request body or query parameters, since no
+  It sends what the current operations need: a method, a URL, the
+  Authorization header and, for an operation with a request body, that body
+  as JSON (see `Janus.Client.Encoder`), with no query parameters, since no
   operation in the spec has any yet.
   """
 
