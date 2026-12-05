@@ -89,6 +89,20 @@ defmodule Server.DomainEvents.FeedTest do
     end
   end
 
+  describe "foreign?/1" do
+    # A position from another database (a restore into a new Postgres
+    # cluster, whose transaction IDs start low again, or another
+    # environment) can carry a transaction ID this one has not handed out.
+    test "takes a position whose transaction ID this database has not handed out yet for foreign" do
+      # Far past this test database's transaction IDs, well below the
+      # largest xid8.
+      unreached_transaction_id = 1_000_000_000_000
+      position = %Position{transaction_id: unreached_transaction_id, sequence: 1}
+
+      assert Feed.foreign?(position)
+    end
+  end
+
   describe "retryable?/1" do
     # The database restarting, a connection dropped, a pool checkout that
     # timed out: the next read can succeed, so a reader retries.
