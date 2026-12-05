@@ -96,6 +96,27 @@ defmodule Janus.Client.ClientTest do
     assert_received {:body, ^expected_body}
   end
 
+  # JSON cannot hold a string that is not valid UTF-8, so encoding the body
+  # raises, as it does for a body struct of another schema than the declared
+  # one. That raise must come back as an error, not take the caller down.
+  test "reports a request whose body cannot be encoded as JSON as crashed", %{
+    base_url: base_url
+  } do
+    guest = %Janus.Client.TestGuest{name: <<0xFF>>}
+    expected_reason = :request_crashed
+
+    request =
+      base_url
+      |> request_to([{201, :map}])
+      |> Map.merge(%{
+        method: :post,
+        body: guest,
+        request: [{"application/json", {Janus.Client.TestGuest, :t}}]
+      })
+
+    assert {:error, %Error{reason: ^expected_reason}} = Client.request(request)
+  end
+
   test "sends the API token as a bearer token", %{bypass: bypass, base_url: base_url} do
     api_token = "client-test-api-token-0123456789abcdef"
     expected_authorization = ["Bearer " <> api_token]
