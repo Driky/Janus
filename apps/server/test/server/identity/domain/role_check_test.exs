@@ -43,4 +43,12 @@ defmodule Server.Identity.Domain.RoleCheckTest do
       refute RoleCheck.server_admin?(actor, other_id)
     end
   end
+
+  test "gives the server admin role to a member with admin rights in the Discord server they act in" do
+    server_id = DiscordServerId.new!("1100000000000000001")
+    actor = Actor.in_server(@person_id, server_id, true)
+    expected_roles = [:server_admin]
+
+    assert RoleCheck.roles(actor) == expected_roles
+  end
 end
