@@ -21,14 +21,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   @spec dispatch(DomainEvent.t(), String.t(), [option()]) :: :ok
   def dispatch(event, sequence, options) do
     handlers = Keyword.fetch!(options, :handlers)
+    timeout = Keyword.fetch!(options, :timeout)
 
     options
     |> Keyword.fetch!(:task_supervisor)
     |> Task.Supervisor.async_stream_nolink(handlers, &run(&1, event),
-      timeout: Keyword.fetch!(options, :timeout)
+      timeout: timeout,
+      on_timeout: :kill_task
     )
     |> Enum.zip(handlers)
-    |> Enum.each(fn {result, handler} -> report(result, handler, event, sequence) end)
+    |> Enum.each(fn {result, handler} -> report(result, handler, event, sequence, timeout) end)
   end
 
   defp run(handler, event) do
@@ -37,13 +39,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
     kind, reason -> {:crashed, Exception.format(kind, reason, __STACKTRACE__)}
   end
 
-  defp report({:ok, :ok}, _handler, _event, _sequence), do: :ok
+  defp report({:ok, :ok}, _handler, _event, _sequence, _timeout), do: :ok
 
-  defp report({:ok, {:crashed, crash}}, handler, event, sequence),
+  defp report({:ok, {:crashed, crash}}, handler, event, sequence, _timeout),
     do: log_failure(handler, event, sequence, crash)
 
-  defp report({:ok, returned}, handler, event, sequence),
+  defp report({:ok, returned}, handler, event, sequence, _timeout),
     do: log_failure(handler, event, sequence, "it returned #{inspect(returned)}")
+
+  defp report({:exit, :timeout}, handler, event, sequence, timeout),
+    do: log_failure(handler, event, sequence, "it did not finish within #{timeout} ms")
 
   defp log_failure(handler, event, sequence, why) do
     Logger.error(
