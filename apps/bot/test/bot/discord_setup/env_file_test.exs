@@ -73,6 +73,32 @@ defmodule Bot.DiscordSetup.EnvFileTest do
     end
   end
 
+  for {label, line, expected} <- [
+        {"a bare value", "DISCORD_BOT_TOKEN=a.token", "a.token"},
+        {"a double-quoted value", ~S(DISCORD_BOT_TOKEN="a \"quoted\" \$token"),
+         ~S(a "quoted" $token)},
+        {"an exported value", "export DISCORD_BOT_TOKEN='a token'", "a token"},
+        {"a value with a comment after it", "DISCORD_BOT_TOKEN=a.token # from the portal",
+         "a.token"}
+      ] do
+    test "reads #{label} written by hand" do
+      assert EnvFile.value(unquote(line) <> "\n", "DISCORD_BOT_TOKEN") == unquote(expected)
+    end
+  end
+
+  test "reads the last of several lines that set a variable, as the shell does" do
+    content = "DISCORD_BOT_TOKEN=first\nDISCORD_BOT_TOKEN=second\n"
+    expected = "second"
+
+    assert EnvFile.value(content, "DISCORD_BOT_TOKEN") == expected
+  end
+
+  test "reads no value for a variable the file does not set" do
+    content = "OTHER_SETTING=kept\n"
+
+    assert EnvFile.value(content, "DISCORD_BOT_TOKEN") == nil
+  end
+
   # Letters, digits and every character the shell treats specially.
   defp value_chars do
     shell_special = ~c"'\"$`\\ !*?[]{}()<>|&;#~=%"
