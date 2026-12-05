@@ -16,7 +16,11 @@ defmodule Server.DomainEventsCommitTest do
   alias ServerWeb.{ChunkSpy, DomainEventStream, Sse, StreamPosition}
 
   @read_limit 100
-  @horizon_wait 5_000
+  # A ceiling, not a delay: with nothing else holding the horizon these
+  # tests pass in milliseconds. It is long because a transaction another
+  # checkout's test run holds open on the shared Postgres cluster holds
+  # the horizon too, and must not fail a run for nothing.
+  @horizon_wait 30_000
   @horizon_poll 20
 
   setup do
