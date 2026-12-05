@@ -1,5 +1,6 @@
 defmodule Bot.Discord.Domain.ButtonIdTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Bot.Discord.Domain.ButtonId
 
@@ -21,5 +22,31 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
     {:ok, button_id} = ButtonId.new(action, event_id)
 
     assert ButtonId.encode(button_id) == expected_custom_id
+  end
+
+  # A button posted before a restart is routed from its custom ID alone.
+  property "decodes every custom ID it encodes back into the same button ID" do
+    check all action <- action(),
+              event_id <- one_of([constant(nil), event_id()]) do
+      button_id = %ButtonId{action: action, event_id: event_id}
+
+      assert button_id |> ButtonId.encode() |> ButtonId.decode() == {:ok, button_id}
+    end
+  end
+
+  # Lowercase snake case of 1 to 63 characters.
+  defp action do
+    gen all first <- string(?a..?z, length: 1),
+            rest <- string([?a..?z, ?0..?9, ?_], max_length: 62) do
+      first <> rest
+    end
+  end
+
+  # A canonical UUID: lowercase hex in groups of 8, 4, 4, 4 and 12.
+  defp event_id do
+    gen all bytes <- binary(length: 16) do
+      <<a::binary-4, b::binary-2, c::binary-2, d::binary-2, e::binary-6>> = bytes
+      Enum.map_join([a, b, c, d, e], "-", &Base.encode16(&1, case: :lower))
+    end
   end
 end
