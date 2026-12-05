@@ -68,9 +68,10 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   @doc "The text the bot replies with for the setup's outcome."
   @spec reply(outcome()) :: String.t()
-  def reply({:locked, forum_id, _post_id}) do
+  def reply({:locked, forum_id, post_id}) do
     "#{mention(forum_id)} is now the forum where I post events. It is locked: only I " <>
-      "create posts and set tags; members can still reply, react and follow posts."
+      "create posts and set tags; members can still reply, react and follow posts. " <>
+      "#{mention(post_id)} is pinned there, with the New event and My to-do list buttons."
   end
 
   def reply({:not_server_admin, forum_id}),
