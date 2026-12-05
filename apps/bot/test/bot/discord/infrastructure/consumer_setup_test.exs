@@ -4,7 +4,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
-  import Bot.Test.Interactions, only: [member: 0, stub_guild_without_admin_rights: 0]
+  import Bot.Test.Interactions, only: [member: 0, stub_guild_owned_by_member: 0]
   import Mox
 
   alias Bot.Discord.Domain.DiscordMember
@@ -22,9 +22,10 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   setup :verify_on_exit!
 
   # Every interaction in a guild reads the acting member's admin rights
-  # there; the tests about something else find none.
+  # there, and only a server admin may set up the forum: the tests about
+  # something else find Ada owning the guild.
   setup do
-    stub_guild_without_admin_rights()
+    stub_guild_owned_by_member()
   end
 
   @guild_id 1_100_000_000_000_000_001
@@ -55,7 +56,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
       expected_member = %DiscordMember{
         user_id: "80351110224678912",
         display_name: "Ada",
-        server_id: "1100000000000000001"
+        server_id: "1100000000000000001",
+        server_admin?: true
       }
 
       expected_edit = %{content: ForumSetup.reply({:locked, Integer.to_string(@forum_id)})}

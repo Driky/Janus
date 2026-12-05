@@ -4,6 +4,13 @@ defmodule Bot.Discord.Application.SetUpForum do
   it so only the bot creates posts and sets tags (`Bot.Discord.Domain.ForumLock`),
   then asks the server to save it as the Discord server's forum channel.
 
+  Only a server admin may: Discord shows the command by default to
+  members with Administrator, a default a server admin can widen, so a
+  member whose admin rights the bot did not read (the `server_admin?` of
+  their `Bot.Discord.Domain.DiscordMember`) gets a reply saying so, and
+  nothing is touched. The server checks again, with the role check of
+  its Identity context, before it saves.
+
   The lock goes in steps, each a call to Discord: the bot's own
   overwrite, then the `@everyone` overwrite, so a failure in between
   never leaves the bot unable to post, then the tags and the Require tag
@@ -50,6 +57,12 @@ defmodule Bot.Discord.Application.SetUpForum do
   `Bot.Discord.Application.Server`, and returns how it went.
   """
   @spec run(module(), module(), request()) :: ForumSetup.outcome()
+  def run(_forums, _server, %{
+        member: %DiscordMember{server_admin?: false},
+        channel_id: channel_id
+      }),
+      do: {:not_server_admin, channel_id}
+
   def run(_forums, _server, %{channel_id: channel_id, channel_type: channel_type})
       when channel_type != @forum,
       do: {:not_a_forum, channel_id}

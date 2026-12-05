@@ -70,6 +70,22 @@ defmodule Bot.Test.Interactions do
   end
 
   @doc """
+  Has the Discord API mock's guild cache hold the guild, which Ada owns,
+  so she holds admin rights there: the tests that need a server admin read
+  them from it.
+  """
+  def stub_guild_owned_by_member do
+    guild = %Guild{
+      id: @guild_id,
+      owner_id: @user_id,
+      roles: %{@guild_id => %Role{id: @guild_id, permissions: 0}}
+    }
+
+    Mox.stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild} end)
+    :ok
+  end
+
+  @doc """
   Runs `click`, which hands a button click to the consumer or the button
   router, and returns what it logged, failing if a button handler crashed.
   The router catches whatever a handler raises, a mock's unexpected call or
