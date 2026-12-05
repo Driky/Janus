@@ -187,4 +187,19 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
       assert unquote(write) == expected
     end
   end
+
+  # Nostrum keeps the bot's user from READY, which comes before any
+  # interaction; before it, there is none.
+  for {label, bot_user, expected} <- [
+        {"the bot's user ID as a decimal string", 1_578_564_390_074_974_320,
+         {:ok, "1578564390074974320"}},
+        {"that it is unknown before READY", nil, {:error, :bot_user_unknown}}
+      ] do
+    test "bot_user_id gives #{label}" do
+      bot_user = unquote(bot_user)
+      stub(Bot.DiscordApiMock, :bot_user_id, fn -> bot_user end)
+
+      assert ForumChannels.bot_user_id() == unquote(Macro.escape(expected))
+    end
+  end
 end
