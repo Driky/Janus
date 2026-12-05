@@ -42,7 +42,8 @@ defmodule Bot.DiscordSetup do
     with :ok <- EnvFile.check_ignored(env_path, setup.ignored?),
          {:ok, content} <- read_env(env_path),
          {:ok, token} <- TokenPrompt.read(EnvFile.value(content, @token_variable), terminal),
-         {:ok, _bot} <- DiscordApi.current_bot(get, token),
+         {:ok, bot} <- DiscordApi.current_bot(get, token),
+         :ok <- terminal.info.("Discord accepted the token of the bot #{bot.username}."),
          {:ok, application_id} <- DiscordApi.current_application_id(get, token),
          {:ok, guild} <-
            GuildChoice.choose(
