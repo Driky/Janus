@@ -6,9 +6,10 @@
 # hooks can be skipped with --no-verify. Outside a `git push`, every check
 # of the group runs whatever the commit changed; --force also tells lefthook
 # to ignore the changed files. The steps around the gate install the
-# toolchain, restore and save caches, and start services. lefthook prints
-# each check's output under its name and ends with a summary that marks the
-# failing check, so the gate step's log names what failed.
+# toolchain, restore and save caches, start services and, in the web job,
+# build the production image. lefthook prints each check's output under its
+# name and ends with a summary that marks the failing check, so the gate
+# step's log names what failed.
 #
 # Every job runs on every change, without path filters: a required check
 # skipped by a filter stays pending forever, and the generated API clients
@@ -208,3 +209,13 @@ jobs:
       # apps/web (or on a branch's first push); here it runs on every change.
       - name: Gate (lefthook pre-push, web)
         run: vp exec lefthook run pre-push --force --job web
+
+      # Builds the production image the way Coolify does, from the repository
+      # root, and pushes it nowhere. Dockerfile.dockerignore lets only listed
+      # paths into the context and the Dockerfile copies each one by name, so a
+      # new build input (a config file, a workspace package) passes every check
+      # above on the full checkout and would otherwise first fail in Coolify's
+      # build. Docker on this runner builds with BuildKit, which the image
+      # needs. It runs after the gate, which fails sooner on most mistakes.
+      - name: Build the production image
+        run: docker build -f apps/web/Dockerfile .
