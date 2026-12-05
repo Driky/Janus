@@ -97,7 +97,7 @@ The settings are in `config/config.exs` under `:domain_event_stream`: `retry`, `
 [info] Connected to the domain event stream at http://janus-server:4000, resuming after sequence 42.
 [info] Skipped the domain event 0193... (sequence 43) of type EventRescheduled, which this bot does not know yet.
 [warning] Skipped the message at sequence 44 of the domain event stream: its data is not a DomainEvent envelope: ...
-[warning] The domain event stream at http://janus-server:4000 failed: the server is unreachable (connection refused).
+[warning] The domain event stream at http://janus-server:4000 failed before the stream began (connection refused).
 [warning] The domain event stream at http://janus-server:4000 failed: the server answered with status 503.
 [warning] The domain event stream at http://janus-server:4000 broke while streaming: ...
 [warning] The domain event stream at http://janus-server:4000 sent nothing for 45000 ms, so the bot dropped the connection.

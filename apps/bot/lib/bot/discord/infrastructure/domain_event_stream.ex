@@ -443,9 +443,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
+  # The server unreachable, or a 200 whose connection closed before the
+  # first byte of its body: Req hands over nothing before the body, so the
+  # two cannot be told apart here, and the cause says which.
   defp log_end({:shutdown, {:failed, exception}}, %{connected?: false} = state) do
     Logger.warning(
-      "The domain event stream at #{state.base_url} failed: the server is unreachable " <>
+      "The domain event stream at #{state.base_url} failed before the stream began " <>
         "(#{Exception.message(exception)})."
     )
   end

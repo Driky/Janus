@@ -529,7 +529,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     base_url = "http://localhost:#{context.bypass.port}"
 
     expected_line =
-      "The domain event stream at #{base_url} failed: the server is unreachable " <>
+      "The domain event stream at #{base_url} failed before the stream began " <>
         "(connection refused)."
 
     serve_script(context, [])
