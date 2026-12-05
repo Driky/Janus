@@ -181,4 +181,15 @@ describe("deployService", () => {
       }).toEqual(expected);
     },
   );
+
+  it("fails when the deployment does not finish within its timeout", async () => {
+    const { coolify } = fakeCoolify({ deployments: [{ status: "in_progress", url: null }] });
+    const expected = {
+      ok: false,
+      error:
+        "janus-server's Coolify deployment deployment-uuid did not finish within 25 minutes; its last status was in_progress.",
+    };
+
+    expect(await deployService(server, options(coolify).options)).toEqual(expected);
+  });
 });
