@@ -20,9 +20,15 @@ defmodule ServerWeb.Schemas.DiscordPersonResponse do
           type: :boolean,
           description:
             "Whether this request registered the Person. The status says the same (201 or 200), for clients that do not see it."
+        },
+        roles: %Schema{
+          type: :array,
+          items: %Schema{type: :string, enum: ["server_admin"]},
+          description:
+            "The roles the Person holds in the Discord server the request says they act in, as the Identity and Access role check decides them: server_admin when they hold admin rights there. Empty when they hold none, or act outside any server."
         }
       },
-      required: [:person_id, :created],
+      required: [:person_id, :created, :roles],
       additionalProperties: false
     },
     struct?: false,

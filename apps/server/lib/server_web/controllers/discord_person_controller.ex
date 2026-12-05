@@ -32,19 +32,30 @@ defmodule ServerWeb.DiscordPersonController do
 
   # CastAndValidate leaves the body, cast by the spec, in body_params. The
   # domain holds rules the spec cannot say, such as a display name that is
-  # only whitespace; those come back as a 422 of the same shape.
+  # only whitespace; those come back as a 422 of the same shape. The roles
+  # are the Identity context's answer, rendered as they come.
   def resolve(%{body_params: request} = conn, _params) do
-    input = %{discord_user_id: request.discord_user_id, display_name: request.display_name}
+    input = %{
+      discord_user_id: request.discord_user_id,
+      display_name: request.display_name,
+      server: server(request)
+    }
 
     case Server.Identity.resolve_discord_person(input) do
-      {:ok, %{person: %Person{id: %PersonId{value: person_id}}, created?: created?}} ->
+      {:ok, %{person: %Person{id: %PersonId{value: person_id}}, created?: created?, roles: roles}} ->
         conn
         |> put_status(if created?, do: :created, else: :ok)
-        |> json(%{person_id: person_id, created: created?})
+        |> json(%{person_id: person_id, created: created?, roles: roles})
 
       {:error, {:invalid, field_path, message}} ->
         pointer = "/" <> Enum.join(field_path, "/")
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
     end
   end
+
+  # Absent when the member acts outside any Discord server.
+  defp server(%{server: %{discord_server_id: discord_server_id, administrator: administrator?}}),
+    do: %{discord_server_id: discord_server_id, administrator: administrator?}
+
+  defp server(_request), do: nil
 end

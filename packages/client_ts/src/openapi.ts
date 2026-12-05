@@ -54,6 +54,18 @@ export interface components {
        * @description The Person's internal ID, a UUIDv7, never a Discord ID.
        */
       person_id: string;
+      /** @description The roles the Person holds in the Discord server the request says they act in, as the Identity and Access role check decides them: server_admin when they hold admin rights there. Empty when they hold none, or act outside any server. */
+      roles: "server_admin"[];
+    };
+    /**
+     * DiscordServerContext
+     * @description The Discord server a member acts in, and whether Discord grants them admin rights there, as the bot read them from this interaction. Never stored: the next interaction states them again.
+     */
+    DiscordServerContext: {
+      /** @description Whether the member holds the Administrator permission in that Discord server, the guild's owner included. */
+      administrator: boolean;
+      /** @description The Discord server's ID (a guild ID, in Discord's API): a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+      discord_server_id: string;
     };
     /**
      * DomainEvent
@@ -116,13 +128,14 @@ export interface components {
     };
     /**
      * ResolveDiscordPersonRequest
-     * @description The Discord account of a member who interacts with the bot.
+     * @description The Discord account of a member who interacts with the bot, and the Discord server they act in (server), which is absent when they act outside any server, as in a direct message.
      */
     ResolveDiscordPersonRequest: {
       /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
       discord_user_id: string;
       /** @description The name the member goes by on Discord, used only to register a new Person. The length bounds here count the whole string, whitespace around it included. When it registers a Person, the server then drops that whitespace and requires what is left to be 1 to 100 characters, so a name that is only whitespace is refused with a 422. For an account already linked to a Person, the name is checked against these bounds only. */
       display_name: string;
+      server?: components["schemas"]["DiscordServerContext"];
     };
     /**
      * RosterChanged

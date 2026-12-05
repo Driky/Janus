@@ -22,7 +22,7 @@ defmodule Bot.Discord.PingIntegrationTest do
 
   setup :verify_on_exit!
 
-  @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false})
+  @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false,"roles":[]})
 
   setup do
     bypass = Bypass.open()
@@ -186,7 +186,10 @@ defmodule Bot.Discord.PingIntegrationTest do
     interaction = ping_interaction()
     expected_authorization = ["Bearer " <> Application.fetch_env!(:bot, :server_api_token)]
     expected_body = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
-    created_body = ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":true})
+
+    created_body =
+      ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":true,"roles":[]})
+
     ping_body = ~s({"message":"pong"})
     test_process = self()
 

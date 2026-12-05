@@ -30,7 +30,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
     assert json_response(conn, expected_status) == %{
              "person_id" => first["person_id"],
-             "created" => false
+             "created" => false,
+             "roles" => []
            }
   end
 
@@ -160,7 +161,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
     assert json_response(conn, expected_status) == %{
              "person_id" => first["person_id"],
-             "created" => false
+             "created" => false,
+             "roles" => []
            }
   end
 

@@ -174,7 +174,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
         status = unquote(status)
         created? = unquote(created?)
-        body = JSON.encode!(%{"person_id" => person_id, "created" => created?})
+        body = JSON.encode!(%{"person_id" => person_id, "created" => created?, "roles" => []})
         expected = {:ok, %{person_id: person_id, created?: created?}}
 
         Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
