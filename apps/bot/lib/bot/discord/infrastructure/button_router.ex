@@ -55,9 +55,19 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   # Every handler implements ButtonHandler, so it is run only through
   # InteractionHandling, which acknowledges the click and resolves the
   # acting Person before it calls the handler. A module that does not
-  # fails the build.
-  for {_action, {handler, _event_tie}} <- @routes do
-    InteractionHandling.ensure_handler!(handler, ButtonHandler)
+  # fails the build: __after_verify__/1 checks the table once every module
+  # is compiled, which, unlike a check in the module body, does not make
+  # the router recompile whenever a handler or what it calls changes.
+  @after_verify __MODULE__
+
+  @doc false
+  @spec __after_verify__(module()) :: :ok
+  def __after_verify__(_module) do
+    for {_action, {handler, _event_tie}} <- @routes do
+      InteractionHandling.ensure_handler!(handler, ButtonHandler)
+    end
+
+    :ok
   end
 
   # Seen only by the member who clicked (interaction response type 4,

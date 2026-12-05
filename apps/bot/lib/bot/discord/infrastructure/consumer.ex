@@ -58,14 +58,23 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # CommandHandler, so it is run only through InteractionHandling, which
   # acknowledges the command and resolves the acting Person before it calls
   # the handler. A module that does not, or two handlers of one command
-  # name, fail the build.
+  # name, fail the build: __after_verify__/1 checks the table once every
+  # module is compiled, which, unlike a check in the module body, does not
+  # make the consumer recompile whenever a handler or what it calls
+  # changes. The definitions are read at runtime for the same reason.
   @command_handlers [PingCommand, SetupReply]
-                    |> Enum.map(&InteractionHandling.ensure_handler!(&1, CommandHandler))
-                    |> CommandHandler.ensure_distinct_names!()
 
-  @handlers_by_name Map.new(@command_handlers, &{&1.definition().name, &1})
+  @after_verify __MODULE__
 
-  @commands Enum.map(@command_handlers, & &1.definition())
+  @doc false
+  @spec __after_verify__(module()) :: :ok
+  def __after_verify__(_module) do
+    @command_handlers
+    |> Enum.map(&InteractionHandling.ensure_handler!(&1, CommandHandler))
+    |> CommandHandler.ensure_distinct_names!()
+
+    :ok
+  end
 
   @doc "The slash commands' handlers, each a `Bot.Discord.Infrastructure.CommandHandler`."
   # Dialyzer infers the table's own modules and reports the spec below as
@@ -96,24 +105,11 @@ defmodule Bot.Discord.Infrastructure.Consumer do
         {:INTERACTION_CREATE,
          %Interaction{type: @application_command, data: %{name: name}} =
            interaction, _ws_state}
-      )
-      when is_map_key(@handlers_by_name, name),
-      do: InteractionHandling.run_command(Map.fetch!(@handlers_by_name, name), interaction, name)
-
-  # A command the bot no longer registers, such as one an older version
-  # left registered, still reaches it. Discord caps a command's name at 32
-  # characters; the gateway's word is not taken for it.
-  def handle_event(
-        {:INTERACTION_CREATE,
-         %Interaction{type: @application_command, data: %{name: name}} =
-           interaction, _ws_state}
       ) do
-    command = inspect(name, printable_limit: 32, limit: 10)
-
-    Logger.warning(
-      "The command interaction #{interaction.id} is ignored: the bot has no handler for " <>
-        "the command #{command}."
-    )
+    case Enum.find(@command_handlers, &(&1.definition().name == name)) do
+      nil -> log_unhandled_command(interaction, name)
+      handler -> InteractionHandling.run_command(handler, interaction, name)
+    end
   end
 
   def handle_event(
@@ -123,6 +119,18 @@ defmodule Bot.Discord.Infrastructure.Consumer do
       ),
       do: ButtonRouter.route(interaction)
 
+  # A command the bot no longer registers, such as one an older version
+  # left registered, still reaches it. Discord caps a command's name at 32
+  # characters; the gateway's word is not taken for it.
+  defp log_unhandled_command(interaction, name) do
+    command = inspect(name, printable_limit: 32, limit: 10)
+
+    Logger.warning(
+      "The command interaction #{interaction.id} is ignored: the bot has no handler for " <>
+        "the command #{command}."
+    )
+  end
+
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
@@ -131,13 +139,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # there; without one, as in production, they are global.
   defp register_commands(application_id, nil = _test_guild_id) do
     application_id
-    |> discord_api().bulk_overwrite_global_commands(@commands)
+    |> discord_api().bulk_overwrite_global_commands(command_definitions())
     |> log_registration("globally")
   end
 
   defp register_commands(application_id, test_guild_id) do
     application_id
-    |> discord_api().bulk_overwrite_guild_commands(test_guild_id, @commands)
+    |> discord_api().bulk_overwrite_guild_commands(test_guild_id, command_definitions())
     |> log_registration("in test guild #{test_guild_id}")
   end
 
@@ -152,7 +160,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   # The registered commands by name, such as "/ping and /setup".
   defp command_list do
-    names = Enum.map(@commands, &"/#{&1.name}")
+    names = Enum.map(command_definitions(), &"/#{&1.name}")
     {first_names, [last_name]} = Enum.split(names, -1)
 
     case first_names do
@@ -160,6 +168,8 @@ defmodule Bot.Discord.Infrastructure.Consumer do
       _more -> Enum.join(first_names, ", ") <> " and " <> last_name
     end
   end
+
+  defp command_definitions, do: Enum.map(@command_handlers, & &1.definition())
 
   # After the command registration, so that a failed fetch never delays it.
   defp log_application do
