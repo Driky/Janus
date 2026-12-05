@@ -201,5 +201,13 @@ defmodule Janus.Client.DecoderTest do
         assert Decoder.decode(value, type) == {:ok, value}
       end
     end
+
+    test "rejects a value that is not an object for :map" do
+      type = :map
+      value = ["guests", 4]
+      expected_reason = :invalid_body
+
+      assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
+    end
   end
 end
