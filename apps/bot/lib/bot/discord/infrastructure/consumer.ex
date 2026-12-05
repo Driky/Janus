@@ -16,7 +16,8 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   `Bot.Discord.Infrastructure.PingReply`: first with a deferred response,
   then by editing it into the reply, with a Ping again button. A button
   click goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it
-  by its custom ID alone. Any other interaction is ignored. A refused
+  by its custom ID alone. Any other interaction, a select menu's included,
+  is ignored. A refused
   Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
@@ -34,10 +35,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
 
-  # Discord's interaction types for a slash command and for a click on a
-  # message component, such as a button.
+  # Discord's interaction types for a slash command and for a message
+  # component, and the component type of a button. Other components, such
+  # as select menus, are not routed yet, so they fall through to Nostrum's
+  # catch-all, which ignores them.
   @application_command 2
   @message_component 3
+  @button 2
 
   # "Thinking...", seen only by the member who ran the command (interaction
   # response type 5, message flag EPHEMERAL), replaced once the answer is in.
@@ -75,7 +79,9 @@ defmodule Bot.Discord.Infrastructure.Consumer do
       do: answer_ping(interaction)
 
   def handle_event(
-        {:INTERACTION_CREATE, %Interaction{type: @message_component} = interaction, _ws_state}
+        {:INTERACTION_CREATE,
+         %Interaction{type: @message_component, data: %{component_type: @button}} = interaction,
+         _ws_state}
       ),
       do: ButtonRouter.route(interaction)
 
