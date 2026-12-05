@@ -348,6 +348,24 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       assert log =~ expected_line
     end
+
+    # Discord documents flags as optional, and its API may change. The
+    # answer itself is never logged, since it holds more than these facts.
+    test "are replaced by a warning when Discord's answer lacks one of them" do
+      bot_user = %User{username: "Janus", discriminator: "4821"}
+      application = Map.delete(production_application(), "flags")
+
+      expected_line =
+        "[warning] Could not read the Discord application's settings: the answer lacks " <>
+          "one of id, name, bot_public, bot_require_code_grant, flags and team.\n"
+
+      stub(Bot.DiscordApiMock, :fetch_application, fn -> {:ok, application} end)
+      ready = ready_event(bot_user, [])
+
+      log = capture_log(fn -> Consumer.handle_event({:READY, ready, %WSState{}}) end)
+
+      assert log =~ expected_line
+    end
   end
 
   describe "on a /ping interaction" do
