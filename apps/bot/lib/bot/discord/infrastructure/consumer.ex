@@ -68,6 +68,9 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   @commands Enum.map(@command_handlers, & &1.definition())
 
   @doc "The slash commands' handlers, each a `Bot.Discord.Infrastructure.CommandHandler`."
+  # Dialyzer infers the table's own modules and reports the spec below as
+  # wider than the code. The spec states what the table holds.
+  @dialyzer {:no_underspecs, commands: 0}
   @spec commands() :: [module(), ...]
   def commands, do: @command_handlers
 
