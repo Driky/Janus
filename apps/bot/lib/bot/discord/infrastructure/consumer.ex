@@ -98,6 +98,8 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   # The first step of every interaction the bot handles, once Discord's
   # 3 seconds are no longer running: the Person behind the member who acts.
+  # Whatever happens here, the interaction goes on: a failure or a crash is
+  # logged, never raised, and the command's own answer does not change.
   defp resolve_acting_person(interaction) do
     member = ActingMember.from_interaction(interaction)
 
@@ -118,6 +120,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
             "resolving it failed (#{inspect(reason)})."
         )
     end
+  catch
+    kind, reason ->
+      crash = Exception.format(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Resolving the acting Person of interaction #{interaction.id} crashed: #{crash}"
+      )
   end
 
   defp ping_and_edit_reply(interaction) do
