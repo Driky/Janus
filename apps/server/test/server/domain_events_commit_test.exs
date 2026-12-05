@@ -33,7 +33,7 @@ defmodule Server.DomainEventsCommitTest do
       :ok
     end
 
-    bus = Bus.on(Bus.new(), NoteWritten, :spy, spy)
+    bus = Bus.on(Bus.new(start_supervised!(Task.Supervisor)), NoteWritten, :spy, spy)
 
     work = fn ->
       note_id = Fixture.write_note(notebook, body)

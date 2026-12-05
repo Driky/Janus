@@ -80,7 +80,14 @@ defmodule Server.DomainEventsTest do
       notebook = Fixture.create_notebook!()
       reason = :notebook_full
       test_pid = self()
-      bus = Bus.on(Bus.new(), NoteWritten, :spy, &send(test_pid, {:handled, &1}))
+
+      bus =
+        Bus.on(
+          Bus.new(start_supervised!(Task.Supervisor)),
+          NoteWritten,
+          :spy,
+          &send(test_pid, {:handled, &1})
+        )
 
       work = fn ->
         {:ok, _note_ids, _events} = Fixture.write_notes(notebook, ["Bring the tent"]).()
@@ -105,7 +112,14 @@ defmodule Server.DomainEventsTest do
         kind = unquote(kind)
         reason = unquote(Macro.escape(reason))
         test_pid = self()
-        bus = Bus.on(Bus.new(), NoteWritten, :spy, &send(test_pid, {:handled, &1}))
+
+        bus =
+          Bus.on(
+            Bus.new(start_supervised!(Task.Supervisor)),
+            NoteWritten,
+            :spy,
+            &send(test_pid, {:handled, &1})
+          )
 
         work = fn ->
           {:ok, _note_ids, _events} = Fixture.write_notes(notebook, ["Bring the tent"]).()

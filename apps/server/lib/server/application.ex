@@ -17,6 +17,8 @@ defmodule Server.Application do
     children = [
       ServerWeb.Telemetry,
       Server.Repo,
+      # Runs the in-process handlers of domain events (Server.DomainEvents.Bus).
+      {Task.Supervisor, name: Server.DomainEvents.TaskSupervisor},
       {Phoenix.PubSub, name: Server.PubSub},
       # Start a worker by calling: Server.Worker.start_link(arg)
       # {Server.Worker, arg},
