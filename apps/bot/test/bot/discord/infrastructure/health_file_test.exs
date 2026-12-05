@@ -46,6 +46,20 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     refute File.exists?(path)
   end
 
+  # For example while Nostrum's shard supervisor restarts, or when a session
+  # is too busy to answer in time.
+  test "removes the health file when the gateway sessions cannot be read", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, "healthy")
+
+    stub(Bot.GatewaySessionsMock, :list, fn -> {:error, :timeout} end)
+    pid = start_health_file(path)
+    File.touch!(path)
+
+    capture_log(fn -> check_now(pid) end)
+
+    refute File.exists?(path)
+  end
+
   # Docker restarts a container whose bot crashed with the same file system,
   # /tmp included, and the bot is not connected until Nostrum reconnects.
   test "removes a health file left by an earlier run when it starts", %{tmp_dir: tmp_dir} do
