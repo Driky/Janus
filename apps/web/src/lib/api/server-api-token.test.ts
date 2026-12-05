@@ -25,4 +25,15 @@ describe("server API token", () => {
 
     expect(token).toBe(developmentToken);
   });
+
+  it.each([
+    { label: "unset", configured: undefined },
+    { label: "empty", configured: "" },
+  ])("refuses to start a production app when SERVER_API_TOKEN is $label", ({ configured }) => {
+    const expectedError = /SERVER_API_TOKEN is not set/;
+
+    expect(() => serverApiToken(configured, { dev: false, building: false })).toThrow(
+      expectedError,
+    );
+  });
 });
