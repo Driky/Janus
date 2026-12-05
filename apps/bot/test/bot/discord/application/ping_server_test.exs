@@ -15,4 +15,13 @@ defmodule Bot.Discord.Application.PingServerTest do
 
     assert PingServer.run(Bot.ServerMock) == expected_reply
   end
+
+  test "replies that the ping failed when the server cannot be reached" do
+    failure_reason = :unreachable
+    expected_reply = "Down: the ping to the server failed."
+
+    expect(Bot.ServerMock, :ping, fn -> {:error, failure_reason} end)
+
+    assert PingServer.run(Bot.ServerMock) == expected_reply
+  end
 end
