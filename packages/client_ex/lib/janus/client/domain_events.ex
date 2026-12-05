@@ -28,8 +28,13 @@ defmodule Janus.Client.DomainEvents do
   A type this client does not know yet returns an error whose reason is
   `:unknown_event_type` (see `Janus.Client.Error`). An envelope that is not
   a JSON object, or whose type is missing or not a string, is not a domain
-  event at all: its reason is `:invalid_body`, as is that of an envelope
-  that does not match its variant's schema.
+  event at all: its reason is `:invalid_body`. So is that of an envelope
+  missing a field its variant's schema requires, or holding a declared
+  field, at the top level or in `data`, that does not match its type.
+
+  A field the schema does not declare is ignored, not rejected, as
+  everywhere in `Janus.Client.Decoder`: the server deploys first and may
+  add one before this client knows it.
   """
   @spec decode(term()) :: {:ok, Janus.Client.DomainEvent.t()} | {:error, Error.t()}
   def decode(envelope), do: decode(envelope, @union)
