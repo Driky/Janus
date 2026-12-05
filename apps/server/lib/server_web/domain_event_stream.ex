@@ -18,7 +18,17 @@ defmodule ServerWeb.DomainEventStream do
   @spec serve(Plug.Conn.t(), non_neg_integer(), keyword()) :: Plug.Conn.t()
   def serve(conn, after_sequence, opts) do
     batch_size = Keyword.get(opts, :batch_size, @default_batch_size)
-    conn = Plug.Conn.send_chunked(conn, 200)
+
+    conn =
+      conn
+      |> Plug.Conn.put_resp_content_type("text/event-stream", nil)
+      # no-transform also keeps Bandit from compressing the stream, which
+      # would hold messages back until a compressed block fills.
+      |> Plug.Conn.put_resp_header("cache-control", "no-cache, no-transform")
+      # Asks a buffering proxy (nginx, and Traefik plugins that honour it)
+      # to pass each chunk on at once.
+      |> Plug.Conn.put_resp_header("x-accel-buffering", "no")
+      |> Plug.Conn.send_chunked(200)
 
     {:ok, conn} =
       after_sequence
