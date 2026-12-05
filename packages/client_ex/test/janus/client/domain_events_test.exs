@@ -4,25 +4,22 @@ defmodule Janus.Client.DomainEventsTest do
   alias Janus.Client.DomainEvent
   alias Janus.Client.DomainEvents
   alias Janus.Client.Error
-  alias Janus.Client.EventCancelled
-  alias Janus.Client.EventCancelledData
   alias Janus.Client.RosterChanged
-  alias Janus.Client.RosterChangedData
 
   @id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @occurred_at "2026-12-05T10:00:00Z"
   @decoded_occurred_at ~U[2026-12-05 10:00:00Z]
 
-  @variants [{RosterChanged, RosterChangedData}, {EventCancelled, EventCancelledData}]
-
   describe "decode/1" do
-    for {variant, data} <- @variants do
-      test "decodes a #{inspect(variant)} envelope into the variant its type names" do
+    # The variants come from the generated union, so a new domain event gets
+    # this test with no edit here, its `data` built from its payload's
+    # fields.
+    for {type, variant} <- DomainEvent.__variants__() do
+      test "decodes a #{type} envelope into the variant its type names" do
         variant = unquote(variant)
-        data = unquote(data)
 
-        assert DomainEvents.decode(envelope(variant)) == {:ok, decoded_envelope(variant, data)}
+        assert DomainEvents.decode(envelope(variant)) == {:ok, decoded_envelope(variant)}
       end
     end
 
@@ -64,22 +61,27 @@ defmodule Janus.Client.DomainEventsTest do
   end
 
   # The envelope of `variant` as the server sends it, decoded from JSON. Its
-  # type is the one the generated union maps to the variant.
+  # type is the one the generated union maps to the variant, its `data` a
+  # valid payload built from the payload's fields.
   defp envelope(variant) do
+    {data, _decoded} = payload_sample(variant)
+
     %{
       "type" => type_of(variant),
       "id" => @id,
       "occurred_at" => @occurred_at,
-      "data" => %{"event_id" => @event_id}
+      "data" => data
     }
   end
 
-  defp decoded_envelope(variant, data) do
+  defp decoded_envelope(variant) do
+    {_data, decoded} = payload_sample(variant)
+
     struct!(variant,
       type: type_of(variant),
       id: @id,
       occurred_at: @decoded_occurred_at,
-      data: struct!(data, event_id: @event_id)
+      data: decoded
     )
   end
 
@@ -89,4 +91,35 @@ defmodule Janus.Client.DomainEventsTest do
 
     type
   end
+
+  defp payload_sample(variant) do
+    {payload, :t} = Keyword.fetch!(variant.__fields__(:t), :data)
+    sample({payload, :t})
+  end
+
+  # A valid value of the generated field type `type`: as JSON decodes it,
+  # and as Janus.Client.Decoder returns it. A type no clause matches fails
+  # the test that needs it: add its clause here.
+  defp sample({module, :t}) when is_atom(module) do
+    samples = for {field, type} <- module.__fields__(:t), do: {field, sample(type)}
+    wire = Map.new(samples, fn {field, {value, _decoded}} -> {Atom.to_string(field), value} end)
+    decoded = struct!(module, for({field, {_value, decoded}} <- samples, do: {field, decoded}))
+    {wire, decoded}
+  end
+
+  defp sample([element_type]) do
+    {value, decoded} = sample(element_type)
+    {[value], [decoded]}
+  end
+
+  defp sample({:const, value}), do: {value, value}
+  defp sample({:enum, [value | _others]}), do: {value, value}
+  defp sample({:string, "date-time"}), do: {@occurred_at, @decoded_occurred_at}
+  defp sample({:string, "date"}), do: {"2026-12-05", ~D[2026-12-05]}
+  defp sample({:string, "time"}), do: {"10:00:00", ~T[10:00:00]}
+  defp sample({:string, "uuid"}), do: {@event_id, @event_id}
+  defp sample(:string), do: {"text", "text"}
+  defp sample(:integer), do: {1, 1}
+  defp sample(:number), do: {1.5, 1.5}
+  defp sample(:boolean), do: {true, true}
 end
