@@ -12,6 +12,8 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
 
   use GenServer
 
+  require Logger
+
   alias Bot.Discord.Infrastructure.GatewayHealth
 
   @typedoc """
@@ -46,13 +48,22 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
     {:ok, sessions} = state.gateway_sessions.list()
 
     if GatewayHealth.connected?(sessions, DateTime.utc_now()) do
-      :ok = File.touch(state.path)
+      state.path |> File.touch() |> log_failure("write", state.path)
     else
-      _result = File.rm(state.path)
+      state.path |> File.rm() |> log_failure("remove", state.path)
     end
 
     schedule_check(state.interval)
     {:noreply, state}
+  end
+
+  # The health check then fails, which is what an operator sees; the bot
+  # itself keeps answering Discord.
+  defp log_failure(:ok, _action, _path), do: :ok
+
+  defp log_failure({:error, reason}, action, path) do
+    reason_text = :file.format_error(reason)
+    Logger.warning("Could not #{action} the health file #{path}: #{reason_text}")
   end
 
   defp schedule_check(interval) do
