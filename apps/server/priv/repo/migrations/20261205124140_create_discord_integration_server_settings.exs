@@ -14,6 +14,22 @@ defmodule Server.Repo.Migrations.CreateDiscordIntegrationServerSettings do
 
       timestamps(type: :utc_datetime_usec)
     end
+
+    # The domain's rule (Server.DiscordIntegration.Domain.Snowflake): digits
+    # only, no leading zero, at most 2^64 - 1. The CASE runs the cast only on
+    # a string of digits, since Postgres does not promise to evaluate an AND
+    # from left to right.
+    for column <- [:discord_server_id, :forum_channel_id] do
+      create constraint(:server_settings, :"#{column}_is_a_snowflake",
+               prefix: "discord_integration",
+               check: """
+               CASE WHEN #{column} ~ '^[1-9][0-9]{0,19}$'
+                 THEN #{column}::numeric <= 18446744073709551615
+                 ELSE false
+               END
+               """
+             )
+    end
   end
 
   def down do
