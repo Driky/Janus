@@ -61,5 +61,15 @@ defmodule Bot.Discord.Domain.StartHere do
   to unpin.
   """
   @spec reconcile([ForumPost.t()], String.t(), String.t()) :: reconciliation()
-  def reconcile(_posts, _bot_user_id, _start_here_tag_id), do: %{keep: nil, delete: [], unpin: []}
+  def reconcile(posts, bot_user_id, start_here_tag_id) do
+    case Enum.filter(posts, &ours?(&1, bot_user_id, start_here_tag_id)) do
+      [] -> %{keep: nil, delete: [], unpin: []}
+      [keep | delete] -> %{keep: keep, delete: delete, unpin: []}
+    end
+  end
+
+  # The bot's Start here post is one it created, carrying the Start here
+  # tag: the bot holds no state, so that is how it finds it again.
+  defp ours?(%ForumPost{} = post, bot_user_id, start_here_tag_id),
+    do: post.owner_id == bot_user_id and start_here_tag_id in post.applied_tag_ids
 end
