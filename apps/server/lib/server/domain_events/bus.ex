@@ -125,15 +125,49 @@ defmodule Server.DomainEvents.Bus do
 
   @doc """
   Runs every handler of every published event and waits for them all.
-  Always returns `:ok`.
+  Always returns `:ok`: the command has committed, so nothing here may fail
+  it.
+
+  The handlers run under a dispatcher process of their own, which the
+  caller monitors, so even a dispatch that cannot run at all (the bus's
+  `Task.Supervisor` is down, for example) only ends in a logged failure
+  naming the events whose handlers may not have run.
   """
   @spec dispatch(t(), [Published.t()]) :: :ok
   def dispatch(%__MODULE__{} = bus, published) do
-    deliveries =
-      for %Published{event: %event_module{}} = event <- published,
-          {name, handler} <- Map.get(bus.handlers, event_module, []),
-          do: {event, name, handler}
+    case deliveries(bus, published) do
+      [] -> :ok
+      deliveries -> run_contained(bus, deliveries, published)
+    end
+  end
 
+  defp deliveries(bus, published) do
+    for %Published{event: %event_module{}} = event <- published,
+        {name, handler} <- Map.get(bus.handlers, event_module, []),
+        do: {event, name, handler}
+  end
+
+  # The dispatcher is monitored, not linked, so no exit it meets reaches
+  # the caller. It carries the caller's callers (the SQL sandbox finds its
+  # connection through them) and Logger metadata.
+  defp run_contained(bus, deliveries, published) do
+    callers = [self() | Process.get(:"$callers", [])]
+    metadata = Logger.metadata()
+
+    {dispatcher, ref} =
+      spawn_monitor(fn ->
+        Process.put(:"$callers", callers)
+        Logger.metadata(metadata)
+        run_deliveries(bus, deliveries)
+      end)
+
+    receive do
+      {:DOWN, ^ref, :process, ^dispatcher, :normal} -> :ok
+      {:DOWN, ^ref, :process, ^dispatcher, reason} -> report_dispatch_failure(published, reason)
+    end
+  end
+
+  defp run_deliveries(bus, deliveries) do
     bus.supervisor
     |> Task.Supervisor.async_stream_nolink(deliveries, &run_isolated/1,
       timeout: bus.timeout,
@@ -176,6 +210,16 @@ defmodule Server.DomainEvents.Bus do
       handler: name,
       reason: reason
     })
+  end
+
+  defp report_dispatch_failure(published, reason) do
+    events =
+      Enum.map_join(published, ", ", &"#{&1.type} #{&1.event_id} at sequence #{&1.sequence}")
+
+    Logger.error(
+      "domain event dispatch failed for #{events}, so their handlers may not have run: " <>
+        describe(reason)
+    )
   end
 
   defp describe(reason) when is_binary(reason), do: reason
