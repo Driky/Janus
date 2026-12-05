@@ -34,7 +34,7 @@ defmodule ServerWeb.ApiSpec do
     SecurityScheme
   }
 
-  alias ServerWeb.Schemas.{DomainEvent, ErrorResponse}
+  alias ServerWeb.Schemas.ErrorResponse
 
   @title "Janus API"
   @version Mix.Project.config()[:version]
@@ -62,9 +62,6 @@ defmodule ServerWeb.ApiSpec do
       security: [%{@security_scheme => []}]
     }
     |> OpenApiSpex.resolve_schema_modules()
-    # No operation references the domain event envelope (the event stream
-    # will), so it is added on its own for the clients to be generated from.
-    |> OpenApiSpex.add_schemas([DomainEvent])
   end
 
   defp with_pipeline_responses({path, %PathItem{} = item}) do
