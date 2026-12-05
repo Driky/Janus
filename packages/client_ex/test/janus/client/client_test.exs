@@ -33,4 +33,15 @@ defmodule Janus.Client.ClientTest do
 
     assert {:error, %Error{reason: ^expected_reason}} = Operations.ping([])
   end
+
+  test "reports a server that refuses the connection as unreachable", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    expected_reason = :unreachable
+
+    Bypass.down(bypass)
+
+    assert {:error, %Error{reason: ^expected_reason}} = Operations.ping(base_url: base_url)
+  end
 end
