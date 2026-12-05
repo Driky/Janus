@@ -25,10 +25,20 @@ export type DeployResult = { readonly ok: true } | { readonly ok: false; readonl
 // Deploys one service through Coolify: checks its resource, starts a forced
 // deploy, waits for the deployment to finish, then for the application to
 // run healthy.
+// A request that fails for good ends the deploy with its message.
 export async function deployService(
   service: Service,
   options: DeployOptions,
 ): Promise<DeployResult> {
+  try {
+    return await deploySteps(service, options);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, error: `Deploying ${service.name} failed: ${message}` };
+  }
+}
+
+async function deploySteps(service: Service, options: DeployOptions): Promise<DeployResult> {
   const { coolify, branch } = options;
   // Coolify deploys the tip of the branch its resource tracks, whatever
   // commit this run checked.
