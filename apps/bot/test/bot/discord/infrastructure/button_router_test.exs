@@ -247,6 +247,25 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     assert log =~ expected_line
   end
 
+  # An exit reason can hold whatever the exiting process held, such as the
+  # interaction it answered, so the log says only what kind of term it was.
+  test "logs an answer to an unknown button that exits without the terms its exit reason holds" do
+    custom_id = "rsvp"
+    member_name = "SecretMemberName"
+    routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
+    interaction = button_interaction(custom_id)
+    expected_crash = "** (exit) a tuple of 2 elements"
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+      exit({:bad_answer, %{display_name: member_name}})
+    end)
+
+    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+    assert log =~ expected_crash
+    refute log =~ member_name
+  end
+
   # A Discord call that exits, such as a call to Nostrum's rate limiter
   # timing out during a 429 pause, or a bug that raises or throws. The
   # answer is logged as not given, as a refused one is, and the consumer's
