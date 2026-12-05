@@ -381,20 +381,26 @@ describe("release", () => {
     }).toEqual(expected);
   });
 
-  // Main moved on between the check before the stage and the creation.
-  it("marks a deployment GitHub created for another commit as an error, and deploys", async () => {
+  // Main moved on between the check before the stage and the creation:
+  // Coolify, which clones main later, would ship commits whose checks have
+  // not passed. The newer push's run deploys them.
+  it("stops, successfully, without deploying, when GitHub created a deployment for another commit", async () => {
     const newer = "b".repeat(64);
-    const { github, writes } = fakeGitHub({ deployedAtHead: [bot, web], createdSha: newer });
-    const { options, events, lines } = releaseOptions(github);
+    const { github, writes } = fakeGitHub({ createdSha: newer });
+    const { options, events, lines, summaries } = releaseOptions(github);
     const expected = {
       exitCode: 0,
-      events: ["start janus-server", "end janus-server"],
+      events: [],
       writes: [
         "create 1 deploy:janus-server main",
-        `status 1 error ${logUrl} created for bbbbbbbbbbbb, not the released aaaaaaaaaaaa: main moved on`,
+        `status 1 error ${logUrl} created for bbbbbbbbbbbb, not the released aaaaaaaaaaaa: main moved on, so it was not deployed`,
       ],
       warnings: [
-        "warning: Could not record janus-server's deployment on GitHub, so its record lags and the next release deploys it again: GitHub created it for bbbbbbbbbbbb, not the released aaaaaaaaaaaa, since main moved on.",
+        "warning: main moved on to bbbbbbbbbbbb before janus-server deployed (GitHub created its deployment for that commit), so a deploy would ship commits whose checks have not passed. The run of the newer push deploys it.",
+      ],
+      skipped: ["Skipped stage 2 (janus-bot, janus-web) because main moved on."],
+      serviceLines: [
+        "- **janus-server**: not deployed, since main moved on to bbbbbbbbbbbb before its deploy started; the run of the newer push deploys it.",
       ],
     };
 
@@ -405,6 +411,11 @@ describe("release", () => {
       events,
       writes,
       warnings: lines.filter((line) => line.startsWith("warning:")),
+      skipped: lines.filter((line) => line.startsWith("Skipped")),
+      serviceLines: summaries
+        .join("")
+        .split("\n")
+        .filter((line) => line.startsWith("- **")),
     }).toEqual(expected);
   });
 
@@ -435,11 +446,6 @@ describe("release", () => {
         ),
       },
       cause: "GitHub answered 403",
-    },
-    {
-      label: "GitHub created it for another commit",
-      failure: { createdSha: "b".repeat(64) },
-      cause: "GitHub created it for bbbbbbbbbbbb, not the released aaaaaaaaaaaa",
     },
   ])(
     "lists a record that was not written ($label) in the job summary",
