@@ -1,0 +1,31 @@
+import type { Service } from "./services.ts";
+
+// The git operations a plan needs, so the plan can be tested without a
+// repository.
+export type Git = {
+  commitExists(sha: string): Promise<boolean>;
+  // True when `ancestor` is `descendant` or one of its ancestors.
+  isAncestor(ancestor: string, descendant: string): Promise<boolean>;
+  // The files that differ between two commits, without rename detection.
+  changedFiles(from: string, to: string): Promise<string[]>;
+};
+
+export type PlanEntry = {
+  readonly service: Service;
+  readonly deploy: boolean;
+  readonly reason: string;
+};
+
+// Decides whether `service` deploys at `head`, given the commit it was last
+// deployed from (`previous`, null when none is recorded).
+export async function planService(
+  service: Service,
+  previous: string | null,
+  head: string,
+  _git: Git,
+): Promise<PlanEntry> {
+  if (previous === null) {
+    return { service, deploy: true, reason: "no previous deploy recorded" };
+  }
+  return { service, deploy: false, reason: head };
+}
