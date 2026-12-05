@@ -59,11 +59,10 @@ export async function planService(
     service.watchPaths.some((pattern) => matchesGlob(file, pattern)),
   );
   if (matching.length > 0) {
-    const files = matching.join(", ");
     return {
       service,
       deploy: true,
-      reason: `1 changed file since ${last} matches its paths: ${files}`,
+      reason: `${matchingSummary(matching)} since ${last} ${matching.length === 1 ? "matches" : "match"} its paths: ${namedFiles(matching)}`,
     };
   }
   return { service, deploy: false, reason: `unchanged since ${last}` };
@@ -72,4 +71,17 @@ export async function planService(
 // The first 12 hex characters, enough to name a commit in a log line.
 function shortSha(sha: string): string {
   return sha.slice(0, 12);
+}
+
+// How many files a reason names; the rest are only counted.
+const NAMED_FILES = 3;
+
+function matchingSummary(files: string[]): string {
+  return files.length === 1 ? "1 changed file" : `${files.length} changed files`;
+}
+
+function namedFiles(files: string[]): string {
+  const named = files.slice(0, NAMED_FILES).join(", ");
+  const rest = files.length - NAMED_FILES;
+  return rest > 0 ? `${named} and ${rest} more` : named;
 }
