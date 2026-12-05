@@ -11,7 +11,10 @@ defmodule Bot.Discord.Domain.ButtonId do
 
   @type t :: %__MODULE__{action: String.t(), event_id: String.t() | nil}
 
-  @type error :: :invalid_action | :invalid_event_id
+  @type error :: :invalid_action | :invalid_event_id | :malformed
+
+  # Discord's limit on a custom ID.
+  @max_custom_id_length 100
 
   # Lowercase snake case, so an action never holds the colon that separates
   # it from the event ID, of at most 63 characters: with the colon and a
@@ -35,14 +38,22 @@ defmodule Bot.Discord.Domain.ButtonId do
   def encode(%__MODULE__{action: action, event_id: nil}), do: action
   def encode(%__MODULE__{action: action, event_id: event_id}), do: "#{action}:#{event_id}"
 
-  @doc "The button ID a custom ID from Discord stands for."
-  @spec decode(String.t()) :: {:ok, t()} | {:error, error()}
-  def decode(custom_id) do
+  @doc """
+  The button ID a custom ID from Discord stands for. Discord hands back
+  whatever a message carries, so anything that is not a custom ID the bot
+  could have encoded is an error, never an exception.
+  """
+  @spec decode(term()) :: {:ok, t()} | {:error, error()}
+  def decode(custom_id)
+      when is_binary(custom_id) and byte_size(custom_id) <= @max_custom_id_length do
     case String.split(custom_id, ":") do
       [action] -> new(action)
       [action, event_id] -> new(action, event_id)
+      _segments -> {:error, :malformed}
     end
   end
+
+  def decode(_custom_id), do: {:error, :malformed}
 
   defp new_button_id(action, event_id) do
     cond do
