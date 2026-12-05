@@ -95,7 +95,7 @@ If the test guild is not among the bot's guilds, the first line is a warning tha
 ### Try /ping
 
 1. Start the server on `http://localhost:4000` (see [Server](../../README.md#server), step 11 of the root README).
-2. In the terminal where you loaded `.env`, start the bot as above. In development it pings `http://localhost:4000`; to ping a server elsewhere, set `SERVER_BASE_URL` first, for example `export SERVER_BASE_URL=http://localhost:4123`.
+2. In the terminal where you loaded `.env`, start the bot as above. In development it pings `http://localhost:4000`; to ping a server elsewhere, set `SERVER_BASE_URL` first, for example `export SERVER_BASE_URL=http://localhost:4123`, and, unless that server runs in development with its default tokens, set `SERVER_API_TOKEN` to that server's `BOT_API_TOKEN` too.
 3. In your test guild, type `/ping` and pick the bot's command. Only you see the answer: `Up: the server answered "pong" to a ping.`
 4. Stop the server and run `/ping` again: the answer is `Down: the ping to the server failed.`, and the bot's log says why, for example `Ping to the server at http://localhost:4000 failed: the server is unreachable (connection refused).`
 
