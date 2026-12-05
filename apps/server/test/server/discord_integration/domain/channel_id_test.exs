@@ -46,4 +46,25 @@ defmodule Server.DiscordIntegration.Domain.ChannelIdTest do
   test "states its rule in words" do
     assert ChannelId.rule() == "a Discord channel ID is the decimal string of a 64-bit snowflake"
   end
+
+  # The API spec validates a forum channel ID with this pattern, so it must
+  # accept exactly the strings of digits the domain accepts.
+  property "its pattern matches exactly the strings of digits it accepts" do
+    {:ok, pattern} = Regex.compile(ChannelId.pattern())
+
+    digits =
+      one_of([
+        map(integer(0..(@max_snowflake * 2)), &Integer.to_string/1),
+        # Around 2^64, where the pattern spells out each digit.
+        map(
+          integer((@max_snowflake - 1_000_000)..(@max_snowflake + 1_000_000)),
+          &Integer.to_string/1
+        ),
+        string(?0..?9, max_length: 22)
+      ])
+
+    check all value <- digits, max_runs: 1_000 do
+      assert Regex.match?(pattern, value) == match?({:ok, _id}, ChannelId.new(value))
+    end
+  end
 end
