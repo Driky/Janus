@@ -37,7 +37,7 @@ defmodule Server.ReleaseTest do
       :ok = Postgres.storage_down(repo_config)
     end)
 
-    %{migrations: Path.join(tmp_dir, "migrations")}
+    %{migrations: Path.join(tmp_dir, "migrations"), repo_config: repo_config}
   end
 
   @tag :tmp_dir
@@ -50,6 +50,30 @@ defmodule Server.ReleaseTest do
     Release.migrate()
 
     assert migrated_versions() == [first_version, second_version]
+  end
+
+  # Coolify runs migrations as the pre-deploy command and aborts the deploy
+  # only when it exits non-zero, which `bin/server eval` does when the
+  # expression raises. Postgrex logs each refused connection, so the log is
+  # captured to keep the output clean.
+  @tag :tmp_dir
+  @tag :capture_log
+  test "migrate raises when the database cannot be reached", %{
+    migrations: migrations,
+    repo_config: repo_config
+  } do
+    # Nothing listens on port 1, so every connection attempt is refused. The
+    # short queue settings make a checkout give up within milliseconds.
+    closed_port = 1
+    version = 20_260_101_000_000
+
+    unreachable =
+      Keyword.merge(repo_config, port: closed_port, queue_target: 10, queue_interval: 10)
+
+    write_migration(migrations, version, "create_first", ~s[create table("first")])
+    Application.put_env(@app, ReleaseTestRepo, unreachable)
+
+    assert_raise DBConnection.ConnectionError, fn -> Release.migrate() end
   end
 
   defp migrated_versions do
