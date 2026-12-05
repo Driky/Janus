@@ -266,6 +266,28 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     end
   end
 
+  # A kill cannot be caught inside the fetch, and a process linked to it
+  # (another one stopping its work, say) can bring it down from outside;
+  # neither must take the interaction down with it.
+  test "holds no admin rights, and says why by IDs only, when the guild fetch is killed" do
+    username = "ada"
+
+    expected_line =
+      "Could not read the admin rights of Discord user #{@user_id} in guild #{@guild_id}, " <>
+        "so they count as no server admin: the guild cache does not hold the guild and " <>
+        "fetching it crashed (exit :killed)."
+
+    stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:error, :not_found} end)
+    stub(Bot.DiscordApiMock, :fetch_guild, fn @guild_id -> Process.exit(self(), :kill) end)
+
+    {member, log} =
+      with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
+
+    refute member.server_admin?
+    assert log =~ "[warning] " <> expected_line
+    refute log =~ username
+  end
+
   # Discord documents member as sent with every guild interaction, but
   # Nostrum's interaction makes it optional, so a payload without it, from a
   # Discord change or a Nostrum bug, must not cost the member their Person.
