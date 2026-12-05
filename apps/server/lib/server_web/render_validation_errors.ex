@@ -11,6 +11,8 @@ defmodule ServerWeb.RenderValidationErrors do
 
   import Plug.Conn
 
+  alias Plug.Conn.Status
+
   @typedoc "A refused field: the JSON pointer to it and the reason."
   @type field_error :: %{pointer: String.t(), message: String.t()}
 
@@ -24,7 +26,7 @@ defmodule ServerWeb.RenderValidationErrors do
     conn
     |> put_status(:unprocessable_entity)
     |> Phoenix.Controller.json(%{
-      errors: %{detail: Plug.Conn.Status.reason_phrase(422), fields: fields}
+      errors: %{detail: Status.reason_phrase(422), fields: fields}
     })
   end
 

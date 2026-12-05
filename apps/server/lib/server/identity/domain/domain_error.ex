@@ -11,9 +11,4 @@ defmodule Server.Identity.Domain.DomainError do
 
   @impl true
   def exception({_tag, message} = reason), do: %__MODULE__{reason: reason, message: message}
-
-  @doc "Returns the value of an `{:ok, value}`, or raises the reason of an error."
-  @spec unwrap!({:ok, value} | {:error, reason()}) :: value when value: term()
-  def unwrap!({:ok, value}), do: value
-  def unwrap!({:error, reason}), do: raise(__MODULE__, reason)
 end
