@@ -43,13 +43,15 @@ defmodule Server.DomainEventsFixture do
   end
 
   @doc """
-  Runs `fun` in a new process on a connection of its own, outside the SQL
-  sandbox, so it only sees what other transactions have committed.
+  Runs `fun` in a task of `supervisor` on a connection of its own, outside
+  the SQL sandbox, so it only sees what other transactions have committed.
+  A task of its own keeps it apart from any transaction the calling process
+  has open.
   """
-  @spec outside_sandbox((-> result)) :: result when result: term()
-  def outside_sandbox(fun) do
-    fn -> Sandbox.unboxed_run(Repo, fun) end
-    |> Task.async()
+  @spec outside_sandbox(Supervisor.supervisor(), (-> result)) :: result when result: term()
+  def outside_sandbox(supervisor, fun) do
+    supervisor
+    |> Task.Supervisor.async(fn -> Sandbox.unboxed_run(Repo, fun) end)
     |> Task.await()
   end
 

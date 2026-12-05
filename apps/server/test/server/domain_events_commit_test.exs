@@ -12,13 +12,18 @@ defmodule Server.DomainEventsCommitTest do
   alias Server.DomainEventsFixture.NoteWritten
 
   setup do
-    notebook = Fixture.outside_sandbox(&Fixture.create_notebook!/0)
-    on_exit(fn -> Fixture.outside_sandbox(fn -> Fixture.drop_notebook!(notebook) end) end)
-    %{notebook: notebook}
+    tasks = start_supervised!(Task.Supervisor)
+    notebook = Fixture.outside_sandbox(tasks, &Fixture.create_notebook!/0)
+
+    # on_exit runs in a process of its own, after the test's supervised
+    # processes have stopped; it holds no sandbox connection to keep apart.
+    on_exit(fn -> Sandbox.unboxed_run(Repo, fn -> Fixture.drop_notebook!(notebook) end) end)
+    %{notebook: notebook, tasks: tasks}
   end
 
   test "dispatches each event to its handlers once the command has committed", %{
-    notebook: notebook
+    notebook: notebook,
+    tasks: tasks
   } do
     body = "Bring the tent"
     expected_type = "NoteWritten"
@@ -27,13 +32,15 @@ defmodule Server.DomainEventsCommitTest do
     # Reads from another connection, which only sees committed rows.
     spy = fn published ->
       committed =
-        Fixture.outside_sandbox(fn -> {Fixture.notes(notebook), Fixture.outbox(notebook)} end)
+        Fixture.outside_sandbox(tasks, fn ->
+          {Fixture.notes(notebook), Fixture.outbox(notebook)}
+        end)
 
       send(test_pid, {:handled, published, committed})
       :ok
     end
 
-    bus = Bus.on(Bus.new(start_supervised!(Task.Supervisor)), NoteWritten, :spy, spy)
+    bus = Bus.on(Bus.new(tasks), NoteWritten, :spy, spy)
 
     work = fn ->
       note_id = Fixture.write_note(notebook, body)
@@ -60,7 +67,7 @@ defmodule Server.DomainEventsCommitTest do
   end
 
   test "another connection sees a command's state change and outbox row only once it commits",
-       %{notebook: notebook} do
+       %{notebook: notebook, tasks: tasks} do
     body = "Bring the tent"
     expected_type = "NoteWritten"
     handler_id = {__MODULE__, notebook}
@@ -70,7 +77,7 @@ defmodule Server.DomainEventsCommitTest do
         handler_id,
         [:server, :repo, :query],
         &__MODULE__.read_committed_at_outbox_insert/4,
-        %{test_pid: self(), notebook: notebook}
+        %{test_pid: self(), notebook: notebook, tasks: tasks}
       )
 
     on_exit(fn -> :telemetry.detach(handler_id) end)
@@ -83,7 +90,7 @@ defmodule Server.DomainEventsCommitTest do
     assert_received {:committed_at_outbox_insert, {[], []}}
 
     assert {[^body], [%{type: ^expected_type, payload: %{"body" => ^body}}]} =
-             Fixture.outside_sandbox(fn ->
+             Fixture.outside_sandbox(tasks, fn ->
                {Fixture.notes(notebook), Fixture.outbox(notebook)}
              end)
   end
@@ -93,7 +100,7 @@ defmodule Server.DomainEventsCommitTest do
   def read_committed_at_outbox_insert(_event, _measurements, metadata, config) do
     if self() == config.test_pid and metadata.source == "outbox" do
       committed =
-        Fixture.outside_sandbox(fn ->
+        Fixture.outside_sandbox(config.tasks, fn ->
           {Fixture.notes(config.notebook), Fixture.outbox(config.notebook)}
         end)
 
@@ -106,14 +113,14 @@ defmodule Server.DomainEventsCommitTest do
   # transactions call Outbox.append/1 directly, because transact/2 commits
   # right after it appends and the test needs the first one held open.
   test "an append waits for an earlier appending transaction to commit, then gets a higher sequence",
-       %{notebook: notebook} do
+       %{notebook: notebook, tasks: tasks} do
     test_pid = self()
     first_event = NoteWritten.new(notebook, 1, "Bring the tent")
     second_event = NoteWritten.new(notebook, 2, "Bring the stove")
     wait_for_second = 200
 
     first =
-      Task.async(fn ->
+      Task.Supervisor.async(tasks, fn ->
         Sandbox.unboxed_run(Repo, fn ->
           Repo.transact(fn ->
             [published] = Outbox.append([first_event])
@@ -129,7 +136,7 @@ defmodule Server.DomainEventsCommitTest do
     assert_receive :first_appended
 
     second =
-      Task.async(fn ->
+      Task.Supervisor.async(tasks, fn ->
         Sandbox.unboxed_run(Repo, fn ->
           Repo.transact(fn ->
             [published] = Outbox.append([second_event])
@@ -140,7 +147,7 @@ defmodule Server.DomainEventsCommitTest do
       end)
 
     refute_receive :second_appended, wait_for_second
-    assert Fixture.outside_sandbox(&waiting_advisory_locks/0) == 1
+    assert Fixture.outside_sandbox(tasks, &waiting_advisory_locks/0) == 1
 
     send(first.pid, :commit)
     {:ok, first_sequence} = Task.await(first)
