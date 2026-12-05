@@ -127,7 +127,7 @@ export interface components {
       data: components["schemas"]["EventCancelledData"];
       /**
        * Format: uuid
-       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number.
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
        */
       id: string;
       /**
@@ -192,7 +192,7 @@ export interface components {
       data: components["schemas"]["RosterChangedData"];
       /**
        * Format: uuid
-       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's sequence number.
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
        */
       id: string;
       /**
