@@ -24,7 +24,7 @@ export function serverBaseUrl(
     return localServerUrl;
   }
   throw new Error(
-    "SERVER_BASE_URL is not set. Set it to the server's base URL, for example http://server:4000.",
+    "SERVER_BASE_URL is not set. Set it to the server's base URL, for example http://janus-server:4000.",
   );
 }
 
@@ -32,7 +32,7 @@ function checkedServerUrl(configured: string): string {
   const protocol = URL.parse(configured)?.protocol;
   if (protocol === undefined || !serverUrlProtocols.has(protocol)) {
     throw new Error(
-      `SERVER_BASE_URL must be an http or https URL, for example http://server:4000, but it is "${configured}".`,
+      `SERVER_BASE_URL must be an http or https URL, for example http://janus-server:4000, but it is "${configured}".`,
     );
   }
   return configured;

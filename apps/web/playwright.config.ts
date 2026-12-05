@@ -25,8 +25,9 @@ export default defineConfig({
     command: "vp build && node build",
     // Playwright polls this until the app answers, and starts the stub only
     // afterwards (global setup runs after the web server is up). The home
-    // page would ping the stub before it listens, so poll a static file.
-    url: `${webAppUrl}/_app/version.json`,
+    // page would ping the stub before it listens, so poll the health check,
+    // which never asks the server, as Coolify does.
+    url: `${webAppUrl}/health`,
     env: {
       HOST: "127.0.0.1",
       PORT: String(webAppPort),

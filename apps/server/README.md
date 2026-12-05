@@ -34,7 +34,7 @@ First rollout of the tokens: set all four variables in Coolify before the new im
 
 ## HTTPS in production
 
-Coolify's proxy terminates TLS and passes the scheme the client used in `X-Forwarded-Proto`. In production (`force_ssl` in `config/prod.exs`), the server redirects a request that came through the proxy over plain HTTP to HTTPS, and sets HSTS on HTTPS responses. It leaves two kinds of request alone: `/health`, which the container health check calls over plain HTTP, and requests without `X-Forwarded-Proto`, which come straight from the container network, such as the web app and the bot calling `http://server:4000` (`ServerWeb.ForceSSL`). `test/server_web/force_ssl_test.exs` runs those options through `Plug.SSL`.
+Coolify's proxy terminates TLS and passes the scheme the client used in `X-Forwarded-Proto`. In production (`force_ssl` in `config/prod.exs`), the server redirects a request that came through the proxy over plain HTTP to HTTPS, and sets HSTS on HTTPS responses. It leaves two kinds of request alone: `/health`, which the container health check calls over plain HTTP, and requests without `X-Forwarded-Proto`, which come straight from the container network, such as the web app and the bot calling `http://janus-server:4000` (`ServerWeb.ForceSSL`). `test/server_web/force_ssl_test.exs` runs those options through `Plug.SSL`.
 
 Treating a request without `X-Forwarded-Proto` as internal is safe only while the proxy is the one way in from outside:
 
@@ -105,12 +105,13 @@ From the repository root, with Postgres up (`docker compose up -d db`):
    docker compose exec db createdb -U postgres janus_release
    export SECRET_KEY_BASE="$(openssl rand -base64 48)"
    export DATABASE_URL=ecto://postgres:postgres@db/janus_release PHX_HOST=localhost
+   export BOT_API_TOKEN="$(openssl rand -hex 32)" WEB_API_TOKEN="$(openssl rand -hex 32)"
    ```
 
 3. Start the server on the compose network. It runs the migrations first, as in production; `docker logs janus-server` shows them before `Running ServerWeb.Endpoint`. The port is mapped to loopback here only so you can call it; production maps none:
 
    ```bash
-   docker run -d --name janus-server --network janus_default -p 127.0.0.1:4000:4000 -e DATABASE_URL -e SECRET_KEY_BASE -e PHX_HOST janus-server
+   docker run -d --name janus-server --network janus_default -p 127.0.0.1:4000:4000 -e DATABASE_URL -e SECRET_KEY_BASE -e PHX_HOST -e BOT_API_TOKEN -e WEB_API_TOKEN janus-server
    curl -i http://localhost:4000/health
    ```
 
@@ -138,7 +139,9 @@ From the repository root, with Postgres up (`docker compose up -d db`):
 | Port mappings | None (see [HTTPS in production](#https-in-production)) |
 | Pre-deployment command | Empty: the image migrates when it starts (see [Migrations](#migrations)) |
 | Health check | Path `/health`, port 4000, over HTTP |
-| Environment variables | `DATABASE_URL={{environment.DATABASE_URL}}` (the shared variable), `SECRET_KEY_BASE`, `PHX_HOST`; `POOL_SIZE` if needed |
+| Network aliases | `janus-server`: the stable name the web app calls on the Docker network. Coolify names the container `<resource uuid>-<timestamp>`, a new name on every deploy, and Consistent container name would keep it but turn off rolling updates; the alias keeps them. The web app's resource must be on the same destination (see the web app's [Coolify settings](../web/README.md#coolify-settings)) |
+| Environment variables | `DATABASE_URL={{environment.DATABASE_URL}}` (the shared variable), `SECRET_KEY_BASE`, `PHX_HOST`, `BOT_API_TOKEN`, `WEB_API_TOKEN` (see [API tokens](#api-tokens)); `POOL_SIZE` if needed |
+| Auto deploy | Off: Coolify's own auto deploy builds every push, before CI has passed (see [Deployment](../../docs/design.md#deployment)) |
 
 After a deploy, check the trust model against the real server. A request that claims it came over HTTP still gets HSTS, because Traefik overwrites the header with the real scheme, and a request that asks Traefik to drop the header is still redirected.
 
