@@ -96,6 +96,33 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
     assert occurrences(log, warning) == 1
   end
 
+  # A new episode, for example the next reconnect after hours of working
+  # reads, is news again.
+  test "warns again when the same read error returns after the sessions were read", %{
+    tmp_dir: tmp_dir
+  } do
+    path = Path.join(tmp_dir, "healthy")
+    warning = "[warning] Could not read the Discord gateway sessions: :timeout"
+
+    {:ok, results} =
+      Agent.start_link(fn -> [{:error, :timeout}, {:ok, []}, {:error, :timeout}] end)
+
+    stub(Bot.GatewaySessionsMock, :list, fn ->
+      Agent.get_and_update(results, fn [result | rest] -> {result, rest} end)
+    end)
+
+    pid = start_health_file(path)
+
+    log =
+      capture_log(fn ->
+        check_now(pid)
+        check_now(pid)
+        check_now(pid)
+      end)
+
+    assert occurrences(log, warning) == 2
+  end
+
   # Docker restarts a container whose bot crashed with the same file system,
   # /tmp included, and the bot is not connected until Nostrum reconnects.
   test "removes a health file left by an earlier run when it starts", %{tmp_dir: tmp_dir} do
