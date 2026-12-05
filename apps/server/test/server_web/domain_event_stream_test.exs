@@ -308,6 +308,26 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert [%{"id" => ^expected_id}] = receive_events(1)
   end
 
+  # The socket's port exits :normal, a registry partition restarts: a
+  # connection that lives as long as the bot's would gather these exits in
+  # its mailbox for good if the stream left them there.
+  test "drops an exit from a linked process that is not its parent, so none piles up",
+       %{pubsub: pubsub, tasks: tasks} do
+    reason = :normal
+    %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+    [_retry] = receive_messages(1, &Map.has_key?(&1, "retry"))
+    linked = spawn(fn -> :ok end)
+
+    send(task.pid, {:EXIT, linked, reason})
+    # The wake-up queues behind the exit, so once its event arrives the
+    # stream has taken the exit out of its mailbox, if it ever will.
+    {:ok, _result, [_later]} = record([WireEvent.roster_changed()], pubsub)
+    [_later_message] = receive_events(1)
+    {:messages, messages} = Process.info(task.pid, :messages)
+
+    refute Enum.any?(messages, &match?({:EXIT, _pid, _reason}, &1))
+  end
+
   # The parent can exit for another reason than :shutdown: the connection
   # supervisor crashed, or was killed. The stream must still end, or it
   # would run on with no supervisor for as long as its client stays.
