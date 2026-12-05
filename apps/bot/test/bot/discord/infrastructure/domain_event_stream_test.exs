@@ -495,6 +495,26 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
+  # A port out of range makes the HTTP client raise rather than return an
+  # error; the connection process must not die with a crash report, and the
+  # stream keeps trying.
+  @tag :capture_log
+  test "logs a stream request that crashes as an error and retries", context do
+    reconnect_delay = 10
+    base_url = "http://localhost:99999"
+    expected_start = "The domain event stream request to #{base_url} crashed: "
+    LogForwarder.forward_to_self()
+
+    start_stream(context,
+      base_url: base_url,
+      retry: reconnect_delay,
+      max_backoff: reconnect_delay
+    )
+
+    assert_receive {:log, :error, ^expected_start <> _first_crash}, 1_000
+    assert_receive {:log, :error, ^expected_start <> _second_crash}, 1_000
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
