@@ -390,7 +390,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # that it sends no more requests, then lets the held response end: the
   # test then ends with no response Bypass still serves.
   defp finish(_context) do
-    assert_receive {:holding, held_response}
+    assert_receive {:holding, held_response}, 1_000
     stop_supervised!(DomainEventStream)
     send(held_response, :release)
     assert_receive :served
@@ -446,6 +446,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       task_supervisor: context.task_supervisor,
       handler_timeout: 1_000,
       retry: @never,
+      max_backoff: @never,
       recent_event_ids: 100
     ]
 

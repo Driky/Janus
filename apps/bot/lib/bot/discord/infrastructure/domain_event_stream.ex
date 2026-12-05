@@ -31,6 +31,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
         timeout: Keyword.fetch!(options, :handler_timeout)
       ],
       retry: Keyword.fetch!(options, :retry),
+      max_backoff: Keyword.fetch!(options, :max_backoff),
+      failures: 0,
+      connected?: false,
       connection: nil,
       parser: ServerSentEvents.new(),
       position: nil,
@@ -45,7 +48,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     request = request(state)
     owner = self()
     connection = spawn_link(fn -> read(request, owner) end)
-    {:noreply, %{state | connection: connection, parser: ServerSentEvents.new()}}
+
+    {:noreply,
+     %{state | connection: connection, connected?: false, parser: ServerSentEvents.new()}}
   end
 
   @impl GenServer
@@ -55,10 +60,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     {:noreply, state}
   end
 
+  def handle_info({:connected, connection}, %{connection: connection} = state),
+    do: {:noreply, %{state | connected?: true, failures: 0}}
+
   def handle_info({:EXIT, connection, reason}, %{connection: connection} = state) do
     log_end(reason, state)
-    _timer = Process.send_after(self(), :reconnect, state.retry)
-    {:noreply, %{state | connection: nil}}
+    failures = if state.connected?, do: 0, else: state.failures + 1
+    delay = reconnect_delay(state.retry, failures, state.max_backoff)
+
+    Logger.info("Reconnecting to the domain event stream at #{state.base_url} in #{delay} ms.")
+
+    _timer = Process.send_after(self(), :reconnect, delay)
+    {:noreply, %{state | connection: nil, failures: failures}}
   end
 
   def handle_info(:reconnect, state), do: {:noreply, state, {:continue, :connect}}
@@ -88,6 +101,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
     %{state | position: sequence}
   end
+
+  # The server's retry time after a connection that worked, doubled for each
+  # failed connect in a row after the first, up to the cap.
+  defp reconnect_delay(retry, 0 = _failures, _max_backoff), do: retry
+
+  defp reconnect_delay(retry, failures, max_backoff),
+    do: min(retry * Integer.pow(2, failures - 1), max(max_backoff, retry))
 
   defp log_end({:shutdown, {:status, 401}}, state) do
     Logger.error(
@@ -169,6 +189,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp read(request, owner) do
     case Req.get!(request) do
       %Req.Response{status: 200} = response ->
+        send(owner, {:connected, self()})
         forward(response, owner)
 
       %Req.Response{status: status} = response ->
