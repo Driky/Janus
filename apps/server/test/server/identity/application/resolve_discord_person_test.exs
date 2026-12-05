@@ -183,6 +183,29 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
              {:error, {:invalid, expected_field_path, expected_message}}
   end
 
+  # The web layer's spec cast shields this path, but other contexts call
+  # the use case through Server.Identity with maps of their own. The
+  # repository mock expects nothing, so the input is refused before any
+  # lookup.
+  for {label, server} <- [
+        {"without admin rights", %{discord_server_id: "1100000000000000001"}},
+        {"with admin rights that are not a boolean",
+         %{discord_server_id: "1100000000000000001", administrator: "true"}}
+      ] do
+    test "refuses a Discord server #{label}, naming the admin rights by their path" do
+      input = %{
+        discord_user_id: "80351110224678912",
+        display_name: "Ada",
+        server: unquote(Macro.escape(server))
+      }
+
+      expected_field_path = [:server, :administrator]
+
+      assert {:error, {:invalid, ^expected_field_path, _message}} =
+               ResolveDiscordPerson.run(PersonRepositoryMock, input)
+    end
+  end
+
   defp person(person_id, display_name, discord_user_id) do
     discord_account = discord_user_id |> DiscordUserId.new!() |> DiscordAccount.new()
 
