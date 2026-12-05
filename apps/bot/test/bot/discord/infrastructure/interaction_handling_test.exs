@@ -253,6 +253,36 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     end
   end
 
+  # The same for a button's handler, as a click on an action its
+  # acknowledgement has no answer for would make it raise.
+  test "logs a button handler whose acknowledgement raises as crashed and goes no further" do
+    interaction = button_interaction("ping")
+    {:ok, button_id} = ButtonId.new("ping")
+
+    expected_line =
+      "[error] The handler of the button interaction 1300000000000000002 (action ping) " <>
+        "crashed: ** (RuntimeError)\n"
+
+    stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id ->
+      raise "handler bug"
+    end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, 0, fn _interaction, _ -> {:ok} end)
+    expect(Bot.ServerMock, :resolve_person, 0, fn _member -> :unexpected end)
+
+    expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id, _resolution ->
+      :ok
+    end)
+
+    log =
+      capture_log(fn ->
+        assert InteractionHandling.run_button(Bot.ButtonHandlerMock, interaction, button_id) ==
+                 :ok
+      end)
+
+    assert log =~ expected_line
+  end
+
   # A handler's top stack frame carries the interaction it was called with,
   # which holds the member's names, when no clause of it matches.
   test "logs a handler that crashes without the arguments its stack frames carry" do
