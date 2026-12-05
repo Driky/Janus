@@ -403,6 +403,32 @@ describe("deployService", () => {
       expected,
     );
   });
+
+  // A Cloudflare 502 or a timeout before the branch check would otherwise
+  // fail the service at once.
+  it("retries the first read of the application that got a server error, with a warning", async () => {
+    const serverError = new HttpError(
+      "GET /applications/server-uuid answered 502: Bad Gateway",
+      502,
+    );
+    const { coolify, calls } = fakeCoolify({ applications: [serverError, healthy] });
+    const { options: deployOptions, lines } = options(coolify);
+    const expected = {
+      result: { ok: true },
+      firstCalls: ["application server-uuid", "application server-uuid", "deploy server-uuid"],
+      warnings: [
+        "warning: Reading janus-server's Coolify application failed, retrying: GET /applications/server-uuid answered 502: Bad Gateway",
+      ],
+    };
+
+    const result = await deployService(server, deployOptions);
+
+    expect({
+      result,
+      firstCalls: calls.slice(0, 3),
+      warnings: lines.filter((line) => line.startsWith("warning:")),
+    }).toEqual(expected);
+  });
 });
 
 describe("UNCHECKED_RUNNING_WINDOW_MS", () => {
