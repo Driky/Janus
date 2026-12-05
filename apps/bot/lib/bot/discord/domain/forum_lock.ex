@@ -117,18 +117,27 @@ defmodule Bot.Discord.Domain.ForumLock do
   How the tags and the Require tag flag get locked: on a forum that
   requires no tag yet, the tags with Start here still open to members,
   then the flags, then every tag moderated, since Discord refuses to turn
-  on Require tag while every tag is moderated.
+  on Require tag while every tag is moderated; on one that already
+  requires a tag, such as on a rerun, every tag moderated, in one write,
+  since Discord keeps the flag then.
   """
-  @type tag_lock :: {:require_tag, [ForumTag.t()], flags :: non_neg_integer()}
+  @type tag_lock ::
+          {:require_tag, [ForumTag.t()], flags :: non_neg_integer()}
+          | {:moderate_tags, [ForumTag.t()]}
 
   @doc """
   The writes that lock the forum's tags and flags (see `t:tag_lock/0`), or
   the refusal of `tags/1` when the bot's tags do not fit.
   """
   @spec tag_lock(Forum.t()) :: {:ok, tag_lock()} | {:error, {:too_many_tags, pos_integer()}}
-  def tag_lock(%Forum{} = forum) do
+  def tag_lock(%Forum{flags: flags} = forum) do
     {:ok, tags} = tags(forum)
-    {:ok, {:require_tag, Enum.map(tags, &open_start_here/1), flags(forum)}}
+
+    if (flags &&& @require_tag) == @require_tag do
+      {:ok, {:moderate_tags, tags}}
+    else
+      {:ok, {:require_tag, Enum.map(tags, &open_start_here/1), flags(forum)}}
+    end
   end
 
   defp open_start_here(%ForumTag{name: @start_here} = tag), do: %{tag | moderated: false}
