@@ -498,6 +498,32 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert {log =~ expected_line, log =~ "Ada"} == {true, false}
     end
 
+    # The member asked for a ping, which works without their Person. The
+    # server client has already logged why the server call failed.
+    test "answers the ping as usual and logs it went on when the Person cannot be resolved" do
+      interaction = ping_interaction()
+      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+      expected_line =
+        "[warning] Went on with interaction 1300000000000000001 without the acting Person: " <>
+          "resolving it failed (:timeout)."
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+      expect(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+        ^interaction, ^expected_edit -> {:ok, %{}}
+      end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
+
     test "then pings the server and edits the response into the server's answer" do
       interaction = ping_interaction()
       expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
