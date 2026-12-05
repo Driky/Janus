@@ -9,6 +9,9 @@ defmodule ServerWeb.DiscordPersonController do
   alias ServerWeb.Schemas.ResolveDiscordPersonRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
+  # Before the cast, so a client other than the bot gets 403 for any
+  # Discord server it states, whatever the spec would make of it.
+  plug ServerWeb.RequireBotForDiscordServer
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
   operation :resolve,
@@ -36,28 +39,14 @@ defmodule ServerWeb.DiscordPersonController do
   # CastAndValidate leaves the body, cast by the spec, in body_params. The
   # domain holds rules the spec cannot say, such as a display name that is
   # only whitespace; those come back as a 422 of the same shape. The roles
-  # are the Identity context's answer, rendered as they come.
-  #
-  # Only the bot reads Discord interactions, so only its token may state
-  # the Discord server a member acts in and their admin rights there.
-  def resolve(%{body_params: request, assigns: %{api_client: client}} = conn, _params) do
-    case server(request) do
-      %{} when client != :bot -> forbidden(conn)
-      server -> resolve_person(conn, request, server)
-    end
-  end
-
-  defp forbidden(conn) do
-    conn
-    |> put_status(:forbidden)
-    |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
-  end
-
-  defp resolve_person(conn, request, server) do
+  # are the Identity context's answer, rendered as they come. A Discord
+  # server here came from the bot: ServerWeb.RequireBotForDiscordServer
+  # refused it from any other client.
+  def resolve(%{body_params: request} = conn, _params) do
     input = %{
       discord_user_id: request.discord_user_id,
       display_name: request.display_name,
-      server: server
+      server: server(request)
     }
 
     case Server.Identity.resolve_discord_person(input) do
