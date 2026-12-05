@@ -3,6 +3,8 @@ defmodule ServerWeb.PingControllerTest do
 
   import OpenApiSpex.TestAssertions
 
+  setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
+
   test "GET /api/ping answers pong", %{conn: conn} do
     expected_status = 200
     expected_body = %{"message" => "pong"}

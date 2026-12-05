@@ -19,6 +19,8 @@ defmodule ServerWeb.RequestLogTest do
   test "logs each API request at info", %{conn: conn} do
     expected_line = "GET /api/ping"
 
+    conn = put_api_token(conn, :bot)
+
     log = capture_log([level: :info], fn -> get(conn, ~p"/api/ping") end)
 
     assert log =~ expected_line
