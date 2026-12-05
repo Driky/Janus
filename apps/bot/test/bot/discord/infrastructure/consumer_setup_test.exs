@@ -115,6 +115,22 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     end
   end
 
+  # The channel type comes from the interaction's resolved channel, which
+  # Discord fills in for the option. Nothing on the forum or the server is
+  # expected, so touching either fails the test.
+  test "replies that a picked text channel is not a forum, touching nothing" do
+    interaction = setup_interaction(@text_channel)
+    expected_edit = %{content: ForumSetup.reply({:not_a_forum, Integer.to_string(@forum_id)})}
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+      ^interaction, ^expected_edit -> {:ok, %{}}
+    end)
+
+    capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+  end
+
   # Nostrum returns {:ok, body} for a 200, which Discord sends instead of
   # its usual 204 when asked for the created response.
   test "goes on to set up the forum when the acknowledgement comes back with a body" do
