@@ -95,7 +95,11 @@ async function deploySteps(service: Service, options: DeployOptions): Promise<De
       error: `${service.name}'s Coolify deployment ${deploymentUuid} ended as ${deployment.status}.`,
     };
   }
-  await coolify.application(service.coolifyUuid);
+  let status = (await coolify.application(service.coolifyUuid)).status;
+  while (status !== "running:healthy") {
+    await options.sleep(options.pollIntervalMs);
+    status = (await coolify.application(service.coolifyUuid)).status;
+  }
   return { ok: true };
 }
 
