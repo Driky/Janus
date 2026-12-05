@@ -71,6 +71,13 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
             "within #{guild_fetch_timeout_ms()} ms"
         )
 
+      {:error, {:crashed, kind, tag}} ->
+        no_admin_rights(
+          member.user_id,
+          guild_id,
+          "the guild cache does not hold the guild and fetching it crashed (#{kind} #{tag})"
+        )
+
       {:error, reason} ->
         no_admin_rights(
           member.user_id,
@@ -106,15 +113,16 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
 
   # Nostrum queues the request behind Discord's rate limits and waits for
   # it with no time limit, so it runs in a task given up after the
-  # configured time. Whatever the fetch raises, exits or throws is raised
-  # again here, as if it had run in this process.
+  # configured time. Whatever the fetch raises, exits or throws is a failed
+  # fetch like any other, named by its kind and its tag only (see
+  # crash_tag/1).
   defp fetch_guild(guild_id) do
     discord_api = discord_api()
     task = Task.async(fn -> caught(fn -> discord_api.fetch_guild(guild_id) end) end)
 
     case Task.yield(task, guild_fetch_timeout_ms()) || Task.shutdown(task, :brutal_kill) do
       {:ok, {:returned, result}} -> result
-      {:ok, {:raised, kind, reason, stacktrace}} -> :erlang.raise(kind, reason, stacktrace)
+      {:ok, {:raised, kind, reason}} -> {:error, {:crashed, kind, crash_tag(reason)}}
       nil -> {:error, :fetch_timeout}
     end
   end
@@ -122,8 +130,19 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   defp caught(fun) do
     {:returned, fun.()}
   catch
-    kind, reason -> {:raised, kind, reason, __STACKTRACE__}
+    kind, reason -> {:raised, kind, reason}
   end
+
+  # An exception's message, or the rest of an exit reason or a thrown
+  # value, can carry the member's names, so the log gets the exception's
+  # module, or the atom a reason is or starts with, and nothing else.
+  defp crash_tag(%module{__exception__: true}), do: inspect(module)
+  defp crash_tag(reason) when is_atom(reason), do: inspect(reason)
+
+  defp crash_tag(reason) when is_tuple(reason) and is_atom(elem(reason, 0)),
+    do: inspect(elem(reason, 0))
+
+  defp crash_tag(_reason), do: "a reason it does not log"
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 
