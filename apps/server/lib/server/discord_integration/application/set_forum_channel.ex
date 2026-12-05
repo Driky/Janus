@@ -16,19 +16,27 @@ defmodule Server.DiscordIntegration.Application.SetForumChannel do
 
   @type input :: %{discord_server_id: String.t(), forum_channel_id: String.t()}
 
+  @typedoc "Which field of the input broke a rule, and the rule."
+  @type error :: {:invalid, :discord_server_id | :forum_channel_id, message :: String.t()}
+
   @doc """
   Runs the use case with `server_settings`, an implementation of
   `Server.DiscordIntegration.Domain.ServerSettingsRepository`.
   """
-  @spec run(module(), input()) :: {:ok, ServerSettings.t()}
+  @spec run(module(), input()) :: {:ok, ServerSettings.t()} | {:error, error()}
   def run(server_settings, %{
         discord_server_id: discord_server_id,
         forum_channel_id: forum_channel_id
       }) do
-    {:ok, discord_server_id} = DiscordServerId.new(discord_server_id)
-    {:ok, forum_channel} = ChannelId.new(forum_channel_id)
-    settings = ServerSettings.new(discord_server_id, forum_channel)
-    :ok = server_settings.save(settings)
-    {:ok, settings}
+    with {:ok, discord_server_id} <-
+           valid(:discord_server_id, DiscordServerId.new(discord_server_id)),
+         {:ok, forum_channel} <- valid(:forum_channel_id, ChannelId.new(forum_channel_id)) do
+      settings = ServerSettings.new(discord_server_id, forum_channel)
+      :ok = server_settings.save(settings)
+      {:ok, settings}
+    end
   end
+
+  defp valid(_field, {:ok, value}), do: {:ok, value}
+  defp valid(field, {:error, {:invalid, message}}), do: {:error, {:invalid, field, message}}
 end
