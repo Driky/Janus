@@ -72,14 +72,23 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   defp answer_ping(interaction) do
     case discord_api().create_interaction_response(interaction, @deferred_private_response) do
       {:ok} ->
-        reply = ping_reply(interaction)
-        edit_reply(interaction, reply)
+        ping_and_edit_reply(interaction)
+
+      # Nostrum returns the body of a 200, which Discord sends instead of its
+      # usual 204 when asked for the created response.
+      {:ok, _body} ->
+        ping_and_edit_reply(interaction)
 
       {:error, reason} ->
         Logger.error(
           "Could not acknowledge the /ping interaction #{interaction.id}: #{inspect(reason)}"
         )
     end
+  end
+
+  defp ping_and_edit_reply(interaction) do
+    reply = ping_reply(interaction)
+    edit_reply(interaction, reply)
   end
 
   # Once the response is deferred, Discord shows the bot thinking until it

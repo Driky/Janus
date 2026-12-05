@@ -23,9 +23,12 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
   @callback bulk_overwrite_global_commands(application_id :: pos_integer(), commands()) ::
               {:ok, [map()]} | api_error()
 
-  @doc "Answers an interaction for the first time."
+  @doc """
+  Answers an interaction for the first time. Discord answers with no body
+  (204), or with the created response (200) when asked for it.
+  """
   @callback create_interaction_response(Interaction.t(), response :: map()) ::
-              {:ok} | api_error()
+              {:ok} | {:ok, map()} | api_error()
 
   @doc "Replaces the answer already given to an interaction."
   @callback edit_interaction_response(Interaction.t(), response :: map()) ::
