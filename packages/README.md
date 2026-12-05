@@ -54,7 +54,7 @@ The server's domain events are described in the spec (see [Domain events](../api
 - `:unknown_event_type`, with `details` `%{type: type}`: the type names no domain event this client knows. The server deploys before the bot, so it can publish one the bot does not know yet; skip it and go on.
 - `:invalid_body`: the envelope is not a JSON object, its `type` is missing or not a string, a field its variant's schema requires is missing, or a field the schema declares does not match its type, in `data` as at the top level; `details` holds the path to what does not match. A field the schema does not declare is ignored, not rejected, as everywhere in `Janus.Client.Decoder`: the server deploys first and may add one before the bot knows it, even though the server's own schema allows none.
 
-Adding a domain event on the server and running `mix api.gen` regenerates the new structs and `Janus.Client.DomainEvent` with no hand edit; the bot's handlers are its own to add. The tests in `test/janus/client/domain_events_test.exs` run against the generated modules themselves.
+Adding a domain event on the server and running `mix api.gen` regenerates the new structs and `Janus.Client.DomainEvent` with no hand edit; the bot's handlers are its own to add. The tests in `test/janus/client/domain_events_test.exs` run against the generated modules themselves, and take the variants from `Janus.Client.DomainEvent.__variants__/0` and each payload's fields from its `__fields__/1`, so a new domain event gets its decode test with no edit there.
 
 ## client_ts
 
