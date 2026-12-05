@@ -118,14 +118,25 @@ From the repository root, with Postgres up (`docker compose up -d db`):
 | Health check | Path `/health`, port 4000, over HTTP |
 | Environment variables | `DATABASE_URL={{environment.DATABASE_URL}}` (the shared variable), `SECRET_KEY_BASE`, `PHX_HOST`; `POOL_SIZE` if needed |
 
-After a deploy, check the trust model against the real server. A request that claims it came over HTTP still gets HSTS, because Traefik overwrites the header with the real scheme, and a request that asks Traefik to drop the header is still redirected:
+After a deploy, check the trust model against the real server. A request that claims it came over HTTP still gets HSTS, because Traefik overwrites the header with the real scheme, and a request that asks Traefik to drop the header is still redirected.
+
+`janus-api.driky.lol` is proxied by Cloudflare, so a request to the hostname reaches Cloudflare's edge, which sets its own `X-Forwarded-Proto`, handles the `Connection` header itself and may redirect to HTTPS on its own. Checks through the hostname therefore test Cloudflare, not Traefik and the server. Run them through the hostname, as clients see it:
 
 ```bash
-curl -i -H 'X-Forwarded-Proto: http' https://<host>/api/ping
-curl -i -H 'Connection: X-Forwarded-Proto' http://<host>/api/ping
+curl -i -H 'X-Forwarded-Proto: http' https://janus-api.driky.lol/api/ping
+curl -i -H 'Connection: X-Forwarded-Proto' http://janus-api.driky.lol/api/ping
 ```
 
-The first answers `200` with `strict-transport-security`; the second answers `301` to `https://<host>/api/ping`. On the Coolify server, `docker port <container>` must print nothing.
+Then run the same checks against the origin, bypassing Cloudflare. `<origin ip>` is the public IP of the Coolify server (Servers in the Coolify dashboard); `--resolve` sends the request there while keeping the hostname for TLS and routing:
+
+```bash
+curl -i --resolve janus-api.driky.lol:443:<origin ip> -H 'X-Forwarded-Proto: http' https://janus-api.driky.lol/api/ping
+curl -i --resolve janus-api.driky.lol:80:<origin ip> -H 'Connection: X-Forwarded-Proto' http://janus-api.driky.lol/api/ping
+```
+
+Each time, the first answers `200` with `strict-transport-security`; the second answers a redirect to `https://janus-api.driky.lol/api/ping`, never a `200` over plain HTTP. At the origin, the redirect comes from the server, or from Traefik when the resource redirects HTTP to HTTPS itself.
+
+Finally, check that the server's port is not reachable from outside: on the Coolify server, `docker port <server container>` must print nothing, and from another machine `curl -m 5 http://<origin ip>:4000/health` must get no answer.
 
 ## API contract
 
