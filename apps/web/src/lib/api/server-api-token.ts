@@ -1,10 +1,22 @@
+// The server's development default for WEB_API_TOKEN.
+const developmentToken = "dev-only-web-api-token-not-for-production";
+
 /**
  * The web app's API token for the server, from the value of the
- * `SERVER_API_TOKEN` environment variable.
+ * `SERVER_API_TOKEN` environment variable. In development it falls back to
+ * the server's development default. So does a build: SvelteKit validates
+ * variables while building but reads them again when the built app starts,
+ * so the build's value is never used.
  */
 export function serverApiToken(
   configured: string | undefined,
-  _env: { dev: boolean; building: boolean },
+  { dev, building }: { dev: boolean; building: boolean },
 ): string {
-  return configured ?? "";
+  if (configured) {
+    return configured;
+  }
+  if (dev || building) {
+    return developmentToken;
+  }
+  return "";
 }
