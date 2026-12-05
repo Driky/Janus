@@ -123,6 +123,32 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     end
   end
 
+  # A handler's error can carry the event, or a Discord response body: the
+  # log names the shape of what it returned, never the values in it.
+  test "logs only the shape of what a failing handler returned", %{
+    task_supervisor: task_supervisor
+  } do
+    event_id = "0193f1a2-0000-7000-8000-000000000008"
+    event = roster_changed(event_id)
+    sequence = "14"
+    payload_text = "a payload the log must not hold"
+    returned = {:error, {:bad_event, payload_text}}
+    expected_shape = "it returned {:error, {:bad_event, a binary}}"
+    expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event -> returned end)
+
+    log =
+      capture_log(fn ->
+        DomainEventDispatcher.dispatch(event, sequence,
+          handlers: [Bot.DomainEventHandlerMock],
+          task_supervisor: task_supervisor,
+          timeout: 1_000
+        )
+      end)
+
+    assert log =~ expected_shape
+    refute log =~ payload_text
+  end
+
   # The slow handler never returns and the other returns at once, so the
   # timeout only needs to be long enough for a loaded machine to run the
   # other one.
