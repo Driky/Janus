@@ -43,13 +43,15 @@ const git: Git = {
 
 // A GitHub whose records say which services were deployed at head, whose
 // main points at the commits of `mainShas` (one per read, the last one
-// repeating), and that keeps every write.
+// repeating), and that keeps every write, or refuses it with `writeError`.
 function fakeGitHub({
   deployedAtHead = [] as Service[],
   mainShas = [head],
+  writeError = null as Error | null,
 }: {
   deployedAtHead?: Service[];
   mainShas?: string[];
+  writeError?: Error | null;
 }): { github: GitHub; writes: string[] } {
   const writes: string[] = [];
   let nextId = 1;
@@ -57,6 +59,9 @@ function fakeGitHub({
     lastDeployedSha: async (task) =>
       deployedAtHead.some((service) => task === `deploy:${service.name}`) ? head : null,
     createDeployment: async ({ task }) => {
+      if (writeError !== null) {
+        throw writeError;
+      }
       const id = nextId++;
       writes.push(`create ${id} ${task}`);
       return id;
@@ -210,6 +215,27 @@ describe("release", () => {
       exitCode,
       ended: events.filter((event) => event.startsWith("end")),
       outcomes: writes.filter((write) => / (success|failure) /.test(write)).toSorted(),
+    }).toEqual(expected);
+  });
+
+  it("deploys even when GitHub refuses to record the deployment, with a warning", async () => {
+    const refused = new Error("POST /deployments answered 403: Resource not accessible");
+    const { github } = fakeGitHub({ deployedAtHead: [bot, web], writeError: refused });
+    const { options, events, lines } = releaseOptions(github);
+    const expected = {
+      exitCode: 0,
+      events: ["start janus-server", "end janus-server"],
+      warnings: [
+        "warning: Could not record janus-server's deployment on GitHub, so its record lags and the next release deploys it again: POST /deployments answered 403: Resource not accessible",
+      ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      events,
+      warnings: lines.filter((line) => line.startsWith("warning:")),
     }).toEqual(expected);
   });
 });
