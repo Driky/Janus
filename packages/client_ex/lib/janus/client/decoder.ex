@@ -46,6 +46,20 @@ defmodule Janus.Client.Decoder do
       when primitive in [:string, :integer, :number, :boolean] and is_binary(format),
       do: mismatch(type, value)
 
+  def decode(values, [element_type]) when is_list(values) do
+    values
+    |> Enum.reduce_while({:ok, []}, fn value, {:ok, elements} ->
+      case decode(value, element_type) do
+        {:ok, element} -> {:cont, {:ok, [element | elements]}}
+        {:error, _error} = error -> {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, elements} -> {:ok, Enum.reverse(elements)}
+      {:error, _error} = error -> error
+    end
+  end
+
   def decode(body, {module, type}) when is_map(body) and is_atom(module) and is_atom(type) do
     module.__fields__(type)
     |> Enum.reduce_while({:ok, []}, fn {name, field_type}, {:ok, fields} ->
