@@ -112,11 +112,21 @@ async function runCommand(argv: readonly string[], io: Io): Promise<number> {
     return deployServiceCommand(args, io);
   }
   if (command === "watch-paths") {
-    io.out(watchPathsText(findService(SERVICES, args[0] ?? "")));
+    io.out(watchPathsText(serviceNamed(args[0] ?? "")));
     return 0;
   }
   const problem = command === undefined ? "No command given." : `Unknown command: ${command}`;
   return usageFailure(problem, io);
+}
+
+// The service a command line names. An unknown name is a command line the
+// tool cannot read, not a failed deploy.
+function serviceNamed(name: string): Service {
+  try {
+    return findService(SERVICES, name);
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 // The named variables' values. Fails naming every variable that is missing
@@ -199,7 +209,7 @@ async function deployServiceCommand(args: readonly string[], io: Io): Promise<nu
   if (positionals.length !== 1) {
     throw new UsageError("deploy-service takes one service name.");
   }
-  const service = findService(SERVICES, positionals[0] ?? "");
+  const service = serviceNamed(positionals[0] ?? "");
   const log = annotationLog(io.out);
   const result = await deployService(service, deployOptions(io, values, values.branch, log));
   if (!result.ok) {
