@@ -219,6 +219,26 @@ defmodule Server.DomainEventsTest do
 
       refute_received {DomainEvents, :appended}
     end
+
+    # The PubSub can be down for a moment (restarting under its supervisor)
+    # when a command commits. Readers then find the events at their next poll.
+    @tag :capture_log
+    test "a wake-up that fails neither fails the committed command nor goes unlogged" do
+      notebook = Fixture.create_notebook!()
+      body = "Bring the tent"
+      stopped_pubsub = :"#{__MODULE__}.StoppedPubSub"
+
+      {{:ok, _note_ids, [published]}, log} =
+        with_log(fn ->
+          DomainEvents.transact(Fixture.write_notes(notebook, [body]), pubsub: stopped_pubsub)
+        end)
+
+      assert Fixture.notes(notebook) == [body]
+
+      assert log =~
+               "domain events wake-up failed after NoteWritten #{published.event_id} " <>
+                 "at sequence #{published.sequence}"
+    end
   end
 
   describe "list_after/2" do
