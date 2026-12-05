@@ -19,7 +19,6 @@ defmodule Bot.Discord.Infrastructure.PingReply do
 
   alias Bot.Discord.Application.PingServer
   alias Bot.Discord.Domain.ServerPing
-  alias Bot.Discord.Infrastructure.ActingPerson
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.PingButton
   alias Nostrum.Struct.Interaction
@@ -27,38 +26,12 @@ defmodule Bot.Discord.Infrastructure.PingReply do
   require Logger
 
   @doc """
-  Acknowledges `interaction` with `deferred_response`, pings the server and
-  edits the response into the reply. `subject` names the interaction in
-  the log, such as `"/ping interaction"`. In between, it resolves the
-  acting Person.
-  """
-  @spec answer(Interaction.t(), map(), String.t()) :: :ok
-  def answer(interaction, deferred_response, subject) do
-    case discord_api().create_interaction_response(interaction, deferred_response) do
-      {:ok} ->
-        _resolution = ActingPerson.resolve(interaction)
-        ping_and_edit_reply(interaction, subject)
-
-      # Nostrum returns the body of a 200, which Discord sends instead of its
-      # usual 204 when asked for the created response.
-      {:ok, _body} ->
-        _resolution = ActingPerson.resolve(interaction)
-        ping_and_edit_reply(interaction, subject)
-
-      {:error, reason} ->
-        Logger.error("Could not acknowledge the #{subject} #{interaction.id}: #{inspect(reason)}")
-    end
-  end
-
-  @doc """
   Pings the server and edits the response to `interaction`, already
   acknowledged, into the reply. `subject` names the interaction in the
   log, such as `"/ping interaction"`.
   """
   @spec ping_and_edit(Interaction.t(), String.t()) :: :ok
-  def ping_and_edit(interaction, subject), do: ping_and_edit_reply(interaction, subject)
-
-  defp ping_and_edit_reply(interaction, subject) do
+  def ping_and_edit(interaction, subject) do
     reply = ping_reply(interaction, subject)
     edit_reply(interaction, reply, subject)
   end

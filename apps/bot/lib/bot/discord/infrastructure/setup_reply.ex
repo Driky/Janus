@@ -19,46 +19,62 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   frames carry, and answered with the crash reply.
   """
 
+  @behaviour Bot.Discord.Infrastructure.CommandHandler
+
   alias Bot.Discord.Application.SetUpForum
   alias Bot.Discord.Domain.ForumSetup
-  alias Bot.Discord.Infrastructure.ActingPerson
+  alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.ForumChannels
   alias Bot.Discord.Infrastructure.ForumThreads
   alias Bot.Discord.Infrastructure.SetupCommand
-  alias Nostrum.Struct.Interaction
 
   require Logger
 
-  @doc """
-  Acknowledges `interaction` with `deferred_response`, sets up the picked
-  forum and edits the response into the reply. `subject` names the
-  interaction in the log, such as `"/setup interaction"`.
-  """
-  @spec answer(Interaction.t(), map(), String.t()) :: :ok
-  def answer(interaction, deferred_response, subject) do
-    case discord_api().create_interaction_response(interaction, deferred_response) do
-      {:ok} ->
-        set_up_and_edit_reply(interaction, subject)
+  @subject "/setup interaction"
 
-      # Nostrum returns the body of a 200, which Discord sends instead of its
-      # usual 204 when asked for the created response.
-      {:ok, _body} ->
-        set_up_and_edit_reply(interaction, subject)
+  # By default only members with Administrator see /setup
+  # (default_member_permissions "8"), and only in a server (context 0). That
+  # is a default: a server admin can give it to others under Server
+  # Settings > Integrations, so the setup checks the member's admin rights
+  # itself, and the server checks them again. Its one option is a channel (option type 7)
+  # among the server's forums (channel type 15).
+  @definition %{
+    name: "setup",
+    description: "Pick the forum channel where the bot posts events",
+    type: 1,
+    default_member_permissions: "8",
+    contexts: [0],
+    options: [
+      %{
+        type: 7,
+        name: "forum",
+        description:
+          "The forum where the bot posts events; it gets locked so only the bot creates posts",
+        required: true,
+        channel_types: [15]
+      }
+    ]
+  }
 
-      {:error, reason} ->
-        Logger.error("Could not acknowledge the #{subject} #{interaction.id}: #{inspect(reason)}")
-    end
-  end
+  @impl CommandHandler
+  def definition, do: @definition
 
-  defp set_up_and_edit_reply(interaction, subject) do
-    outcome =
-      case ActingPerson.resolve(interaction) do
-        {:ok, member} -> set_up(interaction, member, subject)
-        :error -> :crashed
-      end
+  # Locking the forum takes several Discord calls and one to the server.
+  @impl CommandHandler
+  def acknowledgement(_interaction), do: CommandHandler.deferred_private_response()
 
-    log_failure(outcome, interaction, subject)
+  # The forum is set up for the member that resolving the acting Person
+  # read, whatever the server answered; when resolving crashed there is no
+  # member, and the reply is the crash reply.
+  @impl CommandHandler
+  def handle(interaction, {:ok, member}),
+    do: edit_reply(interaction, set_up(interaction, member))
+
+  def handle(interaction, :error), do: edit_reply(interaction, :crashed)
+
+  defp edit_reply(interaction, outcome) do
+    log_failure(outcome, interaction)
 
     edit = %{content: ForumSetup.reply(outcome)}
 
@@ -68,12 +84,12 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
 
       {:error, reason} ->
         Logger.error(
-          "Could not edit the response to the #{subject} #{interaction.id}: #{inspect(reason)}"
+          "Could not edit the response to the #{@subject} #{interaction.id}: #{inspect(reason)}"
         )
     end
   end
 
-  defp set_up(interaction, member, subject) do
+  defp set_up(interaction, member) do
     SetUpForum.run(
       ForumChannels,
       ForumThreads,
@@ -83,21 +99,21 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
-      Logger.error("The setup for the #{subject} #{interaction.id} crashed: #{crash}")
+      Logger.error("The setup for the #{@subject} #{interaction.id} crashed: #{crash}")
       :crashed
   end
 
   # A success needs no line, and a crash has its own. The reply tells the
   # admin what to do; the log keeps the whole outcome, such as Discord's
   # error for a refusal the reply does not detail.
-  defp log_failure({:locked, _forum_id, _post_id}, _interaction, _subject), do: :ok
-  defp log_failure(:crashed, _interaction, _subject), do: :ok
+  defp log_failure({:locked, _forum_id, _post_id}, _interaction), do: :ok
+  defp log_failure(:crashed, _interaction), do: :ok
 
-  defp log_failure(outcome, interaction, subject) do
+  defp log_failure(outcome, interaction) do
     forum_id = elem(outcome, 1)
 
     Logger.warning(
-      "Setting up forum #{forum_id} for the #{subject} #{interaction.id} failed: " <>
+      "Setting up forum #{forum_id} for the #{@subject} #{interaction.id} failed: " <>
         inspect(outcome)
     )
   end

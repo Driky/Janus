@@ -34,7 +34,8 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Bot.Discord.Infrastructure.ButtonRouter
-  alias Bot.Discord.Infrastructure.PingReply
+  alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.PingCommand
   alias Bot.Discord.Infrastructure.SetupReply
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
@@ -49,41 +50,17 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   @message_component 3
   @button 2
 
-  # "Thinking...", seen only by the member who ran the command (interaction
-  # response type 5, message flag EPHEMERAL), replaced once the answer is in.
-  @deferred_private_response %{type: 5, data: %{flags: 64}}
+  # Each slash command's handler. The bot registers exactly these commands,
+  # and answers each through its handler.
+  @command_handlers [PingCommand, SetupReply]
 
-  @ping_command %{
-    name: "ping",
-    description: "Check that the bot reaches the server",
-    type: 1
-  }
+  @handlers_by_name Map.new(@command_handlers, &{&1.definition().name, &1})
 
-  # By default only members with Administrator see /setup
-  # (default_member_permissions "8"), and only in a server (context 0). That
-  # is a default: a server admin can give it to others under Server
-  # Settings > Integrations, so the setup checks the member's admin rights
-  # itself, and the server checks them again. Its one option is a channel (option type 7)
-  # among the server's forums (channel type 15).
-  @setup_command %{
-    name: "setup",
-    description: "Pick the forum channel where the bot posts events",
-    type: 1,
-    default_member_permissions: "8",
-    contexts: [0],
-    options: [
-      %{
-        type: 7,
-        name: "forum",
-        description:
-          "The forum where the bot posts events; it gets locked so only the bot creates posts",
-        required: true,
-        channel_types: [15]
-      }
-    ]
-  }
+  @commands Enum.map(@command_handlers, & &1.definition())
 
-  @commands [@ping_command, @setup_command]
+  @doc "The slash commands' handlers, each a `Bot.Discord.Infrastructure.CommandHandler`."
+  @spec commands() :: [module(), ...]
+  def commands, do: @command_handlers
 
   @impl Nostrum.Consumer
   def handle_event({:READY, %Ready{} = ready, _ws_state}) do
@@ -105,17 +82,11 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   def handle_event(
         {:INTERACTION_CREATE,
-         %Interaction{type: @application_command, data: %{name: "ping"}} =
+         %Interaction{type: @application_command, data: %{name: name}} =
            interaction, _ws_state}
-      ),
-      do: answer_ping(interaction)
-
-  def handle_event(
-        {:INTERACTION_CREATE,
-         %Interaction{type: @application_command, data: %{name: "setup"}} = interaction,
-         _ws_state}
-      ),
-      do: SetupReply.answer(interaction, @deferred_private_response, "/setup interaction")
+      )
+      when is_map_key(@handlers_by_name, name),
+      do: InteractionHandling.run_command(Map.fetch!(@handlers_by_name, name), interaction)
 
   def handle_event(
         {:INTERACTION_CREATE,
@@ -125,9 +96,6 @@ defmodule Bot.Discord.Infrastructure.Consumer do
       do: ButtonRouter.route(interaction)
 
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
-
-  defp answer_ping(interaction),
-    do: PingReply.answer(interaction, @deferred_private_response, "/ping interaction")
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 
@@ -146,13 +114,24 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   end
 
   defp log_registration({:ok, _commands}, target),
-    do: Logger.info("Registered the /ping and /setup commands #{target}.")
+    do: Logger.info("Registered the #{command_list()} commands #{target}.")
 
   defp log_registration({:error, reason}, target),
     do:
       Logger.error(
-        "Could not register the /ping and /setup commands #{target}: #{inspect(reason)}"
+        "Could not register the #{command_list()} commands #{target}: #{inspect(reason)}"
       )
+
+  # The registered commands by name, such as "/ping and /setup".
+  defp command_list do
+    names = Enum.map(@commands, &"/#{&1.name}")
+    {first_names, [last_name]} = Enum.split(names, -1)
+
+    case first_names do
+      [] -> last_name
+      _more -> Enum.join(first_names, ", ") <> " and " <> last_name
+    end
+  end
 
   # After the command registration, so that a failed fetch never delays it.
   defp log_application do

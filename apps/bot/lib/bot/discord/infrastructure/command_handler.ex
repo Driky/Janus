@@ -14,4 +14,12 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
 
   @doc "The command's work, once it is acknowledged and the acting Person resolved."
   @callback handle(Interaction.t(), ActingPerson.resolution()) :: :ok
+
+  @doc """
+  The acknowledgement of a command answered later, privately: "Thinking...",
+  seen only by the member who ran the command (interaction response type
+  5, message flag EPHEMERAL), until the handler edits it into the answer.
+  """
+  @spec deferred_private_response() :: %{type: 5, data: %{flags: 64}}
+  def deferred_private_response, do: %{type: 5, data: %{flags: 64}}
 end
