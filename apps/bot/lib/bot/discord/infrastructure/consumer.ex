@@ -1,7 +1,8 @@
 defmodule Bot.Discord.Infrastructure.Consumer do
   @moduledoc """
   Receives the Discord gateway events Nostrum dispatches: logs the bot's
-  connection state, registers the `/ping` slash command, and answers it.
+  connection state, registers the `/ping` and `/setup` slash commands,
+  and answers them.
 
   On READY it also logs the settings of the bot's Discord application (see
   `Bot.Discord.Infrastructure.ApplicationFacts`), after registering the
@@ -16,7 +17,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   `Bot.Discord.Infrastructure.PingReply`: first with a deferred response,
   then by editing it into the reply, with a Ping again button. Between the
   two it resolves the Person behind the member who acts, through
-  `Bot.Discord.Infrastructure.ActingPerson`. A button click goes to
+  `Bot.Discord.Infrastructure.ActingPerson`. `/setup` is answered the
+  same way through `Bot.Discord.Infrastructure.SetupReply`, which locks
+  the forum the admin picked and saves it on the server. A button click
+  goes to
   `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its custom
   ID alone. Any other interaction, a select menu's included, is ignored. A
   refused Discord call is logged, never raised.

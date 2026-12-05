@@ -7,9 +7,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   `SERVER_API_TOKEN`).
 
   A failed call (a ping, resolving a member's Person, or saving a Discord
-  server's forum channel) is logged here
-  once, with its cause, as a warning, and only its reason goes back to the
-  use case: members never see why it failed. The line names the Discord
+  server's forum channel) is logged here once, with its cause, as a
+  warning, and only its reason goes back to the use case: members never
+  see why it failed. The line names the Discord
   user ID of a member whose Person could not be resolved, never their
   display name. A body in the log line is cut short: its first 500
   characters, or the first 50 entries of a decoded one.
