@@ -81,4 +81,12 @@ describe("localGit", () => {
       expected,
     );
   });
+
+  it("tells that a commit missing from the clone does not exist", async () => {
+    const missing = "c".repeat(64);
+    write("README.md", "first\n");
+    commit("first");
+
+    expect(await localGit(repository).commitExists(missing)).toBe(false);
+  });
 });
