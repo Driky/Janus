@@ -10,6 +10,9 @@ defmodule Janus.Client.Error do
     * `:unreachable`: the request did not reach the server, for example a
       refused connection or a host that does not resolve.
     * `:timeout`: the server did not answer within the time budget.
+    * `{:error_response, status}`: the server answered with a status outside
+      200 to 299 that the operation lists, with a body of the type it
+      declares for it.
     * `{:unexpected_status, status}`: the server answered with a status the
       operation does not list.
     * `:invalid_body`: the body is not JSON, or does not match the response
@@ -28,6 +31,7 @@ defmodule Janus.Client.Error do
           :missing_base_url
           | :unreachable
           | :timeout
+          | {:error_response, non_neg_integer()}
           | {:unexpected_status, non_neg_integer()}
           | :invalid_body
           | :unsupported_type

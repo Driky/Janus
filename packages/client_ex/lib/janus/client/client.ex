@@ -77,8 +77,12 @@ defmodule Janus.Client.Client do
 
   defp decode_response(response, responses) do
     case List.keyfind(responses, response.status, 0) do
-      {_status, type} ->
+      {status, type} when status in 200..299 ->
         decode_body(response.body, type)
+
+      {status, type} ->
+        with {:ok, details} <- decode_body(response.body, type),
+             do: {:error, %Error{reason: {:error_response, status}, details: details}}
 
       nil ->
         reason = {:unexpected_status, response.status}
