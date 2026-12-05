@@ -23,7 +23,7 @@ defmodule ServerWeb.Schemas.ResolveDiscordPersonRequest do
           minLength: 1,
           maxLength: 100,
           description:
-            "The name the member goes by on Discord, used only to register a new Person. Whitespace around it is dropped, and what is left must not be empty."
+            "The name the member goes by on Discord, used only to register a new Person. The length bounds here count the whole string, whitespace around it included. The server then drops that whitespace and requires what is left to be 1 to 100 characters, so a name that is only whitespace is refused with a 422."
         }
       },
       required: [:discord_user_id, :display_name],
