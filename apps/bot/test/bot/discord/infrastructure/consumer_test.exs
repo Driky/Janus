@@ -258,6 +258,27 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
+  # The bot registers no other command and sends no buttons yet, but Discord
+  # can still deliver, for example, a command left registered by an older
+  # version. No mock expects a call, so any call to Discord or the server
+  # fails the test.
+  describe "an interaction other than /ping" do
+    for {label, interaction_type, data} <- [
+          {"another command", 2, %{name: "event", type: 1}},
+          {"a button press", 3, %{custom_id: "rsvp", component_type: 2}}
+        ] do
+      test "is ignored: #{label}" do
+        interaction = %{
+          ping_interaction()
+          | type: unquote(interaction_type),
+            data: struct(ApplicationCommandInteractionData, unquote(Macro.escape(data)))
+        }
+
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end
+    end
+  end
+
   # Nostrum sends GUILD_AVAILABLE for the guilds READY listed and GUILD_CREATE
   # for a guild the bot joins while running.
   for event_name <- [:GUILD_AVAILABLE, :GUILD_CREATE] do
