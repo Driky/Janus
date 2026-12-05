@@ -1,6 +1,8 @@
 defmodule Server.DomainEvents.BusTest do
   use Server.DataCase, async: true
 
+  import ExUnit.CaptureLog
+
   alias Server.DomainEvents
   alias Server.DomainEvents.Bus
   alias Server.DomainEventsFixture, as: Fixture
@@ -50,6 +52,30 @@ defmodule Server.DomainEvents.BusTest do
         assert message =~ inspect(handler_module)
         assert message =~ "handle/1"
       end
+    end
+  end
+
+  describe "a dispatch that cannot run" do
+    # The bus's Task.Supervisor can be down (crashed and restarting, or
+    # stopped during shutdown) while a command commits.
+    test "leaves the committed command's result alone and logs the failure with its events" do
+      notebook = Fixture.create_notebook!()
+      body = "Bring the tent"
+      bus_name = :stopped_bus
+      wiring = %{NoteWritten => [{:spy, :best_effort, SpyHandler}]}
+      start_supervised!({Bus, name: bus_name, handlers: wiring})
+      bus = Bus.fetch(bus_name)
+      :ok = stop_supervised!(bus_name)
+
+      {result, log} =
+        with_log(fn -> DomainEvents.transact(Fixture.write_notes(notebook, [body]), bus: bus) end)
+
+      assert {:ok, _note_ids, [published]} = result
+      assert Fixture.notes(notebook) == [body]
+
+      assert log =~
+               "domain event dispatch failed for NoteWritten #{published.event_id} " <>
+                 "at sequence #{published.sequence}"
     end
   end
 end
