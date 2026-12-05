@@ -44,20 +44,27 @@ const git: Git = {
 // A GitHub whose records say which services were deployed at head, whose
 // main points at the commits of `mainShas` (one per read, the last one
 // repeating), and that keeps every write, or refuses it with `writeError`.
+// `readError` makes every record read fail.
 function fakeGitHub({
   deployedAtHead = [] as Service[],
   mainShas = [head],
   writeError = null as Error | null,
+  readError = null as Error | null,
 }: {
   deployedAtHead?: Service[];
   mainShas?: string[];
   writeError?: Error | null;
+  readError?: Error | null;
 }): { github: GitHub; writes: string[] } {
   const writes: string[] = [];
   let nextId = 1;
   const github: GitHub = {
-    lastDeployedSha: async (task) =>
-      deployedAtHead.some((service) => task === `deploy:${service.name}`) ? head : null,
+    lastDeployedSha: async (task) => {
+      if (readError !== null) {
+        throw readError;
+      }
+      return deployedAtHead.some((service) => task === `deploy:${service.name}`) ? head : null;
+    },
     createDeployment: async ({ task }) => {
       if (writeError !== null) {
         throw writeError;
@@ -237,5 +244,24 @@ describe("release", () => {
       events,
       warnings: lines.filter((line) => line.startsWith("warning:")),
     }).toEqual(expected);
+  });
+
+  it("fails before deploying anything when the records cannot be read", async () => {
+    const unreadable = new Error("GET /deployments answered 401: Bad credentials");
+    const { github } = fakeGitHub({ readError: unreadable });
+    const { options, events, lines } = releaseOptions(github);
+    const expected = {
+      exitCode: 1,
+      events: [],
+      errors: [
+        "error: Could not read the deployment records on GitHub, so nothing was deployed: GET /deployments answered 401: Bad credentials",
+      ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({ exitCode, events, errors: lines.filter((line) => line.startsWith("error:")) }).toEqual(
+      expected,
+    );
   });
 });
