@@ -42,5 +42,8 @@ defmodule Bot.Discord.Infrastructure.PingButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, _button_id),
-    do: PingReply.answer(interaction, @deferred_update_response, "Ping again interaction")
+    do:
+      PingReply.answer(interaction, @deferred_update_response, "Ping again interaction",
+        resolve_acting_person: true
+      )
 end
