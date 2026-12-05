@@ -84,7 +84,7 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
   defp install_link(application) do
     places =
       for {place, keys} <- @install_settings_places,
-          not is_nil(get_in(application, keys)),
+          not is_nil(setting_at(application, keys)),
           do: place
 
     case places do
@@ -92,6 +92,13 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
       places -> "Discord provided (#{Enum.join(places, ", ")})"
     end
   end
+
+  # Unlike get_in/2, which raises on a list or a scalar on the way, anything
+  # that is not a map where one is expected counts as no setting: Discord's
+  # API may change, and the line comes after /ping is registered.
+  defp setting_at(value, []), do: value
+  defp setting_at(%{} = map, [key | keys]), do: setting_at(Map.get(map, key), keys)
+  defp setting_at(_value, _keys), do: nil
 
   defp privileged_intents(flags) do
     names =
