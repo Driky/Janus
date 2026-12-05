@@ -281,6 +281,34 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       assert log =~ expected_line
     end
+
+    # For example once the interaction's token has expired, 15 minutes after
+    # the command.
+    test "logs a refused edit of the response" do
+      interaction = ping_interaction()
+
+      refusal = %ApiError{
+        status_code: 401,
+        response: %{code: 50_027, message: "Invalid Webhook Token"}
+      }
+
+      expected_line =
+        "[error] Could not edit the response to the /ping interaction 1300000000000000001: "
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ ->
+        {:error, refusal}
+      end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
   end
 
   # The bot registers no other command and sends no buttons yet, but Discord
