@@ -120,6 +120,31 @@ defmodule Server.DomainEvents.Feed do
   end
 
   @doc """
+  Whether `position` comes from another database: its transaction ID is
+  one this database has not handed out yet, at or above the `xmax` of the
+  current snapshot. A restore into a new Postgres cluster, whose
+  transaction IDs start low again, or a client of another environment,
+  can send one. Every position this database serves is the position of a
+  transaction that has ended, so below `xmax`.
+
+  The reading transaction's own ID can be at or above `xmax` too, while
+  no later transaction has ended, so a position in it is not foreign: as
+  in `list_after/2`, this only happens in tests, where the SQL sandbox
+  runs each test in one transaction.
+  """
+  @spec foreign?(Position.t()) :: boolean()
+  def foreign?(%Position{transaction_id: transaction_id}) do
+    %{rows: [[foreign]]} =
+      Repo.query!(
+        "SELECT $1::xid8 >= pg_snapshot_xmax(pg_current_snapshot()) " <>
+          "AND $1::xid8 IS DISTINCT FROM pg_current_xact_id_if_assigned()",
+        [transaction_id]
+      )
+
+    foreign
+  end
+
+  @doc """
   Whether a read that raised `exception` failed because the database was
   away for a moment, so the same read can succeed later and a reader
   retries it: the pool could not hand out a connection
