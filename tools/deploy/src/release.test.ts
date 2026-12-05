@@ -137,4 +137,24 @@ describe("release", () => {
 
     expect({ exitCode, events }).toEqual(expected);
   });
+
+  it("stops after a failed server deploy and skips the later stage", async () => {
+    const { github } = fakeGitHub({});
+    const { options, events, lines } = releaseOptions(github, { failing: [server] });
+    const expected = {
+      exitCode: 1,
+      events: ["start janus-server", "end janus-server"],
+      errors: ["error: janus-server broke"],
+      skipped: ["Skipped stage 2 (janus-bot, janus-web) because stage 1 failed."],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      events,
+      errors: lines.filter((line) => line.startsWith("error:")),
+      skipped: lines.filter((line) => line.startsWith("Skipped")),
+    }).toEqual(expected);
+  });
 });
