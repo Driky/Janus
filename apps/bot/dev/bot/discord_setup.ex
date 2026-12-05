@@ -39,7 +39,8 @@ defmodule Bot.DiscordSetup do
   def run(setup) do
     %{env_path: env_path, terminal: terminal, get: get} = setup
 
-    with {:ok, content} <- read_env(env_path),
+    with :ok <- EnvFile.check_ignored(env_path, setup.ignored?),
+         {:ok, content} <- read_env(env_path),
          {:ok, token} <- TokenPrompt.read(EnvFile.value(content, @token_variable), terminal),
          {:ok, _bot} <- DiscordApi.current_bot(get, token),
          {:ok, application_id} <- DiscordApi.current_application_id(get, token),

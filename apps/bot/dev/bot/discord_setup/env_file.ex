@@ -85,8 +85,19 @@ defmodule Bot.DiscordSetup.EnvFile do
   """
   @spec write(Path.t(), String.t(), (Path.t() -> boolean())) :: :ok | {:error, String.t()}
   def write(path, content, ignored?) do
-    if ignored?.(path) do
+    with :ok <- check_ignored(path, ignored?) do
       write_atomically(path, content)
+    end
+  end
+
+  @doc """
+  `:ok` if `ignored?` says git ignores `path`, or the reason to write
+  nothing there.
+  """
+  @spec check_ignored(Path.t(), (Path.t() -> boolean())) :: :ok | {:error, String.t()}
+  def check_ignored(path, ignored?) do
+    if ignored?.(path) do
+      :ok
     else
       {:error,
        "git does not ignore #{path}, so the token could end up in a commit. " <>
