@@ -1,5 +1,8 @@
 defmodule Bot.Discord.Domain.StartHereTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
+
+  import Bitwise
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
@@ -7,6 +10,11 @@ defmodule Bot.Discord.Domain.StartHereTest do
 
   @bot_user_id "1578564390074974320"
   @start_here_tag_id "1578694137836731007"
+  @other_user_id "80351110224678912"
+  @other_tag_id "1578694137836731001"
+
+  # PINNED, the channel flag of the forum's pinned post.
+  @pinned 1 <<< 1
 
   # Discord keeps the custom IDs on the pinned post, and a click hands back
   # only that: the stories that draft an event and open the to-do list
@@ -38,5 +46,56 @@ defmodule Bot.Discord.Domain.StartHereTest do
 
       assert StartHere.reconcile([], @bot_user_id, @start_here_tag_id) == expected
     end
+
+    # A rerun of /setup, or two setups at once, can leave several posts of
+    # the bot's tagged Start here; posts others own, or the bot's other
+    # posts, are never the Start here post.
+    property "keeps one Start here post of the bot's and deletes every other one, touching no other post" do
+      check all posts <- forum_posts() do
+        ours =
+          Enum.filter(
+            posts,
+            &(&1.owner_id == @bot_user_id and @start_here_tag_id in &1.applied_tag_ids)
+          )
+
+        %{keep: keep, delete: delete} =
+          StartHere.reconcile(posts, @bot_user_id, @start_here_tag_id)
+
+        assert Enum.sort_by(List.wrap(keep) ++ delete, & &1.id) == Enum.sort_by(ours, & &1.id)
+        assert length(List.wrap(keep)) == min(length(ours), 1)
+      end
+    end
+  end
+
+  # The posts of a forum: each owned by the bot or someone else, carrying
+  # the Start here tag, another tag or both, closed or not, with distinct
+  # snowflake IDs, and at most one pinned, as Discord allows.
+  defp forum_posts do
+    gen all ids <- uniq_list_of(integer(1_000..999_999_999_999_999_999), max_length: 8),
+            shapes <- list_of(post_shape(), length: length(ids)),
+            pinned_index <- integer(-1..max(length(ids) - 1, 0)) do
+      for {{id, shape}, index} <- Enum.with_index(Enum.zip(ids, shapes)) do
+        {owner_id, applied_tag_ids, archived?} = shape
+        flags = if index == pinned_index and not archived?, do: @pinned, else: 0
+
+        %ForumPost{
+          id: Integer.to_string(id),
+          owner_id: owner_id,
+          name: StartHere.title(),
+          applied_tag_ids: applied_tag_ids,
+          flags: flags,
+          archived?: archived?,
+          locked?: false
+        }
+      end
+    end
+  end
+
+  defp post_shape do
+    tuple({
+      member_of([@bot_user_id, @other_user_id]),
+      member_of([[@start_here_tag_id], [@other_tag_id], [@other_tag_id, @start_here_tag_id]]),
+      boolean()
+    })
   end
 end
