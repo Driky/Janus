@@ -1,7 +1,7 @@
 defmodule ServerWeb.Schemas.DomainEventTest do
   use ExUnit.Case, async: true
 
-  alias OpenApiSpex.{Discriminator, Reference}
+  alias OpenApiSpex.{Cast, Discriminator, Reference}
   alias ServerWeb.ApiSpec
   alias ServerWeb.Schemas.{EventCancelled, RosterChanged}
 
@@ -57,5 +57,28 @@ defmodule ServerWeb.Schemas.DomainEventTest do
       assert OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec()) ==
                {:ok, expected}
     end
+  end
+
+  for path <- [["id"], ["occurred_at"], ["data"], ["data", "event_id"]] do
+    test "rejects an envelope without #{Enum.join(path, ".")}" do
+      path = unquote(path)
+      expected_reason = :missing_field
+
+      {_removed, envelope} = pop_in(valid_envelope(), path)
+
+      assert {:error, [%Cast.Error{reason: ^expected_reason}]} =
+               OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec())
+    end
+  end
+
+  # A RosterChanged envelope that matches the spec, for the rejection tests
+  # to break one part of.
+  defp valid_envelope do
+    %{
+      "type" => "RosterChanged",
+      "id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+      "occurred_at" => "2026-12-05T10:00:00Z",
+      "data" => %{"event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"}
+    }
   end
 end
