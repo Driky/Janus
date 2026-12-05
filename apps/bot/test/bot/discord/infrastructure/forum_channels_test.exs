@@ -108,4 +108,38 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
 
     assert ForumChannels.put_overwrite(@forum_id, overwrite) == :ok
   end
+
+  # Discord replaces the forum's tags with the list: a tag sent with its ID
+  # keeps it, so posts keep it, and one sent without is created.
+  test "set_tags sends every tag, with its ID when it has one" do
+    tags = [
+      %ForumTag{
+        id: "1578694137836730001",
+        name: "Ideas",
+        moderated: true,
+        emoji_id: nil,
+        emoji_name: "💡"
+      },
+      %ForumTag{id: nil, name: "Scheduled", moderated: true, emoji_id: nil, emoji_name: nil}
+    ]
+
+    expected_changes = %{
+      available_tags: [
+        %{
+          id: "1578694137836730001",
+          name: "Ideas",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: "💡"
+        },
+        %{name: "Scheduled", moderated: true, emoji_id: nil, emoji_name: nil}
+      ]
+    }
+
+    expect(Bot.DiscordApiMock, :modify_channel, fn
+      1_578_694_137_836_732_426, ^expected_changes -> {:ok, %{}}
+    end)
+
+    assert ForumChannels.set_tags(@forum_id, tags) == :ok
+  end
 end
