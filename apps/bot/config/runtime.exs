@@ -92,5 +92,11 @@ if config_env() != :test do
 
   config :bot, server_base_url: server_base_url
 
-  config :bot, server_api_token: "dev-only-bot-api-token-not-for-production"
+  server_api_token =
+    case System.get_env("SERVER_API_TOKEN") do
+      unset when unset in [nil, ""] -> "dev-only-bot-api-token-not-for-production"
+      token -> token
+    end
+
+  config :bot, server_api_token: server_api_token
 end
