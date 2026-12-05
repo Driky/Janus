@@ -55,8 +55,9 @@ export async function planService(
     };
   }
   const changed = await git.changedFiles(previous, head);
+  const patterns = service.watchPaths.map(hideLeadingDots);
   const matching = changed.filter((file) =>
-    service.watchPaths.some((pattern) => matchesGlob(file, pattern)),
+    patterns.some((pattern) => matchesGlob(hideLeadingDots(file), pattern)),
   );
   if (matching.length > 0) {
     return { service, deploy: true, reason: matchingReason(matching, last) };
@@ -67,6 +68,22 @@ export async function planService(
 // The first 12 hex characters, enough to name a commit in a log line.
 function shortSha(sha: string): string {
   return sha.slice(0, 12);
+}
+
+// matchesGlob never lets `*` or `**` match a name that starts with a dot,
+// and has no option to allow it, while a dotfile can be a build input
+// (apps/server/.dockerignore decides what goes into the server's image).
+// Swapping the leading dot of every path segment, in the file and the
+// pattern alike, for a character no repository path holds (one from
+// Unicode's private use area) lifts that rule and keeps literal dots in
+// patterns working.
+const HIDDEN_DOT = "\uE000";
+
+function hideLeadingDots(path: string): string {
+  return path
+    .split("/")
+    .map((segment) => (segment.startsWith(".") ? HIDDEN_DOT + segment.slice(1) : segment))
+    .join("/");
 }
 
 // How many files a reason names; the rest are only counted.
