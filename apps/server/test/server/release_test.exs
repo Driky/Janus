@@ -9,6 +9,8 @@ defmodule Server.ReleaseTest do
 
   @app :janus_server
 
+  @moduletag :tmp_dir
+
   # Gives Server.ReleaseTestRepo a database of its own, named after this
   # checkout's test database so checkouts sharing one Postgres do not
   # collide, and the test's tmp dir as its priv folder. Ecto.Migrator looks
@@ -40,7 +42,6 @@ defmodule Server.ReleaseTest do
     %{migrations: Path.join(tmp_dir, "migrations"), repo_config: repo_config}
   end
 
-  @tag :tmp_dir
   test "migrate runs the pending migrations of each configured repo", %{migrations: migrations} do
     first_version = 20_260_101_000_000
     second_version = 20_260_102_000_000
@@ -56,7 +57,6 @@ defmodule Server.ReleaseTest do
   # only when it exits non-zero, which `bin/server eval` does when the
   # expression raises. Postgrex logs each refused connection, so the log is
   # captured to keep the output clean.
-  @tag :tmp_dir
   @tag :capture_log
   test "migrate raises when the database cannot be reached", %{
     migrations: migrations,
@@ -76,7 +76,6 @@ defmodule Server.ReleaseTest do
     assert_raise DBConnection.ConnectionError, fn -> Release.migrate() end
   end
 
-  @tag :tmp_dir
   test "migrate raises when a migration fails", %{migrations: migrations} do
     version = 20_260_101_000_000
     failing_change = ~s[execute "SELECT * FROM no_such_table"]
@@ -85,7 +84,6 @@ defmodule Server.ReleaseTest do
     assert_raise Postgrex.Error, fn -> Release.migrate() end
   end
 
-  @tag :tmp_dir
   test "rollback reverts the migrations down to the given version", %{migrations: migrations} do
     first_version = 20_260_101_000_000
     second_version = 20_260_102_000_000
