@@ -220,7 +220,7 @@ Cancelled is reachable from any state before Took place. Other state sets: parti
 - **Storage:** one relational database, one schema per module. Ledger and roster changes are append-only for the audit trail.
 - **Email:** a transactional mail provider for sign-in links and web-only notifications.
 - **Button IDs:** each carries the action and the event ID, so buttons on old messages keep working after a restart.
-- **Status card edits:** batched over a few seconds to stay inside Discord's rate limits.
+- **Status card edits:** coalesced per card, latest state wins: the first change after a quiet spell is published at once, later ones at most every 2 seconds, rendered from the current state when sent, one edit in flight per card, and at most 10 card edits per second for the whole bot. Discord lets a channel, so each forum post, take a burst of 5 edits, then 1 per second, and Nostrum answers a 429 by pausing all the bot's requests, interaction replies included, for up to 5 seconds ([finding](spikes/status-card-edit-rate.md)).
 
 ## Tech stack and quality
 
@@ -390,7 +390,7 @@ The decisions taken so far are in the Overview table; these are the questions st
 - [x] The exact server count at which Discord reviews the Server Members permission: none since June 10, 2026; review starts at 10,000 unique users who can see the app, with a yearly reapplication ([finding](spikes/server-members-intent-review.md)).
 - [x] That the forum can be locked so only the bot creates posts and sets tags while members still reply ([finding](spikes/forum-bot-only-posts.md)).
 - [x] Dropdowns and user pickers inside pop-up forms, for the expense form's "shared by" field: [finding](spikes/modal-user-picker.md). A user picker works but offers the whole server, so "shared by" is a dropdown of the event's participants.
-- [ ] Rate limits when the status card is edited often during a busy poll.
+- [x] Rate limits when the status card is edited often during a busy poll: [finding](spikes/status-card-edit-rate.md).
 
 ## Suggested build order
 
