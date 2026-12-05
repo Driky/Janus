@@ -138,6 +138,47 @@ describe("run", () => {
     expect({ exitCode, requests }).toEqual(expected);
   });
 
+  // Long enough for a service without a health check to keep running for
+  // its window after a slow start.
+  it("waits 5 minutes by default for the service to run healthy", async () => {
+    const answers: Record<string, unknown> = {
+      "GET https://coolify.driky.lol/api/v1/applications/sqy3fmtalnscys20xexklprd": {
+        git_branch: "main",
+        watch_paths: "apps/server/**\napi/openapi.json",
+        status: "running:unhealthy",
+      },
+      "POST https://coolify.driky.lol/api/v1/deploy?uuid=sqy3fmtalnscys20xexklprd&force=true": {
+        deployments: [{ deployment_uuid: "deployment-uuid" }],
+      },
+      "GET https://coolify.driky.lol/api/v1/deployments/deployment-uuid": { status: "finished" },
+    };
+    const coolify: typeof fetch = async (input, init) => {
+      const request = `${init?.method ?? "GET"} ${input instanceof Request ? input.url : input.toString()}`;
+      return new Response(JSON.stringify(answers[request]));
+    };
+    let time = 0;
+    const clock = {
+      now: () => time,
+      sleep: async (ms: number) => {
+        time += ms;
+      },
+    };
+    const { io: cli, out } = io({ COOLIFY_TOKEN: "coolify-token" });
+    const expectedError =
+      "::error::janus-server did not report running:healthy within 5 minutes of its deploy; its last status was running:unhealthy.";
+
+    const exitCode = await run(["deploy-service", "janus-server"], {
+      ...cli,
+      ...clock,
+      fetch: coolify,
+    });
+
+    expect({ exitCode, errors: out.filter((line) => line.startsWith("::error::")) }).toEqual({
+      exitCode: 1,
+      errors: [expectedError],
+    });
+  });
+
   it.each(["0", "-5", "soon"])("refuses a poll interval of %s", async (interval) => {
     const { io: cli, out } = io({ COOLIFY_TOKEN: "coolify-token" });
     const expected = {
