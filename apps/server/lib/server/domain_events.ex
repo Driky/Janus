@@ -9,9 +9,9 @@ defmodule Server.DomainEvents do
   for its events.
   """
 
-  use Boundary, deps: [Server.Repo], exports: [Contract]
+  use Boundary, deps: [Server.Repo], exports: [Contract, Published]
 
-  alias Server.DomainEvents.Outbox
+  alias Server.DomainEvents.{Bus, Outbox}
   alias Server.Repo
 
   @typedoc "A command's work: its result and the domain events it recorded, or a business error."
@@ -19,15 +19,25 @@ defmodule Server.DomainEvents do
 
   @doc """
   Runs `work` in one transaction and appends one outbox row per event it
-  returns, in list order, before the transaction commits.
+  returns, in list order, before the transaction commits. Once it has
+  committed, dispatches the published events to the in-process handlers.
+
+  Options:
+
+    * `:bus`: the `Server.DomainEvents.Bus` to dispatch to.
   """
   @spec transact(work(result, reason), keyword()) :: {:ok, result} | {:error, reason}
         when result: term(), reason: term()
-  def transact(work, _opts \\ []) when is_function(work, 0) do
-    Repo.transact(fn ->
-      {:ok, result, events} = work.()
-      :ok = Outbox.append(events)
-      {:ok, result}
-    end)
+  def transact(work, opts \\ []) when is_function(work, 0) do
+    bus = Keyword.get_lazy(opts, :bus, &Bus.new/0)
+
+    {:ok, {result, published}} =
+      Repo.transact(fn ->
+        {:ok, result, events} = work.()
+        {:ok, {result, Outbox.append(events)}}
+      end)
+
+    :ok = Bus.dispatch(bus, published)
+    {:ok, result}
   end
 end
