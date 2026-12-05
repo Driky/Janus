@@ -515,6 +515,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_receive {:log, :error, ^expected_start <> _second_crash}, 1_000
   end
 
+  # A crash report of the stream process prints its state.
+  test "keeps the API token out of its inspected state", context do
+    serve_script(context, [])
+
+    stream = start_stream(context, [])
+    finish(context)
+
+    refute inspect(:sys.get_state(stream)) =~ @api_token
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
