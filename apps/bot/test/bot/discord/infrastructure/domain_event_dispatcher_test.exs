@@ -130,6 +130,43 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
                "#{event_id} (sequence #{sequence}): it did not finish within #{timeout} ms"
   end
 
+  # A handler that links a process which then crashes is taken down by the
+  # exit signal, which no catch in the handler's own code can see.
+  test "logs a handler whose task a linked process takes down and still runs the others", %{
+    task_supervisor: task_supervisor
+  } do
+    event_id = "0193f1a2-0000-7000-8000-000000000005"
+    event = roster_changed(event_id)
+    sequence = "11"
+    test_process = self()
+    handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
+
+    expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event ->
+      spawn_link(fn -> exit(:linked_process_broke) end)
+      Process.sleep(:infinity)
+    end)
+
+    expect(Bot.OtherDomainEventHandlerMock, :handle_event, fn ^event ->
+      send(test_process, :other_handler_ran)
+      :ok
+    end)
+
+    log =
+      capture_log(fn ->
+        DomainEventDispatcher.dispatch(event, sequence,
+          handlers: handlers,
+          task_supervisor: task_supervisor,
+          timeout: 1_000
+        )
+      end)
+
+    assert_received :other_handler_ran
+
+    assert log =~
+             "The domain event handler Bot.DomainEventHandlerMock failed on RosterChanged " <>
+               "#{event_id} (sequence #{sequence}): it exited: :linked_process_broke"
+  end
+
   defp fail(:raise), do: raise("the handler broke")
   defp fail(:throw), do: throw(:the_handler_broke)
   defp fail(:exit), do: exit(:the_handler_broke)
