@@ -25,6 +25,15 @@ defmodule Server.Identity.Domain.DiscordServerId do
     if Snowflake.valid?(value), do: {:ok, %__MODULE__{value: value}}, else: invalid()
   end
 
+  @doc "Like `new/1`, for trusted input: raises `DomainError` when the value breaks the rule."
+  @spec new!(String.t()) :: t()
+  def new!(value) do
+    case new(value) do
+      {:ok, valid} -> valid
+      {:error, reason} -> raise DomainError, reason
+    end
+  end
+
   @doc "The rule in words: the message a value that breaks it is refused with."
   @spec rule() :: String.t()
   def rule, do: "a Discord server ID is the decimal string of a 64-bit snowflake"
