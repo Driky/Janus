@@ -90,6 +90,22 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     assert log =~ expected_line
   end
 
+  # Discord caps a custom ID at 100 characters, but the bot does not take the
+  # gateway's word for it: a longer one must not flood the log.
+  test "logs at most the first 100 characters of an overlong custom ID" do
+    custom_id = String.duplicate("a", 1_000)
+    routes = %{"ping" => UnexpectedHandler}
+    interaction = button_interaction(custom_id)
+    logged_part = String.duplicate("a", 100)
+    expected_fragment = ~s(custom ID "#{logged_part}" <> ... \(malformed\).\n)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+    assert log =~ expected_fragment
+  end
+
   # A button click as Nostrum hands it to consumers: a message component
   # interaction (type 3) on a button (component type 2).
   defp button_interaction(custom_id) do
