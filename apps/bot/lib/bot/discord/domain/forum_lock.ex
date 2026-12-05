@@ -46,11 +46,14 @@ defmodule Bot.Discord.Domain.ForumLock do
   The bot's own member overwrite in the forum, which gives back the Send
   Messages the `@everyone` overwrite takes away, and pins down the rest of
   what the bot needs there, so a later change to its role cannot break
-  the forum.
+  the forum. The bot's existing overwrite, if any, keeps every other bit.
   """
   @spec bot_overwrite(Forum.t(), String.t()) :: PermissionOverwrite.t()
-  def bot_overwrite(%Forum{}, bot_user_id),
-    do: %PermissionOverwrite{id: bot_user_id, type: :member, allow: @bot_permissions, deny: 0}
+  def bot_overwrite(%Forum{} = forum, bot_user_id) do
+    forum
+    |> overwrite(bot_user_id, :member)
+    |> allowing(@bot_permissions)
+  end
 
   defp overwrite(%Forum{permission_overwrites: overwrites}, id, type) do
     Enum.find(overwrites, %PermissionOverwrite{id: id, type: type, allow: 0, deny: 0}, fn
@@ -58,6 +61,9 @@ defmodule Bot.Discord.Domain.ForumLock do
       _other -> false
     end)
   end
+
+  defp allowing(%PermissionOverwrite{} = overwrite, bits),
+    do: %{overwrite | allow: overwrite.allow ||| bits, deny: overwrite.deny &&& ~~~bits}
 
   defp denying(%PermissionOverwrite{} = overwrite, bits),
     do: %{overwrite | allow: overwrite.allow &&& ~~~bits, deny: overwrite.deny ||| bits}
