@@ -47,4 +47,16 @@ defmodule Server.DomainEvents.FeedTest do
       assert Enum.map(listed, & &1.sequence) == [first.sequence, second.sequence]
     end
   end
+
+  describe "last_sequence/0" do
+    test "returns the highest sequence number in the outbox" do
+      notebook = Fixture.create_notebook!()
+      bodies = ["Bring the tent", "Bring the stove"]
+
+      {:ok, _note_ids, [_first, last]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      assert Feed.last_sequence() == last.sequence
+    end
+  end
 end
