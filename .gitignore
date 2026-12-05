@@ -8,6 +8,8 @@ erl_crash.dump
 *.ez
 .elixir_ls/
 .fetch
+# The folders ExUnit's @tag :tmp_dir creates for tests
+/apps/*/tmp/
 
 # Node and Vite+
 node_modules/
