@@ -60,4 +60,19 @@ describe("gitHubApi", () => {
 
     expect(sha).toBe(olderSha);
   });
+
+  it("has no record of a service none of whose deployments succeeded", async () => {
+    const deploymentsUrl =
+      "https://api.github.example/repos/owner/janus/deployments?environment=production&task=deploy%3Ajanus-web&per_page=100";
+    const { fetch } = fakeFetch({
+      [deploymentsUrl]: [{ id: 4, sha: newerSha }],
+      "https://api.github.example/repos/owner/janus/deployments/4/statuses?per_page=100": [
+        { state: "failure" },
+      ],
+    });
+
+    expect(
+      await gitHubApi({ apiUrl, repository, token, fetch }).lastDeployedSha("deploy:janus-web"),
+    ).toBeNull();
+  });
 });
