@@ -130,7 +130,7 @@ defmodule Server.DomainEvents.BusTest do
 
       assert log =~
                "domain event dispatch failed for NoteWritten #{published.event_id} " <>
-                 "at sequence #{published.sequence}"
+                 "at position #{published.transaction_id}-#{published.sequence}"
     end
 
     test "emits a telemetry event naming the events whose dispatch failed" do
