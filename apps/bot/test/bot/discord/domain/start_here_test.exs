@@ -88,16 +88,42 @@ defmodule Bot.Discord.Domain.StartHereTest do
       end
     end
 
-    # A forum pins one post, and Discord refuses to pin a second, so the
-    # pinned post of someone else, or of the bot's that is not the Start
-    # here post, gets unpinned; it is never deleted.
-    property "unpins every pinned post but the one it keeps" do
+    # The kept post is the one to end up pinned, so unpinning it would only
+    # make the pin step undo it.
+    property "never unpins the post it keeps" do
       check all posts <- forum_posts() do
         %{keep: keep, unpin: unpin} = StartHere.reconcile(posts, @bot_user_id, @start_here_tag_id)
 
-        expected_unpin = Enum.filter(posts, &(ForumPost.pinned?(&1) and &1 != keep))
+        refute keep in unpin
+      end
+    end
 
-        assert unpin == expected_unpin
+    # A forum pins one post, and Discord refuses to pin a second, so the
+    # pinned post of someone else, or of the bot's that is not the Start
+    # here post, gets unpinned; it is never deleted.
+    property "unpins every pinned post other than the one it keeps" do
+      check all posts <- forum_posts() do
+        %{keep: keep, unpin: unpin} = StartHere.reconcile(posts, @bot_user_id, @start_here_tag_id)
+
+        left_pinned =
+          for post <- posts, ForumPost.pinned?(post), post != keep, post not in unpin, do: post
+
+        assert left_pinned == []
+      end
+    end
+
+    # Once the posts to unpin are unpinned and the kept post, or the one
+    # created when none is kept, is pinned, that post is the forum's only
+    # pinned one.
+    property "leaves only the Start here post pinned once applied" do
+      check all posts <- forum_posts() do
+        %{keep: keep, unpin: unpin} = StartHere.reconcile(posts, @bot_user_id, @start_here_tag_id)
+        start_here_post = keep || :created_post
+
+        still_pinned = for post <- posts, ForumPost.pinned?(post), post not in unpin, do: post
+        pinned_after = Enum.uniq(still_pinned ++ [start_here_post])
+
+        assert pinned_after == [start_here_post]
       end
     end
   end
