@@ -100,4 +100,22 @@ describe("deployService", () => {
 
     expect({ result, calls }).toEqual({ result: { ok: true }, calls: expectedCalls });
   });
+
+  it("refuses to deploy a resource that tracks another branch", async () => {
+    const { coolify, calls } = fakeCoolify({
+      applications: [{ ...healthy, gitBranch: "integration" }],
+    });
+    const expected = {
+      result: {
+        ok: false,
+        error:
+          "janus-server's Coolify resource tracks the branch integration, not main, so a deploy would ship integration. Set its branch to main.",
+      },
+      calls: ["application server-uuid"],
+    };
+
+    const result = await deployService(server, options(coolify).options);
+
+    expect({ result, calls }).toEqual(expected);
+  });
 });
