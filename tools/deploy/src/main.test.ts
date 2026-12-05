@@ -67,6 +67,11 @@ describe("run", () => {
       argv: ["plan", "--base", ""],
       error: "::error::--base takes a commit, not an empty value.",
     },
+    {
+      label: "a base without its value",
+      argv: ["plan", "--base"],
+      error: "::error::Option '--base <value>' argument missing",
+    },
   ])("prints the usage and exits with 2 for $label", async ({ argv, error }) => {
     const { io: cli, out } = io();
     const expected = { exitCode: 2, out: [error, USAGE] };
