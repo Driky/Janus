@@ -76,6 +76,20 @@ defmodule Janus.Client.GeneratorTest do
       assert first_run == second_run
     end
 
+    # OpenAPI 3.0 lets a mapping value be a schema's name instead of a
+    # reference to it.
+    test "reads a bare schema name in the mapping as that component schema", context do
+      bare_name = "Whisper"
+
+      spec_with_bare_name =
+        put_in(spec(), union_path(["discriminator", "mapping", bare_name]), bare_name)
+
+      with_reference = generate!(context, spec(), "with_reference")
+      with_bare_name = generate!(context, spec_with_bare_name, "with_bare_name")
+
+      assert with_bare_name["utterance.ex"] == with_reference["utterance.ex"]
+    end
+
     test "fails naming the union when its discriminator has no mapping", context do
       expected_message =
         "Utterance: its discriminator needs a mapping for the client to be generated"
