@@ -107,4 +107,27 @@ describe("gitHubApi", () => {
 
     expect({ id, calls }).toEqual({ id: deploymentId, calls: [expectedCall] });
   });
+
+  it("sets a deployment's state with a link to the workflow run", async () => {
+    const deploymentId = 7;
+    const logUrl = "https://github.example/owner/janus/actions/runs/42";
+    const statusesUrl = "https://api.github.example/repos/owner/janus/deployments/7/statuses";
+    const { fetch, calls } = fakeFetch({ [statusesUrl]: { id: 1 } }, 201);
+    const expectedCalls = [
+      {
+        method: "POST",
+        url: statusesUrl,
+        authorization: "Bearer github-token",
+        body: { state: "success", log_url: logUrl },
+      },
+    ];
+
+    await gitHubApi({ apiUrl, repository, token, fetch }).setDeploymentStatus(
+      deploymentId,
+      "success",
+      logUrl,
+    );
+
+    expect(calls).toEqual(expectedCalls);
+  });
 });
