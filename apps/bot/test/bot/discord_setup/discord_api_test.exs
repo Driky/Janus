@@ -88,4 +88,26 @@ defmodule Bot.DiscordSetup.DiscordApiTest do
 
     assert DiscordApi.current_application_id(get, token) == {:ok, application_id}
   end
+
+  test "lists the guilds the bot is in by id and name" do
+    token = "a-bot-token"
+    guilds_url = "https://discord.com/api/v10/users/@me/guilds"
+
+    body = ~s([
+      {"id": "1100000000000000001", "name": "Janus test", "owner": true, "permissions": "0"},
+      {"id": "1100000000000000002", "name": "Raid night", "owner": false, "permissions": "0"}
+    ])
+
+    expected_guilds = [
+      %{id: "1100000000000000001", name: "Janus test"},
+      %{id: "1100000000000000002", name: "Raid night"}
+    ]
+
+    get = fn
+      ^guilds_url, _headers -> {:ok, 200, body}
+      _other_url, _headers -> {:ok, 404, ~s({"message": "404: Not Found", "code": 0})}
+    end
+
+    assert DiscordApi.current_guilds(get, token) == {:ok, expected_guilds}
+  end
 end
