@@ -367,6 +367,42 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert log =~ expected_line
   end
 
+  test "backs off from 200s that are not an event stream", context do
+    not_a_stream = {:content_type, "application/json"}
+    reconnect_delay = 10
+    max_backoff = 50
+    expected_delays = [10, 20, 40]
+    serve_script(context, [not_a_stream, not_a_stream, not_a_stream])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, retry: reconnect_delay, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
+  end
+
+  # The media type decides, as the SSE spec has it.
+  for content_type <- ["text/event-stream; charset=utf-8", "Text/Event-Stream"] do
+    test "reads a stream whose content type is #{content_type}", %{bypass: bypass} = context do
+      content_type = unquote(content_type)
+      event = roster_changed("0193f1a2-0000-7000-8000-000000001501")
+
+      Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
+        conn
+        |> Plug.Conn.put_resp_header("content-type", content_type)
+        |> Plug.Conn.send_resp(200, message("1", roster_changed_json(event.id)))
+      end)
+
+      expect_handled(Bot.DomainEventHandlerMock)
+
+      start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {:handled, Bot.DomainEventHandlerMock, ^event}, @network_wait
+    end
+  end
+
   test "doubles the delay after each failed connect in a row, up to the cap", context do
     unavailable = {:status, 503}
     reconnect_delay = 10
