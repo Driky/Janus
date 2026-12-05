@@ -359,9 +359,15 @@ jobs:
     needs: [server, bot, web, deploy]
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    # A server deploy may take up to 25 minutes and its health check 3 more,
-    # then the bot and the web app deploy side by side within as long again.
-    timeout-minutes: 60
+    # A server deploy may take up to 25 minutes and its health wait 5 more
+    # (for the bot, which has no health check, that wait holds its 2 minute
+    # window of running reads), then the bot and the web app deploy side by
+    # side within as long again: 60 minutes. Each wait can overrun by one
+    # request timeout (30 seconds) and a poll interval, and checkout, setup
+    # and the GitHub record writes take time too, hence 15 minutes of margin.
+    # A job killed midway leaves its records in progress, which the next
+    # release redeploys.
+    timeout-minutes: 75
     # The environment's secret holds the Coolify token, and its deployment
     # branch rule lets only main use it.
     environment: production
