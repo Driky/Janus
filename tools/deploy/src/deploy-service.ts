@@ -58,56 +58,52 @@ async function deploySteps(service: Service, options: DeployOptions): Promise<De
     );
   }
   const deploymentUuid = await coolify.deploy(service.coolifyUuid);
-  const started = options.now();
-  let deployment: Deployment | null = null;
-  for (;;) {
-    const read = await retrying(
-      () => coolify.deployment(deploymentUuid),
-      `Reading ${service.name}'s Coolify deployment`,
-      options.log,
-    );
-    // Named once, by the first answer: its dashboard page when Coolify
-    // gives one, which shows the build log this tool never prints.
-    if (deployment === null && read !== null) {
-      const where =
-        read.url === null ? ` as Coolify deployment ${deploymentUuid}` : `, see ${read.url}`;
-      options.log.info(`${service.name}: deploying${where}`);
-    }
-    deployment = read ?? deployment;
-    if (deployment !== null && !WAITING.has(deployment.status)) {
-      break;
-    }
-    if (options.now() - started >= options.deploymentTimeoutMs) {
-      const limit = minutes(options.deploymentTimeoutMs);
-      const status = deployment?.status ?? "unknown";
-      return {
-        ok: false,
-        error: `${service.name}'s Coolify deployment ${deploymentUuid} did not finish within ${limit}; its last status was ${status}.`,
-      };
-    }
-    await options.sleep(options.pollIntervalMs);
+  // Named once, by the first answer: its dashboard page when Coolify gives
+  // one, which shows the build log this tool never prints.
+  const nameDeployment = (first: Deployment): void => {
+    const where =
+      first.url === null ? ` as Coolify deployment ${deploymentUuid}` : `, see ${first.url}`;
+    options.log.info(`${service.name}: deploying${where}`);
+  };
+  const deployment = await pollUntil(
+    () => coolify.deployment(deploymentUuid),
+    (answer) => !WAITING.has(answer.status),
+    `Reading ${service.name}'s Coolify deployment`,
+    options.deploymentTimeoutMs,
+    options,
+    nameDeployment,
+  );
+  if (!deployment.done) {
+    const limit = minutes(options.deploymentTimeoutMs);
+    const status = deployment.last?.status ?? "unknown";
+    return {
+      ok: false,
+      error: `${service.name}'s Coolify deployment ${deploymentUuid} did not finish within ${limit}; its last status was ${status}.`,
+    };
   }
   // "failed", "cancelled-by-user" and "skipped" end it too, and so does any
   // status this tool does not know.
-  if (deployment.status !== "finished") {
+  if (deployment.value.status !== "finished") {
     return {
       ok: false,
-      error: `${service.name}'s Coolify deployment ${deploymentUuid} ended as ${deployment.status}.`,
+      error: `${service.name}'s Coolify deployment ${deploymentUuid} ended as ${deployment.value.status}.`,
     };
   }
-  const deployed = options.now();
-  let status = (await coolify.application(service.coolifyUuid)).status;
-  while (!isUp(service, status)) {
-    if (options.now() - deployed >= options.healthTimeoutMs) {
-      const limit = minutes(options.healthTimeoutMs);
-      const wanted = service.healthChecked ? "running:healthy" : "running";
-      return {
-        ok: false,
-        error: `${service.name} did not report ${wanted} within ${limit} of its deploy; its last status was ${status}.`,
-      };
-    }
-    await options.sleep(options.pollIntervalMs);
-    status = (await coolify.application(service.coolifyUuid)).status;
+  const health = await pollUntil(
+    () => coolify.application(service.coolifyUuid),
+    (answer) => isUp(service, answer.status),
+    `Reading ${service.name}'s Coolify application`,
+    options.healthTimeoutMs,
+    options,
+  );
+  if (!health.done) {
+    const limit = minutes(options.healthTimeoutMs);
+    const wanted = service.healthChecked ? "running:healthy" : "running";
+    const status = health.last?.status ?? "unknown";
+    return {
+      ok: false,
+      error: `${service.name} did not report ${wanted} within ${limit} of its deploy; its last status was ${status}.`,
+    };
   }
   return { ok: true };
 }
@@ -121,6 +117,41 @@ function samePatterns(first: readonly string[], second: readonly string[]): bool
 function minutes(ms: number): string {
   const count = ms / 60_000;
   return count === 1 ? "1 minute" : `${count} minutes`;
+}
+
+type PollOutcome<T> =
+  | { readonly done: true; readonly value: T }
+  | { readonly done: false; readonly last: T | null };
+
+// Reads every poll interval until `done` accepts an answer, or until
+// `timeoutMs` has passed since the first read. `onFirst` sees the first
+// answer. Transient errors are retried (see `retrying`).
+async function pollUntil<T>(
+  read: () => Promise<T>,
+  done: (answer: T) => boolean,
+  what: string,
+  timeoutMs: number,
+  options: DeployOptions,
+  onFirst: (answer: T) => void = () => {},
+): Promise<PollOutcome<T>> {
+  const started = options.now();
+  let last: T | null = null;
+  for (;;) {
+    const answer = await retrying(read, what, options.log);
+    if (answer !== null) {
+      if (last === null) {
+        onFirst(answer);
+      }
+      last = answer;
+      if (done(answer)) {
+        return { done: true, value: answer };
+      }
+    }
+    if (options.now() - started >= timeoutMs) {
+      return { done: false, last };
+    }
+    await options.sleep(options.pollIntervalMs);
+  }
 }
 
 // Runs one read of a poll. A read that got no answer or a server error
