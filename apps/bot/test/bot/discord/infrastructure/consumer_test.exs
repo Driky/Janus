@@ -243,6 +243,27 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert received_in_order(length(expected_calls)) == expected_calls
     end
 
+    # Discord answers the acknowledgement with 204 and no body, but Nostrum
+    # returns {:ok, body} for a 200, which Discord sends when asked for the
+    # created response, so the bot goes on the same way.
+    test "goes on to ping and edit the response when the acknowledgement comes back with a body" do
+      interaction = ping_interaction()
+      acknowledgement_body = %{"type" => 5}
+      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        {:ok, acknowledgement_body}
+      end)
+
+      expect(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+        ^interaction, ^expected_edit -> {:ok, %{}}
+      end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end
+
     test "edits the response into the failure reply when the ping fails" do
       interaction = ping_interaction()
       expected_edit = %{content: "Down: the ping to the server failed."}
