@@ -18,12 +18,17 @@ defmodule Server.RuntimeConfigTest do
     :ok
   end
 
-  test "binds the endpoint to the IPv4 address in BIND_ADDRESS" do
-    bind_address = "0.0.0.0"
-    expected_ip = {0, 0, 0, 0}
-    put_env("BIND_ADDRESS", bind_address)
+  for {label, bind_address, expected_ip} <- [
+        {"dual-stack :: when BIND_ADDRESS is unset", nil, {0, 0, 0, 0, 0, 0, 0, 0}},
+        {"dual-stack :: when BIND_ADDRESS is ::", "::", {0, 0, 0, 0, 0, 0, 0, 0}},
+        {"IPv4 0.0.0.0 when BIND_ADDRESS is 0.0.0.0", "0.0.0.0", {0, 0, 0, 0}}
+      ] do
+    @tag bind_address: bind_address, expected_ip: expected_ip
+    test "binds the endpoint to #{label}", %{bind_address: bind_address, expected_ip: expected_ip} do
+      put_env("BIND_ADDRESS", bind_address)
 
-    assert endpoint_ip() == expected_ip
+      assert endpoint_ip() == expected_ip
+    end
   end
 
   # BIND_ADDRESS is set by hand in Coolify, so a typo there must stop the
@@ -41,10 +46,11 @@ defmodule Server.RuntimeConfigTest do
     |> get_in([:janus_server, ServerWeb.Endpoint, :http, :ip])
   end
 
-  # Sets an environment variable for the current test only.
+  # Sets an environment variable, or unsets it for nil, for the current test
+  # only.
   defp put_env(name, value) do
     previous_value = System.get_env(name)
-    System.put_env(name, value)
+    restore_env(name, value)
     on_exit(fn -> restore_env(name, previous_value) end)
   end
 
