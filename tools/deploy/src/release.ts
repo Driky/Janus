@@ -75,35 +75,53 @@ export async function release(options: ReleaseOptions): Promise<number> {
     );
     let failed = false;
     for (const result of results) {
-      if (!result.ok) {
+      if (result !== NOT_DEPLOYED && !result.ok) {
         log.error(result.error);
         failed = true;
       }
     }
+    const later = plan.stages.slice(index + 1);
     if (failed) {
-      for (const later of plan.stages.slice(index + 1)) {
-        log.info(
-          `Skipped stage ${later.number} (${stageNames(later)}) because stage ${stage.number} failed.`,
-        );
-      }
+      skipStages(later, `stage ${stage.number} failed`, log);
       return 1;
+    }
+    // Main moved on during the stage: as before a stage, the newer push's
+    // run deploys the rest.
+    if (results.includes(NOT_DEPLOYED)) {
+      skipStages(later, `${options.branch} moved on`, log);
+      return 0;
     }
   }
   return 0;
+}
+
+function skipStages(stages: readonly Stage[], because: string, log: Log): void {
+  for (const stage of stages) {
+    log.info(`Skipped stage ${stage.number} (${stageNames(stage)}) because ${because}.`);
+  }
 }
 
 function stageNames(stage: Stage): string {
   return stage.services.map((service) => service.name).join(", ");
 }
 
+// What deployRecorded gives for a service it did not start a deploy of,
+// since main moved on before.
+const NOT_DEPLOYED = "not deployed";
+
 // Deploys the service inside a GitHub deployment of `head`: in progress
 // before Coolify starts, then success or failure. The newest successful one
 // is the service's record, which the next release diffs against.
 //
-// A failed record write does not stop the deploy: the service's record
-// then stays on its previous commit, so the next release deploys it again,
-// which is the safe way to err. The write is reported as a warning.
-async function deployRecorded(service: Service, options: ReleaseOptions): Promise<DeployResult> {
+// A refused or unanswered record write does not stop the deploy: the
+// service's record then stays on its previous commit, so the next release
+// deploys it again, which is the safe way to err. The write is reported as
+// a warning. A deployment GitHub created for another commit is different:
+// it proves main moved on, so the service is not deployed (NOT_DEPLOYED).
+async function deployRecorded(
+  service: Service,
+  options: ReleaseOptions,
+): Promise<DeployResult | typeof NOT_DEPLOYED> {
   const { github, logUrl, log } = options;
   // A warning alone is easy to miss in a green run, so the job summary
   // lists the service too, with `cause` in short.
@@ -142,21 +160,34 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
       description: `Deploy ${service.name} to production`,
     }),
   );
-  // GitHub resolves the branch when it creates the deployment; when main
-  // moved on since the check before the stage, the deployment names a
-  // commit this release does not deploy, so it cannot be the record.
-  let id = created?.id ?? null;
+  // GitHub resolves the branch when it creates the deployment. When main
+  // moved on since the check before the stage, Coolify, which clones main
+  // later, would ship commits whose checks have not passed: as before a
+  // stage, the service is not deployed, and the newer push's run deploys
+  // it. Its record lags, so nothing is lost.
   if (created !== null && created.sha !== options.head) {
-    id = null;
-    const other = shortSha(created.sha);
+    const newer = shortSha(created.sha);
     const released = shortSha(options.head);
-    await recordLags(
-      `GitHub created it for ${other}, not the released ${released}, since ${options.branch} moved on.`,
-      `GitHub created it for ${other}, not the released ${released}`,
+    log.warning(
+      `${options.branch} moved on to ${newer} before ${service.name} deployed (GitHub created its deployment for that commit), so a deploy would ship commits whose checks have not passed. The run of the newer push deploys it.`,
     );
-    const description = `created for ${other}, not the released ${released}: ${options.branch} moved on`;
-    await recording(() => github.setDeploymentStatus(created.id, "error", logUrl, description));
+    await options.writeSummary(
+      `\n- **${service.name}**: not deployed, since ${options.branch} moved on to ${newer} before its deploy started; the run of the newer push deploys it.\n`,
+    );
+    const description = `created for ${newer}, not the released ${released}: ${options.branch} moved on, so it was not deployed`;
+    // Without it the deployment stays pending, which no record reads as a
+    // deploy, so a refusal is only worth a warning.
+    await recording(
+      () => github.setDeploymentStatus(created.id, "error", logUrl, description),
+      async (error) => {
+        log.warning(
+          `Could not mark ${service.name}'s deployment as not deployed on GitHub: ${messageOf(error)}`,
+        );
+      },
+    );
+    return NOT_DEPLOYED;
   }
+  const id = created?.id ?? null;
   if (id !== null) {
     // The outcome written after the deploy is the record, so a refused
     // in progress status alone leaves it right.
