@@ -36,6 +36,30 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
     )
   end
 
+  @doc """
+  Returns `handler` when it implements `behaviour`, and raises an
+  `ArgumentError` naming it otherwise. The button router and the consumer
+  call it on each handler of their tables while they compile, so a table
+  that names a module built on no handler behaviour fails the build.
+  """
+  @spec ensure_handler!(module(), module()) :: module()
+  def ensure_handler!(handler, behaviour) do
+    behaviours =
+      handler
+      |> Code.ensure_compiled!()
+      |> then(& &1.module_info(:attributes))
+      |> Keyword.get_values(:behaviour)
+      |> List.flatten()
+
+    if behaviour in behaviours do
+      handler
+    else
+      raise ArgumentError,
+            "#{inspect(handler)} does not implement #{inspect(behaviour)}, " <>
+              "so it cannot be in its table"
+    end
+  end
+
   defp run(interaction, subject, acknowledgement, handle) do
     case acknowledge(interaction, acknowledgement) do
       :ok -> handle(interaction, subject, handle)

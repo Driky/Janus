@@ -13,6 +13,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.StartHere
+  alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.PingButton
@@ -44,12 +45,24 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     StartHere.my_to_do_list_action() => {StartHereButtons, :no_event}
   }
 
+  # Every handler implements ButtonHandler, so it is run only through
+  # InteractionHandling, which acknowledges the click and resolves the
+  # acting Person before it calls the handler. A module that does not
+  # fails the build.
+  for {_action, {handler, _event_tie}} <- @routes do
+    InteractionHandling.ensure_handler!(handler, ButtonHandler)
+  end
+
   # Seen only by the member who clicked (interaction response type 4,
   # message flag EPHEMERAL).
   @no_longer_works_response %{
     type: 4,
     data: %{content: "This button no longer works.", flags: 64}
   }
+
+  @doc "Each action's handler and its tie to an event, as the router routes them."
+  @spec routes() :: routes()
+  def routes, do: @routes
 
   @doc "Hands the click `interaction` to the handler of its action in `routes`."
   @spec route(Interaction.t(), routes()) :: :ok

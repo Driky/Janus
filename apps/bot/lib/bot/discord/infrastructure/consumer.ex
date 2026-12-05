@@ -34,6 +34,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Bot.Discord.Infrastructure.ButtonRouter
+  alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.PingCommand
   alias Bot.Discord.Infrastructure.SetupReply
@@ -51,8 +52,14 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   @button 2
 
   # Each slash command's handler. The bot registers exactly these commands,
-  # and answers each through its handler.
-  @command_handlers [PingCommand, SetupReply]
+  # and answers each through its handler. Every handler implements
+  # CommandHandler, so it is run only through InteractionHandling, which
+  # acknowledges the command and resolves the acting Person before it calls
+  # the handler. A module that does not fails the build.
+  @command_handlers Enum.map(
+                      [PingCommand, SetupReply],
+                      &InteractionHandling.ensure_handler!(&1, CommandHandler)
+                    )
 
   @handlers_by_name Map.new(@command_handlers, &{&1.definition().name, &1})
 
