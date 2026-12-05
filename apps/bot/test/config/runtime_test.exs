@@ -43,5 +43,14 @@ defmodule Bot.RuntimeConfigTest do
         end
       end
     end
+
+    # Where `mix phx.server` listens, as for the web app in development.
+    test "falls back to the local server in development when unset" do
+      expected_url = "http://localhost:4000"
+
+      config = Config.Reader.read!(@runtime_file, env: :dev)
+
+      assert get_in(config, [:bot, :server_base_url]) == expected_url
+    end
   end
 end
