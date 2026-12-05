@@ -61,7 +61,7 @@ Coolify's pre-deployment command stays empty, because it runs in the wrong conta
 
 ### Distribution
 
-The image sets `RELEASE_DISTRIBUTION=none`. With the release's default, distribution would start epmd on port 4369 and a distribution listener on a random port, both reachable from every container on the Docker network and guarded only by the cookie baked into the image. Nothing needs it, and the cost is that `bin/server remote` does not work. Run code in the server's container with `docker exec` and `bin/server eval` instead, which starts a VM of its own next to the server:
+The image sets `RELEASE_DISTRIBUTION=none`. With the release's default, distribution would start epmd on port 4369 and a distribution listener on a random port, both reachable from every container on the Docker network and guarded only by the cookie baked into the image. Nothing needs it. The cost is that every `bin/server` command that connects to the running node fails: `remote`, `rpc`, `stop`, `restart` and `pid`. Run code in the server's container with `docker exec` and `bin/server eval` instead, which starts a VM of its own next to the server, and stop the container with `docker stop`, which sends the server SIGTERM:
 
 ```bash
 docker exec <server container> bin/server eval "Server.Release.migrate()"
