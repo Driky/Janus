@@ -47,6 +47,22 @@ defmodule Janus.Client.DomainEventsTest do
 
       assert DomainEvents.decode(envelope) == {:error, expected_error}
     end
+
+    # Unlike an unknown type, these are not events at all: the same reason
+    # as any body that does not match its schema.
+    for {label, envelope} <- [
+          {"has no type", %{"id" => @id}},
+          {"has a type that is not a string", %{"type" => 1}},
+          {"is a list", [%{"type" => "RosterChanged"}]},
+          {"is null", nil}
+        ] do
+      test "rejects an envelope that #{label} as an invalid body" do
+        envelope = unquote(Macro.escape(envelope))
+        expected_reason = :invalid_body
+
+        assert {:error, %Error{reason: ^expected_reason}} = DomainEvents.decode(envelope)
+      end
+    end
   end
 
   # The envelope of `variant` as the server sends it, decoded from JSON. Its
