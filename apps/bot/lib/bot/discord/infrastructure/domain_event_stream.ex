@@ -29,6 +29,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - a message whose data is not JSON, or not a `DomainEvent` envelope,
     skipped with a warning.
 
+  A message without an `id` keeps the position, as SSE keeps the last ID;
+  the server sends one with every message.
+
   Every reconnect sends the position as `Last-Event-ID`, so the stream
   resumes after it. Gaps in the sequence are expected (a rolled-back
   append, rows skipped) and never waited on. The bot holds no state of its

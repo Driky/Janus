@@ -546,6 +546,26 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_received {:handled, Bot.DomainEventHandlerMock, ^second}
   end
 
+  # After a database restore the server numbers new events with sequences
+  # the bot already passed: the envelope ID decides, never the sequence.
+  test "hands on a new event whose sequence is not past its position", context do
+    first = roster_changed("0193f1a2-0000-7000-8000-000000001001")
+    after_restore = roster_changed("0193f1a2-0000-7000-8000-000000001002")
+
+    first_response =
+      {:end,
+       [
+         message("9", roster_changed_json(first.id)),
+         message("3", roster_changed_json(after_restore.id))
+       ]}
+
+    expect_handled(Bot.DomainEventHandlerMock, 2)
+
+    assert reconnect_position(context, first_response) == "3"
+    assert_received {:handled, Bot.DomainEventHandlerMock, ^first}
+    assert_received {:handled, Bot.DomainEventHandlerMock, ^after_restore}
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
