@@ -25,6 +25,15 @@ defmodule Bot.DiscordSetup.DiscordApi do
     end)
   end
 
+  @doc "The id of the application the bot belongs to, which the invite link needs."
+  @spec current_application_id(get(), String.t()) :: {:ok, String.t()} | {:error, String.t()}
+  def current_application_id(get, token) do
+    fetch(get, token, "/oauth2/applications/@me", fn
+      %{"id" => id} when is_binary(id) -> {:ok, id}
+      _other -> :error
+    end)
+  end
+
   # Sends the request, then reads the JSON of a successful answer with
   # `read`, which returns :error when the JSON lacks what it needs.
   defp fetch(get, token, path, read) do
