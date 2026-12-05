@@ -41,4 +41,17 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
       assert ActingMember.from_interaction(interaction) == expected
     end
   end
+
+  # A user who never set a display name on Discord has no global name.
+  test "takes the username when the user has no global display name" do
+    payload = %{
+      id: "1300000000000000001",
+      type: 2,
+      user: %{id: "80351110224678912", username: "ada", global_name: nil}
+    }
+
+    expected = %DiscordMember{user_id: "80351110224678912", display_name: "ada"}
+
+    assert payload |> Interaction.to_struct() |> ActingMember.from_interaction() == expected
+  end
 end
