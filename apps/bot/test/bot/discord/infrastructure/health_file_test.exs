@@ -244,6 +244,9 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
   test "checks the gateway again every interval", %{tmp_dir: tmp_dir} do
     path = Path.join(tmp_dir, "healthy")
     short_interval = 1
+    # Generous, so a loaded machine still schedules the checks in time; it
+    # costs nothing while they arrive.
+    check_wait_ms = 1_000
     test_pid = self()
 
     stub(Bot.GatewaySessionsMock, :list, fn ->
@@ -256,8 +259,8 @@ defmodule Bot.Discord.Infrastructure.HealthFileTest do
        path: path, interval: short_interval, gateway_sessions: Bot.GatewaySessionsMock}
     )
 
-    assert_receive :checked
-    assert_receive :checked
+    assert_receive :checked, check_wait_ms
+    assert_receive :checked, check_wait_ms
   end
 
   # A health file path that the bot's user cannot write, for example one

@@ -18,6 +18,14 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   @wrong_message_body ~s({"message":"ping"})
   @unauthorized_body ~s({"errors":{"detail":"Unauthorized"}})
 
+  # The time budget of a request the local server answers: long enough for
+  # it to answer even on a loaded machine, so only a server that never
+  # answers reaches a timeout. It costs nothing while the server answers.
+  @answer_timeout_ms 5_000
+  # The time budget of a request the local server never answers: short, to
+  # keep the test fast. Nothing else can happen before it runs out.
+  @no_answer_timeout_ms 200
+
   setup do
     bypass = Bypass.open()
     Application.put_env(:bot, :server_base_url, "http://localhost:#{bypass.port}")
@@ -47,9 +55,6 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   end
 
   describe "logs why a ping failed" do
-    # Short enough to keep the test fast, long enough for a local answer.
-    @timeout_ms 200
-
     for {server_behavior, label, expected_cause} <- [
           {:refuses_connections, "refuses the connection",
            "the server is unreachable (connection refused)"},
@@ -57,9 +62,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
           {:answers_html, "answers HTML",
            "its answer is not the PingResponse the API spec describes"},
           {:answers_ping, "answers ping instead of pong",
-           "its answer is not the PingResponse the API spec describes"},
-          {:answers_too_late, "answers after the timeout",
-           "it did not answer within #{@timeout_ms} ms"}
+           "its answer is not the PingResponse the API spec describes"}
         ] do
       test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
         expected_line =
@@ -67,10 +70,22 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
         arrange(unquote(server_behavior), bypass)
 
-        log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+        log = capture_log(fn -> ServerClient.ping(@answer_timeout_ms) end)
 
         assert log =~ expected_line
       end
+    end
+
+    test "when the server does not answer in time", %{bypass: bypass, base_url: base_url} do
+      expected_line =
+        "[warning] Ping to the server at #{base_url} failed: " <>
+          "it did not answer within #{@no_answer_timeout_ms} ms"
+
+      never_answer(bypass, "GET", "/api/ping")
+
+      log = capture_log(fn -> ServerClient.ping(@no_answer_timeout_ms) end)
+
+      assert log =~ expected_line
     end
 
     test "when the server rejects the bot's API token", %{bypass: bypass, base_url: base_url} do
@@ -79,7 +94,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       arrange(:answers_401, bypass)
 
-      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+      log = capture_log(fn -> ServerClient.ping(@answer_timeout_ms) end)
 
       assert log =~ expected_line
     end
@@ -94,7 +109,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       arrange(:answers_401, bypass)
 
-      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+      log = capture_log(fn -> ServerClient.ping(@answer_timeout_ms) end)
 
       refute log =~ api_token
     end
@@ -112,7 +127,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       arrange(:crashes, bypass)
 
-      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+      log = capture_log(fn -> ServerClient.ping(@answer_timeout_ms) end)
 
       refute log =~ api_token
     end
@@ -125,7 +140,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       answer(bypass, 200, large_body)
 
-      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+      log = capture_log(fn -> ServerClient.ping(@answer_timeout_ms) end)
 
       assert byte_size(log) < max_log_bytes
     end
@@ -140,7 +155,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         "[warning] Ping to the server at #{base_url} failed: it answered with status #{status}"
 
       log =
-        capture_log(fn -> ServerClient.ping(@timeout_ms, client: Bot.ErrorResponseTransport) end)
+        capture_log(fn ->
+          ServerClient.ping(@answer_timeout_ms, client: Bot.ErrorResponseTransport)
+        end)
 
       assert log =~ expected_line
     end
@@ -154,7 +171,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       Application.put_env(:bot, :server_base_url, base_url)
 
-      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+      log = capture_log(fn -> ServerClient.ping(@answer_timeout_ms) end)
 
       assert log =~ expected_line
     end
@@ -301,14 +318,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   end
 
   describe "resolve_person logs why it failed" do
-    @timeout_ms 200
     @validation_body ~s({"errors":{"detail":"Unprocessable Content","fields":[{"pointer":"/display_name","message":"a display name cannot be blank"}]}})
 
     for {label, server_behavior, expected_reason, expected_cause} <- [
           {"refuses the connection", :refuses_connections, :unreachable,
            "the server is unreachable (connection refused)"},
-          {"answers after the timeout", :resolve_answers_too_late, :timeout,
-           "it did not answer within 200 ms"},
           {"rejects the bot's API token", :resolve_answers_401, {:error_response, 401},
            "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
           {"refuses the request with 422", :resolve_answers_422, {:error_response, 422},
@@ -324,10 +338,27 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
         arrange(unquote(server_behavior), bypass)
 
-        {result, log} = with_log(fn -> ServerClient.resolve_person(member, @timeout_ms) end)
+        {result, log} =
+          with_log(fn -> ServerClient.resolve_person(member, @answer_timeout_ms) end)
 
         assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
       end
+    end
+
+    test "when the server does not answer in time", %{bypass: bypass, base_url: base_url} do
+      member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+      expected_reason = :timeout
+
+      expected_line =
+        "[warning] Resolving the Person of Discord user 80351110224678912 at #{base_url} failed: " <>
+          "it did not answer within #{@no_answer_timeout_ms} ms"
+
+      never_answer(bypass, "POST", "/api/persons/discord")
+
+      {result, log} =
+        with_log(fn -> ServerClient.resolve_person(member, @no_answer_timeout_ms) end)
+
+      assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
     end
   end
 
@@ -379,7 +410,6 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   # it again when the server could not be reached, or ask whoever runs the
   # bot when the server refused the token or the request.
   describe "set_forum_channel gives a coarse reason and logs why it failed" do
-    @timeout_ms 200
     @forum_path "/api/discord-servers/1100000000000000001/forum-channel"
     @forum_member %DiscordMember{
       user_id: "80351110224678912",
@@ -393,8 +423,6 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     for {label, server_behavior, expected_reason, expected_cause} <- [
           {"refuses the connection", :refuses_connections, :unreachable,
            "the server is unreachable (connection refused)"},
-          {"answers after the timeout", :forum_answers_too_late, :unreachable,
-           "it did not answer within 200 ms"},
           {"fails with 503", :forum_answers_503, :unreachable, "it answered with status 503"},
           {"limits the bot's rate with 429", :forum_answers_429, :unreachable,
            "it answered with status 429"},
@@ -419,12 +447,34 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
             ServerClient.set_forum_channel(
               @forum_member,
               "1578694137836732426",
-              @timeout_ms
+              @answer_timeout_ms
             )
           end)
 
         assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
       end
+    end
+
+    test "when the server does not answer in time", %{bypass: bypass, base_url: base_url} do
+      expected_reason = :unreachable
+
+      expected_line =
+        "[warning] Saving forum channel 1578694137836732426 of Discord server " <>
+          "1100000000000000001 at #{base_url} failed: " <>
+          "it did not answer within #{@no_answer_timeout_ms} ms"
+
+      never_answer(bypass, "PUT", @forum_path)
+
+      {result, log} =
+        with_log(fn ->
+          ServerClient.set_forum_channel(
+            @forum_member,
+            "1578694137836732426",
+            @no_answer_timeout_ms
+          )
+        end)
+
+      assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
     end
   end
 
@@ -438,35 +488,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   defp arrange(:answers_html, bypass), do: answer(bypass, 200, @html_body)
   defp arrange(:answers_ping, bypass), do: answer(bypass, 200, @wrong_message_body)
 
-  defp arrange(:answers_too_late, bypass) do
-    # The client gives up and closes the connection while the handler waits,
-    # so Cowboy shuts the handler down, which Bypass would report as a
-    # failure.
-    Bypass.pass(bypass)
-
-    Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
-      # The sleep stands in for server latency, not process synchronisation.
-      Process.sleep(@timeout_ms * 5)
-      Plug.Conn.resp(conn, 200, @ping_body)
-    end)
-  end
-
   defp arrange(:resolve_answers_401, bypass),
     do: answer_resolve(bypass, 401, @unauthorized_body)
 
   defp arrange(:resolve_answers_422, bypass),
     do: answer_resolve(bypass, 422, @validation_body)
-
-  defp arrange(:resolve_answers_too_late, bypass) do
-    # As for the ping: the client gives up while the handler waits.
-    Bypass.pass(bypass)
-
-    Bypass.stub(bypass, "POST", "/api/persons/discord", fn conn ->
-      # The sleep stands in for server latency, not process synchronisation.
-      Process.sleep(@timeout_ms * 5)
-      Plug.Conn.resp(conn, 201, "{}")
-    end)
-  end
 
   defp arrange(:forum_answers_422, bypass) do
     Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
@@ -508,14 +534,20 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end)
   end
 
-  defp arrange(:forum_answers_too_late, bypass) do
-    # As for the ping: the client gives up while the handler waits.
+  # The server never answers: the handler waits until the test is over. The
+  # client gives up and closes the connection while the handler waits, so
+  # Cowboy shuts the handler down, which Bypass would report as a failure.
+  defp never_answer(bypass, method, path) do
+    test_pid = self()
+
     Bypass.pass(bypass)
 
-    Bypass.stub(bypass, "PUT", @forum_path, fn conn ->
-      # The sleep stands in for server latency, not process synchronisation.
-      Process.sleep(@timeout_ms * 5)
-      Plug.Conn.resp(conn, 200, "{}")
+    Bypass.stub(bypass, method, path, fn conn ->
+      test_ref = Process.monitor(test_pid)
+
+      receive do
+        {:DOWN, ^test_ref, :process, ^test_pid, _reason} -> conn
+      end
     end)
   end
 
