@@ -11,14 +11,21 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   Between the two it resolves the Person behind the member who acts,
   through `Bot.Discord.Infrastructure.ActingPerson`; the setup does not
   depend on the outcome.
+
+  Once the response is deferred it is always edited: a setup that raises,
+  exits or throws is logged as an error, without the arguments its stack
+  frames carry, and answered with the crash reply.
   """
 
   alias Bot.Discord.Application.SetUpForum
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Infrastructure.ActingPerson
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.ForumChannels
   alias Bot.Discord.Infrastructure.SetupCommand
   alias Nostrum.Struct.Interaction
+
+  require Logger
 
   @doc """
   Acknowledges `interaction` with `deferred_response`, sets up the picked
@@ -26,15 +33,24 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   interaction in the log, such as `"/setup interaction"`.
   """
   @spec answer(Interaction.t(), map(), String.t()) :: :ok
-  def answer(interaction, deferred_response, _subject) do
+  def answer(interaction, deferred_response, subject) do
     {:ok} = discord_api().create_interaction_response(interaction, deferred_response)
     ActingPerson.resolve(interaction)
-    outcome = SetUpForum.run(ForumChannels, server(), SetupCommand.request(interaction))
+    outcome = set_up(interaction, subject)
 
     {:ok, _message} =
       discord_api().edit_interaction_response(interaction, %{content: ForumSetup.reply(outcome)})
 
     :ok
+  end
+
+  defp set_up(interaction, subject) do
+    SetUpForum.run(ForumChannels, server(), SetupCommand.request(interaction))
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+      Logger.error("The setup for the #{subject} #{interaction.id} crashed: #{crash}")
+      :crashed
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
