@@ -10,10 +10,18 @@ export type Application = {
   readonly status: string;
 };
 
+export type Deployment = {
+  // "queued", "in_progress", "finished", "failed", "cancelled-by-user", ...
+  readonly status: string;
+  // The deployment's page in the dashboard, when Coolify gives it.
+  readonly url: string | null;
+};
+
 export type Coolify = {
   application(applicationUuid: string): Promise<Application>;
   // Starts a deploy of the application and returns the deployment's UUID.
   deploy(applicationUuid: string): Promise<string>;
+  deployment(deploymentUuid: string): Promise<Deployment>;
 };
 
 export type CoolifyOptions = {
@@ -60,6 +68,16 @@ export function coolifyApi({ baseUrl, token, fetch, requestTimeoutMs }: CoolifyO
         );
       }
       return deploymentUuid;
+    },
+    // The answer also holds the build log (`logs`), which may show secrets
+    // the build printed; it is never read.
+    deployment: async (deploymentUuid) => {
+      const answer = await request("GET", `/deployments/${deploymentUuid}`);
+      const path = stringField(answer, "deployment_url");
+      return {
+        status: stringField(answer, "status"),
+        url: path === "" ? null : `${baseUrl}${path}`,
+      };
     },
   };
 }
