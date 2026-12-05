@@ -16,7 +16,11 @@ defmodule Bot.Application do
 
   @impl true
   def start(_type, _args) do
-    children = discord_children(Application.fetch_env!(:bot, :connect_to_discord))
+    children = [
+      # The guild fetches run under it, so it starts in tests as well.
+      Bot.Discord.Infrastructure.GuildFetchSupervisor
+      | discord_children(Application.fetch_env!(:bot, :connect_to_discord))
+    ]
 
     Supervisor.start_link(children, strategy: :one_for_one, name: Bot.Supervisor)
   end

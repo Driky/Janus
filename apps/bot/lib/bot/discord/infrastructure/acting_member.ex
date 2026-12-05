@@ -13,17 +13,20 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   guild's owner always holds. It works them out from the member's roles in
   the interaction and the guild's roles and owner, from Nostrum's guild
   cache or, when the cache misses it, Discord's REST API, both through
-  `Bot.Discord.Infrastructure.DiscordApi`. The REST fetch gets the time in
+  `Bot.Discord.Infrastructure.DiscordApi`. The REST fetch runs under
+  `Bot.Discord.Infrastructure.GuildFetchSupervisor` and gets the time in
   the `:bot` application's `:guild_fetch_timeout_ms` (2 seconds), after
-  which it counts as failed. When neither gives the guild, or
-  the interaction carries no member, the member counts as no server admin
-  and a warning names the guild and the user by ID. In a DM there is no
-  server and no admin rights.
+  which it counts as failed. A fetch that raises, exits, throws or is killed counts as failed
+  too. When neither gives the guild, or the interaction carries no member,
+  the member counts as no server admin, a warning names the guild and the
+  user by ID, and their Person is resolved all the same. In a DM there is
+  no server and no admin rights.
   """
 
   require Logger
 
   alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Infrastructure.GuildFetchSupervisor
   alias Nostrum.Struct.Guild.Member
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
@@ -113,16 +116,24 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
 
   # Nostrum queues the request behind Discord's rate limits and waits for
   # it with no time limit, so it runs in a task given up after the
-  # configured time. Whatever the fetch raises, exits or throws is a failed
-  # fetch like any other, named by its kind and its tag only (see
-  # crash_tag/1).
+  # configured time. Whatever the fetch raises, exits
+  # or throws is a failed fetch like any other, named by its kind and its
+  # tag only (see crash_tag/1). The task is not linked to this process, so
+  # a task killed from outside is one more failed fetch, not a crash here.
+  # Should this process die first, the task ends on its own once Nostrum
+  # answers.
   defp fetch_guild(guild_id) do
     discord_api = discord_api()
-    task = Task.async(fn -> caught(fn -> discord_api.fetch_guild(guild_id) end) end)
+
+    task =
+      Task.Supervisor.async_nolink(GuildFetchSupervisor, fn ->
+        caught(fn -> discord_api.fetch_guild(guild_id) end)
+      end)
 
     case Task.yield(task, guild_fetch_timeout_ms()) || Task.shutdown(task, :brutal_kill) do
       {:ok, {:returned, result}} -> result
       {:ok, {:raised, kind, reason}} -> {:error, {:crashed, kind, crash_tag(reason)}}
+      {:exit, reason} -> {:error, {:crashed, :exit, crash_tag(reason)}}
       nil -> {:error, :fetch_timeout}
     end
   end
