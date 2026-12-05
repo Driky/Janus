@@ -24,8 +24,8 @@ export type DeployResult = { readonly ok: true } | { readonly ok: false; readonl
 
 // Deploys one service through Coolify: checks its resource, starts a forced
 // deploy, waits for the deployment to finish, then for the application to
-// run healthy.
-// A request that fails for good ends the deploy with its message.
+// run healthy. A request that fails for good ends the deploy with its
+// message.
 export async function deployService(
   service: Service,
   options: DeployOptions,
