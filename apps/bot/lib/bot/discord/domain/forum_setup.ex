@@ -17,6 +17,24 @@ defmodule Bot.Discord.Domain.ForumSetup do
   @type step :: :read | :permissions | :tags | :flags
 
   @typedoc """
+  The step of posting the Start here post Discord refused: reading the
+  forum, listing its open or its closed posts, deleting another post of
+  the bot's, reopening, retitling or editing the message of the post kept,
+  creating the post, unpinning another pinned post, or pinning it.
+  """
+  @type start_here_step ::
+          :read
+          | :list_open_posts
+          | :list_closed_posts
+          | :delete
+          | :reopen
+          | :edit_post
+          | :edit_message
+          | :create
+          | :unpin
+          | :pin
+
+  @typedoc """
   Why Discord refused a step: the bot cannot see the channel, lacks a
   permission, or something else, which the reply does not detail.
   """
