@@ -75,6 +75,17 @@ defmodule Bot.DiscordSetupTest do
     refute FakeTerminal.output() =~ "Bot token"
   end
 
+  @tag :tmp_dir
+  test "names the bot Discord accepted the token for", %{tmp_dir: tmp_dir} do
+    env_path = Path.join(tmp_dir, ".env")
+    terminal = FakeTerminal.new([""], secrets: [@token])
+    expected = "Discord accepted the token of the bot Janus."
+
+    Bot.DiscordSetup.run(setup(env_path, terminal, &discord/2))
+
+    assert FakeTerminal.output() =~ expected
+  end
+
   defp setup(env_path, terminal, get) do
     %{env_path: env_path, terminal: terminal, get: get, ignored?: fn _path -> true end}
   end
