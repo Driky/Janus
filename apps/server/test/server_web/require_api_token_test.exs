@@ -29,4 +29,16 @@ defmodule ServerWeb.RequireApiTokenTest do
       assert conn.status == expected_status
     end
   end
+
+  # RFC 7235: the authentication scheme is case-insensitive.
+  for scheme <- ["bearer", "BEARER"] do
+    test "accepts the bot's token under the scheme written #{scheme}", %{conn: conn} do
+      header = "#{unquote(scheme)} #{@bot_token}"
+      expected_status = 200
+
+      conn = conn |> put_req_header("authorization", header) |> get(~p"/api/ping")
+
+      assert conn.status == expected_status
+    end
+  end
 end
