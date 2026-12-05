@@ -7,6 +7,8 @@ defmodule Server.DomainEvents.Published do
   repeated delivery from a new event. `event` is the domain event itself.
   """
 
+  alias Server.DomainEvents.Position
+
   @enforce_keys [:transaction_id, :sequence, :event_id, :type, :occurred_at, :event]
   defstruct @enforce_keys
 
@@ -18,4 +20,28 @@ defmodule Server.DomainEvents.Published do
           occurred_at: DateTime.t(),
           event: struct()
         }
+
+  @doc """
+  The event as a log line names it: its type, event ID and position, such
+  as `NoteWritten 0193... at position 742-18`, the position written as the
+  bot's log lines write it, so a line of one can be matched to the other's.
+  """
+  @spec describe(t()) :: String.t()
+  def describe(%__MODULE__{} = published),
+    do: "#{published.type} #{published.event_id} at position #{position(published)}"
+
+  @doc """
+  The event as telemetry metadata names it: its `type`, `event_id`,
+  `transaction_id` and `sequence`.
+  """
+  @spec metadata(t()) :: %{
+          type: String.t(),
+          event_id: Ecto.UUID.t(),
+          transaction_id: non_neg_integer(),
+          sequence: pos_integer()
+        }
+  def metadata(%__MODULE__{} = published),
+    do: Map.take(published, [:type, :event_id, :transaction_id, :sequence])
+
+  defp position(published), do: Position.to_string(Position.of(published))
 end
