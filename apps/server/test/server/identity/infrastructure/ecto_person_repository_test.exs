@@ -6,6 +6,7 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepositoryTest do
   alias Server.Identity.Domain.DisplayName
   alias Server.Identity.Domain.Person
   alias Server.Identity.Domain.PersonId
+  alias Server.Identity.Infrastructure.DiscordAccountRecord
   alias Server.Identity.Infrastructure.EctoPersonRepository
   alias Server.Identity.Infrastructure.PersonRecord
 
@@ -45,6 +46,35 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepositoryTest do
            )
 
     assert ids |> Enum.uniq() |> length() == count
+  end
+
+  # The database holds the domain's rule too, so no other writer can store
+  # a Discord user ID the domain would refuse.
+  for {label, discord_user_id} <- [
+        {"a leading zero", "080351110224678912"},
+        {"zero", "0"},
+        {"more than 64 bits", "18446744073709551616"},
+        {"a letter", "80351110224678912a"},
+        {"a sign", "-80351110224678912"},
+        {"nothing", ""}
+      ] do
+    test "the database refuses a Discord user ID with #{label}" do
+      discord_user_id = unquote(discord_user_id)
+      person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+      now = DateTime.utc_now()
+      Repo.insert!(%PersonRecord{id: person_id, display_name: "Ada"})
+
+      row = %{
+        discord_user_id: discord_user_id,
+        person_id: person_id,
+        inserted_at: now,
+        updated_at: now
+      }
+
+      error = assert_raise Postgrex.Error, fn -> Repo.insert_all(DiscordAccountRecord, [row]) end
+
+      assert error.postgres.code == :check_violation
+    end
   end
 
   defp person(person_id, display_name, discord_user_id) do
