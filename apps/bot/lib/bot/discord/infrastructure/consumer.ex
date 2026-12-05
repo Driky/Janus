@@ -17,7 +17,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   The command table holds one `Bot.Discord.Infrastructure.CommandHandler`
   per command, `Bot.Discord.Infrastructure.PingCommand` for `/ping` and
-  `Bot.Discord.Infrastructure.SetupReply` for `/setup`, checked once the
+  `Bot.Discord.Infrastructure.SetupCommand` for `/setup`, checked once the
   consumer is compiled. A slash command is run through its handler, looked up
   by the command's name, by `Bot.Discord.Infrastructure.InteractionHandling`,
   which acknowledges it, resolves the acting Person and then calls the
@@ -39,7 +39,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.PingCommand
-  alias Bot.Discord.Infrastructure.SetupReply
+  alias Bot.Discord.Infrastructure.SetupCommand
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
@@ -62,7 +62,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # module is compiled, which, unlike a check in the module body, does not
   # make the consumer recompile whenever a handler or what it calls
   # changes. The definitions are read at runtime for the same reason.
-  @command_handlers [PingCommand, SetupReply]
+  @command_handlers [PingCommand, SetupCommand]
 
   @after_verify __MODULE__
 

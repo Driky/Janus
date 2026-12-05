@@ -1,4 +1,4 @@
-defmodule Bot.Discord.Infrastructure.SetupReply do
+defmodule Bot.Discord.Infrastructure.SetupCommand do
   @moduledoc """
   The handler of `/setup`, with which a server admin picks the forum the
   bot posts events in. It acknowledges the command with a deferred private
