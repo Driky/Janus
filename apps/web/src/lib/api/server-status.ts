@@ -10,6 +10,8 @@ type PingResponse = components["schemas"]["PingResponse"];
 // down instead of keeping the visitor waiting.
 const pingTimeoutMs = 3000;
 
+const unauthorizedStatus = 401;
+
 export async function getServerStatus(
   client: ServerClient,
   timeoutMs = pingTimeoutMs,
@@ -18,6 +20,14 @@ export async function getServerStatus(
     const { data, response } = await client.GET("/api/ping", {
       signal: AbortSignal.timeout(timeoutMs),
     });
+    // The page shows the same "down" as for any failure; the log says what
+    // to fix, without the token.
+    if (response.status === unauthorizedStatus) {
+      console.warn(
+        "The server rejected the web app's API token (401); check SERVER_API_TOKEN. Showing it as down.",
+      );
+      return { state: "down" };
+    }
     if (!response.ok) {
       console.warn(
         "The server answered /api/ping with an error status; showing it as down.",
