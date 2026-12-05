@@ -24,7 +24,7 @@ defmodule Bot.DiscordSetup.GuildChoice do
   def choose(source, terminal) do
     case source.fetch_guilds.() do
       {:ok, [guild]} -> confirm(guild, terminal)
-      {:ok, guilds} -> pick(guilds, terminal)
+      {:ok, guilds} -> pick(guilds, source.current_guild_id, terminal)
     end
   end
 
@@ -35,22 +35,27 @@ defmodule Bot.DiscordSetup.GuildChoice do
     end
   end
 
-  defp pick(guilds, terminal) do
+  defp pick(guilds, current_guild_id, terminal) do
     terminal.info.("The bot is in #{length(guilds)} servers:")
 
     guilds
     |> Enum.with_index(1)
     |> Enum.each(fn {guild, number} -> terminal.info.("  #{number}. #{label(guild)}") end)
 
-    case terminal.ask.("Test guild number, or Enter to skip: ") do
+    default = Enum.find(guilds, &(&1.id == current_guild_id))
+
+    case terminal.ask.(pick_prompt(default)) do
       "" ->
-        {:ok, nil}
+        {:ok, default}
 
       answer ->
         {number, ""} = Integer.parse(answer)
         {:ok, Enum.at(guilds, number - 1)}
     end
   end
+
+  defp pick_prompt(nil = _default), do: "Test guild number, or Enter to skip: "
+  defp pick_prompt(default), do: "Test guild number, or Enter for #{label(default)}: "
 
   defp label(guild), do: "#{guild.name} (#{guild.id})"
 end
