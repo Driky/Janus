@@ -79,8 +79,19 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
 // option without its value. It exits with 2 and the usage, like an unknown
 // command, never with 1, the code of a failed deploy.
 function isUsageError(error: unknown): error is Error {
+  if (error instanceof UsageError) {
+    return true;
+  }
   const code = error instanceof Error && "code" in error ? error.code : undefined;
   return typeof code === "string" && code.startsWith("ERR_PARSE_ARGS_");
+}
+
+// A command line this tool refuses after parseArgs read it.
+class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UsageError";
+  }
 }
 
 function usageFailure(problem: string, io: Io): number {
@@ -135,8 +146,13 @@ type TimingValues = { readonly [Name in keyof typeof TIMING_OPTIONS]?: string };
 // recording nothing.
 async function planCommand(args: readonly string[], io: Io): Promise<number> {
   const { values } = parseArgs({ args: [...args], options: { base: { type: "string" } } });
-  const head = await headSha(io.cwd);
   const base = values.base;
+  // An empty base is what a failed `$(git merge-base ...)` inside the
+  // argument gives; diffing against it would deploy every service.
+  if (base === "") {
+    throw new UsageError("--base takes a commit, not an empty value.");
+  }
+  const head = await headSha(io.cwd);
   const previousOf =
     base === undefined ? await recordedPrevious(gitHub(io)) : (): string | null => base;
   const plan = await buildPlan(SERVICES, head, previousOf, localGit(io.cwd));
