@@ -291,6 +291,20 @@ defmodule Bot.Discord.Application.PostStartHereTest do
     end
   end
 
+  # An admin can rename or delete the Start here tag between the lock and
+  # this read; a post without it cannot be created in a forum that
+  # requires a tag, and a rerun of /setup puts the tag back. No call after
+  # the read is expected, so listing or writing the posts fails the test.
+  test "stops after reading the forum when it has no Start here tag" do
+    forum = %Forum{locked_forum() | available_tags: []}
+    expected = {:refused, :read, :no_start_here_tag}
+
+    expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum} end)
+
+    assert PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id) ==
+             expected
+  end
+
   defp forum_posts(:created), do: {[someone_elses_pinned_post()], []}
 
   defp forum_posts(:kept) do
