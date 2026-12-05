@@ -216,4 +216,29 @@ describe("deployService", () => {
       expected,
     );
   });
+
+  it.each([401, 403, 404])(
+    "fails at once when a deployment poll is answered %i",
+    async (status) => {
+      const refused = new HttpError(
+        `GET /deployments/deployment-uuid answered ${status}: {}`,
+        status,
+      );
+      const { coolify, calls } = fakeCoolify({ deployments: [refused, finished] });
+      const expected = {
+        result: {
+          ok: false,
+          error: `Deploying janus-server failed: GET /deployments/deployment-uuid answered ${status}: {}`,
+        },
+        polls: 1,
+      };
+
+      const result = await deployService(server, options(coolify).options);
+
+      expect({
+        result,
+        polls: calls.filter((call) => call.startsWith("deployment ")).length,
+      }).toEqual(expected);
+    },
+  );
 });
