@@ -52,6 +52,26 @@ defmodule ServerWeb.ForumChannelControllerTest do
     refute Server.Repo.exists?(ServerSettingsRecord)
   end
 
+  # Admin rights hold in the Discord server they were read in only: an
+  # admin of one server cannot pick the forum of another.
+  test "PUT /api/discord-servers/:id/forum-channel answers 403 to a server admin of another Discord server, saving nothing",
+       %{conn: conn} do
+    discord_server_id = "1100000000000000001"
+    other_discord_server_id = "1100000000000000002"
+
+    request = %{
+      "forum_channel_id" => "1578694137836732426",
+      "server" => %{"discord_server_id" => other_discord_server_id, "administrator" => true}
+    }
+
+    expected_status = 403
+
+    conn = put_json(conn, discord_server_id, request)
+
+    assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+    refute Server.Repo.exists?(ServerSettingsRecord)
+  end
+
   describe "PUT /api/discord-servers/:id/forum-channel with a request the API spec refuses" do
     for {label, discord_server_id, request, pointer} <- [
           {"a forum channel ID with a leading zero", "1100000000000000001",
