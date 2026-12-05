@@ -292,7 +292,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
            "serve text/event-stream there; check that SERVER_BASE_URL is the Janus server."},
         {400,
          "[error] The server at <base url> answered 400 to the domain event stream: it refused " <>
-           "the Last-Event-ID the bot sent (none)."},
+           "the Last-Event-ID the bot sent (none), so the bot reads from the start of the " <>
+           "outbox on its next connect."},
         {503,
          "[warning] The domain event stream at <base url> failed: the server answered with " <>
            "status 503."}
