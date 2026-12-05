@@ -194,4 +194,22 @@ describe("release", () => {
 
     expect(writes).toEqual(expected);
   });
+
+  it("fails when one service of a stage fails, and records each one's outcome", async () => {
+    const { github, writes } = fakeGitHub({ deployedAtHead: [server] });
+    const { options, events } = releaseOptions(github, { failing: [web] });
+    const expected = {
+      exitCode: 1,
+      ended: ["end janus-bot", "end janus-web"],
+      outcomes: [`status 1 success ${logUrl}`, `status 2 failure ${logUrl}`],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      ended: events.filter((event) => event.startsWith("end")),
+      outcomes: writes.filter((write) => / (success|failure) /.test(write)).toSorted(),
+    }).toEqual(expected);
+  });
 });
