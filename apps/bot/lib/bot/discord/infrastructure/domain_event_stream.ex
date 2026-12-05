@@ -137,6 +137,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - `:max_backoff`: the cap on the delay after failed connects, in ms.
   - `:stall_timeout`: how long a connection may send nothing, in ms.
   - `:recent_event_ids`: how many handled envelope IDs to remember.
+  - `:max_pending_bytes`: how much of a line or message not yet ended a
+    connection may send, in bytes.
   """
   @type option ::
           {:base_url, String.t()}
@@ -149,6 +151,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           | {:max_backoff, non_neg_integer()}
           | {:stall_timeout, pos_integer()}
           | {:recent_event_ids, pos_integer()}
+          | {:max_pending_bytes, pos_integer()}
 
   # A crash report prints the state: the API token stays out of it.
   @derive {Inspect, except: [:api_token]}
@@ -160,6 +163,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :min_delay,
     :max_backoff,
     :stall_timeout,
+    :max_pending_bytes,
     :watchdog,
     :connection,
     :parser,
@@ -190,6 +194,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       min_delay: Keyword.fetch!(options, :min_delay),
       max_backoff: Keyword.fetch!(options, :max_backoff),
       stall_timeout: Keyword.fetch!(options, :stall_timeout),
+      max_pending_bytes: Keyword.fetch!(options, :max_pending_bytes),
       handled: RecentEventIds.new(Keyword.fetch!(options, :recent_event_ids))
     }
 
@@ -206,7 +211,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       | connection: connection,
         connected?: false,
         healthy?: false,
-        parser: ServerSentEvents.new()
+        parser: ServerSentEvents.new(state.max_pending_bytes)
     }
 
     {:noreply, rearm_watchdog(state)}
@@ -219,11 +224,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   @impl GenServer
   def handle_info({:data, connection, ack, chunk}, %{connection: connection} = state) do
     state = note_connected(state)
-    {items, parser} = ServerSentEvents.parse(state.parser, chunk)
-    healthy? = state.healthy? or Enum.any?(items, &shows_health?/1)
-    state = Enum.reduce(items, %{state | parser: parser, healthy?: healthy?}, &handle_item/2)
-    send(connection, {:ack, ack})
-    {:noreply, rearm_watchdog(state)}
+
+    case ServerSentEvents.parse(state.parser, chunk) do
+      {:error, :too_large} ->
+        {:noreply, drop_too_large(state)}
+
+      {items, parser} ->
+        healthy? = state.healthy? or Enum.any?(items, &shows_health?/1)
+        state = Enum.reduce(items, %{state | parser: parser, healthy?: healthy?}, &handle_item/2)
+        send(connection, {:ack, ack})
+        {:noreply, rearm_watchdog(state)}
+    end
   end
 
   def handle_info({:stalled, token}, %{watchdog: {token, _timer}} = state) do
@@ -262,6 +273,20 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
 
     {:noreply, state}
+  end
+
+  # A line or message that never ends would grow the parser without bound,
+  # and cutting it short would hand on a truncated event: the connection is
+  # dropped, and the next one reads it again from the position.
+  defp drop_too_large(state) do
+    Logger.warning(
+      "The domain event stream at #{state.base_url} sent more than " <>
+        "#{state.max_pending_bytes} bytes without ending a message, so the bot dropped " <>
+        "the connection."
+    )
+
+    Process.exit(state.connection, :kill)
+    disarm_watchdog(state)
   end
 
   # The server sends its retry with its 200, before it first reads the

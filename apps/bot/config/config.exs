@@ -40,14 +40,18 @@ config :bot,
 #   seconds without a write, so three of them;
 # - handler_timeout: how long each handler may run on one event;
 # - recent_event_ids: how many envelope IDs of handled events the bot
-#   remembers, to skip an event delivered again.
+#   remembers, to skip an event delivered again;
+# - max_pending_bytes: how much of a line or message not yet ended the
+#   bot holds, in bytes, before it drops the connection; an event's
+#   envelope carries IDs and plain facts, far below 1 MiB.
 config :bot, :domain_event_stream,
   retry: :timer.seconds(3),
   min_delay: :timer.seconds(1),
   max_backoff: :timer.seconds(30),
   stall_timeout: :timer.seconds(45),
   handler_timeout: :timer.seconds(5),
-  recent_event_ids: 10_000
+  recent_event_ids: 10_000,
+  max_pending_bytes: 1_048_576
 
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler. None yet: the first come

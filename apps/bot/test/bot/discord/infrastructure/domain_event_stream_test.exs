@@ -1173,7 +1173,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       min_delay: 1,
       max_backoff: @never,
       stall_timeout: @never,
-      recent_event_ids: 100
+      recent_event_ids: 100,
+      max_pending_bytes: 1_048_576
     ]
 
     start_supervised!({DomainEventStream, Keyword.merge(defaults, options)})
