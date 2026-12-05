@@ -3,6 +3,7 @@ defmodule Janus.Client.EncoderTest do
 
   alias Janus.Client.Encoder
   alias Janus.Client.TestRsvp
+  alias Janus.Client.TestSetting
 
   # A field the schema does not require may be left out, but not sent as
   # null where its type does not allow null.
@@ -11,5 +12,24 @@ defmodule Janus.Client.EncoderTest do
     expected = %{"answer" => "yes"}
 
     assert Encoder.encode(rsvp, {TestRsvp, :t}) == expected
+  end
+
+  # false is a value like any other, and a required field the schema lets be
+  # null is sent as null: only an optional nil is left out.
+  for {label, setting, expected} <- [
+        {"a required field that is false", %TestSetting{enabled: false, muted: true, note: "n"},
+         %{"enabled" => false, "muted" => true, "note" => "n"}},
+        {"an optional field that is false", %TestSetting{enabled: true, muted: false, note: "n"},
+         %{"enabled" => true, "muted" => false, "note" => "n"}},
+        {"a required field that is nil, as null",
+         %TestSetting{enabled: true, muted: true, note: nil},
+         %{"enabled" => true, "muted" => true, "note" => nil}}
+      ] do
+    test "sends #{label}" do
+      setting = unquote(Macro.escape(setting))
+      expected = unquote(Macro.escape(expected))
+
+      assert Encoder.encode(setting, {TestSetting, :t}) == expected
+    end
   end
 end
