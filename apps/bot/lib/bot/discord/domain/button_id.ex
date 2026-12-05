@@ -23,4 +23,13 @@ defmodule Bot.Discord.Domain.ButtonId do
   @spec encode(t()) :: String.t()
   def encode(%__MODULE__{action: action, event_id: nil}), do: action
   def encode(%__MODULE__{action: action, event_id: event_id}), do: "#{action}:#{event_id}"
+
+  @doc "The button ID a custom ID from Discord stands for."
+  @spec decode(String.t()) :: {:ok, t()}
+  def decode(custom_id) do
+    case String.split(custom_id, ":") do
+      [action] -> new(action)
+      [action, event_id] -> new(action, event_id)
+    end
+  end
 end
