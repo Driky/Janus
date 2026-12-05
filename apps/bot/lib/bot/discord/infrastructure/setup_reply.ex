@@ -38,6 +38,11 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
       {:ok} ->
         set_up_and_edit_reply(interaction, subject)
 
+      # Nostrum returns the body of a 200, which Discord sends instead of its
+      # usual 204 when asked for the created response.
+      {:ok, _body} ->
+        set_up_and_edit_reply(interaction, subject)
+
       {:error, reason} ->
         Logger.error("Could not acknowledge the #{subject} #{interaction.id}: #{inspect(reason)}")
     end
