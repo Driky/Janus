@@ -89,10 +89,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
 
   defp answer_ping(interaction),
-    do:
-      PingReply.answer(interaction, @deferred_private_response, "/ping interaction",
-        resolve_acting_person: true
-      )
+    do: PingReply.answer(interaction, @deferred_private_response, "/ping interaction")
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 
