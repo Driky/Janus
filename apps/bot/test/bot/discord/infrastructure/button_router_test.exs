@@ -10,27 +10,6 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.Interaction
 
-  # Handlers the router calls in the test process: one reports the click
-  # back to the test, the other fails the test if the router picks it.
-  defmodule RecordingHandler do
-    @moduledoc false
-    @behaviour Bot.Discord.Infrastructure.ButtonHandler
-
-    @impl true
-    def handle(interaction, button_id) do
-      send(self(), {:handled, interaction, button_id})
-      :ok
-    end
-  end
-
-  defmodule UnexpectedHandler do
-    @moduledoc false
-    @behaviour Bot.Discord.Infrastructure.ButtonHandler
-
-    @impl true
-    def handle(_interaction, _button_id), do: raise("the click went to the wrong handler")
-  end
-
   setup :verify_on_exit!
 
   # Nothing but the custom ID on the message decides the route, so a button
@@ -38,13 +17,13 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   test "routes a click to its action's handler, with the event ID from the custom ID" do
     event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
     custom_id = "interested:0193f1a2-7b3c-7def-8123-456789abcdef"
-    routes = %{"interested" => RecordingHandler, "ping" => UnexpectedHandler}
-    expected_button_id = %ButtonId{action: "interested", event_id: event_id}
+    routes = %{"interested" => Bot.ButtonHandlerMock}
+    {:ok, expected_button_id} = ButtonId.new("interested", event_id)
     interaction = button_interaction(custom_id)
 
-    ButtonRouter.route(interaction, routes)
+    expect(Bot.ButtonHandlerMock, :handle, fn ^interaction, ^expected_button_id -> :ok end)
 
-    assert_received {:handled, ^interaction, ^expected_button_id}
+    ButtonRouter.route(interaction, routes)
   end
 
   # A button whose action was retired, or a custom ID the bot never made.
@@ -59,7 +38,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     @tag :capture_log
     test "answers privately that the button no longer works: #{label}" do
       custom_id = unquote(custom_id)
-      routes = %{"interested" => UnexpectedHandler, "ping" => UnexpectedHandler}
+      routes = %{"interested" => Bot.ButtonHandlerMock, "ping" => Bot.ButtonHandlerMock}
       interaction = button_interaction(custom_id)
 
       expected_response = %{
@@ -71,13 +50,15 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
         ^interaction, ^expected_response -> {:ok}
       end)
 
+      expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id -> :ok end)
+
       ButtonRouter.route(interaction, routes)
     end
   end
 
   test "logs a warning naming the interaction and the custom ID of an unknown button" do
     custom_id = "rsvp"
-    routes = %{"ping" => UnexpectedHandler}
+    routes = %{"ping" => Bot.ButtonHandlerMock}
     interaction = button_interaction(custom_id)
 
     expected_line =
@@ -95,7 +76,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   # gateway's word for it: a longer one must not flood the log.
   test "logs at most the first 100 characters of an overlong custom ID" do
     custom_id = String.duplicate("a", 1_000)
-    routes = %{"ping" => UnexpectedHandler}
+    routes = %{"ping" => Bot.ButtonHandlerMock}
     interaction = button_interaction(custom_id)
     logged_part = String.duplicate("a", 100)
     expected_fragment = ~s(custom ID "#{logged_part}" <> ... \(malformed\).\n)
@@ -112,7 +93,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   # is sent, so it says the answer is being given, not that it was.
   test "logs a refused answer to an unknown button" do
     custom_id = "rsvp"
-    routes = %{"ping" => UnexpectedHandler}
+    routes = %{"ping" => Bot.ButtonHandlerMock}
     interaction = button_interaction(custom_id)
 
     refusal = %ApiError{
