@@ -107,4 +107,25 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
 
     refute GatewayHealth.connected?([{:connected, ws_state}], now)
   end
+
+  # Between a heartbeat and its acknowledgement, one round trip to Discord,
+  # nothing shows yet that Discord still answers, so the session counts as
+  # not connected. A check rarely falls in that window, and when it does the
+  # file is missing until the next check, 10 seconds later: one failed probe
+  # at most, where Docker needs three in a row. Counting it as connected
+  # would instead keep the file fresh for a minute on a session whose
+  # heartbeat Discord never acknowledges.
+  test "does not count a session waiting for its last heartbeat's acknowledgement as connected" do
+    now = ~U[2026-12-05 12:00:00.000Z]
+    sent_at = DateTime.add(now, -100, :millisecond)
+    previous_ack_at = DateTime.add(sent_at, -@heartbeat_interval, :millisecond)
+
+    ws_state = %WSState{
+      heartbeat_interval: @heartbeat_interval,
+      last_heartbeat_send: sent_at,
+      last_heartbeat_ack: previous_ack_at
+    }
+
+    refute GatewayHealth.connected?([{:connected, ws_state}], now)
+  end
 end
