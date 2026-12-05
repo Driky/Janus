@@ -155,6 +155,19 @@ defmodule Server.DomainEventsTest do
         assert Fixture.outbox(notebook) == []
       end
     end
+
+    # The outer transaction could still roll back after the inner one had
+    # dispatched its events, so the handlers would act on a phantom fact.
+    test "refuses to run inside another transaction" do
+      notebook = Fixture.create_notebook!()
+      work = Fixture.write_notes(notebook, ["Bring the tent"])
+
+      assert_raise ArgumentError, ~r/inside a transaction/, fn ->
+        Repo.transact(fn -> {:ok, DomainEvents.transact(work)} end)
+      end
+
+      assert Fixture.notes(notebook) == []
+    end
   end
 
   describe "handler failures" do
