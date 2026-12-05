@@ -10,6 +10,11 @@ defmodule Server.Identity.Domain.RoleCheck do
 
   @doc "Whether `actor` is server admin of the Discord server `discord_server_id`."
   @spec server_admin?(Actor.t(), DiscordServerId.t()) :: boolean()
-  def server_admin?(%Actor{administrator?: administrator?}, %DiscordServerId{}),
-    do: administrator?
+  def server_admin?(
+        %Actor{discord_server_id: discord_server_id, administrator?: administrator?},
+        %DiscordServerId{} = discord_server_id
+      ),
+      do: administrator?
+
+  def server_admin?(%Actor{}, %DiscordServerId{}), do: false
 end
