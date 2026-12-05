@@ -54,7 +54,17 @@ if config_env() != :test do
         """
 
       {url, _env} ->
-        url
+        case URI.new(url) do
+          {:ok, %URI{scheme: scheme, host: host}}
+          when scheme in ["http", "https"] and host not in [nil, ""] ->
+            url
+
+          _not_an_http_url ->
+            raise """
+            environment variable SERVER_BASE_URL must be an absolute http or https URL,
+            for example http://server:4000, got: #{inspect(url)}
+            """
+        end
     end
 
   config :bot, server_base_url: server_base_url
