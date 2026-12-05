@@ -77,6 +77,37 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
     end
   end
 
+  # A restore into a new Postgres cluster restarts transaction IDs low, so
+  # a bot that kept its position holds one this database has not reached:
+  # served, it would hear nothing for possibly millions of transactions.
+  # The bot answers a 400 by reading from the start of the outbox.
+  test "refuses a Last-Event-ID from another database with the 400 the API spec describes", %{
+    conn: conn
+  } do
+    foreign_last_event_id = "18446744073709551615-1"
+    expected_status = 400
+
+    expected_detail =
+      "Last-Event-ID 18446744073709551615-1 is a position of another database: " <>
+        "its transaction ID is one this database has not handed out yet " <>
+        "(was the database restored?), so read from the start of the stream"
+
+    conn =
+      conn
+      |> put_api_token(:bot)
+      |> put_req_header("last-event-id", foreign_last_event_id)
+      |> get(~p"/api/domain-events")
+
+    assert %{"errors" => %{"detail" => ^expected_detail}} = json_response(conn, expected_status)
+
+    assert_error_body_described(
+      response(conn, expected_status),
+      :get,
+      "/api/domain-events",
+      expected_status
+    )
+  end
+
   # OpenAPI 3.0 cannot describe a stream of messages, so the 200 names the
   # schema of each message's data, and the header that resumes the stream
   # is a documented parameter.
