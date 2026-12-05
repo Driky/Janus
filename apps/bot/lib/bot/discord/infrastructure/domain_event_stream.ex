@@ -15,6 +15,24 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   @stream_path "/api/domain-events"
 
+  # A crash report prints the state: the API token stays out of it.
+  @derive {Inspect, except: [:api_token]}
+  defstruct [
+    :base_url,
+    :api_token,
+    :dispatch_options,
+    :retry,
+    :max_backoff,
+    :stall_timeout,
+    :watchdog,
+    :connection,
+    :parser,
+    :position,
+    :handled,
+    failures: 0,
+    connected?: false
+  ]
+
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(options), do: GenServer.start_link(__MODULE__, options)
 
@@ -22,7 +40,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   def init(options) do
     Process.flag(:trap_exit, true)
 
-    state = %{
+    state = %__MODULE__{
       base_url: Keyword.fetch!(options, :base_url),
       api_token: Keyword.fetch!(options, :api_token),
       dispatch_options: [
