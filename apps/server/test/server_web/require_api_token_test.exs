@@ -4,6 +4,9 @@ defmodule ServerWeb.RequireApiTokenTest do
   import ExUnit.CaptureLog
   import OpenApiSpex.TestAssertions
 
+  # Every refusal logs a warning; the tests that check it capture it themselves.
+  @moduletag :capture_log
+
   test "refuses an API request without a token with 401 and the error body", %{conn: conn} do
     expected_status = 401
     expected_body = %{"errors" => %{"detail" => "Unauthorized"}}
@@ -22,7 +25,7 @@ defmodule ServerWeb.RequireApiTokenTest do
   end
 
   # The bot's token as config/test.exs sets it.
-  @bot_token :janus_server |> Application.fetch_env!(:api_tokens) |> Keyword.fetch!(:bot)
+  @bot_token Application.compile_env!(:janus_server, [:api_tokens, :bot])
 
   for {label, header} <- [
         {"an unknown token", "Bearer unknown-api-token-0123456789abcdef"},
