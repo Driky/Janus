@@ -49,7 +49,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   # handler answered before it crashed, so it answers nothing more, but the
   # crash must reach the log and must not take the consumer's task down.
   for {label, crash, expected_crash} <- [
-        {"raises", quote(do: raise("handler bug")), "** (RuntimeError) handler bug"},
+        {"raises", quote(do: raise("handler bug")), "** (RuntimeError)\n"},
         {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
         {"throws", quote(do: throw(:handler_bug)), "** (throw) an atom"}
       ] do
@@ -271,7 +271,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   # answer is logged as not given, as a refused one is, and the consumer's
   # task goes on.
   for {label, crash, expected_crash} <- [
-        {"raises", quote(do: raise("discord bug")), "** (RuntimeError) discord bug"},
+        {"raises", quote(do: raise("discord bug")), "** (RuntimeError)\n"},
         {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
         {"throws", quote(do: throw(:discord_bug)), "** (throw) an atom"}
       ] do

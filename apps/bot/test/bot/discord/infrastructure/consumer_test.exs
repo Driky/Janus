@@ -586,7 +586,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # cost the member the answer to their ping.
     for {label, failing_resolution, expected_crash} <- [
           {"raises", quote(do: fn _member -> raise ArgumentError, "bad member" end),
-           "** (ArgumentError) bad member"},
+           "** (ArgumentError)\n"},
           {"exits", quote(do: fn _member -> exit(:bad_member) end), "** (exit) :bad_member"},
           {"throws", quote(do: fn _member -> throw(:bad_member) end), "** (throw) an atom"}
         ] do
@@ -627,9 +627,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       nickname = "SecretNick"
       global_name = "SecretGlobal"
 
-      expected_crash =
-        "** (FunctionClauseError) no function clause matching in " <>
-          "Bot.Discord.Infrastructure.ActingMember.from_interaction/1"
+      expected_crash = "** (FunctionClauseError)\n"
 
       interaction = %Interaction{
         ping_interaction()
@@ -759,7 +757,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expected_line =
         "[error] The ping for the /ping interaction 1300000000000000001 crashed: " <>
-          "** (ArgumentError) #{crash_message}"
+          "** (ArgumentError)\n"
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
       expect(Bot.ServerMock, :ping, fn -> raise ArgumentError, crash_message end)
@@ -1010,7 +1008,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       expected_line =
         "[error] The ping for the Ping again interaction 1300000000000000002 crashed: " <>
-          "** (ArgumentError) #{crash_message}"
+          "** (ArgumentError)\n"
 
       test_pid = self()
 
