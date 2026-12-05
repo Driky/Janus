@@ -834,6 +834,39 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert_received {:acknowledged, ^interaction, ^expected_response}
     end
 
+    # A click is an interaction too, and may be the member's first: Discord's
+    # 3 seconds run until the acknowledgement, so the Person is resolved
+    # after it, and before the ping.
+    test "then resolves the clicking member's Person, before pinging" do
+      interaction = button_interaction("ping")
+      expected_member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+      expected_calls = [:deferred, {:resolved, expected_member}, :pinged]
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        send(test_pid, :deferred)
+        {:ok}
+      end)
+
+      expect(Bot.ServerMock, :resolve_person, fn member ->
+        send(test_pid, {:resolved, member})
+        {:ok, %{person_id: @person_id, created?: false}}
+      end)
+
+      expect(Bot.ServerMock, :ping, fn ->
+        send(test_pid, :pinged)
+        {:ok, "pong"}
+      end)
+
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+      capture_click_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+      assert received_in_order(length(expected_calls)) == expected_calls
+    end
+
     # The edit carries the button again, so it can be clicked again.
     test "then pings the server and edits the reply into the server's answer and the button" do
       interaction = button_interaction("ping")
