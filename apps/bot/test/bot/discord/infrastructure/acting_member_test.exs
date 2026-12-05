@@ -42,16 +42,23 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     end
   end
 
-  # A user who never set a display name on Discord has no global name.
-  test "takes the username when the user has no global display name" do
-    payload = %{
-      id: "1300000000000000001",
-      type: 2,
-      user: %{id: "80351110224678912", username: "ada", global_name: nil}
-    }
+  # A user who never set a display name on Discord has no global name. One
+  # that is only whitespace, such as ideographic spaces, the server would
+  # trim to blank and refuse, so that member would never get a Person.
+  for {label, global_name} <- [
+        {"has no global display name", nil},
+        {"has a global display name that is only whitespace", "\u3000 \u3000"}
+      ] do
+    test "takes the username when the user #{label}" do
+      payload = %{
+        id: "1300000000000000001",
+        type: 2,
+        user: %{id: "80351110224678912", username: "ada", global_name: unquote(global_name)}
+      }
 
-    expected = %DiscordMember{user_id: "80351110224678912", display_name: "ada"}
+      expected = %DiscordMember{user_id: "80351110224678912", display_name: "ada"}
 
-    assert payload |> Interaction.to_struct() |> ActingMember.from_interaction() == expected
+      assert payload |> Interaction.to_struct() |> ActingMember.from_interaction() == expected
+    end
   end
 end
