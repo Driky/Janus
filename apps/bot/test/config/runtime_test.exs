@@ -95,5 +95,27 @@ defmodule Bot.RuntimeConfigTest do
         end
       end
     end
+
+    # The boot error goes to stdout and the deploy logs, so it leaves the
+    # value out, whichever check refuses it.
+    for value <- [
+          "http://janus:s3cret@server:4000",
+          "htps://janus:s3cret@server:4000",
+          "ftp://janus:s3cret@server"
+        ] do
+      test "keeps the password out of the message when it refuses #{inspect(value)}" do
+        value = unquote(value)
+        password = "s3cret"
+
+        System.put_env("SERVER_BASE_URL", value)
+
+        error =
+          assert_raise RuntimeError, fn ->
+            Config.Reader.read!(@runtime_file, env: :prod)
+          end
+
+        refute Exception.message(error) =~ password
+      end
+    end
   end
 end
