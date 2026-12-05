@@ -117,4 +117,24 @@ describe("release", () => {
 
     expect({ exitCode, events }).toEqual({ exitCode: 0, events: [] });
   });
+
+  it("deploys the server alone first, then the bot and the web app side by side", async () => {
+    const { github } = fakeGitHub({});
+    const { options, events } = releaseOptions(github);
+    const expected = {
+      exitCode: 0,
+      events: [
+        "start janus-server",
+        "end janus-server",
+        "start janus-bot",
+        "start janus-web",
+        "end janus-bot",
+        "end janus-web",
+      ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({ exitCode, events }).toEqual(expected);
+  });
 });
