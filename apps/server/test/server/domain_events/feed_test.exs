@@ -34,6 +34,24 @@ defmodule Server.DomainEvents.FeedTest do
       assert Feed.list_after(first.sequence - 1, limit) == expected
     end
 
+    # A reader orders the outbox by the transaction that wrote each row, so
+    # every row must carry the ID of its own top-level transaction.
+    test "gives each event the ID of the transaction that recorded it" do
+      notebook = Fixture.create_notebook!()
+      bodies = ["Bring the tent", "Bring the stove"]
+      limit = 100
+
+      {:ok, _note_ids, [first, _second]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      # The SQL sandbox runs the whole test in one transaction.
+      %{rows: [[transaction_id]]} = Repo.query!("SELECT pg_current_xact_id()")
+
+      listed = Feed.list_after(first.sequence - 1, limit)
+
+      assert Enum.map(listed, & &1.transaction_id) == [transaction_id, transaction_id]
+    end
+
     test "returns at most limit events, the first ones after the sequence number" do
       notebook = Fixture.create_notebook!()
       bodies = ["Bring the tent", "Bring the stove", "Bring the map"]
