@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Claude Code SessionStart hook: in a cloud session, makes sure the Docker
-# daemon runs and the compose.yaml db service is healthy, so the server tests
-# and the pre-push gate can run as soon as the session starts.
+# Claude Code SessionStart hook: in a cloud session, puts the toolchain on the
+# Bash tool's PATH and makes sure the Docker daemon runs and the compose.yaml
+# db service is healthy, so the server tests and the pre-push gate can run as
+# soon as the session starts.
 #
 # The environment's setup script cannot do this: it runs only when a container
 # is built, and dockerd does not survive a worker restart. This hook runs at
@@ -24,7 +25,7 @@
 # at once instead of trying again; deleting the file makes the next run try.
 #
 # It relies on bash, docker and dockerd, coreutils (date, dirname, id, nohup,
-# rm, sleep, timeout, touch) and util-linux (flock, setsid) only, and
+# rm, sleep, timeout, touch), grep and util-linux (flock, setsid) only, and
 # on pgrep from procps when it is installed: no mise, vp or profile scripts,
 # which may not be set up yet when a session starts.
 set -uo pipefail
@@ -154,6 +155,34 @@ recent_failure() {
 }
 
 log "session start hook: begin (repository root $root)"
+
+# The environment's setup script puts mix, vp and the Node.js that vp pins on
+# PATH through /etc/profile.d, which only login shells read. Claude Code's
+# Bash tool does not start one, so without this the git hooks and the test
+# commands find no toolchain. Claude Code applies every line a SessionStart
+# hook appends to $CLAUDE_ENV_FILE to the session's later Bash commands. The
+# file is per session, so this runs on every start, ahead of the Docker work
+# and whatever comes of it. The lines are written unexpanded, so $HOME and
+# $PATH are read when a command runs, and each is added only once, so a
+# resume or a compaction does not repeat it.
+# shellcheck disable=SC2016 # unexpanded on purpose, see above
+toolchain_env=(
+  'export PATH="$HOME/.local/share/vite-plus/bin:$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"'
+  'export LANG=C.UTF-8'
+)
+if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
+  for line in "${toolchain_env[@]}"; do
+    if ! grep -qxF -- "$line" "$CLAUDE_ENV_FILE" 2>/dev/null; then
+      if printf '%s\n' "$line" >>"$CLAUDE_ENV_FILE"; then
+        log "added to $CLAUDE_ENV_FILE: $line"
+      else
+        log "could not write to $CLAUDE_ENV_FILE: $line"
+      fi
+    fi
+  done
+else
+  log "CLAUDE_ENV_FILE is not set, so the toolchain was not put on PATH"
+fi
 
 # compose.yaml, and with it the project name, is read from here.
 if ! cd "$root"; then
