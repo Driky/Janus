@@ -76,6 +76,34 @@ describe("gitHubApi", () => {
     ).toBeNull();
   });
 
+  // An answer of another shape read as "never deployed" would redeploy
+  // every service without saying why; failing the read stops the release
+  // before it deploys anything.
+  it.each([
+    {
+      label: "the deployments",
+      deployments: { message: "Moved Permanently" },
+      statuses: [{ state: "success" }],
+      expected:
+        'GitHub answered the deployments of deploy:janus-server with no list: {"message":"Moved Permanently"}',
+    },
+  ])(
+    "fails when GitHub answers $label with no list",
+    async ({ deployments, statuses, expected }) => {
+      const deploymentsUrl =
+        "https://api.github.example/repos/owner/janus/deployments?environment=production&task=deploy%3Ajanus-server&per_page=100";
+      const { fetch } = fakeFetch({
+        [deploymentsUrl]: deployments,
+        "https://api.github.example/repos/owner/janus/deployments/5/statuses?per_page=100":
+          statuses,
+      });
+
+      await expect(
+        gitHubApi({ apiUrl, repository, token, fetch }).lastDeployedSha("deploy:janus-server"),
+      ).rejects.toThrow(expected);
+    },
+  );
+
   // required_contexts is empty because this run's own checks are still
   // running: GitHub's default, every context green, would refuse it.
   it("creates a production deployment of a commit for a service's task", async () => {
