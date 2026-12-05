@@ -32,7 +32,8 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
     state = %{
       path: Keyword.fetch!(options, :path),
       interval: Keyword.fetch!(options, :interval),
-      gateway_sessions: Keyword.fetch!(options, :gateway_sessions)
+      gateway_sessions: Keyword.fetch!(options, :gateway_sessions),
+      read_error: nil
     }
 
     # A file left by an earlier run, such as one before Docker restarted the
@@ -46,7 +47,9 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
 
   @impl GenServer
   def handle_info(:check, state) do
-    if connected?(state.gateway_sessions) do
+    {connected?, state} = read_connected(state)
+
+    if connected? do
       state.path |> File.touch() |> log_failure("write", state.path)
     else
       state.path |> remove() |> log_failure("remove", state.path)
@@ -56,15 +59,23 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
     {:noreply, state}
   end
 
-  defp connected?(gateway_sessions) do
-    case gateway_sessions.list() do
+  defp read_connected(state) do
+    case state.gateway_sessions.list() do
       {:ok, sessions} ->
-        GatewayHealth.connected?(sessions, DateTime.utc_now())
+        {GatewayHealth.connected?(sessions, DateTime.utc_now()), state}
 
       {:error, reason} ->
-        Logger.warning("Could not read the Discord gateway sessions: #{inspect(reason)}")
-        false
+        log_read_error(reason, state.read_error)
+        {false, %{state | read_error: reason}}
     end
+  end
+
+  # The same error check after check, such as a session waiting in Nostrum's
+  # connection queue, is logged once: the missing health file shows it lasts.
+  defp log_read_error(reason, reason), do: :ok
+
+  defp log_read_error(reason, _previous_reason) do
+    Logger.warning("Could not read the Discord gateway sessions: #{inspect(reason)}")
   end
 
   # No file is what removing it leads to anyway: the usual case while the
