@@ -132,26 +132,29 @@ ENV RELEASE_DISTRIBUTION=none
 # While the bot is connected to Discord's gateway, its HealthFile process
 # touches that file every 10 seconds, and removes it once it is not (path
 # and interval in config/config.exs). Connected means a heartbeat sent and
-# acknowledged in the last two heartbeat intervals, so the check fails once
-# the bot loses the gateway or loops on reconnects Discord refuses, and also
-# once the bot stops refreshing the file at all (a hung VM). Coolify's
+# acknowledged in the last two heartbeat intervals, on a gateway connection
+# the previous check saw too, so the check fails once the bot loses the
+# gateway or loops on reconnects Discord refuses, and also once the bot
+# stops refreshing the file at all (a hung VM). Coolify's
 # command health check runs the same one word, since its command field
 # refuses quotes, pipes and `$(...)` (see README.md). Owned by root and not
 # writable by the bot user, like the release.
 COPY --chmod=0755 apps/bot/docker/janus-bot-healthcheck /usr/local/bin/
 
 # The start period covers the VM booting, Nostrum connecting and
-# identifying, and the first heartbeat, which Nostrum sends after a random
-# delay of up to one heartbeat interval (about 41 seconds) after Discord's
-# HELLO, then the next HealthFile check, up to 10 seconds later. A healthy
-# first boot turns healthy within about a minute, usually sooner; 90
-# seconds leave room for a slow start and Discord's connection queue.
-# Checks during it run every 2 seconds and only a success counts.
-# --start-interval needs Docker Engine 25 or later; an older engine checks
-# every 15 seconds during the start period too. After it, three failures in
-# a row, at least 45 seconds, mark the container unhealthy, which outlasts a
-# gateway resume (a few seconds). Exec form, so no shell runs the check.
-HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --start-interval=2s --retries=3 \
+# identifying, the first heartbeat, which Nostrum sends after a random delay
+# of up to one heartbeat interval (about 41 seconds) after Discord's HELLO,
+# the HealthFile check that counts it, up to 20 seconds later since a
+# connection counts from the second check that sees it, and the next probe,
+# up to 15 seconds later. A healthy first boot turns healthy within about 70
+# seconds at worst, usually well under a minute; 90 seconds leave room for a
+# slow start and Discord's connection queue. Only a success counts during
+# it. After it, three failures in a row, 30 seconds from the first, mark the
+# container unhealthy, which outlasts a gateway resume (one or two failed
+# probes). No --start-interval: an older builder fails on it, and Coolify's
+# command health check replaces these timings with its own anyway. Exec
+# form, so no shell runs the check.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=3 \
   CMD ["janus-bot-healthcheck"]
 
 # The shell removes a health file left by the run before, such as one
