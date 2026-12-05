@@ -43,7 +43,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
-  defp failure_line(nil = _base_url, %Error{reason: :missing_base_url}, _timeout_ms),
+  defp failure_line(_base_url, %Error{reason: :missing_base_url}, _timeout_ms),
     do: "Ping to the server failed: no server base URL is configured (SERVER_BASE_URL)."
 
   defp failure_line(base_url, error, timeout_ms),
