@@ -53,7 +53,10 @@ defmodule Bot.Discord.Application.PostStartHere do
          {:ok, open_posts} <-
            step(:list_open_posts, posts.list_open_posts(forum.guild_id, forum_id)),
          {:ok, closed_posts} <- step(:list_closed_posts, posts.list_closed_posts(forum_id)) do
-      reconciliation = StartHere.reconcile(open_posts ++ closed_posts, bot_user_id, tag_id)
+      # A post closed between the two listings is in both; the open copy,
+      # listed first, is the one kept, with the pin it had.
+      found = Enum.uniq_by(open_posts ++ closed_posts, & &1.id)
+      reconciliation = StartHere.reconcile(found, bot_user_id, tag_id)
 
       # Discord clears the pin when a post is closed (archived), as measured,
       # so the flags read in the listing, before the kept post is reopened,
