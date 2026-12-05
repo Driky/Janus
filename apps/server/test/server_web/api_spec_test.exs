@@ -46,6 +46,29 @@ defmodule ServerWeb.ApiSpecTest do
     assert actual == expected
   end
 
+  # Plug.Parsers in the /api pipeline refuses a body over its limit before
+  # any controller runs, so an operation that takes a body can answer 413;
+  # one that takes none cannot.
+  test "every operation that takes a request body, and only those, documents its 413" do
+    content_too_large_status = 413
+    error_schema_ref = "#/components/schemas/ErrorResponse"
+
+    operations = operations(ApiSpec.spec())
+
+    actual =
+      for {name, operation} <- operations do
+        {name, json_schema_ref(operation.responses[content_too_large_status])}
+      end
+
+    expected =
+      for {name, operation} <- operations do
+        {name, operation.requestBody && error_schema_ref}
+      end
+
+    assert Enum.any?(operations, fn {_name, operation} -> operation.requestBody end)
+    assert actual == expected
+  end
+
   # RequireApiToken answers every refusal with `www-authenticate: Bearer`
   # (RFC 6750), so the contract describes the header too.
   test "every operation's 401 documents the WWW-Authenticate header" do
