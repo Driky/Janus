@@ -191,7 +191,7 @@ The dependency direction is checked at compile time by [boundary](https://hex.pm
 | --- | --- | --- |
 | `Server` | The bounded contexts, as sub-boundaries, and the platform modules (`Health`, `Release`) | Its own sub-boundaries' exports |
 | `Server.Repo` | The Ecto repo; a sub-boundary that `Server` does not export | No other boundary |
-| `Server.DomainEvents` | The outbox of domain events, `transact/2`, the in-process bus, and the outbox's read side, `Feed` (`list_after/2`, `subscribe/1`) (see [Domain events](#domain-events)); a sub-boundary of which `Server` exports only `Feed` and `StoredEvent`, for the event stream in `ServerWeb`: the web layer reads the outbox but cannot record an event | `Server.Repo` |
+| `Server.DomainEvents` | The outbox of domain events, `transact/2`, the in-process bus, and the outbox's read side, `Feed` (`list_after/2`, `subscribe/1`) (see [Domain events](#domain-events)); a sub-boundary of which `Server` exports only `Feed`, `Position` and `StoredEvent`, for the event stream in `ServerWeb`: the web layer reads the outbox but cannot record an event | `Server.Repo` |
 | `Server.<Context>` | One bounded context: its root module is its public API, plus the modules it exports | What it lists in `deps`: `Server.Repo`, `Server.DomainEvents`, other contexts |
 | `Server.<Context>.Domain` | Entities, value objects, domain events | Nothing outside itself, not even a library |
 | `Server.<Context>.Application` | Use cases | `Domain` only |
