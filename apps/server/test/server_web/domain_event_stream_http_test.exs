@@ -103,6 +103,34 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
     assert Enum.map(messages, & &1["id"]) == expected_ids
   end
 
+  # The rows recorded before transaction IDs were stored sit in transaction
+  # 0, in their old sequence order, and a bot not yet redeployed holds a
+  # bare sequence among them: the stream sends the rows of transaction 0
+  # above it, none at or below it, then every row recorded since.
+  test "resumes after a bare sequence among the rows of transaction 0, then sends the rows recorded since",
+       %{port: port} do
+    # Rolled back with the test: only this test's rows are left.
+    _deleted = Repo.query!("DELETE FROM domain_events.outbox")
+    handled_sequence = insert_legacy_row!()
+    missed_sequence = insert_legacy_row!()
+    {:ok, _result, [recorded]} = record([WireEvent.roster_changed()])
+    legacy_last_event_id = Integer.to_string(handled_sequence)
+    expected_ids = ["0-#{missed_sequence}", id_of(recorded)]
+
+    client =
+      SseClient.get(
+        port,
+        @path,
+        request_headers([{"last-event-id", legacy_last_event_id}]),
+        @wait
+      )
+
+    {messages, client} = SseClient.receive_messages(client, 2, &Map.has_key?(&1, "id"), @wait)
+    :ok = SseClient.close(client)
+
+    assert Enum.map(messages, & &1["id"]) == expected_ids
+  end
+
   # The check for a position from another database reads the database,
   # which can be away for a moment (Postgres restarting, a pool checkout
   # timing out). The stream is served then, as the stream itself waits for
@@ -219,6 +247,20 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
       assert_receive {:released, ^holder}, @wait
       :ok
     end
+  end
+
+  # The one place this module sets transaction_id by hand: a row as the
+  # migration that added transaction IDs left those recorded before it, in
+  # transaction 0. Returns its sequence.
+  defp insert_legacy_row! do
+    %{rows: [[sequence]]} =
+      Repo.query!(
+        "INSERT INTO domain_events.outbox (transaction_id, type, payload) " <>
+          "VALUES ('0', 'RosterChanged', $1) RETURNING sequence",
+        [%{event_id: Ecto.UUID.generate()}]
+      )
+
+    sequence
   end
 
   defp id_of(published), do: StreamPosition.event_id(Position.of(published))
