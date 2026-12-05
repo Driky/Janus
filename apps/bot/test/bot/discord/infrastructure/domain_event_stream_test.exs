@@ -246,6 +246,24 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert List.first(reconnect_delays(log)) == min_delay
   end
 
+  # A retry of 0, doubled, is still 0: the minimum delay is what doubles.
+  test "doubles the minimum delay after failed connects when the server's retry is below it",
+       context do
+    unavailable = {:status, 503}
+    min_delay = 10
+    max_backoff = 50
+    expected_delays = [10, 20, 40, 50]
+    serve_script(context, [{:end, ["retry: 0\n\n"]}, unavailable, unavailable, unavailable])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, min_delay: min_delay, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
+  end
+
   # A retry past what a timer can hold would crash the stream, and a crash
   # replays the whole outbox.
   test "never waits more than the backoff cap before it reconnects", context do
