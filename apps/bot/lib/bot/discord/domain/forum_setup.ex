@@ -55,11 +55,17 @@ defmodule Bot.Discord.Domain.ForumSetup do
     do: "I cannot see #{mention(forum_id)}. Give me View Channel there, then run /setup again."
 
   # Writing an overwrite takes Manage Roles, and Discord lets the bot
-  # allow, in one, only permissions it holds in the server.
+  # allow or deny, in one, only permissions it holds in the server. The
+  # lock keeps every bit already on the overwrites it writes, so one an
+  # admin set for a permission the bot lacks makes Discord refuse too;
+  # only an admin can remove it. That second cause could not be
+  # reproduced, since only a person can write such an overwrite.
   def reply({:discord_refused, forum_id, :permissions, :missing_permissions}) do
     "Discord would not let me change who may post in #{mention(forum_id)}. Give my role " <>
       "Manage Roles, and View Channel, Send Messages, Send Messages in Threads, Manage " <>
-      "Threads and Embed Links, which I give myself there, then run /setup again."
+      "Threads and Embed Links, which I give myself there. If my role has them all, a " <>
+      "permission overwrite on the forum allows or denies a permission my role lacks: " <>
+      "remove that permission from it. Then run /setup again."
   end
 
   def reply({:discord_refused, forum_id, :read, :missing_permissions}) do
