@@ -1,9 +1,16 @@
 defmodule Bot.Discord.Infrastructure.PingButton do
   @moduledoc """
-  The Ping again button on the `/ping` reply.
+  The Ping again button on the `/ping` reply, and the handler of its
+  clicks.
   """
 
+  @behaviour Bot.Discord.Infrastructure.ButtonHandler
+
   alias Bot.Discord.Domain.ButtonId
+
+  # The click updates the message the button sits on (interaction response
+  # type 6, DEFERRED_UPDATE_MESSAGE) instead of posting a new one.
+  @deferred_update_response %{type: 6}
 
   # Never renamed: the replies already posted carry it (see the README's
   # "Buttons").
@@ -25,4 +32,12 @@ defmodule Bot.Discord.Infrastructure.PingButton do
     button = %{type: 2, style: 2, label: "Ping again", custom_id: ButtonId.encode(button_id())}
     [%{type: 1, components: [button]}]
   end
+
+  @impl Bot.Discord.Infrastructure.ButtonHandler
+  def handle(interaction, _button_id) do
+    _result = discord_api().create_interaction_response(interaction, @deferred_update_response)
+    :ok
+  end
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end

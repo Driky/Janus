@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Infrastructure.PingButton
   alias Nostrum.Struct.Interaction
 
   require Logger
@@ -13,7 +14,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   @typedoc "Which `ButtonHandler` answers the clicks of each action."
   @type routes :: %{String.t() => module()}
 
-  @routes %{}
+  # An action, once a button carrying it has been posted, is never renamed,
+  # removed or given another meaning: Discord keeps the buttons already
+  # posted (see the README's "Buttons").
+  @routes %{"ping" => PingButton}
 
   # Seen only by the member who clicked (interaction response type 4,
   # message flag EPHEMERAL).
