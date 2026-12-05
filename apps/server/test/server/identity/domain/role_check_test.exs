@@ -25,6 +25,14 @@ defmodule Server.Identity.Domain.RoleCheckTest do
     refute RoleCheck.server_admin?(actor, server_id)
   end
 
+  # A member acting in a direct message holds no rights in any server.
+  test "does not treat a member acting outside any Discord server as a server admin" do
+    server_id = DiscordServerId.new!("1100000000000000001")
+    actor = Actor.outside_server(@person_id)
+
+    refute RoleCheck.server_admin?(actor, server_id)
+  end
+
   property "never treats admin rights in one Discord server as admin rights in another" do
     check all acting_in <- integer(1..@max_snowflake),
               other <- filter(integer(1..@max_snowflake), &(&1 != acting_in)) do
