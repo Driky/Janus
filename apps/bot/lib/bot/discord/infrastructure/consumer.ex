@@ -17,8 +17,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   not answered within 3 seconds, then by editing that response into the
   reply of `Bot.Discord.Application.PingServer`. Once the response is
   deferred it is always edited: a ping that raises, exits or throws is
-  logged as an error and answered with the failure reply. Any other
-  interaction is ignored. A refused Discord call is logged, never raised.
+  logged as an error and answered with the failure reply. A button click
+  goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its
+  custom ID alone. Any other interaction is ignored. A refused Discord call
+  is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see
@@ -30,13 +32,16 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Bot.Discord.Application.PingServer
   alias Bot.Discord.Domain.ServerPing
   alias Bot.Discord.Infrastructure.ApplicationFacts
+  alias Bot.Discord.Infrastructure.ButtonRouter
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
 
-  # Discord's interaction type for a slash command.
+  # Discord's interaction types for a slash command and for a click on a
+  # message component, such as a button.
   @application_command 2
+  @message_component 3
 
   # "Thinking...", seen only by the member who ran the command (interaction
   # response type 5, message flag EPHEMERAL), replaced once the answer is in.
@@ -72,6 +77,11 @@ defmodule Bot.Discord.Infrastructure.Consumer do
            interaction, _ws_state}
       ),
       do: answer_ping(interaction)
+
+  def handle_event(
+        {:INTERACTION_CREATE, %Interaction{type: @message_component} = interaction, _ws_state}
+      ),
+      do: ButtonRouter.route(interaction)
 
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
 
