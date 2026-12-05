@@ -43,18 +43,21 @@ const git: Git = {
 
 // A GitHub whose records say which services were deployed at head, whose
 // main points at the commits of `mainShas` (one per read, the last one
-// repeating; an Error entry is thrown), and that keeps every write, or refuses the creation of a
+// repeating; an Error entry is thrown), whose new deployments resolve main
+// to `createdSha`, and that keeps every write, or refuses the creation of a
 // deployment with `writeError` and its statuses with `statusError`.
 // `readError` makes every record read fail.
 function fakeGitHub({
   deployedAtHead = [] as Service[],
   mainShas = [head],
+  createdSha = head,
   writeError = null as Error | null,
   statusError = null as Error | null,
   readError = null as Error | null,
 }: {
   deployedAtHead?: Service[];
   mainShas?: (string | Error)[];
+  createdSha?: string;
   writeError?: Error | null;
   statusError?: Error | null;
   readError?: Error | null;
@@ -74,7 +77,7 @@ function fakeGitHub({
       }
       const id = nextId++;
       writes.push(`create ${id} ${task} ${ref}`);
-      return { id, sha: head };
+      return { id, sha: createdSha };
     },
     setDeploymentStatus: async (
       id: number,
@@ -343,6 +346,33 @@ describe("release", () => {
     expect({
       exitCode,
       events,
+      warnings: lines.filter((line) => line.startsWith("warning:")),
+    }).toEqual(expected);
+  });
+
+  // Main moved on between the check before the stage and the creation.
+  it("marks a deployment GitHub created for another commit as an error, and deploys", async () => {
+    const newer = "b".repeat(64);
+    const { github, writes } = fakeGitHub({ deployedAtHead: [bot, web], createdSha: newer });
+    const { options, events, lines } = releaseOptions(github);
+    const expected = {
+      exitCode: 0,
+      events: ["start janus-server", "end janus-server"],
+      writes: [
+        "create 1 deploy:janus-server main",
+        `status 1 error ${logUrl} created for bbbbbbbbbbbb, not the released aaaaaaaaaaaa: main moved on`,
+      ],
+      warnings: [
+        "warning: Could not record janus-server's deployment on GitHub, so its record lags and the next release deploys it again: GitHub created it for bbbbbbbbbbbb, not the released aaaaaaaaaaaa, since main moved on.",
+      ],
+    };
+
+    const exitCode = await release(options);
+
+    expect({
+      exitCode,
+      events,
+      writes,
       warnings: lines.filter((line) => line.startsWith("warning:")),
     }).toEqual(expected);
   });
