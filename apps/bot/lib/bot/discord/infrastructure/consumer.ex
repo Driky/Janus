@@ -70,7 +70,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   defp answer_ping(interaction) do
     case discord_api().create_interaction_response(interaction, @deferred_private_response) do
       {:ok} ->
-        reply = ping_reply()
+        reply = ping_reply(interaction)
         edit_reply(interaction, reply)
 
       {:error, reason} ->
@@ -83,10 +83,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # Once the response is deferred, Discord shows the bot thinking until it
   # is edited, so a crash in the use case or the server port still ends in
   # the failure reply.
-  defp ping_reply do
+  defp ping_reply(interaction) do
     PingServer.run(server())
   catch
-    _kind, _reason -> ServerPing.reply(:failed)
+    kind, reason ->
+      crash = Exception.format(kind, reason, __STACKTRACE__)
+      Logger.error("The ping for the /ping interaction #{interaction.id} crashed: #{crash}")
+      ServerPing.reply(:failed)
   end
 
   defp edit_reply(interaction, reply) do
