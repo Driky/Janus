@@ -31,6 +31,7 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
       "owned by team #{team_id} (#{team_name}), install link none."
   end
 
+  defp on_off(true), do: "on"
   defp on_off(false), do: "off"
 
   defp privileged_intents(0), do: "none"
