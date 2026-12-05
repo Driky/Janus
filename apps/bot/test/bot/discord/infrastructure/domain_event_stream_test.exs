@@ -373,6 +373,24 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
   end
 
+  # The server answers 200 and sends its retry before it first reads the
+  # outbox, and a read that fails for good (a missing table) ends the
+  # stream: each such connect is a failure, however it began.
+  test "backs off from a stream that ends after only its retry field", context do
+    only_retry = {:end, ["retry: 10\n\n"]}
+    max_backoff = 50
+    expected_delays = [10, 20, 40]
+    serve_script(context, [only_retry, only_retry, only_retry])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert Enum.take(reconnect_delays(log), length(expected_delays)) == expected_delays
+  end
+
   @tag :capture_log
   test "logs a server it cannot reach as a warning and retries", context do
     reconnect_delay = 10
