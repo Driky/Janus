@@ -35,7 +35,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       conn
     end)
 
-    start_stream(context, retry: @never)
+    start_stream(context, [])
 
     assert_receive {:request, headers}
     assert {"accept", "text/event-stream"} in headers
@@ -173,7 +173,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       api_token: @api_token,
       handlers: [],
       task_supervisor: context.task_supervisor,
-      handler_timeout: 1_000
+      handler_timeout: 1_000,
+      retry: @never
     ]
 
     start_supervised!({DomainEventStream, Keyword.merge(defaults, options)})

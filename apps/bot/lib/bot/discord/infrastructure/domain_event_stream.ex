@@ -26,8 +26,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
         task_supervisor: Keyword.fetch!(options, :task_supervisor),
         timeout: Keyword.fetch!(options, :handler_timeout)
       ],
+      retry: Keyword.fetch!(options, :retry),
       connection: nil,
-      parser: ServerSentEvents.new()
+      parser: ServerSentEvents.new(),
+      position: nil
     }
 
     {:ok, state, {:continue, :connect}}
@@ -48,13 +50,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     {:noreply, state}
   end
 
-  def handle_info({:EXIT, _connection, _reason}, state), do: {:noreply, state}
+  def handle_info({:EXIT, connection, _reason}, %{connection: connection} = state) do
+    _timer = Process.send_after(self(), :reconnect, state.retry)
+    {:noreply, %{state | connection: nil}}
+  end
+
+  def handle_info(:reconnect, state), do: {:noreply, state, {:continue, :connect}}
 
   defp handle_item({:message, sequence, data}, state) when is_binary(data) do
     {:ok, envelope} = JSON.decode(data)
     {:ok, event} = DomainEvents.decode(envelope)
     :ok = DomainEventDispatcher.dispatch(event, sequence, state.dispatch_options)
-    state
+    %{state | position: sequence}
   end
 
   defp handle_item(_item, state), do: state
@@ -64,12 +71,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       base_url: state.base_url,
       url: @stream_path,
       auth: {:bearer, state.api_token},
-      headers: [{"accept", "text/event-stream"}],
+      headers: [{"accept", "text/event-stream"} | last_event_id(state.position)],
       into: :self,
       retry: false,
       receive_timeout: :infinity
     )
   end
+
+  defp last_event_id(nil = _position), do: []
+  defp last_event_id(position), do: [{"last-event-id", position}]
 
   # The connection process: it sends the request, then hands every chunk of
   # the body to the stream process.
@@ -84,7 +94,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     case Req.parse_message(response, message) do
       {:ok, parts} ->
         Enum.each(parts, &forward_part(&1, owner))
-        forward(response, owner)
+        if :done in parts, do: :ok, else: forward(response, owner)
 
       _other ->
         :ok
