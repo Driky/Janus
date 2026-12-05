@@ -609,4 +609,55 @@ defmodule Server.DomainEventsTest do
   catch
     kind, reason -> {kind, reason}
   end
+
+  describe "adopt_restored_rows/0" do
+    # A pg_dump restored into a new Postgres cluster keeps the transaction
+    # IDs of the old one, which the new cluster has not reached: those rows
+    # would sit behind the visibility horizon for possibly millions of
+    # transactions, and new rows would sort before them.
+    @tag :capture_log
+    test "folds every row into transaction 0, in sequence order, when a row comes from another database" do
+      notebook = Fixture.create_notebook!()
+      expected_transaction_ids = [0, 0]
+      # Rolled back with the test: only this test's rows are left.
+      _deleted = Repo.query!("DELETE FROM domain_events.outbox")
+
+      {:ok, _note_ids, [recorded]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]))
+
+      restored_sequence = insert_restored_row!(notebook)
+
+      moved = DomainEvents.adopt_restored_rows()
+
+      assert {moved, transaction_ids_by_sequence(notebook)} ==
+               {2, Enum.zip([recorded.sequence, restored_sequence], expected_transaction_ids)}
+    end
+  end
+
+  # The one place a test sets transaction_id by hand: a row as a restore
+  # into a new cluster leaves it, its transaction ID far past any this
+  # database has handed out. Returns its sequence.
+  defp insert_restored_row!(notebook) do
+    restored_transaction_id = 1_000_000_000_000
+
+    %{rows: [[sequence]]} =
+      Repo.query!(
+        "INSERT INTO domain_events.outbox (transaction_id, type, payload) " <>
+          "VALUES ($1::xid8, 'NoteWritten', $2) RETURNING sequence",
+        [restored_transaction_id, %{notebook: notebook, note_id: 0, body: "Restored"}]
+      )
+
+    sequence
+  end
+
+  defp transaction_ids_by_sequence(notebook) do
+    %{rows: rows} =
+      Repo.query!(
+        "SELECT sequence, transaction_id FROM domain_events.outbox " <>
+          "WHERE payload->>'notebook' = $1 ORDER BY sequence",
+        [notebook]
+      )
+
+    Enum.map(rows, &List.to_tuple/1)
+  end
 end
