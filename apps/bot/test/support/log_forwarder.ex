@@ -11,12 +11,17 @@ defmodule Bot.Test.LogForwarder do
 
   import ExUnit.Callbacks, only: [on_exit: 1]
 
-  @doc "Forwards every log line to the calling test process until the test ends."
+  # One handler at a time: the tests that use it are not async.
+  @handler_id :bot_test_log_forwarder
+
+  @doc """
+  Forwards every log line to the calling test process until the test ends.
+  Only for tests that are not async: the handler is global.
+  """
   @spec forward_to_self() :: :ok
   def forward_to_self do
-    handler_id = :"log_forwarder_#{System.unique_integer([:positive])}"
-    :ok = :logger.add_handler(handler_id, __MODULE__, %{config: %{pid: self()}})
-    on_exit(fn -> :logger.remove_handler(handler_id) end)
+    :ok = :logger.add_handler(@handler_id, __MODULE__, %{config: %{pid: self()}})
+    on_exit(fn -> :logger.remove_handler(@handler_id) end)
   end
 
   @doc false

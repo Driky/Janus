@@ -241,19 +241,22 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp move_position(state, sequence), do: %{state | position: sequence}
 
   defp decode(data) do
-    with {:ok, envelope} <- JSON.decode(data) do
-      case DomainEvents.decode(envelope) do
-        {:ok, event} ->
-          {:ok, event}
-
-        {:error, %Error{reason: :unknown_event_type, details: %{type: type}}} ->
-          {:unknown_type, envelope_id(envelope), type}
-
-        {:error, error} ->
-          {:invalid, error}
-      end
-    else
+    case JSON.decode(data) do
+      {:ok, envelope} -> decode_envelope(envelope)
       {:error, reason} -> {:invalid, reason}
+    end
+  end
+
+  defp decode_envelope(envelope) do
+    case DomainEvents.decode(envelope) do
+      {:ok, event} ->
+        {:ok, event}
+
+      {:error, %Error{reason: :unknown_event_type, details: %{type: type}}} ->
+        {:unknown_type, envelope_id(envelope), type}
+
+      {:error, error} ->
+        {:invalid, error}
     end
   end
 

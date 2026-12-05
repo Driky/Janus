@@ -186,7 +186,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
 
   # Bytes reach the bot in whatever chunks TCP and the server's writes make,
   # so a line, a field name or a multibyte character can be cut anywhere.
-  @split_stream "id: 41\ndata: {\"name\":\"Café\"}\n\nid: 42\ndata: {}\n\n"
+  @split_stream ~s(id: 41\ndata: {"name":"Café"}\n\nid: 42\ndata: {}\n\n)
   @split_expected [{:message, "41", ~s({"name":"Café"})}, {:message, "42", "{}"}]
 
   for position <- 0..byte_size(@split_stream) do
