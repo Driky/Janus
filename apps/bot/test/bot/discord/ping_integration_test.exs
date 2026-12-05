@@ -67,6 +67,24 @@ defmodule Bot.Discord.PingIntegrationTest do
     Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
   end
 
+  test "a /ping reaches the server with the bot's API token", %{bypass: bypass} do
+    interaction = ping_interaction()
+    expected_authorization = ["Bearer " <> Application.fetch_env!(:bot, :server_api_token)]
+    ping_body = ~s({"message":"pong"})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, {:authorization, Plug.Conn.get_req_header(conn, "authorization")})
+      Plug.Conn.resp(conn, 200, ping_body)
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+    assert_received {:authorization, ^expected_authorization}
+  end
+
   defp ping_interaction do
     %Interaction{
       id: 1_300_000_000_000_000_001,
