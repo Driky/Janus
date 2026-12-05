@@ -71,6 +71,21 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     end
   end
 
+  # The contract is closed at both levels, so a field the server adds by
+  # mistake fails its own tests instead of reaching the clients undeclared.
+  for path <- [["sequence"], ["data", "title"]] do
+    test "rejects an envelope with an undeclared #{Enum.join(path, ".")}" do
+      path = unquote(path)
+      extra_value = "unexpected"
+      expected_reason = :unexpected_field
+
+      envelope = put_in(valid_envelope(), path, extra_value)
+
+      assert {:error, [%Cast.Error{reason: ^expected_reason}]} =
+               OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec())
+    end
+  end
+
   # A RosterChanged envelope that matches the spec, for the rejection tests
   # to break one part of.
   defp valid_envelope do
