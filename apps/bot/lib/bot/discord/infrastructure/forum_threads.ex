@@ -52,6 +52,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   # which the bot is through Manage Threads.
   def reopen_post(post_id), do: modify(post_id, %{archived: false, locked: false})
 
+  def set_post_flags(post_id, flags), do: modify(post_id, %{flags: flags})
+
   defp modify(post_id, changes) do
     {:ok, _post} = discord_api().modify_channel(String.to_integer(post_id), changes)
     :ok
