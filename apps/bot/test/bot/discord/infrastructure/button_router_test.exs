@@ -128,6 +128,31 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     assert log =~ expected_fragment
   end
 
+  # The bot never posts an event's button without the event's ID, so its
+  # handler, which needs one, must not be handed a click with none.
+  test "answers that a button no longer works when its action takes an event ID but it has none" do
+    custom_id = "interested"
+    routes = %{"interested" => {Bot.ButtonHandlerMock, :event}}
+    interaction = button_interaction(custom_id)
+
+    expected_response = %{
+      type: 4,
+      data: %{content: "This button no longer works.", flags: 64}
+    }
+
+    expected_fragment = ~s(custom ID "interested" \(missing_event_id\).\n)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn
+      ^interaction, ^expected_response -> {:ok}
+    end)
+
+    expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id -> :ok end)
+
+    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+    assert log =~ expected_fragment
+  end
+
   # Discord caps a custom ID at 100 characters, but the bot does not take the
   # gateway's word for it: a longer one must not flood the log.
   test "logs at most the first 100 characters of an overlong custom ID" do
