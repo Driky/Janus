@@ -1,5 +1,6 @@
 import type { DeployResult } from "./deploy-service.ts";
 import type { GitHub } from "./github.ts";
+import { HttpError } from "./http.ts";
 import type { Log } from "./log.ts";
 import { buildPlan, formatPlan, planMarkdown, shortSha, type Git, type Stage } from "./plan.ts";
 import type { Service } from "./services.ts";
@@ -104,16 +105,26 @@ function stageNames(stage: Stage): string {
 // which is the safe way to err. The write is reported as a warning.
 async function deployRecorded(service: Service, options: ReleaseOptions): Promise<DeployResult> {
   const { github, logUrl, log } = options;
-  const recordLags = (why: string): void => {
+  // A warning alone is easy to miss in a green run, so the job summary
+  // lists the service too, with `cause` in short.
+  const recordLags = async (why: string, cause: string): Promise<void> => {
     log.warning(
       `Could not record ${service.name}'s deployment on GitHub, so its record lags and the next release deploys it again: ${why}`,
+    );
+    await options.writeSummary(
+      `\n- **${service.name}**: its deployment record was not written (${cause}), so the next release deploys it again.\n`,
     );
   };
   const recording = async <T>(write: () => Promise<T>): Promise<T | null> => {
     try {
       return await write();
     } catch (error) {
-      recordLags(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      const cause =
+        error instanceof HttpError && error.status !== null
+          ? `GitHub answered ${error.status}`
+          : message;
+      await recordLags(message, cause);
       return null;
     }
   };
@@ -134,8 +145,9 @@ async function deployRecorded(service: Service, options: ReleaseOptions): Promis
     id = null;
     const other = shortSha(created.sha);
     const released = shortSha(options.head);
-    recordLags(
+    await recordLags(
       `GitHub created it for ${other}, not the released ${released}, since ${options.branch} moved on.`,
+      `GitHub created it for ${other}, not the released ${released}`,
     );
     const description = `created for ${other}, not the released ${released}: ${options.branch} moved on`;
     await recording(() => github.setDeploymentStatus(created.id, "error", logUrl, description));
