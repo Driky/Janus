@@ -282,4 +282,20 @@ describe("deployService", () => {
       applicationReads: calls.filter((call) => call.startsWith("application ")).length,
     }).toEqual(expected);
   });
+
+  // Without a health check, Coolify reports running:unknown for good.
+  it("takes any running status for a service without a health check", async () => {
+    const bot: Service = { ...server, name: "janus-bot", healthChecked: false };
+    const exited = { ...healthy, status: "exited:unhealthy" };
+    const running = { ...healthy, status: "running:unknown" };
+    const { coolify, calls } = fakeCoolify({ applications: [healthy, exited, running] });
+    const expected = { result: { ok: true }, applicationReads: 3 };
+
+    const result = await deployService(bot, options(coolify).options);
+
+    expect({
+      result,
+      applicationReads: calls.filter((call) => call.startsWith("application ")).length,
+    }).toEqual(expected);
+  });
 });
