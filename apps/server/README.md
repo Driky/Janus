@@ -28,7 +28,7 @@ Treating a request without `X-Forwarded-Proto` as internal is safe only while th
 Coolify builds the server's image from [`Dockerfile`](Dockerfile), with this folder as the build context: the server has no path dependencies, and nothing it compiles for production reads outside the folder. `.dockerignore` keeps the context to `mix.exs`, `mix.lock`, `config/`, `lib/` and `priv/`.
 
 - **Builder:** `erlang:29.0.6-slim`, pinned by tag and digest. No published image pairs Elixir 1.20.3 with OTP 29.0.6, the versions `mise.toml` pins, so the builder installs Elixir 1.20.3 from its official release for OTP 29 and checks the release's published SHA-256. Hex 2.7.0 and rebar3 3.28.0 match CI. It fetches the production dependencies with `mix deps.get --only prod --check-locked`, which fails when `mix.lock` is out of date, then builds the `server` release.
-- **Runner:** `debian:trixie-*-slim`, pinned by tag and digest: Debian 13, the release the Erlang image is built on, so the ERTS shipped in the release finds the same libraries. It adds those libraries, CA certificates and `curl` for Coolify's health check, runs the release as the unprivileged `server` user from `/app`, sets `PHX_SERVER=true` and starts with `bin/server start`. It declares port 4000 with `EXPOSE`, which publishes nothing. It has no `HEALTHCHECK`: Coolify runs its own.
+- **Runner:** `debian:trixie-*-slim`, pinned by tag and digest: Debian 13, the release the Erlang image is built on, so the ERTS shipped in the release finds the same libraries. It adds those libraries, CA certificates and `curl` for Coolify's health check, runs the release as the unprivileged `server` user from `/app`, which that user owns, and sets `PHX_SERVER=true`. Its start command runs the migrations, then `exec`s `bin/server start` (see [Migrations](#migrations)). It turns Erlang distribution off (see [Distribution](#distribution)). It declares port 4000 with `EXPOSE`, which publishes nothing. It has no `HEALTHCHECK`: Coolify runs its own.
 - **Behind a TLS-intercepting proxy:** the download steps take an optional build secret, `ca_bundle`, mounted over the system CA bundle for that step only. Coolify passes none. Pass a full CA bundle with `--secret id=ca_bundle,src=<path>` when your network re-signs TLS.
 
 The release reads its configuration when it starts (`config/runtime.exs`), so none of it is baked into the image:
@@ -43,6 +43,29 @@ The release reads its configuration when it starts (`config/runtime.exs`), so no
 | `ECTO_IPV6` | No | `true` or `1` to reach the database over IPv6 |
 
 The server listens on every IPv4 address (`0.0.0.0`), not the IPv6 wildcard Phoenix generates: Coolify's default Docker networks have no IPv6, and binding an IPv6 address there makes the release exit with `eafnosupport`.
+
+### Migrations
+
+The image's start command migrates, then starts the server, in the new container:
+
+```sh
+bin/server eval 'Server.Release.migrate()' && exec bin/server start
+```
+
+`Server.Release.migrate()` raises when the database cannot be reached or a migration fails, so the container exits non-zero before the server listens. It never turns healthy, and Coolify's rolling update keeps the old container serving. `exec` replaces the shell with the release, so `docker stop`'s SIGTERM reaches the BEAM and the server shuts down cleanly.
+
+Coolify's pre-deployment command stays empty, because it runs in the wrong container. Coolify 4.7.10 (`app/Jobs/ApplicationDeploymentJob.php`, `run_pre_deployment_command()`) runs it before building the new image, with `docker exec` into the container already running, and skips it when none runs. The first deploy would then run no migration, and every later deploy would run the previous image's migrations, one deploy late. The post-deployment command runs only after traffic has switched, and its failure is only a warning.
+
+- **Startup time:** the migrations run before the server listens, so a long one counts toward Coolify's health check. Raise the health check's start period before deploying one.
+- **Several replicas:** each container would migrate when it starts. Ecto's migration lock (by default, `LOCK TABLE schema_migrations` inside each migration's transaction) makes them take turns. The server runs one replica.
+
+### Distribution
+
+The image sets `RELEASE_DISTRIBUTION=none`. With the release's default, distribution would start epmd on port 4369 and a distribution listener on a random port, both reachable from every container on the Docker network and guarded only by the cookie baked into the image. Nothing needs it, so `bin/server remote` does not work. Run code in the server's container with `docker exec` and `bin/server eval` instead, which starts a VM of its own next to the server:
+
+```bash
+docker exec <server container> bin/server eval "Server.Release.migrate()"
+```
 
 ### Run the image locally
 
@@ -62,19 +85,17 @@ From the repository root, with Postgres up (`docker compose up -d db`):
    export DATABASE_URL=ecto://postgres:postgres@db/janus_release PHX_HOST=localhost
    ```
 
-3. Run the migrations, as Coolify's pre-deploy command does. `Server.Release.migrate()` raises when the database cannot be reached or a migration fails, so the command exits non-zero:
-
-   ```bash
-   docker run --rm --network janus_default -e DATABASE_URL -e SECRET_KEY_BASE -e PHX_HOST janus-server bin/server eval "Server.Release.migrate()"
-   ```
-
-   `Server.Release.rollback(Server.Repo, <version>)` reverts the migrations down to that version, the same way.
-
-4. Start the server on the compose network. The port is mapped to loopback here only so you can call it; production maps none:
+3. Start the server on the compose network. It runs the migrations first, as in production; `docker logs janus-server` shows them before `Running ServerWeb.Endpoint`. The port is mapped to loopback here only so you can call it; production maps none:
 
    ```bash
    docker run -d --name janus-server --network janus_default -p 127.0.0.1:4000:4000 -e DATABASE_URL -e SECRET_KEY_BASE -e PHX_HOST janus-server
    curl -i http://localhost:4000/health
+   ```
+
+4. Run a database task in the running container when you need one. `Server.Release.rollback(Server.Repo, <version>)` reverts the migrations down to that version:
+
+   ```bash
+   docker exec janus-server bin/server eval "Server.Release.rollback(Server.Repo, <version>)"
    ```
 
 5. Clean up:
@@ -93,7 +114,7 @@ From the repository root, with Postgres up (`docker compose up -d db`):
 | Dockerfile location | `/Dockerfile` |
 | Ports exposes | `4000` |
 | Port mappings | None (see [HTTPS in production](#https-in-production)) |
-| Pre-deployment command | `bin/server eval "Server.Release.migrate()"` |
+| Pre-deployment command | Empty: the image migrates when it starts (see [Migrations](#migrations)) |
 | Health check | Path `/health`, port 4000, over HTTP |
 | Environment variables | `DATABASE_URL={{environment.DATABASE_URL}}` (the shared variable), `SECRET_KEY_BASE`, `PHX_HOST`; `POOL_SIZE` if needed |
 
