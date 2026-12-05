@@ -2,13 +2,14 @@ defmodule Bot.Discord.Infrastructure.ButtonHandler do
   @moduledoc """
   Answers the clicks on the buttons of one action. A handler implements
   only these callbacks: `Bot.Discord.Infrastructure.ButtonRouter` names it
-  in its route table, which it checks while it compiles, and runs every
-  click through `Bot.Discord.Infrastructure.InteractionHandling`, which
-  sends the handler's `c:acknowledgement/2` within Discord's 3 seconds,
-  then resolves the acting Person, a click being an interaction that may
-  be the member's first, then calls `c:handle/3` with that resolution. A
-  handler therefore never answers Discord first itself, nor resolves the
-  Person.
+  in its route table, which the build checks, and runs every click
+  through `Bot.Discord.Infrastructure.InteractionHandling`, which sends the
+  handler's `c:acknowledgement/2` within Discord's 3 seconds, then
+  resolves the acting Person, a click being an interaction that may be
+  the member's first, then calls `c:handle/3` with that resolution. A
+  handler neither answers Discord first nor resolves the Person itself:
+  the interaction handling's module doc lists the build check and the
+  tests that catch one that does.
 
   Both callbacks get the button ID decoded from the clicked button's
   custom ID, so a handler of an event's button gets the event ID from the

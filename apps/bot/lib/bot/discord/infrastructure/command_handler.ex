@@ -2,13 +2,14 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
   @moduledoc """
   Answers one slash command. A handler implements only these callbacks:
   `Bot.Discord.Infrastructure.Consumer` names it in its command table,
-  which it checks while it compiles, registers its `c:definition/0` with
-  Discord with the others, and runs every interaction of that command
-  through `Bot.Discord.Infrastructure.InteractionHandling`, which sends the
+  which the build checks, registers its `c:definition/0` with Discord with
+  the others, and runs every interaction of that command through
+  `Bot.Discord.Infrastructure.InteractionHandling`, which sends the
   handler's `c:acknowledgement/1` within Discord's 3 seconds, then
   resolves the acting Person, then calls `c:handle/2` with that
-  resolution. A handler therefore never answers Discord first itself, nor
-  resolves the Person, and a command cannot be registered without one.
+  resolution. A handler neither answers Discord first nor resolves the
+  Person itself: the interaction handling's module doc lists the build
+  check and the tests that catch one that does.
 
   A command that answers later acknowledges with
   `deferred_private_response/0` and edits that response in `c:handle/2`.
@@ -34,7 +35,8 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
   @doc """
   Returns `handlers` when no two of them define a command of the same
   name, and raises an `ArgumentError` naming two that do otherwise. The
-  consumer calls it on its command table while it compiles: Discord would
+  consumer calls it on its command table once it is compiled (in
+  `@after_verify`): Discord would
   refuse the bulk overwrite that registers two commands of one name, and
   the consumer looks a handler up by its command's name.
   """

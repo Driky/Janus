@@ -9,12 +9,29 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   timeout, so the acknowledgement comes first; a handler that needs the
   member, as `/setup` does, gets it as an argument, so its work comes last.
 
-  It is the only caller of a handler's callbacks, and the button router
-  (`run_button/3`) and the consumer (`run_command/3`) are its only callers,
-  each with a handler from its table: a `Bot.Discord.Infrastructure.ButtonHandler`
-  or a `Bot.Discord.Infrastructure.CommandHandler`, which expose no entry
-  point of their own. `ensure_handler!/2` checks those tables while they
-  compile. So a handler cannot skip the acknowledgement or the Person.
+  The button router (`run_button/3`) and the consumer (`run_command/3`)
+  call it, each with a handler from its table: a
+  `Bot.Discord.Infrastructure.ButtonHandler` or a
+  `Bot.Discord.Infrastructure.CommandHandler`, which gives only its
+  acknowledgement and its work. Three guards keep every interaction on
+  this path, each catching its own mistake:
+
+    * the build checks each table once it is compiled
+      (`ensure_handler!/2`, and for commands
+      `Bot.Discord.Infrastructure.CommandHandler.ensure_distinct_names!/1`),
+      so a table naming a module without its behaviour, or two handlers
+      of one command, fails `mix compile`;
+    * the table walk test feeds the consumer a click or a command for
+      every handler of both tables and traces that it is acknowledged,
+      then resolves the Person, then reaches the handler, so a consumer
+      or router change that takes an interaction off this path fails it;
+    * the caller test reads the bot's compiled code and fails when any
+      module but this one calls `ActingPerson.resolve/1`, any but this
+      one and the button router (its "no longer works" answer) sends an
+      interaction response, or any module calls a table handler's
+      callbacks by name. A call through a module held in a variable is
+      matched by its function's name alone, and one to a handler's
+      callback that way is not seen.
 
   An acknowledgement Discord refuses, or whose call raises, exits or
   throws, is logged as an error, and the interaction goes no further: no
@@ -68,8 +85,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   @doc """
   Returns `handler` when it implements `behaviour`, and raises an
   `ArgumentError` naming it otherwise. The button router and the consumer
-  call it on each handler of their tables while they compile, so a table
-  that names a module built on no handler behaviour fails the build.
+  call it on each handler of their tables once they are compiled (in
+  `@after_verify`), so a table that names a module built on no handler
+  behaviour fails the build.
   """
   @spec ensure_handler!(module(), module()) :: module()
   def ensure_handler!(handler, behaviour) do

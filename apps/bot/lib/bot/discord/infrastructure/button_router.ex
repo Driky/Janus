@@ -5,8 +5,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   holds no state, so a button posted before a restart works after it.
 
   Each handler in the route table is a
-  `Bot.Discord.Infrastructure.ButtonHandler`, checked while the router
-  compiles, and the router runs the click through
+  `Bot.Discord.Infrastructure.ButtonHandler`, checked once the router is
+  compiled, and the router runs the click through
   `Bot.Discord.Infrastructure.InteractionHandling`, which acknowledges it,
   resolves the acting Person and then calls the handler.
 
@@ -52,10 +52,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     StartHere.my_to_do_list_action() => {StartHereButtons, :no_event}
   }
 
-  # Every handler implements ButtonHandler, so it is run only through
+  # Every handler is a ButtonHandler, which the router runs through
   # InteractionHandling, which acknowledges the click and resolves the
-  # acting Person before it calls the handler. A module that does not
-  # fails the build: __after_verify__/1 checks the table once every module
+  # acting Person before it calls the handler. A module that is no
+  # ButtonHandler fails the build: __after_verify__/1 checks the table once every module
   # is compiled, which, unlike a check in the module body, does not make
   # the router recompile whenever a handler or what it calls changes.
   @after_verify __MODULE__

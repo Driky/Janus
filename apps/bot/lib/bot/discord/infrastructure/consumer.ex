@@ -17,8 +17,8 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   The command table holds one `Bot.Discord.Infrastructure.CommandHandler`
   per command, `Bot.Discord.Infrastructure.PingCommand` for `/ping` and
-  `Bot.Discord.Infrastructure.SetupReply` for `/setup`, checked while the
-  consumer compiles. A slash command is run through its handler, looked up
+  `Bot.Discord.Infrastructure.SetupReply` for `/setup`, checked once the
+  consumer is compiled. A slash command is run through its handler, looked up
   by the command's name, by `Bot.Discord.Infrastructure.InteractionHandling`,
   which acknowledges it, resolves the acting Person and then calls the
   handler. A command with no handler, such as one an older version left
@@ -54,11 +54,11 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   @button 2
 
   # Each slash command's handler. The bot registers exactly these commands,
-  # and answers each through its handler. Every handler implements
-  # CommandHandler, so it is run only through InteractionHandling, which
-  # acknowledges the command and resolves the acting Person before it calls
-  # the handler. A module that does not, or two handlers of one command
-  # name, fail the build: __after_verify__/1 checks the table once every
+  # and answers each through its handler, a CommandHandler, which it runs
+  # through InteractionHandling, which acknowledges the command and
+  # resolves the acting Person before it calls the handler. A module that
+  # is no CommandHandler, or two handlers of one command name, fail the
+  # build: __after_verify__/1 checks the table once every
   # module is compiled, which, unlike a check in the module body, does not
   # make the consumer recompile whenever a handler or what it calls
   # changes. The definitions are read at runtime for the same reason.
