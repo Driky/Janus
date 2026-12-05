@@ -55,7 +55,20 @@ defmodule Bot.DiscordSetup do
              terminal
            ) do
       settings = [{@token_variable, token}, {@guild_variable, guild_id(guild)}]
-      EnvFile.write(env_path, EnvFile.merge(content, settings), setup.ignored?)
+
+      with :ok <- EnvFile.write(env_path, EnvFile.merge(content, settings), setup.ignored?) do
+        terminal.info.("""
+        Wrote #{env_path}, readable by you only.
+
+        To run the bot, load it into your shell from apps/bot:
+
+          set -a; . ./.env; set +a
+
+        then start the bot:
+
+          mix run --no-halt
+        """)
+      end
     end
   end
 
