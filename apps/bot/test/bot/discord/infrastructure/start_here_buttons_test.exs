@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
   import Bot.Test.Interactions
   import Mox
 
+  alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Nostrum.Error.ApiError
 
@@ -30,9 +31,9 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
   # (interaction response type 4, message flag EPHEMERAL), rather than
   # that the button no longer works.
   for {label, custom_id, expected_content} <- [
-        {"New event", "new_event",
+        {"New event", StartHere.new_event_action(),
          "Creating an event is not ready yet. It is coming in a next version of Janus."},
-        {"My to-do list", "my_to_do_list",
+        {"My to-do list", StartHere.my_to_do_list_action(),
          "Your to-do list is not ready yet. It is coming in a next version of Janus."}
       ] do
     test "answers a #{label} click privately that it is not ready yet" do
@@ -54,7 +55,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
   # A click may be the member's first interaction with the bot, so it
   # registers their Person, once Discord's 3 seconds no longer run.
   test "resolves the clicking member's Person after answering" do
-    interaction = button_interaction("new_event")
+    interaction = button_interaction(StartHere.new_event_action())
     expected_calls = [:answered, :resolved]
     test_pid = self()
 
@@ -77,7 +78,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
   # interaction). No Person resolution is expected, as for a refused
   # acknowledgement of /ping, so one fails the test.
   test "logs a refused answer to a Start here button click as an error and goes no further" do
-    interaction = button_interaction("my_to_do_list")
+    interaction = button_interaction(StartHere.my_to_do_list_action())
 
     refusal = %ApiError{
       status_code: 404,

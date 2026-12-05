@@ -39,6 +39,20 @@ defmodule Bot.Discord.Domain.StartHere do
              "list shows what is waiting on you: votes, answers, tasks and payments. Only " <>
              "you see what these buttons open."
 
+  @doc """
+  The action of the New event button. Never renamed: the posts already
+  pinned carry it.
+  """
+  @spec new_event_action() :: String.t()
+  def new_event_action, do: @new_event
+
+  @doc """
+  The action of the My to-do list button. Never renamed: the posts already
+  pinned carry it.
+  """
+  @spec my_to_do_list_action() :: String.t()
+  def my_to_do_list_action, do: @my_to_do_list
+
   @doc "The post's title."
   @spec title() :: String.t()
   def title, do: @title

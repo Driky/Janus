@@ -1,7 +1,8 @@
 defmodule Bot.Discord.Infrastructure.StartHereButtons do
   @moduledoc """
   The handler of the clicks on the Start here post's buttons, New event
-  (`new_event`) and My to-do list (`my_to_do_list`), until the stories
+  and My to-do list (their actions are `Bot.Discord.Domain.StartHere`'s),
+  until the stories
   that draft an event and open the to-do list replace it, keeping the
   actions. Each click is answered privately, honestly, that what the
   button opens is not ready yet, rather than that the button no longer
@@ -13,16 +14,17 @@ defmodule Bot.Discord.Infrastructure.StartHereButtons do
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ActingPerson
 
   require Logger
 
   # Each action's name for the log, and its answer.
   @answers %{
-    "new_event" =>
+    StartHere.new_event_action() =>
       {"New event interaction",
        "Creating an event is not ready yet. It is coming in a next version of Janus."},
-    "my_to_do_list" =>
+    StartHere.my_to_do_list_action() =>
       {"My to-do list interaction",
        "Your to-do list is not ready yet. It is coming in a next version of Janus."}
   }

@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.StartHereButtons
@@ -38,8 +39,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   # keeps the buttons already posted (see the README's "Buttons").
   @routes %{
     "ping" => {PingButton, :no_event},
-    "new_event" => {StartHereButtons, :no_event},
-    "my_to_do_list" => {StartHereButtons, :no_event}
+    StartHere.new_event_action() => {StartHereButtons, :no_event},
+    StartHere.my_to_do_list_action() => {StartHereButtons, :no_event}
   }
 
   # Seen only by the member who clicked (interaction response type 4,

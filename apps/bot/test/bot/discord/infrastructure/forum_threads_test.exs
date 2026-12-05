@@ -5,6 +5,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ForumThreads
   alias Nostrum.Error.ApiError
 
@@ -165,7 +166,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
   test "create_post sends the title, the tags and the first message with its buttons, and gives the post's ID" do
     title = "Start here"
     content = "Plan an event."
-    {:ok, button_id} = ButtonId.new("new_event")
+    action = StartHere.new_event_action()
+    {:ok, button_id} = ButtonId.new(action)
     message = %{content: content, buttons: [%{label: "New event", button_id: button_id}]}
 
     expected_thread = %{
@@ -176,7 +178,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
         components: [
           %{
             type: 1,
-            components: [%{type: 2, style: 1, label: "New event", custom_id: "new_event"}]
+            components: [%{type: 2, style: 1, label: "New event", custom_id: action}]
           }
         ]
       }
@@ -194,7 +196,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
   # text and buttons of the post it finds without remembering anything.
   test "edit_first_message replaces the text and buttons of the message with the post's ID" do
     content = "Plan an event."
-    {:ok, button_id} = ButtonId.new("my_to_do_list")
+    action = StartHere.my_to_do_list_action()
+    {:ok, button_id} = ButtonId.new(action)
     message = %{content: content, buttons: [%{label: "My to-do list", button_id: button_id}]}
 
     expected_changes = %{
@@ -202,7 +205,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
       components: [
         %{
           type: 1,
-          components: [%{type: 2, style: 1, label: "My to-do list", custom_id: "my_to_do_list"}]
+          components: [%{type: 2, style: 1, label: "My to-do list", custom_id: action}]
         }
       ]
     }
