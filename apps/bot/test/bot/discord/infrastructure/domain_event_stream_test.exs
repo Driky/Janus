@@ -296,6 +296,22 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert reconnect_delays(log) == expected_delays
   end
 
+  test "starts the delay over once a connect succeeds", context do
+    unavailable = {:status, 503}
+    reconnect_delay = 10
+    max_backoff = 50
+    expected_delays = [10, 20, 10, 10]
+    serve_script(context, [unavailable, unavailable, {:end, []}, unavailable])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, retry: reconnect_delay, max_backoff: max_backoff)
+        finish(context)
+      end)
+
+    assert reconnect_delays(log) == expected_delays
+  end
+
   # The delays the stream logged it would wait before each reconnect.
   defp reconnect_delays(log) do
     ~r/Reconnecting to the domain event stream at \S+ in (\d+) ms/
