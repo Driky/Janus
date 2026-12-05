@@ -55,7 +55,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     {:noreply, state}
   end
 
-  def handle_info({:EXIT, connection, _reason}, %{connection: connection} = state) do
+  def handle_info({:EXIT, connection, reason}, %{connection: connection} = state) do
+    log_end(reason, state)
     _timer = Process.send_after(self(), :reconnect, state.retry)
     {:noreply, %{state | connection: nil}}
   end
@@ -87,6 +88,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
     %{state | position: sequence}
   end
+
+  defp log_end({:shutdown, {:status, 401}}, state) do
+    Logger.error(
+      "The server rejected the bot's API token (401) on the domain event stream at " <>
+        "#{state.base_url}; check SERVER_API_TOKEN."
+    )
+  end
+
+  defp log_end(_reason, _state), do: :ok
 
   defp handle_item({:retry, retry}, state), do: %{state | retry: retry}
 
@@ -136,8 +146,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # The connection process: it sends the request, then hands every chunk of
   # the body to the stream process.
   defp read(request, owner) do
-    response = Req.get!(request)
-    forward(response, owner)
+    case Req.get!(request) do
+      %Req.Response{status: 200} = response ->
+        forward(response, owner)
+
+      %Req.Response{status: status} = response ->
+        :ok = Req.cancel_async_response(response)
+        exit({:shutdown, {:status, status}})
+    end
   end
 
   defp forward(response, owner) do
