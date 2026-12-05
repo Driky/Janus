@@ -317,6 +317,28 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  # Sending the refused Last-Event-ID again would be refused again forever;
+  # replaying beats losing events, and the remembered envelope IDs skip
+  # what the bot handled recently.
+  @tag :capture_log
+  test "drops its position after a 400 so the next connect reads from the start", context do
+    event_id = "0193f1a2-0000-7000-8000-000000001201"
+    refused_position = "5"
+    reconnect_delay = 10
+    first_response = {:end, [message(refused_position, roster_changed_json(event_id))]}
+    serve_script(context, [first_response, {:status, 400}])
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> :ok end)
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+    assert_receive {:request, _first_headers}, @network_wait
+    assert_receive {:request, refused_headers}, @network_wait
+    assert {"last-event-id", refused_position} in refused_headers
+    assert_receive {:request, third_headers}, @network_wait
+    refute List.keymember?(third_headers, "last-event-id", 0)
+    finish(context)
+  end
+
   test "doubles the delay after each failed connect in a row, up to the cap", context do
     unavailable = {:status, 503}
     reconnect_delay = 10
