@@ -13,8 +13,7 @@ defmodule Janus.Client.Decoder do
   @spec decode(term(), term()) :: {:ok, term()} | {:error, Error.t()}
   def decode(value, {:const, value}), do: {:ok, value}
 
-  def decode(value, {:const, _constant} = type),
-    do: {:error, %Error{reason: :invalid_body, details: %{expected: type, got: value}}}
+  def decode(value, {:const, _constant} = type), do: mismatch(type, value)
 
   def decode(body, {module, type}) when is_map(body) and is_atom(module) and is_atom(type) do
     module.__fields__(type)
@@ -31,5 +30,8 @@ defmodule Janus.Client.Decoder do
   end
 
   def decode(value, {module, type} = schema) when is_atom(module) and is_atom(type),
-    do: {:error, %Error{reason: :invalid_body, details: %{expected: schema, got: value}}}
+    do: mismatch(schema, value)
+
+  defp mismatch(expected_type, value),
+    do: {:error, %Error{reason: :invalid_body, details: %{expected: expected_type, got: value}}}
 end
