@@ -28,11 +28,19 @@ defmodule Bot.Discord.Application.PostStartHere do
         {:ok, post_id}
 
       %{keep: post} ->
+        :ok = reopen(posts, post)
         :ok = retitle(posts, post)
         :ok = posts.edit_first_message(post.id, message)
         :ok = pin(posts, post)
         {:ok, post.id}
     end
+  end
+
+  # Discord refuses to edit a closed post.
+  defp reopen(posts, %ForumPost{} = post) do
+    if post.archived? or post.locked?,
+      do: posts.reopen_post(post.id),
+      else: :ok
   end
 
   defp pin(posts, %ForumPost{} = post) do
