@@ -86,6 +86,19 @@ defmodule Bot.Discord.Domain.StartHereTest do
         assert length(List.wrap(keep)) == min(length(ours), 1)
       end
     end
+
+    # A forum pins one post, and Discord refuses to pin a second, so the
+    # pinned post of someone else, or of the bot's that is not the Start
+    # here post, gets unpinned; it is never deleted.
+    property "unpins every pinned post but the one it keeps" do
+      check all posts <- forum_posts() do
+        %{keep: keep, unpin: unpin} = StartHere.reconcile(posts, @bot_user_id, @start_here_tag_id)
+
+        expected_unpin = Enum.filter(posts, &(ForumPost.pinned?(&1) and &1 != keep))
+
+        assert unpin == expected_unpin
+      end
+    end
   end
 
   # A Start here post owned by `owner_id`, open, with `flags`.
