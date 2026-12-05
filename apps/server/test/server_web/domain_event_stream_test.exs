@@ -308,6 +308,21 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert [%{"id" => ^expected_id}] = receive_events(1)
   end
 
+  # The parent can exit for another reason than :shutdown: the connection
+  # supervisor crashed, or was killed. The stream must still end, or it
+  # would run on with no supervisor for as long as its client stays.
+  test "ends the stream when its parent exits for a reason other than shutdown",
+       %{pubsub: pubsub, tasks: tasks} do
+    crash = :killed
+    end_wait = 2_000
+    %{task: task} = start_stream(tasks, 0, pubsub: pubsub)
+    [_retry] = receive_messages(1, &Map.has_key?(&1, "retry"))
+
+    send(task.pid, {:EXIT, tasks, crash})
+
+    assert {:ok, %Plug.Conn{}} = Task.yield(task, end_wait)
+  end
+
   # A client that goes away is routine (the bot restarts, a deploy): the
   # stream ends without a crash or an error in the log.
   test "ends normally, logging nothing above info, once a write fails because the client has gone",
