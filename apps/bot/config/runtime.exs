@@ -91,4 +91,6 @@ if config_env() != :test do
     end
 
   config :bot, server_base_url: server_base_url
+
+  config :bot, server_api_token: "dev-only-bot-api-token-not-for-production"
 end
