@@ -109,6 +109,14 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
       {:ok, %{created?: false}} ->
         :ok
+
+      # The server client logged the cause; this line says which interaction
+      # went on without its Person.
+      {:error, reason} ->
+        Logger.warning(
+          "Went on with interaction #{interaction.id} without the acting Person: " <>
+            "resolving it failed (#{inspect(reason)})."
+        )
     end
   end
 
