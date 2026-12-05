@@ -38,6 +38,28 @@ defmodule ServerWeb.RequestLogTest do
     end
   end
 
+  # At info, not warning: the public host gets internet scanners, which would
+  # bury real warnings, and a misconfigured client of our own already logs a
+  # warning of its own.
+  for {label, headers, expected_reason} <- [
+        {"no header", [], "no Authorization header"},
+        {"a malformed header", [{"authorization", "Basic unknown-api-token-0123456789abcdef"}],
+         "a malformed Authorization header"},
+        {"an unknown token", [{"authorization", "Bearer unknown-api-token-0123456789abcdef"}],
+         "an unknown token"}
+      ] do
+    test "logs a refusal for #{label} once at info, with its reason", %{conn: conn} do
+      headers = unquote(headers)
+      expected_line = "[info] Refused an API request with #{unquote(expected_reason)}."
+      conn = %{conn | req_headers: headers ++ conn.req_headers}
+
+      log = capture_log([level: :info], fn -> get(conn, ~p"/api/ping") end)
+
+      assert {String.contains?(log, expected_line), length(String.split(log, "Refused")) - 1} ==
+               {true, 1}
+    end
+  end
+
   # Neither the token check nor Phoenix's own request lines (Plug.Telemetry
   # and Phoenix.Logger, which log the method, path, status, controller and
   # parameters, at debug included) print the request's headers.
