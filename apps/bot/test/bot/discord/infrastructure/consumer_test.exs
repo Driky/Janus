@@ -349,8 +349,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # also answer it as null.
     # An installation context that is on without install settings, as on an
     # application with Install Link None, holds no oauth2_install_params.
+    # Discord's API may change, so a value that is not an object where one
+    # is expected counts as no setting too.
     for {label, integration_types_config} <- [
           {"null integration_types_config", nil},
+          {"list integration_types_config", []},
           {"null installation context", %{"0" => nil}},
           {"installation context without install settings", %{"0" => %{}, "1" => %{}}},
           {"null install settings", %{"0" => %{"oauth2_install_params" => nil}}}
