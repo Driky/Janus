@@ -144,5 +144,18 @@ defmodule Bot.RuntimeConfigTest do
 
       assert get_in(config, [:bot, :server_api_token]) == expected_token
     end
+
+    test "sets the token the bot sends to the server" do
+      server_api_token = "prod-bot-api-token-0123456789abcdef"
+
+      System.put_env(%{
+        "SERVER_BASE_URL" => "https://janus.example.com",
+        "SERVER_API_TOKEN" => server_api_token
+      })
+
+      config = Config.Reader.read!(@runtime_file, env: :prod)
+
+      assert get_in(config, [:bot, :server_api_token]) == server_api_token
+    end
   end
 end
