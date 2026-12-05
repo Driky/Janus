@@ -144,8 +144,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   # After the command registration, so that a failed fetch never delays it.
   defp log_application do
-    {:ok, application} = discord_api().fetch_application()
-    application |> ApplicationFacts.describe() |> Logger.info()
+    case discord_api().fetch_application() do
+      {:ok, application} ->
+        application |> ApplicationFacts.describe() |> Logger.info()
+
+      {:error, reason} ->
+        Logger.warning("Could not fetch the Discord application's settings: #{inspect(reason)}")
+    end
   end
 
   defp guild_kind(test_guild_id, test_guild_id), do: "test guild"
