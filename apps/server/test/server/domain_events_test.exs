@@ -216,6 +216,30 @@ defmodule Server.DomainEventsTest do
       end
     end
 
+    # Only :ok is success: a handler returning :error or nil by mistake must
+    # not pass for one that worked.
+    test "logs a handler that returns anything but :ok as failed, naming the returned value" do
+      notebook = Fixture.create_notebook!()
+      unexpected_return = :error
+
+      bus =
+        start_supervised!(Task.Supervisor)
+        |> Bus.new()
+        |> Bus.on(NoteWritten, :send_reminder, fn _published -> unexpected_return end)
+
+      {{:ok, _note_ids, [published]}, log} =
+        with_log(fn ->
+          DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
+        end)
+
+      expected =
+        "domain event handler send_reminder failed for NoteWritten #{published.event_id} " <>
+          "at sequence #{published.sequence}: " <>
+          "returned #{inspect(unexpected_return)} instead of :ok"
+
+      assert log =~ expected
+    end
+
     test "emits a telemetry event for each handler failure" do
       notebook = Fixture.create_notebook!()
       failure_event = [:server, :domain_events, :handler, :failure]
