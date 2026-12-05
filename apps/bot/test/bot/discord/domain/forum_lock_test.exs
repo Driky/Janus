@@ -99,6 +99,40 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
       assert ForumLock.tags(forum) == {:ok, expected_tags}
     end
+
+    # Run again, or on a forum an admin already tagged: the existing tags
+    # keep their IDs, so posts keep them, and their emojis, and an admin's
+    # own tags are moderated too, since any tag a member could set would
+    # let them create posts again.
+    test "keep the forum's own tags, moderated, and add only the bot's missing ones after them" do
+      ideas = %ForumTag{
+        id: "1578694137836730001",
+        name: "Ideas",
+        moderated: false,
+        emoji_id: nil,
+        emoji_name: "💡"
+      }
+
+      scheduled = %ForumTag{
+        id: "1578694137836730002",
+        name: "Scheduled",
+        moderated: false,
+        emoji_id: "1578694137836730099",
+        emoji_name: nil
+      }
+
+      forum = forum(available_tags: [ideas, scheduled])
+
+      added =
+        for name <-
+              ["Gauging interest", "Picking a date", "Settling up", "Done", "Cancelled"] ++
+                ["Start here"],
+            do: %ForumTag{id: nil, name: name, moderated: true, emoji_id: nil, emoji_name: nil}
+
+      expected_tags = [%{ideas | moderated: true}, %{scheduled | moderated: true} | added]
+
+      assert ForumLock.tags(forum) == {:ok, expected_tags}
+    end
   end
 
   # Discord's permissions fit in 53 bits today.
