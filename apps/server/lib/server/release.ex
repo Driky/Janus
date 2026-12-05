@@ -63,10 +63,12 @@ defmodule Server.Release do
   # the repos migrated (the release tests point :ecto_repos at a repo of
   # their own).
   defp adopt_restored_rows do
-    if Server.Repo in repos() do
-      {:ok, _moved, _started} =
-        Ecto.Migrator.with_repo(Server.Repo, fn _repo -> DomainEvents.adopt_restored_rows() end)
-    end
+    if Server.Repo in repos(), do: adopt_restored_rows(Server.Repo), else: :ok
+  end
+
+  defp adopt_restored_rows(repo) do
+    {:ok, _moved, _started} =
+      Ecto.Migrator.with_repo(repo, fn _repo -> DomainEvents.adopt_restored_rows() end)
 
     :ok
   end

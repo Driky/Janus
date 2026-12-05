@@ -17,7 +17,7 @@ defmodule Server.DomainEvents.Position do
   @type t :: %__MODULE__{transaction_id: non_neg_integer(), sequence: non_neg_integer()}
 
   @doc "The position before every row of the outbox."
-  @spec start() :: t()
+  @spec start() :: %__MODULE__{transaction_id: 0, sequence: 0}
   def start, do: %__MODULE__{transaction_id: 0, sequence: 0}
 
   @doc """
