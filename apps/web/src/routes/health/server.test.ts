@@ -29,4 +29,12 @@ describe("health check", () => {
       requestedUrls: [],
     });
   });
+
+  it("tells caches not to store the answer", async () => {
+    const expectedCacheControl = "no-store";
+
+    const response = await GET({} as RequestEvent);
+
+    expect(response.headers.get("cache-control")).toBe(expectedCacheControl);
+  });
 });
