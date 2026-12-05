@@ -11,8 +11,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   `/ping` is answered privately: first with a deferred response, since the
   server may take up to the ping's timeout and Discord drops an interaction
   not answered within 3 seconds, then by editing that response into the
-  reply of `Bot.Discord.Application.PingServer`. Any other interaction is
-  ignored. A refused Discord call is logged, never raised.
+  reply of `Bot.Discord.Application.PingServer`. Once the response is
+  deferred it is always edited: a ping that raises, exits or throws is
+  logged as an error and answered with the failure reply. Any other
+  interaction is ignored. A refused Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see

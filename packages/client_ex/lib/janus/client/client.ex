@@ -11,10 +11,13 @@ defmodule Janus.Client.Client do
     * `:timeout`: how long the whole request may take, in milliseconds,
       connecting included. Defaults to 3000.
 
-  It returns `{:ok, response}`, the response decoded into the type the
-  operation declares for the status (see `Janus.Client.Decoder`), or
-  `{:error, %Janus.Client.Error{}}`. It never retries: a caller that wants to
-  try again decides when.
+  It returns `{:ok, response}` for a status from 200 to 299, the response
+  decoded into the type the operation declares for the status, or else for
+  its `default` response (see `Janus.Client.Decoder`); an empty body is
+  decoded as null. Anything else is `{:error, %Janus.Client.Error{}}`,
+  including a status outside 200 to 299 that the operation declares. A raise
+  or exit while sending the request is an error too, never a crash of the
+  caller. It never retries: a caller that wants to try again decides when.
 
   It sends what the current operations need: a method and a URL, with no
   request body or query parameters, since no operation in the spec has any

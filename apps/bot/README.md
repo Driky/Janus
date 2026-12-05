@@ -6,7 +6,8 @@ So far it connects to Discord, logs that it is ready with the guilds (Discord se
 
 - On READY it registers `/ping` in the test guild when `DISCORD_TEST_GUILD_ID` is set, where the command shows up at once, and globally otherwise, as in production. It logs where, or why Discord refused.
 - When a member runs `/ping`, it first answers with a deferred response that only that member sees, which Discord shows as the bot thinking, because the server may take up to the ping's 3 second timeout and Discord drops an interaction that gets no response within 3 seconds. It then pings the server's `/api/ping` through the client and edits the response into `Up: the server answered "pong" to a ping.`, with what the server answered, or `Down: the ping to the server failed.`, the same wording as the web app's home page.
-- Every failure gives the same `Down` reply: the server refusing the connection, an error status, no answer within 3 seconds, or a body that is not the `PingResponse` the API spec describes. The cause goes to the log only, one warning line per cause, such as `Ping to the server at http://localhost:4000 failed: it answered with status 503.`
+- Every failure gives the same `Down` reply: the server refusing the connection, an error status, no answer within 3 seconds, a body that is not the `PingResponse` the API spec describes, or a request that crashes. The cause goes to the log only, one warning line per cause, such as `Ping to the server at http://localhost:4000 failed: it answered with status 503.`
+- Once the response is deferred, Discord shows the bot thinking until the response is edited, so the edit always follows: should the ping itself crash, from a bug in the bot, the response is still edited into the `Down` reply, and the crash is logged as an error, `The ping for the /ping interaction ... crashed: ...`.
 
 ## Layers
 
@@ -32,13 +33,15 @@ Settings come from environment variables, read in `config/runtime.exs`. Never co
 | `DISCORD_TEST_GUILD_ID` | No | The ID of the guild (Discord server) you test the bot in. When set, the bot logs whether it reached that guild and registers its commands there |
 | `SERVER_BASE_URL` | In production | The server's base URL, an absolute http or https URL such as `http://server:4000`; the same variable as the web app's. In development it defaults to `http://localhost:4000`, where `mix phx.server` listens |
 
-Without `DISCORD_BOT_TOKEN`, or outside development without `SERVER_BASE_URL`, the bot refuses to start and says which variable is missing. It also refuses a `SERVER_BASE_URL` that is not an absolute http or https URL with a host.
+Without `DISCORD_BOT_TOKEN`, or outside development without `SERVER_BASE_URL`, the bot refuses to start and says which variable is missing. It also refuses a `SERVER_BASE_URL` that is not an absolute http or https URL with a host, or that holds user information (`user:password@`), a query (`?...`) or a fragment (`#...`): user information would end up in every failed ping's log line, and the client appends the API's paths to the base URL.
 
 Which modules the consumer reaches Discord's REST API and the server through is wired in `config/config.exs` (`:discord_api` and `:server`): Nostrum calls the consumer without arguments, in a new process for each event, so they cannot be passed to it. The tests wire Mox mocks there instead. Tests need neither variable: Nostrum does not start in the test environment, so tests use no token and no network.
 
 ## Create a bot and a test guild
 
 Do these steps once, in the browser and the Discord app. `mix discord.setup` then stores the token and the test guild for you.
+
+Development needs a Discord application of its own, separate from the production one, with its own token. The bot overwrites the commands it registers on every start: a development run would otherwise replace production's commands, or leave its own behind for production's users.
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), select New Application, give it a name (for example `Janus dev`) and create it.
 2. On the application's Installation page, set Install Link to None and save. Discord does not let a bot be private while its application has an install link.
@@ -96,6 +99,8 @@ If the test guild is not among the bot's guilds, the first line is a warning tha
 4. Stop the server and run `/ping` again: the answer is `Down: the ping to the server failed.`, and the bot's log says why, for example `Ping to the server at http://localhost:4000 failed: the server is unreachable (connection refused).`
 
 Without `DISCORD_TEST_GUILD_ID` the command is registered globally instead, which Discord can take a while to show in every guild.
+
+The bot registers its commands in one place per run and never removes those it registered in the other. After a run without `DISCORD_TEST_GUILD_ID`, the global `/ping` stays registered, so once you set a test guild again, `/ping` shows up twice there: the guild command and the global one, which both reach the same bot. The bot has no way to clear it, so remove it by hand, with the token from `.env`: send `PUT https://discord.com/api/v10/applications/<application id>/commands`, where the application ID is on the General Information page of the application in the Developer Portal, with the body `[]` and the header `Authorization: Bot <token>`, for example with curl. Discord can take a while to drop it from the guild.
 
 ## Test
 
