@@ -60,7 +60,7 @@ export function formatPlan(plan: Plan): string {
   const width = Math.max(...plan.entries.map((entry) => entry.service.name.length));
   const decisions = plan.entries.map((entry) => {
     const name = entry.service.name.padEnd(width);
-    const action = (entry.deploy ? "deploy" : "skip").padEnd("deploy".length);
+    const action = actionOf(entry).padEnd("deploy".length);
     return `  ${name}  ${action}  ${entry.reason}`;
   });
   const stages = plan.stages.map((stage) => {
@@ -75,7 +75,7 @@ export function formatPlan(plan: Plan): string {
 export function planMarkdown(plan: Plan): string {
   const head = shortSha(plan.head);
   const rows = plan.entries.map((entry) => {
-    const action = entry.deploy ? "deploy" : "skip";
+    const action = actionOf(entry);
     return `| ${entry.service.name} | ${entry.service.stage} | ${action} | ${entry.reason} |`;
   });
   return [
@@ -133,6 +133,10 @@ export async function planService(
     return { service, deploy: true, reason: matchingReason(matching, last) };
   }
   return { service, deploy: false, reason: `unchanged since ${last}` };
+}
+
+function actionOf(entry: PlanEntry): string {
+  return entry.deploy ? "deploy" : "skip";
 }
 
 // The first 12 hex characters, enough to name a commit in a log line.
