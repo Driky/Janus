@@ -37,12 +37,13 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   throws, is logged as an error, and the interaction goes no further: no
   Person is resolved and the handler is not called. A handler whose
   acknowledgement callback crashes is logged as a crashed handler, and the
-  interaction goes no further either: nothing is sent to Discord. A failed resolution is
-  logged by `ActingPerson`, and the handler gets it all the same. A
-  handler that crashes is logged as an error, without the arguments its
-  stack frames carry (see `Bot.Discord.Infrastructure.Crash`), and nothing
-  more is answered, since the handler may have edited its response before
-  it crashed. The lines name the interaction, and a click's action:
+  interaction goes no further either: nothing is sent to Discord. A
+  failed resolution is logged by `ActingPerson`, and the handler gets it
+  all the same. A handler that crashes is logged as an error, without
+  the arguments its stack frames carry (see
+  `Bot.Discord.Infrastructure.Crash`), and nothing more is answered,
+  since the handler may have edited its response before it crashed. The
+  lines name the interaction, and a click's action:
   `The handler of the button interaction ... (action ping) crashed: ...`,
   `Could not acknowledge the /ping interaction ...: ...`.
   """

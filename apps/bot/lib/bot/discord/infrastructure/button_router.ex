@@ -55,9 +55,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   # Every handler is a ButtonHandler, which the router runs through
   # InteractionHandling, which acknowledges the click and resolves the
   # acting Person before it calls the handler. A module that is no
-  # ButtonHandler fails the build: __after_verify__/1 checks the table once every module
-  # is compiled, which, unlike a check in the module body, does not make
-  # the router recompile whenever a handler or what it calls changes.
+  # ButtonHandler fails the build: __after_verify__/1 checks the table
+  # once every module is compiled, which, unlike a check in the module
+  # body, does not make the router recompile whenever a handler or what it
+  # calls changes.
   @after_verify __MODULE__
 
   @doc false

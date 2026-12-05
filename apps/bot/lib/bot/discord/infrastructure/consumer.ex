@@ -58,10 +58,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # through InteractionHandling, which acknowledges the command and
   # resolves the acting Person before it calls the handler. A module that
   # is no CommandHandler, or two handlers of one command name, fail the
-  # build: __after_verify__/1 checks the table once every
-  # module is compiled, which, unlike a check in the module body, does not
-  # make the consumer recompile whenever a handler or what it calls
-  # changes. The definitions are read at runtime for the same reason.
+  # build: __after_verify__/1 checks the table once every module is
+  # compiled, which, unlike a check in the module body, does not make the
+  # consumer recompile whenever a handler or what it calls changes. The
+  # definitions are read at runtime for the same reason.
   @command_handlers [PingCommand, SetupCommand]
 
   @after_verify __MODULE__

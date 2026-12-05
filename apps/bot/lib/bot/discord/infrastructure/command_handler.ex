@@ -36,9 +36,9 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
   Returns `handlers` when no two of them define a command of the same
   name, and raises an `ArgumentError` naming two that do otherwise. The
   consumer calls it on its command table once it is compiled (in
-  `@after_verify`): Discord would
-  refuse the bulk overwrite that registers two commands of one name, and
-  the consumer looks a handler up by its command's name.
+  `@after_verify`): Discord would refuse the bulk overwrite that registers
+  two commands of one name, and the consumer looks a handler up by its
+  command's name.
   """
   @spec ensure_distinct_names!([module()]) :: [module()]
   def ensure_distinct_names!(handlers) do
