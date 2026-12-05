@@ -12,11 +12,7 @@ defmodule ServerWeb.ApiSpecTest do
     error_schema_ref = "#/components/schemas/ErrorResponse"
     spec = ApiSpec.spec()
 
-    operations =
-      for {path, %PathItem{} = item} <- spec.paths,
-          {method, %Operation{} = operation} <- Map.from_struct(item) do
-        {"#{method} #{path}", operation}
-      end
+    operations = operations(spec)
 
     actual =
       for {name, operation} <- operations do
@@ -39,11 +35,7 @@ defmodule ServerWeb.ApiSpecTest do
     expected_schema = %OpenApiSpex.Schema{type: :string}
     spec = ApiSpec.spec()
 
-    operations =
-      for {path, %PathItem{} = item} <- spec.paths,
-          {method, %Operation{} = operation} <- Map.from_struct(item) do
-        {"#{method} #{path}", operation}
-      end
+    operations = operations(spec)
 
     actual =
       for {name, operation} <- operations do
@@ -70,6 +62,13 @@ defmodule ServerWeb.ApiSpecTest do
 
     assert paths_outside_api == [],
            "only the /api scope checks the API token, so these paths would be documented as protected but served to anyone: #{inspect(paths_outside_api)}"
+  end
+
+  defp operations(spec) do
+    for {path, %PathItem{} = item} <- spec.paths,
+        {method, %Operation{} = operation} <- Map.from_struct(item) do
+      {"#{method} #{path}", operation}
+    end
   end
 
   defp json_schema_ref(%Response{content: %{"application/json" => media_type}}) do
