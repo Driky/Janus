@@ -146,11 +146,21 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   defp log_application do
     case discord_api().fetch_application() do
       {:ok, application} ->
-        application |> ApplicationFacts.describe() |> Logger.info()
+        application |> ApplicationFacts.describe() |> log_application_facts()
 
       {:error, reason} ->
         Logger.warning("Could not fetch the Discord application's settings: #{inspect(reason)}")
     end
+  end
+
+  defp log_application_facts({:ok, line}), do: Logger.info(line)
+
+  # Never the answer itself, which holds more than these facts.
+  defp log_application_facts({:error, :missing_settings}) do
+    Logger.warning(
+      "Could not read the Discord application's settings: the answer lacks one of " <>
+        "id, name, bot_public, bot_require_code_grant, flags and team."
+    )
   end
 
   defp guild_kind(test_guild_id, test_guild_id), do: "test guild"

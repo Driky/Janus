@@ -22,30 +22,41 @@ defmodule Bot.Discord.Infrastructure.ApplicationFacts do
 
   @doc """
   Describes the application `GET /applications/@me` returned, decoded with
-  string keys.
+  string keys, or says that the answer lacks one of the facts described.
   """
-  @spec describe(map()) :: String.t()
-  def describe(application) do
-    %{
-      "id" => id,
-      "name" => name,
-      "bot_public" => bot_public,
-      "bot_require_code_grant" => bot_require_code_grant,
-      "flags" => flags,
-      "team" => team
-    } = application
-
+  @spec describe(term()) :: {:ok, String.t()} | {:error, :missing_settings}
+  def describe(
+        %{
+          "id" => id,
+          "name" => name,
+          "bot_public" => bot_public,
+          "bot_require_code_grant" => bot_require_code_grant,
+          "flags" => flags,
+          "team" => team
+        } = application
+      )
+      when is_binary(id) and is_binary(name) and is_boolean(bot_public) and
+             is_boolean(bot_require_code_grant) and is_integer(flags) and
+             (is_nil(team) or
+                (is_map(team) and is_binary(:erlang.map_get("id", team)) and
+                   is_binary(:erlang.map_get("name", team)))) do
     public_bot = on_off(bot_public)
     requires_code_grant = on_off(bot_require_code_grant)
     privileged_intents = privileged_intents(flags)
     owner = owner(team)
     install_link = install_link(application)
 
-    "Discord application #{id} (#{name}): public bot #{public_bot}, " <>
-      "requires code grant #{requires_code_grant}, " <>
-      "privileged intents #{privileged_intents} (flags #{flags}), " <>
-      "owned by #{owner}, install link #{install_link}."
+    line =
+      "Discord application #{id} (#{name}): public bot #{public_bot}, " <>
+        "requires code grant #{requires_code_grant}, " <>
+        "privileged intents #{privileged_intents} (flags #{flags}), " <>
+        "owned by #{owner}, install link #{install_link}."
+
+    {:ok, line}
   end
+
+  # Discord documents flags as optional, and its API may change.
+  def describe(_application), do: {:error, :missing_settings}
 
   defp on_off(true), do: "on"
   defp on_off(false), do: "off"
