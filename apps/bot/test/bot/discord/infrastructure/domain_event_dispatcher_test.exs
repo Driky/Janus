@@ -221,6 +221,34 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
                "#{event_id} (sequence #{sequence}): it exited: :linked_process_broke"
   end
 
+  # A linked process can exit with a reason that holds the event.
+  test "logs only the shape of the reason a linked process took a handler down with", %{
+    task_supervisor: task_supervisor
+  } do
+    event_id = "0193f1a2-0000-7000-8000-000000000009"
+    event = roster_changed(event_id)
+    sequence = "15"
+    payload_text = "a payload the log must not hold"
+    expected_shape = "it exited: {:bad_event, a binary}"
+
+    expect(Bot.DomainEventHandlerMock, :handle_event, fn ^event ->
+      spawn_link(fn -> exit({:bad_event, payload_text}) end)
+      Process.sleep(:infinity)
+    end)
+
+    log =
+      capture_log(fn ->
+        DomainEventDispatcher.dispatch(event, sequence,
+          handlers: [Bot.DomainEventHandlerMock],
+          task_supervisor: task_supervisor,
+          timeout: 1_000
+        )
+      end)
+
+    assert log =~ expected_shape
+    refute log =~ payload_text
+  end
+
   test "emits a telemetry event for each handler failure", %{task_supervisor: task_supervisor} do
     event_id = "0193f1a2-0000-7000-8000-000000000006"
     event = roster_changed(event_id)
