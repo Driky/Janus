@@ -9,7 +9,8 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   an incomplete line, and the fields of an incomplete message, for the next
   chunk; a message incomplete when the stream ends is never returned.
 
-  - A UTF-8 byte order mark at the start of the stream is skipped.
+  - A UTF-8 byte order mark at the start of the stream is skipped, even
+    when it is split between the first chunks.
   - A line ends with a carriage return and line feed pair, a line feed or a
     carriage return, including a pair split between two chunks.
   - A line that starts with a colon is a comment, such as the server's
@@ -65,8 +66,16 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   @spec parse(t(), binary()) :: {[item()], t()}
   def parse(%__MODULE__{} = parser, ""), do: {[], parser}
 
-  def parse(%__MODULE__{at_start: true} = parser, chunk),
-    do: parse(%{parser | at_start: false}, skip_byte_order_mark(chunk))
+  # Until the stream's first bytes rule out a byte order mark, they wait
+  # in the buffer.
+  def parse(%__MODULE__{at_start: true} = parser, chunk) do
+    start = parser.buffer <> chunk
+
+    if byte_size(start) < byte_size(@byte_order_mark) and
+         String.starts_with?(@byte_order_mark, start),
+       do: {[], %{parser | buffer: start}},
+       else: parse(%{parser | at_start: false, buffer: ""}, skip_byte_order_mark(start))
+  end
 
   def parse(%__MODULE__{} = parser, chunk) do
     input = parser.buffer <> skip_line_feed(parser.after_cr, chunk)
