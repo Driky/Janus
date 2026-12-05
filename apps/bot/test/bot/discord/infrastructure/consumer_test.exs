@@ -645,6 +645,38 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end
+
+    # The edit carries the button again, so it can be clicked again.
+    test "then pings the server and edits the reply into the server's answer and the button" do
+      interaction = button_interaction("ping")
+
+      expected_edit = %{
+        content: ~s(Up: the server answered "pong" to a ping.),
+        components: @ping_again_components
+      }
+
+      expected_calls = [:deferred, :pinged, {:edited, expected_edit}]
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        send(test_pid, :deferred)
+        {:ok}
+      end)
+
+      expect(Bot.ServerMock, :ping, fn ->
+        send(test_pid, :pinged)
+        {:ok, "pong"}
+      end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn ^interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+      assert received_in_order(length(expected_calls)) == expected_calls
+    end
   end
 
   describe "on a button click" do
