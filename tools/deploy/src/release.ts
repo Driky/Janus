@@ -36,5 +36,8 @@ export async function release(options: ReleaseOptions): Promise<number> {
   }
   const plan = await buildPlan(services, head, (service) => records.get(service) ?? null, git);
   log.info(formatPlan(plan));
+  for (const stage of plan.stages) {
+    await Promise.all(stage.services.map((service) => options.deploy(service)));
+  }
   return 0;
 }
