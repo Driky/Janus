@@ -16,8 +16,8 @@ defmodule ServerWeb.DomainEventStreamTest do
   @quiet 60_000
   @receive_wait 2_000
 
-  setup do
-    %{pubsub: start_pubsub(), tasks: start_supervised!(Task.Supervisor)}
+  setup %{test: test} do
+    %{pubsub: start_pubsub(test), tasks: start_supervised!(Task.Supervisor)}
   end
 
   test "sends each event after the given sequence as a message with its sequence as id and its envelope as data",
@@ -195,11 +195,11 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert log == ""
   end
 
-  # A PubSub of the test's own, so no other command wakes its stream.
-  defp start_pubsub do
-    name = :"#{__MODULE__}.PubSub#{System.unique_integer([:positive])}"
-    _pid = start_supervised!({Phoenix.PubSub, name: name})
-    name
+  # A PubSub of the test's own, named after the test, so no other command
+  # wakes its stream.
+  defp start_pubsub(test) do
+    _pid = start_supervised!({Phoenix.PubSub, name: test})
+    test
   end
 
   defp record(events, pubsub),

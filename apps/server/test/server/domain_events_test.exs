@@ -198,9 +198,9 @@ defmodule Server.DomainEventsTest do
   end
 
   describe "subscribe/1" do
-    test "wakes a subscriber once a command that recorded events has committed" do
+    test "wakes a subscriber once a command that recorded events has committed", %{test: test} do
       notebook = Fixture.create_notebook!()
-      pubsub = start_pubsub()
+      pubsub = start_pubsub(test)
       :ok = DomainEvents.subscribe(pubsub: pubsub)
 
       {:ok, _note_ids, _published} =
@@ -210,9 +210,9 @@ defmodule Server.DomainEventsTest do
     end
 
     # Nothing new is in the outbox, so a woken reader would read for nothing.
-    test "does not wake a subscriber for a command that recorded no events" do
+    test "does not wake a subscriber for a command that recorded no events", %{test: test} do
       result = :nothing_to_record
-      pubsub = start_pubsub()
+      pubsub = start_pubsub(test)
       :ok = DomainEvents.subscribe(pubsub: pubsub)
 
       {:ok, ^result, []} = DomainEvents.transact(fn -> {:ok, result, []} end, pubsub: pubsub)
@@ -226,7 +226,7 @@ defmodule Server.DomainEventsTest do
     test "a wake-up that fails neither fails the committed command nor goes unlogged" do
       notebook = Fixture.create_notebook!()
       body = "Bring the tent"
-      stopped_pubsub = :"#{__MODULE__}.StoppedPubSub"
+      stopped_pubsub = Server.DomainEventsTest.StoppedPubSub
 
       {{:ok, _note_ids, [published]}, log} =
         with_log(fn ->
@@ -245,7 +245,7 @@ defmodule Server.DomainEventsTest do
       notebook = Fixture.create_notebook!()
       failure_event = [:server, :domain_events, :wake, :failure]
       expected_type = "NoteWritten"
-      stopped_pubsub = :"#{__MODULE__}.StoppedPubSub"
+      stopped_pubsub = Server.DomainEventsTest.StoppedPubSub
       telemetry_ref = :telemetry_test.attach_event_handlers(self(), [failure_event])
       on_exit(fn -> :telemetry.detach(telemetry_ref) end)
 
@@ -631,12 +631,11 @@ defmodule Server.DomainEventsTest do
     )
   end
 
-  # A PubSub of the test's own, so other tests' commands do not wake its
-  # subscribers.
-  defp start_pubsub do
-    name = :"#{__MODULE__}.PubSub#{System.unique_integer([:positive])}"
-    _pid = start_supervised!({Phoenix.PubSub, name: name})
-    name
+  # A PubSub of the test's own, named after the test, so other tests'
+  # commands do not wake its subscribers.
+  defp start_pubsub(test) do
+    _pid = start_supervised!({Phoenix.PubSub, name: test})
+    test
   end
 
   defp receive_started(count, wait) do
