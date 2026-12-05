@@ -70,6 +70,27 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     assert_operation_response(conn, operation_id)
   end
 
+  # Only the bot reads Discord interactions, so only its token may state
+  # where a member acts and their admin rights there.
+  test "POST /api/persons/discord answers 403 to a client other than the bot stating a Discord server",
+       %{conn: conn} do
+    server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+
+    request = %{
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => server
+    }
+
+    expected_status = 403
+    operation_id = "resolveDiscordPerson"
+
+    conn = conn |> put_api_token(:web) |> post_json(request)
+
+    assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+    assert_operation_response(conn, operation_id)
+  end
+
   describe "POST /api/persons/discord with a body the API spec refuses" do
     for {label, request, pointer} <- [
           {"a Discord user ID with a leading zero",
