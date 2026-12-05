@@ -3,6 +3,11 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   Routes a button click to the handler of its action. The click's custom ID
   alone decides the route (see `Bot.Discord.Domain.ButtonId`): the bot
   holds no state, so a button posted before a restart works after it.
+
+  A click it cannot route, because its custom ID is malformed, its action
+  has no route, or it carries an event ID its action does not take or
+  lacks one its action needs, is answered privately that the button no
+  longer works, and logged as a warning.
   """
 
   alias Bot.Discord.Domain.ButtonId
@@ -20,6 +25,11 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   @typedoc "Which `ButtonHandler` answers the clicks of each action, and its tie."
   @type routes :: %{String.t() => {module(), event_tie()}}
 
+  # Each action's handler, and whether its buttons carry an event ID
+  # (:event) or not (:no_event). A click whose custom ID disagrees with its
+  # action's tie is answered that the button no longer works, so a handler
+  # gets an event ID exactly when it expects one.
+  #
   # An action, once a button carrying it has been posted, is never renamed,
   # removed or given another meaning, its tie to an event included: Discord
   # keeps the buttons already posted (see the README's "Buttons").

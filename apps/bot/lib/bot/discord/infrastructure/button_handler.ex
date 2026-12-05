@@ -3,7 +3,10 @@ defmodule Bot.Discord.Infrastructure.ButtonHandler do
   Answers the clicks on the buttons of one action. `ButtonRouter` calls the
   handler its route table names for the action in the clicked button's
   custom ID, with the button ID decoded from it, so a handler of an event's
-  button gets the event ID from the click itself.
+  button gets the event ID from the click itself. The route table says
+  whether the action is tied to an event, and the router hands the handler
+  only clicks that agree: an event ID when the route says `:event`, none
+  when it says `:no_event`.
 
   The handler answers the interaction itself: Discord shows "This
   interaction failed" for a click that gets no answer within 3 seconds.
