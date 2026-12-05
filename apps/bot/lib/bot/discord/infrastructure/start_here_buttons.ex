@@ -11,6 +11,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtons do
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Infrastructure.ActingPerson
 
   @not_ready %{
     "new_event" => "Creating an event is not ready yet. It is coming in a next version of Janus.",
@@ -25,6 +26,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtons do
     content = Map.fetch!(@not_ready, ButtonId.action(button_id))
     response = %{type: 4, data: %{content: content, flags: 64}}
     {:ok} = discord_api().create_interaction_response(interaction, response)
+    _resolution = ActingPerson.resolve(interaction)
     :ok
   end
 
