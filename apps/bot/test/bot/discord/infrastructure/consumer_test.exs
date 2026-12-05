@@ -48,6 +48,18 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   end
 
   describe "on READY" do
+    setup do
+      stub(Bot.DiscordApiMock, :bulk_overwrite_guild_commands, fn _app, _guild, _commands ->
+        {:ok, []}
+      end)
+
+      stub(Bot.DiscordApiMock, :bulk_overwrite_global_commands, fn _app, _commands ->
+        {:ok, []}
+      end)
+
+      :ok
+    end
+
     test "logs that the bot is ready, with its guilds, and that the test guild is among them" do
       test_guild_id = 1_100_000_000_000_000_001
       other_guild_id = 1_100_000_000_000_000_002

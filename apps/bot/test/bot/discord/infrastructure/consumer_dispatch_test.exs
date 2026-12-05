@@ -5,8 +5,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerDispatchTest do
 
   @moduletag :capture_log
 
+  import Mox
+
   alias Bot.Discord.Infrastructure.Consumer
   alias Nostrum.ConsumerGroup
+  alias Nostrum.Struct.Event.PartialApplication
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild.UnavailableGuild
   alias Nostrum.Struct.User
@@ -21,7 +24,15 @@ defmodule Bot.Discord.Infrastructure.ConsumerDispatchTest do
 
   @handler_id :consumer_dispatch_test
 
+  # The consumer handles the event in a process of its own, which a private
+  # mock would not answer.
+  setup :set_mox_global
+
   setup do
+    stub(Bot.DiscordApiMock, :bulk_overwrite_guild_commands, fn _app, _guild, _commands ->
+      {:ok, []}
+    end)
+
     :ok = :logger.add_handler(@handler_id, ForwardingLogHandler, %{config: %{test_pid: self()}})
 
     on_exit(fn ->
@@ -40,7 +51,17 @@ defmodule Bot.Discord.Infrastructure.ConsumerDispatchTest do
 
     Application.put_env(:bot, :test_guild_id, test_guild_id)
     guild = %UnavailableGuild{id: test_guild_id, unavailable: true}
-    ready = %Ready{v: 10, user: bot_user, guilds: [guild], session_id: "session", shard: {0, 1}}
+    application = %PartialApplication{id: 1_200_000_000_000_000_001, flags: 0}
+
+    ready = %Ready{
+      v: 10,
+      user: bot_user,
+      guilds: [guild],
+      session_id: "session",
+      shard: {0, 1},
+      application: application
+    }
+
     start_supervised!(ConsumerGroup)
     start_supervised!(Consumer)
 

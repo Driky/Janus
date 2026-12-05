@@ -14,6 +14,12 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.User
 
+  @ping_command %{
+    name: "ping",
+    description: "Check that the bot reaches the server",
+    type: 1
+  }
+
   @impl Nostrum.Consumer
   def handle_event({:READY, %Ready{} = ready, _ws_state}) do
     bot_name = User.full_name(ready.user)
@@ -22,6 +28,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
     ready_line = "Discord bot ready as #{bot_name}. Guilds: #{guild_list}."
 
     log_ready(ready_line, test_guild_id(), guild_ids)
+    register_commands(ready.application.id, test_guild_id())
   end
 
   def handle_event({event_name, %Guild{} = guild, _ws_state})
@@ -31,6 +38,12 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   end
 
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+
+  defp register_commands(application_id, test_guild_id) do
+    discord_api().bulk_overwrite_guild_commands(application_id, test_guild_id, [@ping_command])
+  end
 
   defp guild_kind(test_guild_id, test_guild_id), do: "test guild"
   defp guild_kind(_guild_id, _test_guild_id), do: "guild"
