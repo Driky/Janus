@@ -129,8 +129,9 @@ defmodule Janus.Client.Generator do
   end
 
   defp write_unions(state, profile) do
-    %OpenAPI.State{operations: operations, schemas: schemas, spec: spec} = state
+    %OpenAPI.State{files: files, operations: operations, schemas: schemas, spec: spec} = state
     output = profile |> config() |> Keyword.fetch!(:output)
+    rendered = MapSet.new(files, & &1.location)
 
     context = %{
       components: spec.components.schemas,
@@ -142,7 +143,7 @@ defmodule Janus.Client.Generator do
          %SchemaSpec{one_of: [_ | _] = one_of, discriminator: %Discriminator{} = discriminator}} <-
           spec.components.schemas do
       variants = variants(name, discriminator, one_of, context)
-      write_union(name, discriminator.property_name, variants, output)
+      write_union(name, discriminator.property_name, variants, output, rendered)
     end
   end
 
@@ -259,13 +260,15 @@ defmodule Janus.Client.Generator do
     end
   end
 
-  defp write_union(name, property, variants, output) do
+  # `rendered` holds the location of every file oapi_generator rendered in
+  # this run: a file left on disk by an earlier run is no clash.
+  defp write_union(name, property, variants, output, rendered) do
     relative_module = Naming.normalize_identifier(name, :camel)
     # credo:disable-for-next-line Credo.Check.Warning.UnsafeToAtom
     module = Module.concat(output[:base_module], relative_module)
     file = Path.join(output[:location], Macro.underscore(relative_module) <> ".ex")
 
-    if File.exists?(file), do: raise("#{name}: #{file} already exists")
+    if MapSet.member?(rendered, file), do: raise("#{name}: #{file} already exists")
 
     File.write!(file, [union_source(name, module, property, variants), "\n"])
   end
