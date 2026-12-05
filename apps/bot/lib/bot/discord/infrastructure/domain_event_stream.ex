@@ -111,6 +111,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   use GenServer
 
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.RecentEventIds
   alias Bot.Discord.Infrastructure.ServerSentEvents
@@ -437,6 +438,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
+  defp log_end({:shutdown, {:crashed, crash}}, state),
+    do: Logger.error("The domain event stream request to #{state.base_url} crashed: " <> crash)
+
   # The stall watchdog killed it, and logged why.
   defp log_end(:killed, _state), do: :ok
 
@@ -490,7 +494,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # that ends as connections do writes no crash report. A 200 that is no
   # event stream fails the connection, as the SSE spec has it.
   defp read(request) do
-    case Req.get(request) do
+    case get(request) do
       {:ok, %Req.Response{status: 200} = response} ->
         if not event_stream?(response),
           do: exit({:shutdown, {:content_type, content_type(response)}})
@@ -500,7 +504,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
       {:error, exception} ->
         exit({:shutdown, {:failed, exception}})
+
+      {:crashed, crash} ->
+        exit({:shutdown, {:crashed, crash}})
     end
+  end
+
+  # Req raises on some requests it cannot make, such as a URL without
+  # http:// or https://. The crash is caught here, so that the stream logs
+  # it once, formatted without the arguments of its stack frames: they hold
+  # the request's headers, the API token included, and the runtime's own
+  # report of a crashed process would print them.
+  defp get(request) do
+    Req.get(request)
+  catch
+    kind, reason -> {:crashed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
 
   # The media type decides, whatever its parameters and letter case.
