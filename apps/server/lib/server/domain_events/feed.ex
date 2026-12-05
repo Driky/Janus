@@ -55,6 +55,29 @@ defmodule Server.DomainEvents.Feed do
   alias Server.DomainEvents.{Announcer, OutboxRow, Position, StoredEvent}
   alias Server.Repo
 
+  # One statement, so both branches read with the same snapshot, and the
+  # horizon agrees with the rows read. Each branch is a bound on the
+  # (transaction_id, sequence) index, so a read walks at most `limit` rows
+  # of each, however many rows the horizon holds back; an OR of the two
+  # would be a filter, and walk every held-back row past the position.
+  @list_after """
+  SELECT transaction_id, sequence, event_id, type, occurred_at, payload FROM (
+    (SELECT * FROM domain_events.outbox
+     WHERE (transaction_id, sequence) > ($1::xid8, $2)
+       AND transaction_id < pg_snapshot_xmin(pg_current_snapshot())
+     ORDER BY transaction_id, sequence
+     LIMIT $3)
+    UNION ALL
+    (SELECT * FROM domain_events.outbox
+     WHERE (transaction_id, sequence) > ($1::xid8, $2)
+       AND transaction_id = pg_current_xact_id_if_assigned()
+     ORDER BY transaction_id, sequence
+     LIMIT $3)
+  ) AS page
+  ORDER BY transaction_id, sequence
+  LIMIT $3
+  """
+
   @typedoc "The message `subscribe/1` delivers once a command has committed new events."
   @type wake_up :: {__MODULE__, :appended}
 
@@ -82,25 +105,10 @@ defmodule Server.DomainEvents.Feed do
   """
   @spec list_after(Position.t(), pos_integer()) :: [StoredEvent.t()]
   def list_after(%Position{transaction_id: transaction_id, sequence: sequence}, limit) do
-    query =
-      from row in OutboxRow,
-        where:
-          fragment(
-            "(?, ?) > (?::xid8, ?)",
-            row.transaction_id,
-            row.sequence,
-            ^transaction_id,
-            ^sequence
-          ),
-        where:
-          fragment("? < pg_snapshot_xmin(pg_current_snapshot())", row.transaction_id) or
-            fragment("? = pg_current_xact_id_if_assigned()", row.transaction_id),
-        order_by: [row.transaction_id, row.sequence],
-        limit: ^limit
+    %{columns: columns, rows: rows} =
+      Repo.query!(@list_after, [transaction_id, sequence, limit])
 
-    query
-    |> Repo.all()
-    |> Enum.map(&stored_event/1)
+    Enum.map(rows, &stored_event(Repo.load(OutboxRow, {columns, &1})))
   end
 
   @doc """
