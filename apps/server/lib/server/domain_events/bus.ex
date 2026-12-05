@@ -58,9 +58,9 @@ defmodule Server.DomainEvents.Bus do
 
     with {:ok, supervisor} <- Task.Supervisor.start_link() do
       bus =
-        Enum.reduce(handlers, new(supervisor, opts), fn {event_module, name, handler}, bus ->
-          on(bus, event_module, name, handler)
-        end)
+        for {event_module, handler_name, handler} <- handlers, reduce: new(supervisor, opts) do
+          bus -> on(bus, event_module, handler_name, handler)
+        end
 
       # Written once per start, read on every command.
       :persistent_term.put({__MODULE__, name}, bus)
