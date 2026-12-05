@@ -370,16 +370,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     %{state | watchdog: nil}
   end
 
-  # The server's retry time after a connection that worked, doubled for each
-  # failed connect in a row after the first, never more than the cap and
-  # never less than the minimum delay, which wins should it exceed the cap.
-  # The doublings stop at `@max_doublings`, past which even a 1 ms delay is
-  # over any cap a timer can hold, so a long outage does not compute ever
-  # larger powers of two.
+  # The server's retry time after a connection that worked, or the minimum
+  # delay should the retry be below it, doubled for each failed connect in a
+  # row after the first, never more than the cap; the minimum delay wins
+  # should it exceed the cap. The base is raised to the minimum before it
+  # doubles, so a retry of 0 still backs off. The doublings stop at
+  # `@max_doublings`, past which even a 1 ms delay is over any cap a timer
+  # can hold, so a long outage does not compute ever larger powers of two.
   defp reconnect_delay(state, failures) do
     doublings = min(max(failures - 1, 0), @max_doublings)
 
-    (state.retry * Integer.pow(2, doublings))
+    (max(state.retry, state.min_delay) * Integer.pow(2, doublings))
     |> min(state.max_backoff)
     |> max(state.min_delay)
   end
