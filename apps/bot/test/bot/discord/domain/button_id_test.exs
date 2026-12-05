@@ -107,11 +107,11 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
   property "encodes every button ID it builds in at most 100 characters" do
     max_custom_id_length = 100
 
-    # The filter draws again only the generator just before it: the action.
-    check all event_id <- event_id(),
-              action <- action(max_length: 100),
-              match?({:ok, _button_id}, ButtonId.new(action, event_id)) do
-      {:ok, button_id} = ButtonId.new(action, event_id)
+    # About a third of the drawn actions are too long and refused, so the
+    # filter allows far more than StreamData's default of 25 refusals in a
+    # row, which a run hit now and then.
+    check all built <- filter(built_over_long_button_id(), &match?({:ok, _}, &1), 200) do
+      {:ok, button_id} = built
 
       assert String.length(ButtonId.encode(button_id)) <= max_custom_id_length
     end
@@ -131,6 +131,14 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
     check all event_id <- invalid_event_id() do
       assert ButtonId.new(action, event_id) == {:error, :invalid_event_id}
     end
+  end
+
+  # What new/2 returns for an event ID and an action of up to 100
+  # characters, so past the limit, which it refuses.
+  defp built_over_long_button_id do
+    map(tuple({action(max_length: 100), event_id()}), fn {action, event_id} ->
+      ButtonId.new(action, event_id)
+    end)
   end
 
   # What new/1 or new/2 returns for a valid action and, half the time, a
