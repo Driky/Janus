@@ -72,6 +72,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     connect or from the last chunk. The connection is dropped and counts as
     a failure only if it never got a `200`.
 
+  Every delay is at least `:min_delay` and at most `:max_backoff`, and the
+  server's `retry` is bounded by `:max_backoff` as it arrives, so a `retry`
+  of 0 cannot make a tight loop and a huge one cannot overflow a timer.
+
   `401` is logged as an error naming `SERVER_API_TOKEN`, `406` and `400`
   as errors naming what to fix, and the process keeps trying, so a fixed
   configuration recovers without a restart. No log line holds the API
@@ -90,6 +94,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   require Logger
 
   @stream_path "/api/domain-events"
+
+  # Enough doublings for a delay of 1 ms to pass any timer's limit
+  # (2^32 - 1 ms).
+  @max_doublings 32
 
   @typedoc """
   - `:base_url`: the server's base URL (`SERVER_BASE_URL`).
@@ -222,7 +230,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     {:noreply, state}
   end
 
-  defp handle_item({:retry, retry}, state), do: %{state | retry: retry}
+  # Bounded at once, so no value the server sends can overflow a timer.
+  defp handle_item({:retry, retry}, state), do: %{state | retry: min(retry, state.max_backoff)}
 
   # No data: the server moves the position past rows it skipped.
   defp handle_item({:message, sequence, nil = _data}, state) when is_binary(sequence),
@@ -315,13 +324,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   # The server's retry time after a connection that worked, doubled for each
-  # failed connect in a row after the first, up to the cap, and never less
-  # than the minimum delay.
-  defp reconnect_delay(state, 0 = _failures), do: max(state.retry, state.min_delay)
-
+  # failed connect in a row after the first, never more than the cap and
+  # never less than the minimum delay, which wins should it exceed the cap.
+  # The doublings stop at `@max_doublings`, past which even a 1 ms delay is
+  # over any cap a timer can hold, so a long outage does not compute ever
+  # larger powers of two.
   defp reconnect_delay(state, failures) do
-    delay = min(state.retry * Integer.pow(2, failures - 1), max(state.max_backoff, state.retry))
-    max(delay, state.min_delay)
+    doublings = min(max(failures - 1, 0), @max_doublings)
+
+    (state.retry * Integer.pow(2, doublings))
+    |> min(state.max_backoff)
+    |> max(state.min_delay)
   end
 
   defp log_end({:shutdown, :ended}, state),
