@@ -1,5 +1,6 @@
 defmodule Server.DomainEventsTest do
   use Server.DataCase, async: true
+  use ExUnitProperties
 
   alias Server.DomainEvents
   alias Server.DomainEventsFixture, as: Fixture
@@ -38,6 +39,26 @@ defmodule Server.DomainEventsTest do
                  payload: %{"notebook" => ^notebook, "body" => ^second_body, "note_id" => _}
                }
              ] = Fixture.outbox(notebook)
+    end
+
+    property "numbers the published events in emission order, within and across commands" do
+      notebook = Fixture.create_notebook!()
+
+      check all batches <- list_of(list_of(string(:alphanumeric), max_length: 4), max_length: 5),
+                max_runs: 25 do
+        published =
+          Enum.flat_map(batches, fn bodies ->
+            {:ok, _note_ids, published} =
+              DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+            published
+          end)
+
+        sequences = Enum.map(published, & &1.sequence)
+
+        assert Enum.map(published, & &1.event.body) == List.flatten(batches)
+        assert sequences == sequences |> Enum.uniq() |> Enum.sort()
+      end
     end
   end
 end

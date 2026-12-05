@@ -12,6 +12,7 @@ defmodule Server.DomainEventsFixture do
   # Test support, so its checks are off like the other case templates.
   use Boundary, top_level?: true, check: [in: false, out: false]
 
+  alias Server.DomainEventsFixture.NoteWritten
   alias Server.Repo
 
   @doc "Creates an empty notebook table and returns its name."
@@ -46,6 +47,18 @@ defmodule Server.DomainEventsFixture do
     fn -> Ecto.Adapters.SQL.Sandbox.unboxed_run(Repo, fun) end
     |> Task.async()
     |> Task.await()
+  end
+
+  @doc """
+  The fixture command: work for `Server.DomainEvents.transact/2` that writes
+  one note per body and records a `NoteWritten` event for each, in order.
+  """
+  @spec write_notes(String.t(), [String.t()]) :: (-> {:ok, [pos_integer()], [NoteWritten.t()]})
+  def write_notes(notebook, bodies) do
+    fn ->
+      events = for body <- bodies, do: NoteWritten.new(notebook, write_note(notebook, body), body)
+      {:ok, Enum.map(events, & &1.note_id), events}
+    end
   end
 
   @doc "Writes a note and returns its ID."
