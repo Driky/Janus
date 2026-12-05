@@ -122,6 +122,17 @@ defmodule Janus.Client.GeneratorTest do
       assert first_run == second_run
     end
 
+    # As when `mix client.gen` runs again without `mix generate` emptying
+    # the folder first: the union written by the first run is no clash.
+    test "runs again into the folder of a previous run", context do
+      output_name = "out"
+
+      first_run = generate!(context, spec(), output_name)
+      second_run = generate!(context, spec(), output_name)
+
+      assert second_run == first_run
+    end
+
     # OpenAPI 3.0 lets a mapping value be a schema's name instead of a
     # reference to it.
     test "reads a bare schema name in the mapping as that component schema", context do
