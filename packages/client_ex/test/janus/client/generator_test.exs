@@ -260,6 +260,16 @@ defmodule Janus.Client.GeneratorTest do
       assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
     end
 
+    # A profile is typed by hand on the command line: `mix client.gen PROFILE`.
+    test "fails naming a profile that is not configured, and where profiles are" do
+      misspelled_profile = "defualt"
+
+      expected_message =
+        "Profile #{misspelled_profile} not found under :oapi_generator in config/config.exs"
+
+      assert_raise RuntimeError, expected_message, fn -> Generator.run(misspelled_profile) end
+    end
+
     # The renderer refuses a schema in the synthetic operations' module, so
     # the run fails inside oapi_generator, while the supplement is in use.
     test "removes its supplemental description when generation fails", context do
