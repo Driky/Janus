@@ -14,6 +14,11 @@ defmodule Janus.Client.Generator.Renderer do
         [:message]
       end
 
+  It never writes the module that holds the synthetic operations
+  `Janus.Client.Generator` adds to reach every component schema
+  (`Janus.Client.Generator.synthetic_module/0`), so they appear nowhere in
+  the generated code.
+
   It lives outside `lib/` because it uses oapi_generator, a dev-only
   dependency: it compiles in dev only (`elixirc_paths/1` in `mix.exs`), so it
   stays out of the bot.
@@ -21,9 +26,18 @@ defmodule Janus.Client.Generator.Renderer do
 
   use OpenAPI.Renderer
 
+  alias Janus.Client.Generator
   alias OpenAPI.Processor.Schema
   alias OpenAPI.Processor.Schema.Field
+  alias OpenAPI.Renderer.File
   alias OpenAPI.Renderer.Util
+
+  @impl OpenAPI.Renderer
+  def write(state, %File{module: module} = file) do
+    if module == Generator.synthetic_module(),
+      do: :ok,
+      else: OpenAPI.Renderer.write(state, file)
+  end
 
   @impl OpenAPI.Renderer
   def render_schema_field_function(state, schemas) do

@@ -67,8 +67,10 @@ defmodule ClientEx.MixProject do
       # Regenerates the client from api/openapi.json (see config/config.exs),
       # then formats it so `mix format --check-formatted` passes on it. The
       # dependency check comes first so that a missing `mix deps.get` fails
-      # before the old client is removed.
-      generate: ["deps.loadpaths", &remove_generated_code/1, "api.gen default", "format"]
+      # before the old client is removed. `client.gen` (generator/) runs
+      # oapi_generator so that it also reaches the schemas no operation
+      # references, such as the domain events.
+      generate: ["deps.loadpaths", &remove_generated_code/1, "client.gen default", "format"]
     ]
   end
 
