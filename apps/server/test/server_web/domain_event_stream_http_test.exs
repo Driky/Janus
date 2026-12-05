@@ -176,7 +176,8 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
   test "does not ask the database whether a position in transaction 0 is another database's",
        %{port: port} do
     expected_status = 200
-    legacy_last_event_id = "1"
+    # The start, which the stream never warns is past the outbox's end.
+    start_last_event_id = "0-0"
     # Past the pool dropping a queued query, about a second.
     held_wait = 5_000
 
@@ -188,7 +189,7 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
           SseClient.get(
             port,
             @path,
-            request_headers([{"last-event-id", legacy_last_event_id}]),
+            request_headers([{"last-event-id", start_last_event_id}]),
             held_wait
           )
 

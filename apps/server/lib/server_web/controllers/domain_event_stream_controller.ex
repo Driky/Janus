@@ -78,7 +78,11 @@ defmodule ServerWeb.DomainEventStreamController do
   # database, which can be away for a moment; the stream is then served, as
   # the safe default, since the stream itself waits for the database and a
   # later reconnect checks again. Any other failure raises, as a read of
-  # the stream would.
+  # the stream would. A position in transaction 0 (the start, a bare
+  # sequence an earlier server sent) is never another database's, since no
+  # transaction has ID 0, so a fresh connect costs no query.
+  defp refuse_foreign(%Position{transaction_id: 0}), do: :ok
+
   defp refuse_foreign(position) do
     if Feed.foreign?(position), do: {:foreign, position}, else: :ok
   rescue
