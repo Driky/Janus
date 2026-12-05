@@ -73,10 +73,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     request = %ResolveDiscordPersonRequest{
       discord_user_id: member.user_id,
       display_name: member.display_name,
-      server: %DiscordServerContext{
-        discord_server_id: member.server_id,
-        administrator: member.server_admin?
-      }
+      server: server_context(member)
     }
 
     case Operations.resolve_discord_person(request, options) do
@@ -93,6 +90,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         {:error, reason}
     end
   end
+
+  # Absent, not null, when the member acts outside any Discord server: the
+  # encoder leaves out an optional field that is nil.
+  defp server_context(%DiscordMember{server_id: nil}), do: nil
+
+  defp server_context(%DiscordMember{server_id: server_id, server_admin?: server_admin?}),
+    do: %DiscordServerContext{discord_server_id: server_id, administrator: server_admin?}
 
   # The options every operation gets: where the server is, the bot's API
   # token and the timeout, then the caller's `client_options`.
