@@ -38,6 +38,14 @@ defmodule Janus.Client.DecoderTest do
       assert Decoder.decode(body, {TestEvent, :t}) == {:ok, expected_event}
     end
 
+    test "says where in the body a nested value does not match" do
+      body = %{"title" => "Picnic", "guests" => [%{"name" => "Ada"}, %{"name" => 4}]}
+      expected_details = %{path: ["guests", 1, "name"], expected: :string, got: 4}
+
+      assert {:error, %Error{details: ^expected_details}} =
+               Decoder.decode(body, {TestEvent, :t})
+    end
+
     # The server deploys before the bot, so a field it adds reaches bots that
     # do not know it yet.
     test "ignores a field it does not declare" do
