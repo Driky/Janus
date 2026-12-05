@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   import Bot.Test.Mailbox
   import Mox
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Nostrum.Error.ApiError
@@ -185,5 +186,69 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
       end)
 
     assert log =~ expected_line
+  end
+
+  # The same for a button's handler, whose line names the click's action.
+  for {label, crash, expected_crash} <- [
+        {"raises", quote(do: raise("handler bug")), "** (RuntimeError)\n"},
+        {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
+        {"throws", quote(do: throw(:handler_bug)), "** (throw) an atom"}
+      ] do
+    test "logs a button handler that #{label} as an error and returns" do
+      interaction = button_interaction("ping")
+      {:ok, button_id} = ButtonId.new("ping")
+
+      expected_line =
+        "[error] The handler of the button interaction 1300000000000000002 (action ping) " <>
+          "crashed: #{unquote(expected_crash)}"
+
+      stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id -> %{type: 6} end)
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+      stub(Bot.ServerMock, :resolve_person, fn _member ->
+        {:ok, %{person_id: @person_id, created?: false, roles: []}}
+      end)
+
+      expect(Bot.ButtonHandlerMock, :handle, fn _interaction, _button_id, _resolution ->
+        unquote(crash)
+      end)
+
+      log =
+        capture_log(fn ->
+          assert InteractionHandling.run_button(Bot.ButtonHandlerMock, interaction, button_id) ==
+                   :ok
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  # A handler's top stack frame carries the interaction it was called with,
+  # which holds the member's names, when no clause of it matches.
+  test "logs a handler that crashes without the arguments its stack frames carry" do
+    interaction = button_interaction("ping")
+    {:ok, button_id} = ButtonId.new("ping")
+    member_name = "SecretMemberName"
+    expected_crash = "** (FunctionClauseError)"
+
+    stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id -> %{type: 6} end)
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    expect(Bot.ButtonHandlerMock, :handle, fn _interaction, _button_id, _resolution ->
+      unmatched = fn %{display_name: "nobody"} -> :ok end
+      unmatched.(%{display_name: member_name})
+    end)
+
+    log =
+      capture_log(fn ->
+        InteractionHandling.run_button(Bot.ButtonHandlerMock, interaction, button_id)
+      end)
+
+    assert log =~ expected_crash
+    refute log =~ member_name
   end
 end

@@ -13,7 +13,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
 
   # Nothing but the custom ID on the message decides the route, so a button
   # posted before a restart reaches the same handler after it. The handlers
-  # report their calls by message: the router catches whatever a handler
+  # report their calls by message: the handling catches whatever a handler
   # raises, so an assertion inside one would go unseen.
   test "routes a click to its action's handler, with the event ID from the custom ID" do
     event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -28,12 +28,21 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     interaction = button_interaction(custom_id)
     test_pid = self()
 
-    stub(Bot.ButtonHandlerMock, :handle, fn received_interaction, button_id ->
+    stub_guild_without_admin_rights()
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+    stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :not_under_test} end)
+    stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id -> %{type: 6} end)
+
+    stub(Bot.ButtonHandlerMock, :handle, fn received_interaction, button_id, _resolution ->
       send(test_pid, {:handled, received_interaction, button_id})
       :ok
     end)
 
-    stub(Bot.OtherButtonHandlerMock, :handle, fn received_interaction, button_id ->
+    stub(Bot.OtherButtonHandlerMock, :acknowledgement, fn _interaction, _button_id ->
+      %{type: 6}
+    end)
+
+    stub(Bot.OtherButtonHandlerMock, :handle, fn received_interaction, button_id, _resolution ->
       send(test_pid, {:other_handled, received_interaction, button_id})
       :ok
     end)
@@ -42,52 +51,6 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
 
     assert_received {:handled, ^interaction, ^expected_button_id}
     refute_received {:other_handled, _interaction, _button_id}
-  end
-
-  # A bug in a handler, or a Discord call that exits, such as a call to
-  # Nostrum's rate limiter timing out. The router cannot tell whether the
-  # handler answered before it crashed, so it answers nothing more, but the
-  # crash must reach the log and must not take the consumer's task down.
-  for {label, crash, expected_crash} <- [
-        {"raises", quote(do: raise("handler bug")), "** (RuntimeError)\n"},
-        {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
-        {"throws", quote(do: throw(:handler_bug)), "** (throw) an atom"}
-      ] do
-    test "logs a handler that #{label} as an error and returns" do
-      custom_id = "ping"
-      routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
-      interaction = button_interaction(custom_id)
-
-      expected_line =
-        "[error] The handler of the button interaction 1300000000000000002 (action ping) " <>
-          "crashed: #{unquote(expected_crash)}"
-
-      expect(Bot.ButtonHandlerMock, :handle, fn _interaction, _button_id -> unquote(crash) end)
-
-      log = capture_log(fn -> assert ButtonRouter.route(interaction, routes) == :ok end)
-
-      assert log =~ expected_line
-    end
-  end
-
-  # A handler's top stack frame carries the interaction it was called with,
-  # which holds the member's names, when no clause of it matches.
-  test "logs a handler that crashes without the arguments its stack frames carry" do
-    custom_id = "ping"
-    member_name = "SecretMemberName"
-    routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
-    interaction = button_interaction(custom_id)
-    expected_crash = "** (FunctionClauseError)"
-
-    expect(Bot.ButtonHandlerMock, :handle, fn _interaction, _button_id ->
-      unmatched = fn %{display_name: "nobody"} -> :ok end
-      unmatched.(%{display_name: member_name})
-    end)
-
-    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
-
-    assert log =~ expected_crash
-    refute log =~ member_name
   end
 
   # A button whose action was retired, or a custom ID the bot never made.
@@ -122,7 +85,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
         {:ok}
       end)
 
-      expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id -> :ok end)
+      expect(Bot.ButtonHandlerMock, :acknowledgement, 0, fn _interaction, _button_id -> %{} end)
 
       ButtonRouter.route(interaction, routes)
 
@@ -168,7 +131,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
       {:ok}
     end)
 
-    expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id -> :ok end)
+    expect(Bot.ButtonHandlerMock, :acknowledgement, 0, fn _interaction, _button_id -> %{} end)
 
     log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
 
@@ -197,7 +160,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
       {:ok}
     end)
 
-    expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id -> :ok end)
+    expect(Bot.ButtonHandlerMock, :acknowledgement, 0, fn _interaction, _button_id -> %{} end)
 
     log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
 

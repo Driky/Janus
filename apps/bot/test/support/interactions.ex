@@ -29,7 +29,8 @@ defmodule Bot.Test.Interactions do
   @user_id 80_351_110_224_678_912
   @owner_id 1_500_000_000_000_000_001
 
-  # The start of the line the button router logs when a handler crashes.
+  # The start of the line logged when a button handler crashes (see
+  # Bot.Discord.Infrastructure.InteractionHandling).
   @handler_crash "The handler of the button interaction"
 
   @doc """
@@ -109,7 +110,7 @@ defmodule Bot.Test.Interactions do
   @doc """
   Runs `click`, which hands a button click to the consumer or the button
   router, and returns what it logged, failing if a button handler crashed.
-  The router catches whatever a handler raises, a mock's unexpected call or
+  The interaction handling catches whatever a handler raises, a mock's unexpected call or
   unmatched arguments included, so a mistake made inside a handler would
   otherwise pass unseen. A mock reached through a handler therefore sends
   what it gets to the test process, which asserts on it there.

@@ -50,6 +50,14 @@ defmodule Bot.Discord.Infrastructure.PingReply do
     end
   end
 
+  @doc """
+  Pings the server and edits the response to `interaction`, already
+  acknowledged, into the reply. `subject` names the interaction in the
+  log, such as `"/ping interaction"`.
+  """
+  @spec ping_and_edit(Interaction.t(), String.t()) :: :ok
+  def ping_and_edit(interaction, subject), do: ping_and_edit_reply(interaction, subject)
+
   defp ping_and_edit_reply(interaction, subject) do
     reply = ping_reply(interaction, subject)
     edit_reply(interaction, reply, subject)

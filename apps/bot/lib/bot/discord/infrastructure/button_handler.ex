@@ -31,7 +31,12 @@ defmodule Bot.Discord.Infrastructure.ButtonHandler do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Infrastructure.ActingPerson
   alias Nostrum.Struct.Interaction
 
-  @callback handle(Interaction.t(), ButtonId.t()) :: :ok
+  @doc "The interaction response to send first, within Discord's 3 seconds."
+  @callback acknowledgement(Interaction.t(), ButtonId.t()) :: map()
+
+  @doc "The click's work, once it is acknowledged and the acting Person resolved."
+  @callback handle(Interaction.t(), ButtonId.t(), ActingPerson.resolution()) :: :ok
 end

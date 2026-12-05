@@ -87,7 +87,8 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
     }
 
     expected_line =
-      "[error] Could not answer the My to-do list interaction 1300000000000000002: " <>
+      "[error] Could not acknowledge the button interaction 1300000000000000002 " <>
+        "(action my_to_do_list): " <>
         inspect(refusal)
 
     expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->

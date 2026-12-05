@@ -1031,8 +1031,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
 
     # No expectation is set on the server or on editing, so either call
-    # raises inside the handler. The router catches that and logs the
-    # handler as crashed, and capture_click_log/1 fails the test on it.
+    # raises inside the handler. The interaction handling catches that and
+    # logs the handler as crashed, and capture_click_log/1 fails the test on
+    # it.
     test "logs a refused acknowledgement and goes no further" do
       interaction = button_interaction("ping")
 
@@ -1042,7 +1043,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       }
 
       expected_line =
-        "[error] Could not acknowledge the Ping again interaction 1300000000000000002: "
+        "[error] Could not acknowledge the button interaction 1300000000000000002 " <>
+          "(action ping): "
 
       expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
         {:error, refusal}
