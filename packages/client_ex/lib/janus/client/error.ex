@@ -1,0 +1,36 @@
+defmodule Janus.Client.Error do
+  @moduledoc """
+  Why a call to the server failed, as every operation of `Janus.Client` returns
+  it in `{:error, error}`.
+
+  `reason` says what went wrong, so a caller can tell the cases apart without
+  parsing text:
+
+    * `:missing_base_url`: the caller passed no `:base_url` option.
+    * `:unreachable`: the request did not reach the server, for example a
+      refused connection or a host that does not resolve.
+    * `:timeout`: the server did not answer within the time budget.
+    * `{:unexpected_status, status}`: the server answered with a status the
+      operation does not list.
+    * `:invalid_body`: the body is not JSON, or does not match the response
+      schema.
+    * `:unsupported_type`: the response schema uses a type form the client
+      cannot decode yet.
+
+  `details` holds what explains it, for logs: the transport error, the body,
+  or a description of the mismatch. Never show it to end users.
+  """
+
+  @enforce_keys [:reason]
+  defstruct [:reason, :details]
+
+  @type reason ::
+          :missing_base_url
+          | :unreachable
+          | :timeout
+          | {:unexpected_status, non_neg_integer()}
+          | :invalid_body
+          | :unsupported_type
+
+  @type t :: %__MODULE__{reason: reason(), details: term()}
+end
