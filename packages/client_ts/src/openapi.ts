@@ -199,16 +199,16 @@ export interface components {
     };
     /**
      * SetForumChannelRequest
-     * @description The forum channel a server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest.
+     * @description The forum channel a server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest, with the Discord server they act in (server), which is required here.
      */
     SetForumChannelRequest: {
       /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
-      discord_user_id?: string;
+      discord_user_id: string;
       /** @description The name the member goes by on Discord, used only to register a new Person. The length bounds here count the whole string, whitespace around it included. When it registers a Person, the server then drops that whitespace and requires what is left to be 1 to 100 characters, so a name that is only whitespace is refused with a 422. For an account already linked to a Person, the name is checked against these bounds only. */
-      display_name?: string;
+      display_name: string;
       /** @description The forum channel's Discord channel ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
       forum_channel_id: string;
-      server?: components["schemas"]["DiscordServerContext"];
+      server: components["schemas"]["DiscordServerContext"];
     };
     /**
      * ValidationErrorResponse

@@ -91,19 +91,15 @@ defmodule ServerWeb.ForumChannelController do
     end
   end
 
-  # The member who picked the forum, as the Identity context resolves them.
-  defp member(request) do
+  # The member who picked the forum, as the Identity context resolves them,
+  # with the Discord server they act in, which the spec requires here.
+  defp member(%{server: server} = request) do
     %{
-      discord_user_id: Map.get(request, :discord_user_id),
-      display_name: Map.get(request, :display_name),
-      server: server(request)
+      discord_user_id: request.discord_user_id,
+      display_name: request.display_name,
+      server: %{discord_server_id: server.discord_server_id, administrator: server.administrator}
     }
   end
-
-  defp server(%{server: %{discord_server_id: discord_server_id, administrator: administrator?}}),
-    do: %{discord_server_id: discord_server_id, administrator: administrator?}
-
-  defp server(_request), do: nil
 
   # The Discord server in the path, as the role check takes it.
   defp acting_server_id(discord_server_id) do

@@ -9,14 +9,15 @@ defmodule ServerWeb.Schemas.SetForumChannelRequest do
 
   # The member who picked the forum is described as in
   # ResolveDiscordPersonRequest, whose fields this request takes as they
-  # are, so the two cannot drift apart.
+  # are, so the two cannot drift apart. Its server is required here:
+  # setup only exists inside a Discord server.
   @member_properties ResolveDiscordPersonRequest.schema().properties
 
   OpenApiSpex.schema(
     %{
       title: "SetForumChannelRequest",
       description:
-        "The forum channel a server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest.",
+        "The forum channel a server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest, with the Discord server they act in (server), which is required here.",
       type: :object,
       properties:
         Map.put(@member_properties, :forum_channel_id, %Schema{
@@ -25,7 +26,7 @@ defmodule ServerWeb.Schemas.SetForumChannelRequest do
           description:
             "The forum channel's Discord channel ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero."
         }),
-      required: [:forum_channel_id],
+      required: [:forum_channel_id, :discord_user_id, :display_name, :server],
       additionalProperties: false
     },
     struct?: false,

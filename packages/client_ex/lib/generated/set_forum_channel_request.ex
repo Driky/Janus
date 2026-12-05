@@ -4,10 +4,10 @@ defmodule Janus.Client.SetForumChannelRequest do
   """
 
   @type t :: %__MODULE__{
-          discord_user_id: String.t() | nil,
-          display_name: String.t() | nil,
+          discord_user_id: String.t(),
+          display_name: String.t(),
           forum_channel_id: String.t(),
-          server: Janus.Client.DiscordServerContext.t() | nil
+          server: Janus.Client.DiscordServerContext.t()
         }
 
   defstruct [:discord_user_id, :display_name, :forum_channel_id, :server]
@@ -30,6 +30,6 @@ defmodule Janus.Client.SetForumChannelRequest do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:forum_channel_id]
+    [:discord_user_id, :display_name, :forum_channel_id, :server]
   end
 end

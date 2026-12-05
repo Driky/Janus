@@ -262,7 +262,7 @@
       },
       "SetForumChannelRequest": {
         "additionalProperties": false,
-        "description": "The forum channel a server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest.",
+        "description": "The forum channel a server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest, with the Discord server they act in (server), which is required here.",
         "properties": {
           "discord_user_id": {
             "description": "The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
@@ -285,7 +285,10 @@
           }
         },
         "required": [
-          "forum_channel_id"
+          "forum_channel_id",
+          "discord_user_id",
+          "display_name",
+          "server"
         ],
         "title": "SetForumChannelRequest",
         "type": "object"
