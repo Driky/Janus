@@ -1,15 +1,16 @@
 defmodule Bot.Discord.Infrastructure.NostrumApi do
   @moduledoc """
-  `Bot.Discord.Infrastructure.DiscordApi` through Nostrum's REST client.
+  `Bot.Discord.Infrastructure.DiscordApi` through Nostrum's REST client,
+  and Nostrum's cache for the bot's own user.
   """
 
   @behaviour Bot.Discord.Infrastructure.DiscordApi
 
   alias Nostrum.Api.ApplicationCommand
   alias Nostrum.Api.Channel
+  alias Nostrum.Api.Interaction
   alias Nostrum.Cache.Me
   alias Nostrum.Struct.User
-  alias Nostrum.Api.Interaction
 
   # Nostrum.Api.Self.application_information/0 asks /oauth2/applications/@me
   # and decodes the keys into atoms, made from whatever Discord sends. This
