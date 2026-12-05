@@ -7,7 +7,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   A failed ping is logged here with its cause, as a warning, and only its
   reason goes back to the use case: members see that the ping failed, never
-  why.
+  why. A body in the log line is cut to its first 500 characters.
   """
 
   @behaviour Bot.Discord.Application.Server
@@ -67,11 +67,15 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     do: "it answered with status #{status}"
 
   defp cause(%Error{reason: {:error_response, status}, details: details}, _timeout_ms),
-    do: "it answered with status #{status}: #{inspect(details)}"
+    do: "it answered with status #{status}: #{inspect_details(details)}"
 
   defp cause(%Error{reason: :invalid_body, details: details}, _timeout_ms),
-    do: "its answer is not the PingResponse the API spec describes: #{inspect(details)}"
+    do: "its answer is not the PingResponse the API spec describes: #{inspect_details(details)}"
 
   defp cause(%Error{reason: :unsupported_type, details: details}, _timeout_ms),
-    do: "the client cannot decode a type the API spec uses: #{inspect(details)}"
+    do: "the client cannot decode a type the API spec uses: #{inspect_details(details)}"
+
+  # The body a proxy answers with may be a whole error page, written on
+  # every ping: the log keeps its start.
+  defp inspect_details(details), do: inspect(details, limit: 50, printable_limit: 500)
 end
