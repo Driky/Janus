@@ -56,8 +56,10 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   defp line(":" <> _comment, parser), do: {[], parser}
 
   defp line(line, parser) do
-    [name, value] = String.split(line, ": ", parts: 2)
-    field(name, value, parser)
+    case String.split(line, ": ", parts: 2) do
+      [name, value] -> field(name, value, parser)
+      [name] -> field(name, "", parser)
+    end
   end
 
   defp field("id", value, parser), do: {[], %{parser | id: value}}
