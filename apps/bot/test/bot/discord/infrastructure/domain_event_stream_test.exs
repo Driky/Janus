@@ -614,6 +614,56 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert log =~ "[debug] The domain event stream ignored an unexpected message:"
   end
 
+  # After a restart the server replays the whole outbox at network speed,
+  # while handlers paced by Discord's rate limits take their time: the
+  # socket is read only as fast as the stream handles what it read, so the
+  # rest waits in the server, not in the stream's memory.
+  test "reads no more of the stream while a handler is still at work",
+       %{bypass: bypass} = context do
+    first = roster_changed("0193f1a2-0000-7000-8000-000000001301")
+    second = roster_changed("0193f1a2-0000-7000-8000-000000001302")
+    third = roster_changed("0193f1a2-0000-7000-8000-000000001303")
+    quiet_time = 500
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", @stream_path, fn conn ->
+      conn = Plug.Conn.send_chunked(conn, 200)
+      {:ok, conn} = Plug.Conn.chunk(conn, message("1", roster_changed_json(first.id)))
+      send(test_process, {:serving, self()})
+      receive do: (:write_the_rest -> :ok)
+      {:ok, conn} = Plug.Conn.chunk(conn, message("2", roster_changed_json(second.id)))
+      {:ok, conn} = Plug.Conn.chunk(conn, message("3", roster_changed_json(third.id)))
+      send(test_process, :served)
+      conn
+    end)
+
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn
+      ^first ->
+        send(test_process, {:working, self()})
+        receive do: (:done -> :ok)
+
+      event ->
+        report_handled(event, test_process)
+    end)
+
+    stream =
+      start_stream(context, handlers: [Bot.DomainEventHandlerMock], handler_timeout: @never)
+
+    assert_receive {:working, handler}, @network_wait
+    assert_receive {:serving, server}, @network_wait
+    1 = :erlang.trace(stream, true, [:receive])
+    send(server, :write_the_rest)
+    assert_receive :served, @network_wait
+
+    # The stream waits on its handler and nothing else is due: the only
+    # message that could reach it is more of the stream.
+    refute_receive {:trace, ^stream, :receive, _message}, quiet_time
+
+    send(handler, :done)
+    assert_receive {:handled, ^second}, @network_wait
+    assert_receive {:handled, ^third}, @network_wait
+  end
+
   # A crash report of the stream process prints its state.
   test "keeps the API token out of its inspected state", context do
     serve_script(context, [])
