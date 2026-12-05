@@ -21,12 +21,13 @@ export async function requestJson(
 ): Promise<unknown> {
   const request = `${init.method ?? "GET"} ${url}`;
   let response: Response;
+  let body: string;
   try {
     response = await fetchFn(url, init);
+    body = await response.text();
   } catch (error) {
     throw new HttpError(`${request} failed: ${messageOf(error)}`, null);
   }
-  const body = await response.text();
   if (!response.ok) {
     throw new HttpError(`${request} answered ${response.status}: ${body}`, response.status);
   }
