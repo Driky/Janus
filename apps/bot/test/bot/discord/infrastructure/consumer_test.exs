@@ -216,6 +216,32 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end
+
+    test "then pings the server and edits the response into the server's answer" do
+      interaction = ping_interaction()
+      expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+      expected_calls = [:deferred, :pinged, {:edited, expected_edit}]
+      test_pid = self()
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        send(test_pid, :deferred)
+        {:ok}
+      end)
+
+      expect(Bot.ServerMock, :ping, fn ->
+        send(test_pid, :pinged)
+        {:ok, "pong"}
+      end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn ^interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+      assert received_in_order(length(expected_calls)) == expected_calls
+    end
   end
 
   # Nostrum sends GUILD_AVAILABLE for the guilds READY listed and GUILD_CREATE
@@ -249,6 +275,17 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         log = capture_log(fn -> Consumer.handle_event({@event_name, guild, %WSState{}}) end)
 
         assert log =~ expected_log
+      end
+    end
+  end
+
+  # The messages already in the test process's mailbox, oldest first.
+  defp received_in_order(count) do
+    for _message <- 1..count//1 do
+      receive do
+        message -> message
+      after
+        0 -> :nothing
       end
     end
   end
