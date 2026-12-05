@@ -21,6 +21,18 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     assert items == expected
   end
 
+  for {label, line_end} <- [{"carriage return and line feed", "\r\n"}, {"carriage return", "\r"}] do
+    test "parses lines that end with a #{label}" do
+      line_end = unquote(line_end)
+      stream = "id: 5" <> line_end <> "data: {}" <> line_end <> line_end
+      expected = [{:message, "5", "{}"}]
+
+      {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
+
+      assert items == expected
+    end
+  end
+
   # Bytes reach the bot in whatever chunks TCP and the server's writes make,
   # so a line, a field name or a multibyte character can be cut anywhere.
   @split_stream "id: 41\ndata: {\"name\":\"Café\"}\n\nid: 42\ndata: {}\n\n"
