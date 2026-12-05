@@ -6,9 +6,16 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   the next chunk.
   """
 
-  @opaque t :: %__MODULE__{buffer: binary(), id: String.t() | nil, data: [String.t()] | nil}
+  @opaque t :: %__MODULE__{
+            buffer: binary(),
+            after_cr: boolean(),
+            id: String.t() | nil,
+            data: [String.t()] | nil
+          }
 
-  defstruct buffer: "", id: nil, data: nil
+  # `after_cr` says the last chunk ended a line with a carriage return, so
+  # a line feed that starts the next one completes that line end.
+  defstruct buffer: "", after_cr: false, id: nil, data: nil
 
   # A line ends with a carriage return and line feed pair, a line feed, or a
   # carriage return alone.
@@ -23,11 +30,17 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
 
   @doc "Parses `chunk`, returning the items it completes and the parser for the next chunk."
   @spec parse(t(), binary()) :: {[item()], t()}
+  def parse(%__MODULE__{} = parser, ""), do: {[], parser}
+
   def parse(%__MODULE__{} = parser, chunk) do
-    {lines, [rest]} = (parser.buffer <> chunk) |> String.split(@line_end) |> Enum.split(-1)
+    input = parser.buffer <> skip_line_feed(parser.after_cr, chunk)
+    {lines, [rest]} = input |> String.split(@line_end) |> Enum.split(-1)
     {items, parser} = Enum.flat_map_reduce(lines, parser, &line/2)
-    {items, %{parser | buffer: rest}}
+    {items, %{parser | buffer: rest, after_cr: String.ends_with?(input, "\r")}}
   end
+
+  defp skip_line_feed(true = _after_cr, "\n" <> chunk), do: chunk
+  defp skip_line_feed(_after_cr, chunk), do: chunk
 
   defp line("", %__MODULE__{id: nil, data: nil} = parser), do: {[], parser}
 
