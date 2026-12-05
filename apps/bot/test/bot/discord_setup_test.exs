@@ -101,6 +101,29 @@ defmodule Bot.DiscordSetupTest do
     assert output =~ run_command
   end
 
+  @tag :tmp_dir
+  test "creates no .env when Discord rejects a new token", %{tmp_dir: tmp_dir} do
+    env_path = Path.join(tmp_dir, ".env")
+    terminal = FakeTerminal.new([], secrets: [@token])
+
+    rejected = fn _url, _headers ->
+      {:ok, 401, ~s({"message": "401: Unauthorized", "code": 0})}
+    end
+
+    assert {:error, _message} = Bot.DiscordSetup.run(setup(env_path, terminal, rejected))
+    refute File.exists?(env_path)
+  end
+
+  @tag :tmp_dir
+  test "never prints the token", %{tmp_dir: tmp_dir} do
+    env_path = Path.join(tmp_dir, ".env")
+    terminal = FakeTerminal.new([""], secrets: [@token])
+
+    :ok = Bot.DiscordSetup.run(setup(env_path, terminal, &discord/2))
+
+    refute FakeTerminal.output() =~ @token
+  end
+
   defp setup(env_path, terminal, get) do
     %{env_path: env_path, terminal: terminal, get: get, ignored?: fn _path -> true end}
   end
