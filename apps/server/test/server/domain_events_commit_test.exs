@@ -261,6 +261,39 @@ defmodule Server.DomainEventsCommitTest do
     assert Enum.map(resumed, & &1.event_id) == [second_published.event_id]
   end
 
+  # A transaction left open anywhere on the cluster holds every reader
+  # back, silently: the read says so, with the horizon it read behind, so
+  # the stream can tell a quiet outbox from a stalled one.
+  test "a read held back by an older open transaction says so, with the horizon",
+       %{notebook: notebook, tasks: tasks} do
+    second_event = NoteWritten.new(notebook, 2, "Bring the stove")
+    start = Position.start()
+
+    first =
+      hold_open_after(tasks, fn ->
+        _note_id = Fixture.write_note(notebook, "Bring the tent")
+        %{rows: [[transaction_id]]} = Repo.query!("SELECT pg_current_xact_id()")
+        transaction_id
+      end)
+
+    assert_receive {:held_open, first_pid, first_transaction_id}
+
+    {:ok, _second_published} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn -> {:ok, Outbox.append([second_event])} end)
+      end)
+
+    {events, horizon} =
+      Fixture.outside_sandbox(tasks, fn -> Feed.list_after(start, @read_limit) end)
+
+    send(first_pid, :commit)
+    {:ok, _first_transaction_id} = Task.await(first)
+
+    assert Enum.filter(events, &(&1.payload["notebook"] == notebook)) == []
+    assert {:held_back, xmin} = horizon
+    assert xmin <= first_transaction_id
+  end
+
   # The same guarantee, end to end: the stream withholds the younger
   # transaction's event while the older one is open, then sends both, the
   # older first, each with its position as id.
