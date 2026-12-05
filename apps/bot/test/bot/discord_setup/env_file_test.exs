@@ -1,5 +1,6 @@
 defmodule Bot.DiscordSetup.EnvFileTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Bot.DiscordSetup.EnvFile
 
@@ -12,5 +13,27 @@ defmodule Bot.DiscordSetup.EnvFileTest do
     expected = "DISCORD_BOT_TOKEN='a.bot-token'\nDISCORD_TEST_GUILD_ID='1100000000000000001'\n"
 
     assert EnvFile.merge("", settings) == expected
+  end
+
+  # Quotes, dollar signs, backslashes and spaces must reach the shell as
+  # they are. A value never spans lines: a token or a guild id has none.
+  @tag :tmp_dir
+  property "the shell reads back every value it is given", %{tmp_dir: tmp_dir} do
+    path = Path.join(tmp_dir, ".env")
+    name = "DISCORD_BOT_TOKEN"
+    shell_special = ~c"'\"$`\\ !*?[]{}()<>|&;#~=%"
+    value_chars = Enum.concat([?a..?z, ?A..?Z, ?0..?9, ~c"._-", shell_special, ~c"é€"])
+
+    check all value <- StreamData.string(value_chars), max_runs: 50 do
+      File.write!(path, EnvFile.merge("", [{name, value}]))
+
+      assert sourced(path, name) == value
+    end
+  end
+
+  defp sourced(path, name) do
+    script = ~s(set -a; . "$1"; set +a; printf %s "$#{name}")
+    {output, 0} = System.cmd("sh", ["-c", script, "sh", path])
+    output
   end
 end
