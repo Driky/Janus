@@ -17,8 +17,11 @@ defmodule Bot.Test.Interactions do
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
 
-  # Discord's interaction type for a click on a message component, and the
-  # component type of a button.
+  # Discord's interaction types for a slash command and for a click on a
+  # message component, the data type of a slash command, and the component
+  # type of a button.
+  @application_command 2
+  @slash_command 1
   @message_component 3
   @button 2
 
@@ -26,7 +29,8 @@ defmodule Bot.Test.Interactions do
   @user_id 80_351_110_224_678_912
   @owner_id 1_500_000_000_000_000_001
 
-  # The start of the line the button router logs when a handler crashes.
+  # The start of the line logged when a button handler crashes (see
+  # Bot.Discord.Infrastructure.InteractionHandling).
   @handler_crash "The handler of the button interaction"
 
   @doc """
@@ -42,6 +46,24 @@ defmodule Bot.Test.Interactions do
       token: "button-interaction-token",
       guild_id: @guild_id,
       data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: @button},
+      member: member(),
+      user: %User{id: @user_id, username: "ada", global_name: "Ada"}
+    }
+  end
+
+  @doc """
+  A slash command named `name`, as Ada runs it in the guild: an
+  application command interaction (type 2) for a slash command (data type
+  1), with no option.
+  """
+  def command_interaction(name) do
+    %Interaction{
+      id: 1_300_000_000_000_000_004,
+      application_id: 1_200_000_000_000_000_001,
+      type: @application_command,
+      token: "command-interaction-token",
+      guild_id: @guild_id,
+      data: %ApplicationCommandInteractionData{name: name, type: @slash_command},
       member: member(),
       user: %User{id: @user_id, username: "ada", global_name: "Ada"}
     }
@@ -88,7 +110,7 @@ defmodule Bot.Test.Interactions do
   @doc """
   Runs `click`, which hands a button click to the consumer or the button
   router, and returns what it logged, failing if a button handler crashed.
-  The router catches whatever a handler raises, a mock's unexpected call or
+  The interaction handling catches whatever a handler raises, a mock's unexpected call or
   unmatched arguments included, so a mistake made inside a handler would
   otherwise pass unseen. A mock reached through a handler therefore sends
   what it gets to the test process, which asserts on it there.

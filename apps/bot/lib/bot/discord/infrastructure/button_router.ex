@@ -4,16 +4,25 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alone decides the route (see `Bot.Discord.Domain.ButtonId`): the bot
   holds no state, so a button posted before a restart works after it.
 
+  Each handler in the route table is a
+  `Bot.Discord.Infrastructure.ButtonHandler`, checked once the router is
+  compiled, and the router runs the click through
+  `Bot.Discord.Infrastructure.InteractionHandling`, which acknowledges it,
+  resolves the acting Person and then calls the handler.
+
   A click it cannot route, because its custom ID is malformed, its action
   has no route, or it carries an event ID its action does not take or
   lacks one its action needs, is answered privately that the button no
-  longer works, and logged as a warning. An answer Discord refuses, or
-  whose call crashes, is logged as an error.
+  longer works, and logged as a warning, without resolving the Person: no
+  handler takes it. An answer Discord refuses, or whose call crashes, is
+  logged as an error.
   """
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.StartHere
+  alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.StartHereButtons
   alias Nostrum.Struct.Interaction
@@ -43,6 +52,25 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     StartHere.my_to_do_list_action() => {StartHereButtons, :no_event}
   }
 
+  # Every handler is a ButtonHandler, which the router runs through
+  # InteractionHandling, which acknowledges the click and resolves the
+  # acting Person before it calls the handler. A module that is no
+  # ButtonHandler fails the build: __after_verify__/1 checks the table
+  # once every module is compiled, which, unlike a check in the module
+  # body, does not make the router recompile whenever a handler or what it
+  # calls changes.
+  @after_verify __MODULE__
+
+  @doc false
+  @spec __after_verify__(module()) :: :ok
+  def __after_verify__(_module) do
+    for {_action, {handler, _event_tie}} <- @routes do
+      InteractionHandling.ensure_handler!(handler, ButtonHandler)
+    end
+
+    :ok
+  end
+
   # Seen only by the member who clicked (interaction response type 4,
   # message flag EPHEMERAL).
   @no_longer_works_response %{
@@ -50,33 +78,20 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     data: %{content: "This button no longer works.", flags: 64}
   }
 
+  @doc "Each action's handler and its tie to an event, as the router routes them."
+  @spec routes() :: routes()
+  def routes, do: @routes
+
   @doc "Hands the click `interaction` to the handler of its action in `routes`."
   @spec route(Interaction.t(), routes()) :: :ok
   def route(interaction, routes \\ @routes) do
     with {:ok, button_id} <- ButtonId.decode(interaction.data.custom_id),
          {:ok, {handler, event_tie}} <- fetch_route(routes, ButtonId.action(button_id)),
          :ok <- check_event_tie(event_tie, ButtonId.event_id(button_id)) do
-      handle(handler, interaction, button_id)
+      InteractionHandling.run_button(handler, interaction, button_id)
     else
       {:error, reason} -> answer_no_longer_works(interaction, reason)
     end
-  end
-
-  # The handler may have answered before it crashed, and an interaction is
-  # answered only once, so the router answers nothing more (see
-  # `ButtonHandler`). The crash is logged, without the arguments its stack
-  # frames carry (see `Crash`), and the consumer's task goes on.
-  defp handle(handler, interaction, button_id) do
-    handler.handle(interaction, button_id)
-  catch
-    kind, reason ->
-      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
-      action = ButtonId.action(button_id)
-
-      Logger.error(
-        "The handler of the button interaction #{interaction.id} (action #{action}) " <>
-          "crashed: #{crash}"
-      )
   end
 
   defp fetch_route(routes, action) do

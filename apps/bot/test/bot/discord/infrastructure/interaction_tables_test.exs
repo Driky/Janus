@@ -1,0 +1,205 @@
+defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
+  # Every handler the button router and the consumer register is built on
+  # the enforced path: it implements its table's behaviour, and the click
+  # or command, fed to the consumer as Nostrum delivers it, reaches it only
+  # once acknowledged and once the acting Person is resolved. A handler
+  # added to a table later is checked here too, and so is a consumer clause
+  # that would take a click or a command away from its table.
+  use ExUnit.Case, async: true
+
+  import Bot.Test.Interactions
+  import ExUnit.CaptureLog
+  import Mox
+
+  alias Bot.Discord.Infrastructure.ButtonHandler
+  alias Bot.Discord.Infrastructure.ButtonRouter
+  alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.Consumer
+  alias Nostrum.Struct.ApplicationCommandInteractionDataOption
+  alias Nostrum.Struct.ApplicationCommandInteractionDataResolved
+  alias Nostrum.Struct.Channel
+  alias Nostrum.Struct.Interaction
+  alias Nostrum.Struct.WSState
+
+  setup :verify_on_exit!
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @forum_id 1_578_694_137_836_732_426
+
+  # An ID no other test's interaction has: the test runs async, and a log
+  # captured here may hold other tests' lines, so only the lines naming
+  # this ID are its own.
+  @interaction_id 1_300_000_000_000_000_010
+
+  # Discord's option type for a channel, and its channel type for a forum.
+  @channel_option 7
+  @forum_channel 15
+
+  # Whatever a handler does after the resolution, its Discord and server
+  # calls answer, and a command carries the options it requires, so it
+  # runs to its end, logging no error about its interaction; what it does
+  # is its own tests'.
+  setup do
+    stub_guild_without_admin_rights()
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+    :ok
+  end
+
+  for {action, {handler, event_tie}} <- ButtonRouter.routes() do
+    # A click carries the event ID exactly when its action is tied to an
+    # event, as the buttons the bot posts do.
+    event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+    custom_id = if event_tie == :event, do: "#{action}:#{event_id}", else: action
+
+    test "the handler of the #{action} button, #{inspect(handler)}, is a ButtonHandler" do
+      handler = unquote(handler)
+
+      assert ButtonHandler in behaviours(handler)
+    end
+
+    test "a #{action} click is acknowledged, then resolves the acting Person, then reaches its handler" do
+      handler = unquote(handler)
+      interaction = %{button_interaction(unquote(custom_id)) | id: @interaction_id}
+
+      expected_calls = [
+        {Bot.DiscordApiMock, :create_interaction_response},
+        {Bot.ServerMock, :resolve_person},
+        {handler, :handle}
+      ]
+
+      calls =
+        traced_calls(handler, fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert calls == expected_calls
+    end
+  end
+
+  for handler <- Consumer.commands() do
+    name = handler.definition().name
+
+    test "the handler of the /#{name} command, #{inspect(handler)}, is a CommandHandler" do
+      handler = unquote(handler)
+
+      assert CommandHandler in behaviours(handler)
+    end
+
+    test "a /#{name} command is acknowledged, then resolves the acting Person, then reaches its handler" do
+      handler = unquote(handler)
+
+      interaction =
+        %{command_interaction(unquote(name)) | id: @interaction_id} |> with_required_options()
+
+      expected_calls = [
+        {Bot.DiscordApiMock, :create_interaction_response},
+        {Bot.ServerMock, :resolve_person},
+        {handler, :handle}
+      ]
+
+      calls =
+        traced_calls(handler, fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert calls == expected_calls
+    end
+  end
+
+  # /setup requires its forum option, the channel the admin picked, which
+  # Discord resolves; the acting member holds no admin rights, so the
+  # setup answers so and touches nothing.
+  defp with_required_options(%Interaction{data: %{name: "setup"} = data} = interaction) do
+    forum = %Channel{id: @forum_id, name: "events", type: @forum_channel}
+
+    options = [
+      %ApplicationCommandInteractionDataOption{
+        name: "forum",
+        type: @channel_option,
+        value: forum.id
+      }
+    ]
+
+    resolved = %ApplicationCommandInteractionDataResolved{channels: %{forum.id => forum}}
+    %{interaction | data: %{data | options: options, resolved: resolved}}
+  end
+
+  defp with_required_options(interaction), do: interaction
+
+  defp behaviours(module) do
+    module.module_info(:attributes)
+    |> Keyword.get_values(:behaviour)
+    |> List.flatten()
+  end
+
+  # Runs `fun` in the test process and returns, in the order they were
+  # made, its calls to the acknowledgement, to the Person's resolution and
+  # to the handler's work. Tracing sees every call, whatever the handler
+  # does with it, and a process's trace messages reach the tracer in order.
+  # A process cannot be its own tracer, so a task collects them. The trace
+  # session is the test's own, so no other test is traced.
+  defp traced_calls(handler, fun) do
+    # Tracing a function needs its module loaded, which a module is only
+    # once first called.
+    Code.ensure_loaded!(handler)
+    tracer = start_supervised!({Task, &collect_traced_calls/0})
+    session = :trace.session_create(:interaction_tables_test, tracer, [])
+
+    try do
+      for mfa <- [
+            {Bot.DiscordApiMock, :create_interaction_response, 2},
+            {Bot.ServerMock, :resolve_person, 1},
+            {handler, :handle, :_}
+          ] do
+        traced = :trace.function(session, mfa, true, [])
+
+        assert traced == 1,
+               "Expected to trace exactly one function matching #{inspect(mfa)}, " <>
+                 "but #{traced} matched: the test traces a handler's one handle callback"
+      end
+
+      assert :trace.process(session, self(), true, [:call]) == 1,
+             "Could not start tracing the test process's calls"
+
+      log = capture_log(fun)
+
+      assert :trace.process(session, self(), false, [:call]) == 1,
+             "Could not stop tracing the test process's calls"
+
+      refute log =~ ~r/\[error\][^\n]*#{@interaction_id}/,
+             "The handler did not run to its end, so the test's stubs or interaction " <>
+               "no longer fit it:\n#{log}"
+
+      ref = :trace.delivered(session, self())
+
+      receive do
+        {:trace_delivered, _tracee, ^ref} -> :ok
+      end
+
+      send(tracer, {:calls, self()})
+
+      receive do
+        {:traced_calls, calls} -> calls
+      end
+    after
+      :trace.session_destroy(session)
+    end
+  end
+
+  defp collect_traced_calls(calls \\ []) do
+    receive do
+      {:trace, _pid, :call, {module, function, _arguments}} ->
+        collect_traced_calls([{module, function} | calls])
+
+      {:calls, test_pid} ->
+        send(test_pid, {:traced_calls, Enum.reverse(calls)})
+    end
+  end
+end
