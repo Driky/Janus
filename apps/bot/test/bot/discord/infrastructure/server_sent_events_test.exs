@@ -87,6 +87,18 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     end
   end
 
+  # The server sends no event field: the envelope's type tells events apart.
+  for field <- ["event", "x-unknown"] do
+    test "ignores the #{field} field of a message" do
+      stream = "#{unquote(field)}: anything\nid: 7\ndata: {}\n\n"
+      expected = [{:message, "7", "{}"}]
+
+      {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
+
+      assert items == expected
+    end
+  end
+
   # Bytes reach the bot in whatever chunks TCP and the server's writes make,
   # so a line, a field name or a multibyte character can be cut anywhere.
   @split_stream "id: 41\ndata: {\"name\":\"Café\"}\n\nid: 42\ndata: {}\n\n"
