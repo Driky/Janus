@@ -340,6 +340,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
+  # A SERVER_BASE_URL that points at another service can answer 200 with a
+  # page: per the SSE spec that fails the connection.
+  @tag :capture_log
+  test "logs a 200 that is not an event stream as an error naming SERVER_BASE_URL and retries",
+       context do
+    content_type = "text/html; charset=utf-8"
+    reconnect_delay = 10
+    base_url = "http://localhost:#{context.bypass.port}"
+
+    expected_line =
+      "[error] The server at #{base_url} answered the domain event stream with " <>
+        "#{content_type}, not text/event-stream; check that SERVER_BASE_URL is the Janus server."
+
+    serve_script(context, [{:content_type, content_type}])
+
+    log =
+      capture_log(fn ->
+        start_stream(context, retry: reconnect_delay)
+
+        assert_receive {:request, _first_headers}, @network_wait
+        assert_receive {:request, _second_headers}, @network_wait
+        finish(context)
+      end)
+
+    assert log =~ expected_line
+  end
+
   test "doubles the delay after each failed connect in a row, up to the cap", context do
     unavailable = {:status, 503}
     reconnect_delay = 10
@@ -811,6 +838,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # - `{:end, chunks}`: a 200 that writes the chunks, then ends, as the
   #   server's stream does when it shuts down.
   # - `{:status, status}`: a response with that status and an error body.
+  # - `{:content_type, content_type}`: a 200 with that content type and a
+  #   page as its body.
   # - `{:last, chunks}`: the script's last response, a 200 that writes the
   #   chunks, then a retry field that keeps the stream from reconnecting
   #   during the test, then ends. `finish/1` waits for it.
@@ -834,6 +863,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   defp respond(conn, {:status, status}, _test_process),
     do: Plug.Conn.send_resp(conn, status, ~s({"errors":{"detail":"refused"}}))
+
+  defp respond(conn, {:content_type, content_type}, _test_process) do
+    conn
+    |> Plug.Conn.put_resp_header("content-type", content_type)
+    |> Plug.Conn.send_resp(200, "<html><body>Not the Janus server</body></html>")
+  end
 
   defp respond(conn, {:last, chunks}, test_process) do
     conn = write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
