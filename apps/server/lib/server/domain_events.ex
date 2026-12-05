@@ -23,6 +23,10 @@ defmodule Server.DomainEvents do
   alias Server.DomainEvents.{Bus, Outbox, OutboxRow, Published, StoredEvent}
   alias Server.Repo
 
+  # Where transact/2 announces new outbox rows, and subscribe/1 listens.
+  @pubsub Server.PubSub
+  @topic "domain_events:appended"
+
   @typedoc "A command's work: its result and the domain events it recorded, or a business error."
   @type work(result, reason) :: (-> {:ok, result, [struct()]} | {:error, reason})
 
@@ -54,6 +58,8 @@ defmodule Server.DomainEvents do
 
     * `:bus`: the `Server.DomainEvents.Bus` to dispatch to. Defaults to
       the application's bus, which `Server.Application` starts.
+    * `:pubsub`: the `Phoenix.PubSub` to wake subscribers on (see
+      `subscribe/1`). Defaults to `Server.PubSub`.
   """
   @spec transact(work(result, reason), keyword()) ::
           {:ok, result, [Published.t()]} | {:error, reason}
@@ -66,15 +72,31 @@ defmodule Server.DomainEvents do
     end
 
     bus = Keyword.get_lazy(opts, :bus, &Bus.fetch/0)
+    pubsub = Keyword.get(opts, :pubsub, @pubsub)
 
     case Repo.transact(fn -> record(work) end) do
       {:ok, {result, published}} ->
+        :ok = Phoenix.PubSub.broadcast(pubsub, @topic, {__MODULE__, :appended})
         :ok = Bus.dispatch(bus, published)
         {:ok, result, published}
 
       {:error, reason} ->
         {:error, reason}
     end
+  end
+
+  @doc """
+  Subscribes the calling process to the wake-up `transact/2` sends once a
+  command has committed: the message `{Server.DomainEvents, :appended}`.
+
+  Options:
+
+    * `:pubsub`: the `Phoenix.PubSub` to listen on. Defaults to
+      `Server.PubSub`.
+  """
+  @spec subscribe(keyword()) :: :ok
+  def subscribe(opts \\ []) do
+    :ok = Phoenix.PubSub.subscribe(Keyword.get(opts, :pubsub, @pubsub), @topic)
   end
 
   @doc """
