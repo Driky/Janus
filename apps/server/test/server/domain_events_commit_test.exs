@@ -40,7 +40,8 @@ defmodule Server.DomainEventsCommitTest do
       {:ok, note_id, [NoteWritten.new(notebook, note_id, body)]}
     end
 
-    {:ok, _note_id} = Sandbox.unboxed_run(Repo, fn -> DomainEvents.transact(work, bus: bus) end)
+    {:ok, _note_id, _published} =
+      Sandbox.unboxed_run(Repo, fn -> DomainEvents.transact(work, bus: bus) end)
 
     assert_receive {:handled, published, committed}
 

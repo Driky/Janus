@@ -25,7 +25,7 @@ defmodule Server.DomainEventsTest do
          ]}
       end
 
-      assert {:ok, ^result} = DomainEvents.transact(work)
+      assert {:ok, ^result, _published} = DomainEvents.transact(work)
 
       assert Fixture.notes(notebook) == [first_body, second_body]
 
