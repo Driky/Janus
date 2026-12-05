@@ -497,6 +497,27 @@ To build and run the production image, and for the settings Coolify deploys it w
 
 `git commit --no-verify` and `git push --no-verify` skip the hooks, but CI runs the same gate on every push.
 
+Claude Code has hooks of its own in `.claude/settings.json`: a guard that runs the process-reference check before Claude commits, and, in cloud sessions only, a session start hook that brings up Docker and Postgres ([Claude Code cloud sessions](#claude-code-cloud-sessions)).
+
+### Claude Code cloud sessions
+
+A Claude Code cloud session (Claude Code on the web) needs Docker and the `db` service of `compose.yaml` for the server tests and the pre-push gate. The environment's setup script cannot start them, because it runs only when the container is built and the Docker daemon does not survive a worker restart. A SessionStart hook, `.claude/hooks/session-start.sh`, does it instead. It runs only when `CLAUDE_CODE_REMOTE` is `true`, so on your own machine it does nothing and Docker stays your business.
+
+It runs at every session start, including a resume, `/clear` and a compaction, so a container whose daemon died is brought back the next time the session is resumed. When Docker answers and the `db` container is healthy, it only says so. Otherwise, as root, it starts `dockerd` detached (unless one is already starting), waits for it, then runs the pre-push step that brings Postgres up, `.lefthook/ensure-postgres.sh`. A lock keeps two hooks starting at once from starting two daemons, and the whole run stays under three minutes. It never blocks the session: when something fails it adds a one-line warning to the session, naming what failed and the commands to run by hand. Details go to `/tmp/janus-session-start.log`, and the daemon's own output to `/tmp/dockerd.log`.
+
+It does not run between the turns of a live session. If `dockerd` dies in the middle of one, run the hook by hand from the repository root:
+
+```bash
+CLAUDE_CODE_REMOTE=true .claude/hooks/session-start.sh
+```
+
+Or start both yourself, from the repository root:
+
+```bash
+dockerd > /tmp/dockerd.log 2>&1 &
+docker compose up -d --wait db
+```
+
 ## Property-based tests
 
 Invariants are tested with generated inputs: [StreamData](https://hexdocs.pm/stream_data) in the server and the bot, [fast-check](https://fast-check.dev) in the web app. Properties sit next to the unit tests and run with them in `mix test` and `vp test`, 100 generated cases each, so they need no command of their own.
