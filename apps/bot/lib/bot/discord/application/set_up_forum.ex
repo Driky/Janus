@@ -4,13 +4,25 @@ defmodule Bot.Discord.Application.SetUpForum do
   it so only the bot creates posts and sets tags (`Bot.Discord.Domain.ForumLock`),
   then asks the server to save it as the Discord server's forum channel.
 
-  The lock goes in steps, each a call to Discord: the `@everyone`
-  overwrite, the bot's own overwrite, the tags, then the Require tag flag,
-  which the spike saw Discord need after the tags. The server saves the
-  forum only once every step succeeded, so the bot never posts in a forum
-  members can post in too. A refused step stops the setup there, and may
-  leave the forum partly locked; running `/setup` again redoes every step
-  and leaves what is in place as it is.
+  The lock goes in steps, each a call to Discord: the bot's own
+  overwrite, then the `@everyone` overwrite, so a failure in between
+  never leaves the bot unable to post, then the tags and the Require tag
+  flag as `Bot.Discord.Domain.ForumLock.tag_lock/1` lays them out. Discord
+  refuses to turn on Require tag while every tag is moderated, so on a
+  forum that requires no tag yet the tags go first with Start here open
+  to members, then the flag, then, read back with the IDs Discord gave
+  them, every tag moderated; members cannot post in between, since the
+  `@everyone` deny is already in place. On a forum that already requires
+  a tag, one write moderates every tag. The server saves the forum only
+  once every step succeeded, so the bot never posts in a forum members
+  can post in too. A refused step stops the setup there, and may leave
+  the forum partly locked; running `/setup` again redoes every step and
+  leaves what is in place as it is.
+
+  Two things it does not do. Picking a different forum leaves the one
+  picked before locked: nothing unlocks it, so an admin does that by
+  hand. And two setups of one server at once, on different forums, lock
+  both, while the server keeps the one saved last.
   """
 
   alias Bot.Discord.Domain.ForumLock
