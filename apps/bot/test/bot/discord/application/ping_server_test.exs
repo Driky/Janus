@@ -1,0 +1,18 @@
+defmodule Bot.Discord.Application.PingServerTest do
+  use ExUnit.Case, async: true
+
+  import Mox
+
+  alias Bot.Discord.Application.PingServer
+
+  setup :verify_on_exit!
+
+  test "replies with what the server answered" do
+    server_message = "pong"
+    expected_reply = ~s(Up: the server answered "pong" to a ping.)
+
+    expect(Bot.ServerMock, :ping, fn -> {:ok, server_message} end)
+
+    assert PingServer.run(Bot.ServerMock) == expected_reply
+  end
+end
