@@ -52,10 +52,13 @@ defmodule Bot.DiscordSetup do
              },
              terminal
            ) do
-      settings = [{@token_variable, token}, {@guild_variable, guild.id}]
+      settings = [{@token_variable, token}, {@guild_variable, guild_id(guild)}]
       EnvFile.write(env_path, EnvFile.merge(content, settings), setup.ignored?)
     end
   end
+
+  defp guild_id(nil = _skipped), do: nil
+  defp guild_id(guild), do: guild.id
 
   # A missing .env is an empty one: the first run creates it.
   defp read_env(env_path) do
