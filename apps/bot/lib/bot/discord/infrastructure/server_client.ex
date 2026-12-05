@@ -7,7 +7,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   A failed ping is logged here with its cause, as a warning, and only its
   reason goes back to the use case: members see that the ping failed, never
-  why. A body in the log line is cut to its first 500 characters.
+  why. A body in the log line is cut short: its first 500 characters, or
+  the first 50 entries of a decoded one.
   """
 
   @behaviour Bot.Discord.Application.Server
