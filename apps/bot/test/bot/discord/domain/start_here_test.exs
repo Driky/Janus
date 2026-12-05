@@ -47,6 +47,16 @@ defmodule Bot.Discord.Domain.StartHereTest do
       assert StartHere.reconcile([], @bot_user_id, @start_here_tag_id) == expected
     end
 
+    # The pinned one is the post members already see on top, so it stays.
+    test "keeps the bot's pinned Start here post over its older ones" do
+      older = post("1578694137836740001", @bot_user_id, 0)
+      pinned = post("1578694137836740002", @bot_user_id, @pinned)
+
+      expected = %{keep: pinned, delete: [older], unpin: []}
+
+      assert StartHere.reconcile([older, pinned], @bot_user_id, @start_here_tag_id) == expected
+    end
+
     # A rerun of /setup, or two setups at once, can leave several posts of
     # the bot's tagged Start here; posts others own, or the bot's other
     # posts, are never the Start here post.
@@ -65,6 +75,19 @@ defmodule Bot.Discord.Domain.StartHereTest do
         assert length(List.wrap(keep)) == min(length(ours), 1)
       end
     end
+  end
+
+  # A Start here post owned by `owner_id`, open, with `flags`.
+  defp post(id, owner_id, flags) do
+    %ForumPost{
+      id: id,
+      owner_id: owner_id,
+      name: StartHere.title(),
+      applied_tag_ids: [@start_here_tag_id],
+      flags: flags,
+      archived?: false,
+      locked?: false
+    }
   end
 
   # The posts of a forum: each owned by the bot or someone else, carrying
