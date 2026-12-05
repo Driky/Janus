@@ -1,0 +1,44 @@
+defmodule Server.RuntimeConfigTest do
+  # Reads config/runtime.exs for production, the way a release does when it
+  # boots, and checks what it gives the endpoint.
+  #
+  # Not async: the tests set environment variables that runtime.exs reads.
+  use ExUnit.Case, async: false
+
+  @runtime_config "config/runtime.exs"
+
+  # runtime.exs raises in production without these two.
+  @required_env %{
+    "DATABASE_URL" => "ecto://postgres:postgres@localhost/janus",
+    "SECRET_KEY_BASE" => String.duplicate("a", 64)
+  }
+
+  setup do
+    for {name, value} <- @required_env, do: put_env(name, value)
+    :ok
+  end
+
+  test "binds the endpoint to the IPv4 address in BIND_ADDRESS" do
+    bind_address = "0.0.0.0"
+    expected_ip = {0, 0, 0, 0}
+    put_env("BIND_ADDRESS", bind_address)
+
+    assert endpoint_ip() == expected_ip
+  end
+
+  defp endpoint_ip do
+    @runtime_config
+    |> Config.Reader.read!(env: :prod)
+    |> get_in([:janus_server, ServerWeb.Endpoint, :http, :ip])
+  end
+
+  # Sets an environment variable for the current test only.
+  defp put_env(name, value) do
+    previous_value = System.get_env(name)
+    System.put_env(name, value)
+    on_exit(fn -> restore_env(name, previous_value) end)
+  end
+
+  defp restore_env(name, nil), do: System.delete_env(name)
+  defp restore_env(name, value), do: System.put_env(name, value)
+end
