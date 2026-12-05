@@ -1,0 +1,56 @@
+defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Infrastructure.ButtonRouter
+  alias Nostrum.Struct.ApplicationCommandInteractionData
+  alias Nostrum.Struct.Interaction
+
+  # Handlers the router calls in the test process: one reports the click
+  # back to the test, the other fails the test if the router picks it.
+  defmodule RecordingHandler do
+    @moduledoc false
+    @behaviour Bot.Discord.Infrastructure.ButtonHandler
+
+    @impl true
+    def handle(interaction, button_id) do
+      send(self(), {:handled, interaction, button_id})
+      :ok
+    end
+  end
+
+  defmodule UnexpectedHandler do
+    @moduledoc false
+    @behaviour Bot.Discord.Infrastructure.ButtonHandler
+
+    @impl true
+    def handle(_interaction, _button_id), do: raise("the click went to the wrong handler")
+  end
+
+  # Nothing but the custom ID on the message decides the route, so a button
+  # posted before a restart reaches the same handler after it.
+  test "routes a click to its action's handler, with the event ID from the custom ID" do
+    event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+    custom_id = "interested:0193f1a2-7b3c-7def-8123-456789abcdef"
+    routes = %{"interested" => RecordingHandler, "ping" => UnexpectedHandler}
+    expected_button_id = %ButtonId{action: "interested", event_id: event_id}
+    interaction = button_interaction(custom_id)
+
+    ButtonRouter.route(interaction, routes)
+
+    assert_received {:handled, ^interaction, ^expected_button_id}
+  end
+
+  # A button click as Nostrum hands it to consumers: a message component
+  # interaction (type 3) on a button (component type 2).
+  defp button_interaction(custom_id) do
+    %Interaction{
+      id: 1_300_000_000_000_000_002,
+      application_id: 1_200_000_000_000_000_001,
+      type: 3,
+      token: "interaction-token",
+      guild_id: 1_100_000_000_000_000_001,
+      data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: 2}
+    }
+  end
+end
