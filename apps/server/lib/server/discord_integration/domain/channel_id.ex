@@ -13,6 +13,10 @@ defmodule Server.DiscordIntegration.Domain.ChannelId do
 
   @type t :: %__MODULE__{value: String.t()}
 
+  @doc "The rule as a regular expression, for the API spec; see `Snowflake.pattern/0`."
+  @spec pattern() :: String.t()
+  def pattern, do: Snowflake.pattern()
+
   @spec new(term()) :: {:ok, t()} | {:error, DomainError.reason()}
   def new(value) do
     if Snowflake.valid?(value), do: {:ok, %__MODULE__{value: value}}, else: invalid()
