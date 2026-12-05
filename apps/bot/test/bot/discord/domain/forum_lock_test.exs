@@ -159,6 +159,19 @@ defmodule Bot.Discord.Domain.ForumLockTest do
     end
   end
 
+  # A second lock on post creation: with every tag moderated, a member
+  # cannot create a post even if Send Messages is allowed again. Other
+  # flags, such as a pinned post's, stay.
+  property "the flags require a tag on every post and keep the forum's other flags" do
+    require_tag = ForumLock.require_tag()
+
+    check all flags <- integer(0..(2 ** 31 - 1)) do
+      forum = forum(flags: flags)
+
+      assert ForumLock.flags(forum) == (flags ||| require_tag)
+    end
+  end
+
   # The outcome of ForumLock.tags/1 with the tags counted.
   defp counted({:ok, tags}), do: {:ok, length(tags)}
   defp counted(error), do: error
