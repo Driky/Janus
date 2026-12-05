@@ -244,6 +244,41 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "set_forum_channel logs why it failed" do
+    @timeout_ms 200
+    @forum_path "/api/discord-servers/1100000000000000001/forum-channel"
+
+    for {label, server_behavior, expected_reason, expected_cause} <- [
+          {"refuses the connection", :refuses_connections, :unreachable,
+           "the server is unreachable (connection refused)"},
+          {"answers after the timeout", :forum_answers_too_late, :timeout,
+           "it did not answer within 200 ms"},
+          {"rejects the bot's API token", :forum_answers_401, {:error_response, 401},
+           "the server rejected the bot's API token (401); check SERVER_API_TOKEN"}
+        ] do
+      test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_reason = unquote(Macro.escape(expected_reason))
+
+        expected_line =
+          "[warning] Saving forum channel 1578694137836732426 of Discord server " <>
+            "1100000000000000001 at #{base_url} failed: " <> unquote(expected_cause)
+
+        arrange(unquote(server_behavior), bypass)
+
+        {result, log} =
+          with_log(fn ->
+            ServerClient.set_forum_channel(
+              "1100000000000000001",
+              "1578694137836732426",
+              @timeout_ms
+            )
+          end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+  end
+
   defp arrange(:refuses_connections, bypass), do: Bypass.down(bypass)
   # The runtime configuration refuses this port, and Finch exits on it.
   defp arrange(:crashes, _bypass),
@@ -281,6 +316,25 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       # The sleep stands in for server latency, not process synchronisation.
       Process.sleep(@timeout_ms * 5)
       Plug.Conn.resp(conn, 201, "{}")
+    end)
+  end
+
+  defp arrange(:forum_answers_401, bypass) do
+    Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(401, @unauthorized_body)
+    end)
+  end
+
+  defp arrange(:forum_answers_too_late, bypass) do
+    # As for the ping: the client gives up while the handler waits.
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, "PUT", @forum_path, fn conn ->
+      # The sleep stands in for server latency, not process synchronisation.
+      Process.sleep(@timeout_ms * 5)
+      Plug.Conn.resp(conn, 200, "{}")
     end)
   end
 
