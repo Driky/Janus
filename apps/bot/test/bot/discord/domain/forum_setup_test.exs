@@ -87,4 +87,43 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
       assert ForumSetup.reply(unquote(Macro.escape(outcome))) == unquote(expected_reply)
     end
   end
+
+  # The forum is locked and saved by then; the reply says which permission
+  # the post needs where Discord said one is missing, and that a rerun,
+  # which finds the post again, finishes it.
+  for {label, step, refusal, fix} <- [
+        {"the bot cannot see the forum", :list_open_posts, :missing_access,
+         "Give me View Channel there."},
+        {"the bot may not read the forum again", :read, :missing_permissions,
+         "Give my role View Channel there."},
+        {"the bot may not list the closed posts", :list_closed_posts, :missing_permissions,
+         "Give my role Read Message History there, which I need to find its closed posts."},
+        {"the bot may not create the post", :create, :missing_permissions,
+         "Give my role Send Messages there, which I need to create the post."},
+        {"the bot may not pin the post", :pin, :missing_permissions,
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"the bot may not unpin another post", :unpin, :missing_permissions,
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"the bot may not reopen the post", :reopen, :missing_permissions,
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"the bot may not delete another post of its own", :delete, :missing_permissions,
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"the bot may not retitle the post", :edit_post, :missing_permissions,
+         "Give my role Manage Threads there, which I need to pin, unpin, reopen or delete posts."},
+        {"Discord refuses for another reason", :edit_message, {:status, 500},
+         "Discord refused, and the bot's log says why."},
+        {"the forum lost its Start here tag", :read, :no_start_here_tag,
+         "Someone renamed or deleted its Start here tag, which /setup puts back."}
+      ] do
+    test "replies that the forum is saved but its Start here post failed when #{label}" do
+      outcome = {:start_here_failed, @forum_id, unquote(step), unquote(Macro.escape(refusal))}
+
+      expected_reply =
+        "<#1578694137836732426> is locked and saved as this server's forum, but I could not " <>
+          "post or pin its Start here post. #{unquote(fix)} Running /setup again is safe and " <>
+          "finishes it."
+
+      assert ForumSetup.reply(outcome) == expected_reply
+    end
+  end
 end
