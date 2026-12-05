@@ -136,11 +136,27 @@ defmodule Bot.Discord.Infrastructure.Consumer do
     end
   catch
     kind, reason ->
-      crash = Exception.format(kind, reason, __STACKTRACE__)
+      crash = format_without_arguments(kind, reason, __STACKTRACE__)
 
       Logger.error(
         "Resolving the acting Person of interaction #{interaction.id} crashed: #{crash}"
       )
+  end
+
+  # Exception.format/3 prints the arguments a stack frame carries, as the top
+  # frame of a FunctionClauseError does, and the interaction holds the
+  # member's names: each frame shows its function's arity instead.
+  defp format_without_arguments(kind, reason, stacktrace) do
+    frames =
+      Enum.map(stacktrace, fn
+        {module, function, args, location} when is_list(args) ->
+          {module, function, length(args), location}
+
+        frame ->
+          frame
+      end)
+
+    Exception.format_banner(kind, reason, frames) <> "\n" <> Exception.format_stacktrace(frames)
   end
 
   defp ping_and_edit_reply(interaction) do
