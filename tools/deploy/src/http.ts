@@ -20,10 +20,19 @@ export async function requestJson(
   init: RequestInit,
 ): Promise<unknown> {
   const request = `${init.method ?? "GET"} ${url}`;
-  const response = await fetchFn(url, init);
+  let response: Response;
+  try {
+    response = await fetchFn(url, init);
+  } catch (error) {
+    throw new HttpError(`${request} failed: ${messageOf(error)}`, null);
+  }
   if (!response.ok) {
     const body = await response.text();
     throw new HttpError(`${request} answered ${response.status}: ${body}`, response.status);
   }
   return response.json();
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
