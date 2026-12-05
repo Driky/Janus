@@ -84,11 +84,12 @@ defmodule Bot.Discord.Application.SetUpForum do
   defp lock_tags(forums, forum_id, {:moderate_tags, tags}),
     do: step(:tags, forums.set_tags(forum_id, tags))
 
-  # The server port has already logged why it failed.
+  # The server port has already logged why it failed, and gives the coarse
+  # reason the reply needs.
   defp save(server, guild_id, forum_id) do
     case server.set_forum_channel(guild_id, forum_id) do
       :ok -> {:locked, forum_id}
-      {:error, _reason} -> {:server_failed, forum_id}
+      {:error, reason} -> {:server_failed, forum_id, reason}
     end
   end
 

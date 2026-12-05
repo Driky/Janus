@@ -22,6 +22,13 @@ defmodule Bot.Discord.Domain.ForumSetup do
   """
   @type refusal :: :missing_access | :missing_permissions | term()
 
+  @typedoc """
+  Why the server could not save the locked forum: it could not be reached
+  or did not answer in time, it refused the bot's API token, or it refused
+  the request or answered it in a way the bot does not expect.
+  """
+  @type server_failure :: :unreachable | :unauthorized | :rejected
+
   @typedoc "How the setup of the forum whose ID it holds went."
   @type outcome ::
           {:locked, forum_id :: String.t()}
@@ -29,7 +36,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
           | {:too_many_tags, forum_id :: String.t(), tag_count :: pos_integer()}
           | {:still_connecting, forum_id :: String.t()}
           | {:discord_refused, forum_id :: String.t(), step(), refusal()}
-          | {:server_failed, forum_id :: String.t()}
+          | {:server_failed, forum_id :: String.t(), server_failure()}
           | :crashed
 
   @doc "The text the bot replies with for the setup's outcome."
@@ -90,7 +97,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "failing, the bot's log says why."
   end
 
-  def reply({:server_failed, forum_id}) do
+  def reply({:server_failed, forum_id, _reason}) do
     "#{mention(forum_id)} is locked, but I could not save it as this server's forum: " <>
       "the Janus server could not be reached. Run /setup again."
   end
