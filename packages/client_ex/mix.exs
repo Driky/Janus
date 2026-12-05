@@ -68,24 +68,13 @@ defmodule ClientEx.MixProject do
   defp aliases do
     [
       # Regenerates the client from api/openapi.json (see config/config.exs),
-      # then formats it so `mix format --check-formatted` passes on it. The
-      # dependency check comes first so that a missing `mix deps.get` fails
-      # before the old client is removed. `client.gen` (generator/) runs
-      # oapi_generator so that it also reaches the schemas no operation
-      # references, such as the domain events.
-      generate: ["deps.loadpaths", &remove_generated_code/1, "client.gen default", "format"]
+      # then formats it so `mix format --check-formatted` passes on it.
+      # `client.gen` (generator/) runs oapi_generator so that it also reaches
+      # the schemas no operation references, such as the domain events, and
+      # replaces lib/generated whole, so that a schema or operation removed
+      # from the spec leaves no stale module behind, and only once generation
+      # has succeeded, so that a failed run leaves it as it was.
+      generate: ["client.gen default", "format"]
     ]
-  end
-
-  # Empties the folder oapi_generator writes to (`output.location` in
-  # config/config.exs), so that a schema or operation removed from the spec
-  # does not leave a stale module behind. Keep hand-written code out of it.
-  defp remove_generated_code(_args) do
-    generated_path =
-      :oapi_generator
-      |> Application.fetch_env!(:default)
-      |> get_in([:output, :location])
-
-    File.rm_rf!(generated_path)
   end
 end

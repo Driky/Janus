@@ -21,8 +21,7 @@ defmodule Mix.Tasks.Client.Gen do
 
   @impl Mix.Task
   def run([profile]) do
-    _state = Generator.run(profile)
-    :ok
+    Generator.run(profile)
   end
 
   def run(_args), do: Mix.raise("Usage: mix client.gen PROFILE")

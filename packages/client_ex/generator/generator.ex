@@ -16,6 +16,12 @@ defmodule Janus.Client.Generator do
   supplemental file lives in `_build` for the run only, and the committed
   spec is never touched.
 
+  A run writes everything into a staging folder in `_build`, then replaces
+  the profile's output folder with it, whole, only once oapi_generator and
+  every check below have succeeded: a failed run leaves the output folder
+  as it was, and a schema or operation removed from the spec leaves no
+  stale module behind.
+
   oapi_generator writes no module for a `oneOf` schema: it types it as the
   union of its variants wherever it is used. For each component schema with
   a `oneOf` and a `discriminator`, such as `DomainEvent`, `run/1` then
@@ -51,6 +57,10 @@ defmodule Janus.Client.Generator do
   # prefix cannot collide with one.
   @synthetic_path_prefix "/janus-client-generator/components/"
 
+  # The profile oapi_generator runs under, set for the run only: the
+  # caller's profile with the staging folder as its output location.
+  @staging_profile :janus_client_generator_staging
+
   @doc """
   The module, relative to the base module, that the synthetic operations
   are filed under, and that is never written.
@@ -64,31 +74,64 @@ defmodule Janus.Client.Generator do
 
   @doc """
   Generates the client with the configuration `profile` (the name of a
-  profile under `:oapi_generator` in `config/config.exs`), into the
-  profile's `output.location`, and returns oapi_generator's final state.
+  profile under `:oapi_generator` in `config/config.exs`) and replaces the
+  profile's `output.location` with it, whole.
+
+  Everything is first written into a staging folder in `_build`, which
+  replaces the output folder only once every check has passed, so a failed
+  run leaves the output folder as it was.
   """
-  @spec run(String.t()) :: OpenAPI.State.t()
+  @spec run(String.t()) :: :ok
   def run(profile) do
-    spec_file = profile |> config() |> get_in([:reader, :file]) |> Path.expand()
+    config = config(profile)
+    spec_file = config |> get_in([:reader, :file]) |> Path.expand()
     spec = spec_file |> File.read!() |> JSON.decode!()
+    output = Keyword.fetch!(config, :output)
 
-    supplement_dir = Path.join(Mix.Project.build_path(), "client_generator")
-    supplement_file = Path.join(supplement_dir, "synthetic_operations.json")
+    work_dir = Path.join(Mix.Project.build_path(), "client_generator")
+    supplement_file = Path.join(work_dir, "synthetic_operations.json")
+    staging_dir = Path.join(work_dir, "output")
+    staging_config = put_in(config, [:output, :location], staging_dir)
     # The reader resolves a reference relative to the file that holds it.
-    spec_ref = Path.relative_to(spec_file, supplement_dir, force: true)
+    spec_ref = Path.relative_to(spec_file, work_dir, force: true)
 
-    File.mkdir_p!(supplement_dir)
+    # A run killed half way leaves its folder behind.
+    _removed = File.rm_rf!(work_dir)
+    File.mkdir_p!(staging_dir)
 
-    state =
-      try do
-        File.write!(supplement_file, spec |> supplement(spec_ref) |> JSON.encode!())
-        OpenAPI.run(profile, [supplement_file])
-      after
-        File.rm_rf!(supplement_dir)
-      end
+    try do
+      File.write!(supplement_file, spec |> supplement(spec_ref) |> JSON.encode!())
+      state = run_staged(staging_config, supplement_file)
+      _written = write_unions(state, staging_config[:output])
+      replace!(output[:location], staging_dir, work_dir)
+    after
+      File.rm_rf!(work_dir)
+    end
+  end
 
-    _written = write_unions(state, profile)
-    state
+  # Runs oapi_generator with `config`, whose output goes to the staging
+  # folder, under a profile of its own for the run: oapi_generator reads its
+  # settings from the application environment only.
+  defp run_staged(config, supplement_file) do
+    Application.put_env(:oapi_generator, @staging_profile, config)
+
+    try do
+      OpenAPI.run(Atom.to_string(@staging_profile), [supplement_file])
+    after
+      Application.delete_env(:oapi_generator, @staging_profile)
+    end
+  end
+
+  # Moves the previous output folder, if any, aside into `work_dir`, then
+  # the staging folder into its place. Both renames go between the same two
+  # folders' file systems, so once the first has succeeded the second
+  # cannot fail for crossing one.
+  defp replace!(location, staging_dir, work_dir) do
+    if File.exists?(location),
+      do: File.rename!(location, Path.join(work_dir, "previous")),
+      else: File.mkdir_p!(Path.dirname(location))
+
+    File.rename!(staging_dir, location)
   end
 
   # A description holding one synthetic operation per component schema of
@@ -128,9 +171,8 @@ defmodule Janus.Client.Generator do
     }
   end
 
-  defp write_unions(state, profile) do
+  defp write_unions(state, output) do
     %OpenAPI.State{files: files, operations: operations, schemas: schemas, spec: spec} = state
-    output = profile |> config() |> Keyword.fetch!(:output)
     rendered = MapSet.new(files, & &1.location)
 
     context = %{

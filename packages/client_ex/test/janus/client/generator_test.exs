@@ -294,7 +294,7 @@ defmodule Janus.Client.GeneratorTest do
     )
 
     try do
-      _state = Generator.run(Atom.to_string(profile))
+      :ok = Generator.run(Atom.to_string(profile))
     after
       Application.delete_env(:oapi_generator, profile)
     end
