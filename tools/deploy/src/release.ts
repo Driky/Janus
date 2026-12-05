@@ -175,6 +175,36 @@ async function deployRecorded(
       description: `Deploy ${service.name} to production`,
     }),
   );
+  // Main moved on to `tip` before this service's deploy started, which
+  // `how` may say more of: the service is not deployed, and its deployment
+  // `id`, if any, ends as `error` with `description`. Without that status
+  // the deployment stays pending, which no record reads as a deploy, so a
+  // refused one is only worth a warning.
+  const notDeployed = async (
+    tip: string,
+    how: string,
+    id: number | null,
+    description: string,
+  ): Promise<typeof NOT_DEPLOYED> => {
+    const newer = shortSha(tip);
+    log.warning(
+      `${options.branch} moved on to ${newer} before ${service.name} deployed${how}, so a deploy would ship commits whose checks have not passed. The run of the newer push deploys it.`,
+    );
+    await options.writeSummary(
+      `\n- **${service.name}**: not deployed, since ${options.branch} moved on to ${newer} before its deploy started; the run of the newer push deploys it.\n`,
+    );
+    if (id !== null) {
+      await recording(
+        () => github.setDeploymentStatus(id, "error", logUrl, description),
+        async (error) => {
+          log.warning(
+            `Could not mark ${service.name}'s deployment as not deployed on GitHub: ${messageOf(error)}`,
+          );
+        },
+      );
+    }
+    return NOT_DEPLOYED;
+  };
   // GitHub resolves the branch when it creates the deployment. When main
   // moved on since the check before the stage, Coolify, which clones main
   // later, would ship commits whose checks have not passed: as before a
@@ -186,24 +216,12 @@ async function deployRecorded(
     mainTip.movedOnTo ??= created.sha;
     const newer = shortSha(created.sha);
     const released = shortSha(options.head);
-    log.warning(
-      `${options.branch} moved on to ${newer} before ${service.name} deployed (GitHub created its deployment for that commit), so a deploy would ship commits whose checks have not passed. The run of the newer push deploys it.`,
+    return notDeployed(
+      created.sha,
+      " (GitHub created its deployment for that commit)",
+      created.id,
+      `created for ${newer}, not the released ${released}: ${options.branch} moved on, so it was not deployed`,
     );
-    await options.writeSummary(
-      `\n- **${service.name}**: not deployed, since ${options.branch} moved on to ${newer} before its deploy started; the run of the newer push deploys it.\n`,
-    );
-    const description = `created for ${newer}, not the released ${released}: ${options.branch} moved on, so it was not deployed`;
-    // Without it the deployment stays pending, which no record reads as a
-    // deploy, so a refusal is only worth a warning.
-    await recording(
-      () => github.setDeploymentStatus(created.id, "error", logUrl, description),
-      async (error) => {
-        log.warning(
-          `Could not mark ${service.name}'s deployment as not deployed on GitHub: ${messageOf(error)}`,
-        );
-      },
-    );
-    return NOT_DEPLOYED;
   }
   const id = created?.id ?? null;
   if (id !== null) {
@@ -222,24 +240,12 @@ async function deployRecorded(
   // its records.
   if (mainTip.movedOnTo !== null) {
     const newer = shortSha(mainTip.movedOnTo);
-    log.warning(
-      `${options.branch} moved on to ${newer} before ${service.name} deployed, so a deploy would ship commits whose checks have not passed. The run of the newer push deploys it.`,
+    return notDeployed(
+      mainTip.movedOnTo,
+      "",
+      id,
+      `not deployed: ${options.branch} moved on to ${newer} before the deploy started`,
     );
-    await options.writeSummary(
-      `\n- **${service.name}**: not deployed, since ${options.branch} moved on to ${newer} before its deploy started; the run of the newer push deploys it.\n`,
-    );
-    if (id !== null) {
-      const description = `not deployed: ${options.branch} moved on to ${newer} before the deploy started`;
-      await recording(
-        () => github.setDeploymentStatus(id, "error", logUrl, description),
-        async (error) => {
-          log.warning(
-            `Could not mark ${service.name}'s deployment as not deployed on GitHub: ${messageOf(error)}`,
-          );
-        },
-      );
-    }
-    return NOT_DEPLOYED;
   }
   const result = await options.deploy(service);
   const doubt = result.ok ? await doubtAfterDeploy(service, options) : null;
