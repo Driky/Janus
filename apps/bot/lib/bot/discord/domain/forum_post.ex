@@ -31,4 +31,8 @@ defmodule Bot.Discord.Domain.ForumPost do
   @doc "The channel flags `flags`, with the post pinned."
   @spec pinned(non_neg_integer()) :: non_neg_integer()
   def pinned(flags), do: flags ||| @pinned
+
+  @doc "The channel flags `flags`, with the post no longer pinned."
+  @spec unpinned(non_neg_integer()) :: non_neg_integer()
+  def unpinned(flags), do: flags &&& bnot(@pinned)
 end

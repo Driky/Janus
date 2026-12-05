@@ -19,24 +19,41 @@ defmodule Bot.Discord.Application.PostStartHere do
     {:ok, open_posts} = posts.list_open_posts(forum.guild_id, forum_id)
     {:ok, closed_posts} = posts.list_closed_posts(forum_id)
 
-    message = StartHere.message()
-
     reconciliation = StartHere.reconcile(open_posts ++ closed_posts, bot_user_id, tag_id)
     Enum.each(reconciliation.delete, fn extra -> :ok = posts.delete_post(extra.id) end)
 
-    case reconciliation do
-      %{keep: nil} ->
-        {:ok, post_id} = posts.create_post(forum_id, StartHere.title(), [tag_id], message)
-        :ok = posts.set_post_flags(post_id, ForumPost.pinned(0))
-        {:ok, post_id}
+    post = put_in_place(posts, forum_id, bot_user_id, tag_id, reconciliation.keep)
 
-      %{keep: post} ->
-        :ok = reopen(posts, post)
-        :ok = retitle(posts, post)
-        :ok = posts.edit_first_message(post.id, message)
-        :ok = pin(posts, post)
-        {:ok, post.id}
-    end
+    Enum.each(reconciliation.unpin, fn pinned ->
+      :ok = posts.set_post_flags(pinned.id, ForumPost.unpinned(pinned.flags))
+    end)
+
+    :ok = pin(posts, post)
+    {:ok, post.id}
+  end
+
+  # Creates the post when the forum holds none of the bot's, or brings the
+  # one kept up to date.
+  defp put_in_place(posts, forum_id, bot_user_id, tag_id, nil = _keep) do
+    title = StartHere.title()
+    {:ok, post_id} = posts.create_post(forum_id, title, [tag_id], StartHere.message())
+
+    %ForumPost{
+      id: post_id,
+      owner_id: bot_user_id,
+      name: title,
+      applied_tag_ids: [tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+  end
+
+  defp put_in_place(posts, _forum_id, _bot_user_id, _tag_id, %ForumPost{} = post) do
+    :ok = reopen(posts, post)
+    :ok = retitle(posts, post)
+    :ok = posts.edit_first_message(post.id, StartHere.message())
+    post
   end
 
   # Discord refuses to edit a closed post.
