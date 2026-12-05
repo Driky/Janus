@@ -167,6 +167,24 @@ describe("gitHubApi", () => {
     expect(calls).toEqual(expectedCalls);
   });
 
+  it("sends a deployment status's description when it has one", async () => {
+    const deploymentId = 7;
+    const logUrl = "https://github.example/owner/janus/actions/runs/42";
+    const description = "main moved on during the deploy";
+    const statusesUrl = "https://api.github.example/repos/owner/janus/deployments/7/statuses";
+    const { fetch, calls } = fakeFetch({ [statusesUrl]: { id: 1 } }, 201);
+    const expectedBody = { state: "error", log_url: logUrl, description };
+
+    await gitHubApi({ apiUrl, repository, token, fetch }).setDeploymentStatus(
+      deploymentId,
+      "error",
+      logUrl,
+      description,
+    );
+
+    expect(calls.map((call) => call.body)).toEqual([expectedBody]);
+  });
+
   it("reads the commit a branch points at on GitHub", async () => {
     const refUrl = "https://api.github.example/repos/owner/janus/git/ref/heads/main";
     const { fetch } = fakeFetch({
