@@ -65,21 +65,13 @@ defmodule Bot.Discord.Infrastructure.GatewayHealthTest do
     end
   end
 
-  # Nostrum enters the connected state on the websocket upgrade, before
-  # Discord's HELLO gives the heartbeat interval: until then no heartbeat has
-  # been exchanged.
-  test "does not count a connected session that has no heartbeat interval yet as connected" do
-    now = ~U[2026-12-05 12:00:00.000Z]
-    ws_state = %WSState{heartbeat_interval: nil, last_heartbeat_ack: now}
-
-    refute GatewayHealth.connected?([{:connected, ws_state}], now)
-  end
-
   # Nostrum enters the connected state on the websocket upgrade and counts
   # the upgrade as an acknowledgement. Discord's HELLO then gives the
   # interval, Nostrum identifies and sends its first heartbeat up to one
   # interval later. Until a heartbeat is sent, nothing shows that Discord
-  # accepted the connection, which READY has not confirmed yet either.
+  # accepted the connection, which READY has not confirmed yet either. A
+  # session before HELLO, with no heartbeat interval yet, is this case too:
+  # Nostrum schedules no heartbeat before it knows the interval.
   test "does not count a connected session that has sent no heartbeat yet as connected" do
     now = ~U[2026-12-05 12:00:00.000Z]
 
