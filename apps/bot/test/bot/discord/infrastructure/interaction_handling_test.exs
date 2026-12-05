@@ -2,11 +2,13 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   use ExUnit.Case, async: true
 
   import Bot.Test.Interactions
+  import ExUnit.CaptureLog
   import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Nostrum.Error.ApiError
 
   setup :verify_on_exit!
 
@@ -91,5 +93,37 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     InteractionHandling.run_command(Bot.CommandHandlerMock, interaction)
 
     assert_received :handled
+  end
+
+  # Discord refuses an acknowledgement that comes too late (10062 Unknown
+  # interaction), and there is then nothing to answer. Neither the server
+  # nor the handler may be called, so the mocks expect no call.
+  test "logs a refused acknowledgement of a command and neither resolves the Person nor handles it" do
+    interaction = command_interaction("ping")
+
+    refusal = %ApiError{
+      status_code: 404,
+      response: %{code: 10_062, message: "Unknown interaction"}
+    }
+
+    expected_line =
+      "[error] Could not acknowledge the /ping interaction 1300000000000000004: " <>
+        inspect(refusal)
+
+    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction -> %{type: 5} end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+      {:error, refusal}
+    end)
+
+    expect(Bot.ServerMock, :resolve_person, 0, fn _member -> :unexpected end)
+    expect(Bot.CommandHandlerMock, :handle, 0, fn _interaction, _resolution -> :ok end)
+
+    log =
+      capture_log(fn ->
+        assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction) == :ok
+      end)
+
+    assert log =~ expected_line
   end
 end
