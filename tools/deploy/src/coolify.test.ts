@@ -91,4 +91,19 @@ describe("coolifyApi", () => {
       coolifyApi({ baseUrl, token, fetch: failing }).deploy(applicationUuid),
     ).rejects.toMatchObject(expected);
   });
+
+  // Node's fetch rejects with "fetch failed" and keeps the reason in `cause`.
+  it("names the cause of a request that got no answer", async () => {
+    const failing: typeof fetch = async () => {
+      throw new TypeError("fetch failed", {
+        cause: new Error("connect ECONNREFUSED 127.0.0.1:443"),
+      });
+    };
+    const expected =
+      "POST https://coolify.example.com/api/v1/deploy?uuid=server-uuid&force=true failed: fetch failed (connect ECONNREFUSED 127.0.0.1:443)";
+
+    await expect(
+      coolifyApi({ baseUrl, token, fetch: failing }).deploy(applicationUuid),
+    ).rejects.toThrow(expected);
+  });
 });
