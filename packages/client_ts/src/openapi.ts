@@ -25,6 +25,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** DomainEvent */
+    DomainEvent: components["schemas"]["RosterChanged"] | components["schemas"]["EventCancelled"];
     /**
      * ErrorResponse
      * @description Why the server refused or failed a request.
@@ -34,6 +36,14 @@ export interface components {
         /** @description The status's reason, such as Unauthorized. */
         detail: string;
       };
+    };
+    /** EventCancelled */
+    EventCancelled: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "EventCancelled";
     };
     /**
      * PingResponse
@@ -45,6 +55,14 @@ export interface components {
        * @enum {string}
        */
       message: "pong";
+    };
+    /** RosterChanged */
+    RosterChanged: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "RosterChanged";
     };
   };
   responses: never;

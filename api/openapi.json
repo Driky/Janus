@@ -2,6 +2,25 @@
   "components": {
     "responses": {},
     "schemas": {
+      "DomainEvent": {
+        "discriminator": {
+          "mapping": {
+            "EventCancelled": "#/components/schemas/EventCancelled",
+            "RosterChanged": "#/components/schemas/RosterChanged"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/RosterChanged"
+          },
+          {
+            "$ref": "#/components/schemas/EventCancelled"
+          }
+        ],
+        "title": "DomainEvent",
+        "type": "object"
+      },
       "ErrorResponse": {
         "additionalProperties": false,
         "description": "Why the server refused or failed a request.",
@@ -26,6 +45,10 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "EventCancelled": {
+        "title": "EventCancelled",
+        "type": "object"
+      },
       "PingResponse": {
         "additionalProperties": false,
         "description": "The server's answer to a ping.",
@@ -42,6 +65,10 @@
           "message"
         ],
         "title": "PingResponse",
+        "type": "object"
+      },
+      "RosterChanged": {
+        "title": "RosterChanged",
         "type": "object"
       }
     },
