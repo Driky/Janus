@@ -3,7 +3,20 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
 
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ActingMember
+  alias Nostrum.Struct.Guild
+  alias Nostrum.Struct.Guild.Role
   alias Nostrum.Struct.Interaction
+
+  import Mox
+
+  setup :verify_on_exit!
+
+  # Discord's ADMINISTRATOR permission bit.
+  @administrator 0x8
+
+  @guild_id 1_100_000_000_000_000_001
+  @user_id 80_351_110_224_678_912
+  @admin_role_id 1_400_000_000_000_000_001
 
   # Interactions built the way Nostrum builds them from Discord's payloads,
   # decoded with atom keys: in a guild the user comes under member, in a DM
@@ -79,5 +92,54 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     member = payload |> Interaction.to_struct() |> ActingMember.from_interaction()
 
     assert member.server_id == expected_server_id
+  end
+
+  # Nostrum drops the permissions Discord sends with the interaction's
+  # member, so they are worked out from the member's roles, which the
+  # interaction carries, and the guild's roles and owner, which Nostrum's
+  # guild cache keeps current.
+  for {label, member_role_ids, guild} <- [
+        {"a role of theirs grants Administrator", [@admin_role_id],
+         %Guild{
+           id: @guild_id,
+           owner_id: 1,
+           roles: %{
+             @admin_role_id => %Role{id: @admin_role_id, permissions: @administrator}
+           }
+         }},
+        {"the @everyone role grants Administrator", [],
+         %Guild{
+           id: @guild_id,
+           owner_id: 1,
+           roles: %{@guild_id => %Role{id: @guild_id, permissions: @administrator}}
+         }},
+        {"they own the guild", [],
+         %Guild{
+           id: @guild_id,
+           owner_id: @user_id,
+           roles: %{@guild_id => %Role{id: @guild_id, permissions: 0}}
+         }}
+      ] do
+    test "holds admin rights in the Discord server when #{label}" do
+      guild = unquote(Macro.escape(guild))
+      interaction = guild_interaction(unquote(member_role_ids))
+
+      stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild} end)
+
+      assert ActingMember.from_interaction(interaction).server_admin?
+    end
+  end
+
+  # A /ping in the guild, by a member holding the roles `role_ids`.
+  defp guild_interaction(role_ids) do
+    Interaction.to_struct(%{
+      id: "1300000000000000001",
+      type: 2,
+      guild_id: Integer.to_string(@guild_id),
+      member: %{
+        roles: Enum.map(role_ids, &Integer.to_string/1),
+        user: %{id: Integer.to_string(@user_id), username: "ada"}
+      }
+    })
   end
 end
