@@ -218,6 +218,28 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       assert_received {:sent, %{"server" => ^expected_server}}
     end
+
+    # The spec's server object is absent outside any server, never null.
+    test "no Discord server for a member acting outside any server, as in a DM", %{
+      bypass: bypass
+    } do
+      member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+      expected_body = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:sent, JSON.decode!(body)})
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(200, @existing_person_body)
+      end)
+
+      ServerClient.resolve_person(member)
+
+      assert_received {:sent, ^expected_body}
+    end
   end
 
   describe "resolve_person logs why it failed" do
