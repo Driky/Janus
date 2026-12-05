@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { planService, type Git } from "./plan.ts";
+import { buildPlan, planService, type Git } from "./plan.ts";
 import type { Service } from "./services.ts";
 
 const server: Service = {
@@ -8,6 +8,22 @@ const server: Service = {
   coolifyUuid: "server-uuid",
   stage: 1,
   watchPaths: ["apps/server/**", "api/openapi.json"],
+  healthChecked: true,
+};
+
+const bot: Service = {
+  name: "janus-bot",
+  coolifyUuid: "bot-uuid",
+  stage: 2,
+  watchPaths: ["apps/bot/**"],
+  healthChecked: false,
+};
+
+const web: Service = {
+  name: "janus-web",
+  coolifyUuid: "web-uuid",
+  stage: 2,
+  watchPaths: ["apps/web/**"],
   healthChecked: true,
 };
 
@@ -152,5 +168,26 @@ describe("planService", () => {
     };
 
     expect(await planService(server, recorded, head, git)).toEqual(expected);
+  });
+});
+
+describe("buildPlan", () => {
+  it("groups the services to deploy by stage, lowest first", async () => {
+    const services = [web, bot, server];
+    const previous = new Map([
+      [server, null],
+      [bot, head],
+      [web, null],
+    ]);
+    const expectedStages = [[server], [web]];
+
+    const plan = await buildPlan(
+      services,
+      head,
+      (service) => previous.get(service) ?? null,
+      fakeGit({}),
+    );
+
+    expect(plan.stages).toEqual(expectedStages);
   });
 });
