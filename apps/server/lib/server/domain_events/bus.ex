@@ -124,8 +124,10 @@ defmodule Server.DomainEvents.Bus do
 
   Options:
 
-    * `:timeout`: how long each handler may run before it is killed, in
-      milliseconds. Defaults to 5 seconds.
+    * `:timeout`: how long each handler may run before it is killed and
+      reported as failed, in milliseconds. Defaults to 5 seconds. All the
+      handlers of a dispatch start at once, so this also bounds how long
+      the command waits for its whole dispatch.
   """
   @spec new(GenServer.server(), keyword()) :: t()
   def new(supervisor, opts \\ []) do
@@ -184,9 +186,13 @@ defmodule Server.DomainEvents.Bus do
     end
   end
 
+  # Every delivery starts at once, each with the bus's timeout from its
+  # start, so the timeout bounds the whole dispatch, however many
+  # deliveries it has; a delivery still running then is killed and reported.
   defp run_deliveries(bus, deliveries) do
     bus.supervisor
     |> Task.Supervisor.async_stream_nolink(deliveries, &run_isolated/1,
+      max_concurrency: length(deliveries),
       timeout: bus.timeout,
       on_timeout: :kill_task
     )
