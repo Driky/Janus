@@ -150,12 +150,17 @@ defmodule Server.DomainEvents.BusTest do
           DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), bus: bus)
         end)
 
-      %{event_id: event_id, sequence: sequence} = published
+      %{event_id: event_id, transaction_id: transaction_id, sequence: sequence} = published
 
       assert_received {^failure_event, ^telemetry_ref, %{count: 1},
                        %{
                          events: [
-                           %{type: ^expected_type, event_id: ^event_id, sequence: ^sequence}
+                           %{
+                             type: ^expected_type,
+                             event_id: ^event_id,
+                             transaction_id: ^transaction_id,
+                             sequence: ^sequence
+                           }
                          ]
                        }}
     end
