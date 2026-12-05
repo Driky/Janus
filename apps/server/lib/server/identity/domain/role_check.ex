@@ -8,6 +8,13 @@ defmodule Server.Identity.Domain.RoleCheck do
   alias Server.Identity.Domain.Actor
   alias Server.Identity.Domain.DiscordServerId
 
+  @typedoc "A role an actor holds in the Discord server they act in."
+  @type server_role :: :server_admin
+
+  @doc "The roles `actor` holds in the Discord server they act in."
+  @spec roles(Actor.t()) :: [server_role()]
+  def roles(%Actor{}), do: [:server_admin]
+
   @doc "Whether `actor` is server admin of the Discord server `discord_server_id`."
   @spec server_admin?(Actor.t(), DiscordServerId.t()) :: boolean()
   def server_admin?(
