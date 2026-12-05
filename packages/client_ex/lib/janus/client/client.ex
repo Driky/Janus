@@ -55,12 +55,7 @@ defmodule Janus.Client.Client do
       receive_timeout: timeout_ms
     ]
 
-    # Req's timeouts bound each connect and each receive, not the whole
-    # exchange: a server that keeps sending a little at a time never trips
-    # them. The task bounds the whole request, connect included.
-    task = Task.async(fn -> Req.request(request_options) end)
-
-    case Task.yield(task, timeout_ms) || Task.shutdown(task, :brutal_kill) do
+    case run_bounded(fn -> Req.request(request_options) end, timeout_ms) do
       {:ok, {:ok, response}} ->
         decode_response(response, responses)
 
@@ -70,8 +65,69 @@ defmodule Janus.Client.Client do
       {:ok, {:error, exception}} ->
         {:error, %Error{reason: :unreachable, details: exception}}
 
-      nil ->
+      {:crashed, details} ->
+        {:error, %Error{reason: :request_crashed, details: details}}
+
+      :timeout ->
         {:error, %Error{reason: :timeout, details: {:no_answer_within_ms, timeout_ms}}}
+    end
+  end
+
+  # Runs `request` in a process of its own, for at most `timeout_ms`.
+  #
+  # Req's timeouts bound each connect and each receive, not the whole
+  # exchange: a server that keeps sending a little at a time never trips
+  # them, so the process is killed once the time is up.
+  #
+  # The process is monitored, not linked, so that a raise or an exit inside
+  # Req or Finch (a base URL Req cannot parse, a port out of range) comes
+  # back as `{:crashed, details}` instead of taking the caller down. A
+  # Task.Supervisor would do the same through `async_nolink`, but it would
+  # give this library an application callback and a supervisor that every
+  # caller starts, for a short-lived process that is never restarted.
+  defp run_bounded(request, timeout_ms) do
+    caller = self()
+    result_ref = make_ref()
+
+    {pid, monitor_ref} =
+      spawn_monitor(fn ->
+        result =
+          try do
+            {:ok, request.()}
+          catch
+            kind, reason -> {:crashed, Exception.format(kind, reason, __STACKTRACE__)}
+          end
+
+        send(caller, {result_ref, result})
+      end)
+
+    receive do
+      {^result_ref, result} ->
+        Process.demonitor(monitor_ref, [:flush])
+        result
+
+      {:DOWN, ^monitor_ref, :process, ^pid, reason} ->
+        {:crashed, Exception.format_exit(reason)}
+    after
+      timeout_ms ->
+        Process.exit(pid, :kill)
+        await_down_and_drop_result(monitor_ref, result_ref)
+        :timeout
+    end
+  end
+
+  # The process may have sent its result just before it was killed. It sent
+  # it before its DOWN, so once the DOWN is in, the result is in the mailbox
+  # too if there was one, and is dropped.
+  defp await_down_and_drop_result(monitor_ref, result_ref) do
+    receive do
+      {:DOWN, ^monitor_ref, :process, _pid, _reason} -> :ok
+    end
+
+    receive do
+      {^result_ref, _result} -> :ok
+    after
+      0 -> :ok
     end
   end
 
