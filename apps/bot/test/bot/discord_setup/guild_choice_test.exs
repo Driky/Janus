@@ -33,6 +33,15 @@ defmodule Bot.DiscordSetup.GuildChoiceTest do
     assert FakeTerminal.output() =~ expected_line
   end
 
+  test "skips the test guild on Enter when the bot is in several and none is set yet" do
+    first = %{id: "1100000000000000001", name: "Janus test"}
+    second = %{id: "1100000000000000002", name: "Raid night"}
+    terminal = FakeTerminal.new([""])
+    source = source(fn -> {:ok, [first, second]} end)
+
+    assert GuildChoice.choose(source, terminal) == {:ok, nil}
+  end
+
   defp source(fetch_guilds, current_guild_id \\ nil) do
     %{fetch_guilds: fetch_guilds, invite_url: @invite_url, current_guild_id: current_guild_id}
   end
