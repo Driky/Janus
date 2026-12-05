@@ -16,7 +16,18 @@ defmodule ServerWeb.ApiSpec do
 
   @behaviour OpenApiSpex.OpenApi
 
-  alias OpenApiSpex.{Components, Info, OpenApi, Operation, PathItem, Paths, SecurityScheme}
+  alias OpenApiSpex.{
+    Components,
+    Header,
+    Info,
+    OpenApi,
+    Operation,
+    PathItem,
+    Paths,
+    Schema,
+    SecurityScheme
+  }
+
   alias ServerWeb.Schemas.ErrorResponse
 
   @title "Janus API"
@@ -59,7 +70,14 @@ defmodule ServerWeb.ApiSpec do
 
   defp add_unauthorized_response(%Operation{responses: responses} = operation) do
     unauthorized =
-      Operation.response("The request has no valid API token", "application/json", ErrorResponse)
+      Operation.response("The request has no valid API token", "application/json", ErrorResponse,
+        headers: %{
+          "WWW-Authenticate" => %Header{
+            description: "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+            schema: %Schema{type: :string}
+          }
+        }
+      )
 
     %{operation | responses: Map.put_new(responses, @unauthorized_status, unauthorized)}
   end

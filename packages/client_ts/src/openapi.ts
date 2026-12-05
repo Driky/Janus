@@ -76,6 +76,8 @@ export interface operations {
       /** @description The request has no valid API token */
       401: {
         headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
           [name: string]: unknown;
         };
         content: {
