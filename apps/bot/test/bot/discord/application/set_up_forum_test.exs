@@ -142,6 +142,32 @@ defmodule Bot.Discord.Application.SetUpForumTest do
              {:too_many_tags, @forum_id, expected_count}
   end
 
+  # Someone added tags between the first read and the read back: the
+  # overwrites, the opening tags and the flag are written by then, so the
+  # outcome says the forum is partly locked. No call after the read back
+  # is expected, so moderating the tags or saving the forum fails the test.
+  test "says the forum is partly locked, saving nothing, when tags added during the setup leave no room" do
+    request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
+
+    crowded_forum = %Forum{
+      forum()
+      | available_tags: admin_tags(14),
+        flags: ForumLock.require_tag()
+    }
+
+    {:error, {:too_many_tags, expected_count}} = ForumLock.tags(crowded_forum)
+
+    Enum.each(
+      [:fetch_forum, :bot_user_id, :put_overwrite, :put_overwrite, :set_tags, :set_flags],
+      &expect_success/1
+    )
+
+    expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, crowded_forum} end)
+
+    assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) ==
+             {:too_many_tags_partly_locked, @forum_id, expected_count}
+  end
+
   # Each row lists the calls that succeed before the refused one, in
   # order. No call after it is expected, so a step that runs after the
   # refusal fails the test, and so does saving the forum: a forum Discord
