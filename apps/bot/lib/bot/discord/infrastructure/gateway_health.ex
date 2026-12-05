@@ -31,8 +31,11 @@ defmodule Bot.Discord.Infrastructure.GatewayHealth do
   defp session_connected?({:connected, %WSState{last_heartbeat_send: nil}}, _now), do: false
 
   defp session_connected?({:connected, %WSState{} = ws_state}, now) do
+    send_age_ms = DateTime.diff(now, ws_state.last_heartbeat_send, :millisecond)
     ack_age_ms = DateTime.diff(now, ws_state.last_heartbeat_ack, :millisecond)
-    ack_age_ms <= 2 * ws_state.heartbeat_interval
+
+    send_age_ms <= 2 * ws_state.heartbeat_interval and
+      ack_age_ms <= 2 * ws_state.heartbeat_interval
   end
 
   defp session_connected?({_state_name, _ws_state}, _now), do: false
