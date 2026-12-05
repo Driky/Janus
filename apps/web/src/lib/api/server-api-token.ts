@@ -1,6 +1,10 @@
 // The server's development default for WEB_API_TOKEN.
 const developmentToken = "dev-only-web-api-token-not-for-production";
 
+// Both clients' development defaults, which the server refuses in production
+// in either variable.
+const developmentTokens = new Set([developmentToken, "dev-only-bot-api-token-not-for-production"]);
+
 // At least 32 characters, all visible ASCII (0x21 to 0x7E): the rule the
 // server applies to every client's token. Anything else would break the
 // Authorization header, or inject another header into the request.
@@ -12,8 +16,8 @@ const tokenShape = /^[\x21-\x7E]{32,}$/;
  * the server's development default. So does a build: SvelteKit validates
  * variables while building but reads them again when the built app starts,
  * so the build's value is never used. When the built app starts, a missing
- * value is a deployment mistake, so it throws, and so does the development
- * default, which the server refuses in production. A value that breaks the
+ * value is a deployment mistake, so it throws, and so does either client's
+ * development default, which the server refuses in production. A value that breaks the
  * shape rule throws too, in development as well.
  */
 export function serverApiToken(
@@ -21,9 +25,9 @@ export function serverApiToken(
   { dev, building }: { dev: boolean; building: boolean },
 ): string {
   const developmentAllowed = dev || building;
-  if (configured === developmentToken && !developmentAllowed) {
+  if (configured !== undefined && developmentTokens.has(configured) && !developmentAllowed) {
     throw new Error(
-      "SERVER_API_TOKEN must not be the development default, which the server refuses in production. Set it to the web app's API token, the server's WEB_API_TOKEN.",
+      "SERVER_API_TOKEN must not be the development default of either client (the web app or the bot), which the server refuses in production. Set it to the web app's API token, the server's WEB_API_TOKEN.",
     );
   }
   if (configured) {
