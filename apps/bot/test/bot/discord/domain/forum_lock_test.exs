@@ -183,6 +183,23 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
       assert ForumLock.tag_lock(forum) == {:ok, {:moderate_tags, expected_tags}}
     end
+
+    test "is refused, with how many tags it would take, when the bot's tags do not fit" do
+      admin_tags =
+        for n <- 1..14,
+            do: %ForumTag{
+              id: Integer.to_string(1_578_694_137_836_730_000 + n),
+              name: "Topic #{n}",
+              moderated: false,
+              emoji_id: nil,
+              emoji_name: nil
+            }
+
+      forum = forum(available_tags: admin_tags)
+      expected = ForumLock.tags(forum)
+
+      assert ForumLock.tag_lock(forum) == expected
+    end
   end
 
   # A second lock on post creation: with every tag moderated, a member
