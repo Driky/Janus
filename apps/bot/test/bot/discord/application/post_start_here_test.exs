@@ -246,19 +246,43 @@ defmodule Bot.Discord.Application.PostStartHereTest do
              {{:ok, @post_id}, expected_calls}
   end
 
-  # The open and closed posts come from two listings, so a post closed
-  # between them, by auto-archive or a moderator, is in both: it is one
-  # post, kept, not a duplicate of itself. No delete is expected, so one
-  # fails the test.
-  test "keeps the bot's Start here post found in both listings, deleting nothing" do
+  # The open and closed posts come from two listings, the closed one read
+  # last, so a post closed between them, by auto-archive or a moderator,
+  # is in both: it is one post, not a duplicate of itself, and it is now
+  # closed, its pin cleared by Discord, so it is reopened and pinned again.
+  # No delete is expected, so one fails the test.
+  test "treats the bot's Start here post found in both listings as the closed post it now is" do
     open_copy = %ForumPost{our_post() | flags: @pinned}
     closed_copy = %ForumPost{our_post() | archived?: true}
 
-    expect_listing([open_copy], [closed_copy])
-    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    expected_calls = [
+      {:reopen, @post_id},
+      {:edit_message, @post_id},
+      {:flags, @post_id, @pinned}
+    ]
 
-    assert PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id) ==
-             {:ok, @post_id}
+    expect_listing([open_copy], [closed_copy])
+    test_pid = self()
+
+    expect(Bot.ForumPostsMock, :reopen_post, fn post_id ->
+      send(test_pid, {:reopen, post_id})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn post_id, _message ->
+      send(test_pid, {:edit_message, post_id})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :set_post_flags, fn post_id, flags ->
+      send(test_pid, {:flags, post_id, flags})
+      :ok
+    end)
+
+    outcome = PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id)
+
+    assert {outcome, received_in_order(length(expected_calls))} ==
+             {{:ok, @post_id}, expected_calls}
   end
 
   # Discord refuses to pin a second post in a forum (30047), so the pinned
