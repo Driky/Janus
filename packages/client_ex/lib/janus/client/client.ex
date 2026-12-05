@@ -38,10 +38,13 @@ defmodule Janus.Client.Client do
   def request(%{method: method, url: url, response: responses, opts: opts}) do
     timeout_ms = Keyword.get(opts, :timeout, @default_timeout_ms)
 
+    api_token = Keyword.get(opts, :api_token)
+
     case Keyword.fetch(opts, :base_url) do
       {:ok, base_url} when is_binary(base_url) ->
-        auth_options = auth_options(Keyword.get(opts, :api_token))
-        send_request(method, base_url, url, responses, timeout_ms, auth_options)
+        method
+        |> send_request(base_url, url, responses, timeout_ms, auth_options(api_token))
+        |> without_api_token(api_token)
 
       _missing ->
         {:error, %Error{reason: :missing_base_url}}
@@ -52,6 +55,31 @@ defmodule Janus.Client.Client do
   # inspects the request.
   defp auth_options(nil), do: []
   defp auth_options(api_token), do: [auth: {:bearer, api_token}]
+
+  # An error's details go to the caller's logs, and Req, Mint or a crash
+  # report may hold the token there: Mint returns a header value it refuses,
+  # and a formatted exception may inspect the request. Every copy of the
+  # token in them is replaced.
+  defp without_api_token({:error, %Error{details: details} = error}, api_token)
+       when is_binary(api_token) and api_token != "" do
+    {:error, %{error | details: redact(details, api_token)}}
+  end
+
+  defp without_api_token(result, _api_token), do: result
+
+  defp redact(binary, api_token) when is_binary(binary),
+    do: String.replace(binary, api_token, "[REDACTED]")
+
+  defp redact([head | tail], api_token), do: [redact(head, api_token) | redact(tail, api_token)]
+
+  defp redact(tuple, api_token) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> redact(api_token) |> List.to_tuple()
+
+  # Structs included, such as an exception: their keys stay as they are.
+  defp redact(map, api_token) when is_map(map),
+    do: :maps.map(fn _key, value -> redact(value, api_token) end, map)
+
+  defp redact(other, _api_token), do: other
 
   defp send_request(method, base_url, url, responses, timeout_ms, auth_options) do
     request_options =
