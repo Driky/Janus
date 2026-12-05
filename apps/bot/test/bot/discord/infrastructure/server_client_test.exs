@@ -110,8 +110,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       assert byte_size(log) < max_log_bytes
     end
 
-    # The spec lists no error status for the ping yet; once it does, the
-    # server's error statuses come back as error responses.
+    # The spec lists only 401 for the ping, which has a line of its own; once
+    # it lists others, the server's error statuses come back as error
+    # responses.
     test "when the server answers with an error status the spec lists", %{base_url: base_url} do
       status = Bot.ErrorResponseTransport.status()
 
