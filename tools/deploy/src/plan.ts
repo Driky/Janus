@@ -18,6 +18,36 @@ export type PlanEntry = {
   readonly reason: string;
 };
 
+export type Plan = {
+  readonly head: string;
+  // One entry per service, in stage order.
+  readonly entries: readonly PlanEntry[];
+  // The services to deploy, grouped by stage, lowest stage first.
+  readonly stages: readonly (readonly Service[])[];
+};
+
+// Plans every service at `head`. `previousOf` gives the commit a service was
+// last deployed from: its record for a release, one base commit for a dry
+// run.
+export async function buildPlan(
+  services: readonly Service[],
+  head: string,
+  previousOf: (service: Service) => string | null,
+  git: Git,
+): Promise<Plan> {
+  const ordered = [...services].sort((first, second) => first.stage - second.stage);
+  const entries = await Promise.all(
+    ordered.map((service) => planService(service, previousOf(service), head, git)),
+  );
+  const stages = new Map<number, Service[]>();
+  for (const entry of entries.filter((candidate) => candidate.deploy)) {
+    const stage = stages.get(entry.service.stage) ?? [];
+    stage.push(entry.service);
+    stages.set(entry.service.stage, stage);
+  }
+  return { head, entries, stages: [...stages.values()] };
+}
+
 // Decides whether `service` deploys at `head`, given the commit it was last
 // deployed from (`previous`, null when none is recorded).
 export async function planService(
