@@ -43,4 +43,14 @@ defmodule Bot.DiscordSetup.DiscordApiTest do
     assert {:error, message} = DiscordApi.current_bot(get, token)
     assert message =~ "Discord rejected the bot token (401 Unauthorized)"
   end
+
+  test "reports any other answer with its status and Discord's message" do
+    token = "a-bot-token"
+    body = ~s({"message": "You are being rate limited.", "retry_after": 1.5, "global": false})
+    get = fn _url, _headers -> {:ok, 429, body} end
+    expected = "Discord answered GET /users/@me with status 429: You are being rate limited."
+
+    assert {:error, message} = DiscordApi.current_bot(get, token)
+    assert message =~ expected
+  end
 end
