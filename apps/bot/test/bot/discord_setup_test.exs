@@ -86,6 +86,21 @@ defmodule Bot.DiscordSetupTest do
     assert FakeTerminal.output() =~ expected
   end
 
+  @tag :tmp_dir
+  test "tells where it wrote .env and how to run the bot with it", %{tmp_dir: tmp_dir} do
+    env_path = Path.join(tmp_dir, ".env")
+    terminal = FakeTerminal.new([""], secrets: [@token])
+    load_command = "set -a; . ./.env; set +a"
+    run_command = "mix run --no-halt"
+
+    Bot.DiscordSetup.run(setup(env_path, terminal, &discord/2))
+
+    output = FakeTerminal.output()
+    assert output =~ "Wrote #{env_path}"
+    assert output =~ load_command
+    assert output =~ run_command
+  end
+
   defp setup(env_path, terminal, get) do
     %{env_path: env_path, terminal: terminal, get: get, ignored?: fn _path -> true end}
   end
