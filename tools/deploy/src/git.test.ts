@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { localGit } from "./git.ts";
+import { headSha, localGit } from "./git.ts";
 
 // A throwaway repository with SHA-256 object IDs, like this one. Variables a
 // git hook may have set would point the commands at the outer repository.
@@ -88,5 +88,14 @@ describe("localGit", () => {
     commit("first");
 
     expect(await localGit(repository).commitExists(missing)).toBe(false);
+  });
+});
+
+describe("headSha", () => {
+  it("reads the full SHA-256 ID of the commit HEAD points at", async () => {
+    write("README.md", "first\n");
+    const expected = commit("first");
+
+    expect(await headSha(repository)).toBe(expected);
   });
 });
