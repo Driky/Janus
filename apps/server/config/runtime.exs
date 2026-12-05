@@ -85,6 +85,12 @@ if config_env() == :prod do
         Generate one with: openssl rand -hex 32 (see apps/server/README.md)
         """
 
+      token when byte_size(token) < 32 ->
+        raise """
+        environment variable #{variable} must be at least 32 characters long.
+        Generate one with: openssl rand -hex 32 (see apps/server/README.md)
+        """
+
       token ->
         token
     end
