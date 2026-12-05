@@ -17,8 +17,11 @@ defmodule Bot.Test.Interactions do
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
 
-  # Discord's interaction type for a click on a message component, and the
-  # component type of a button.
+  # Discord's interaction types for a slash command and for a click on a
+  # message component, the data type of a slash command, and the component
+  # type of a button.
+  @application_command 2
+  @slash_command 1
   @message_component 3
   @button 2
 
@@ -42,6 +45,24 @@ defmodule Bot.Test.Interactions do
       token: "button-interaction-token",
       guild_id: @guild_id,
       data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: @button},
+      member: member(),
+      user: %User{id: @user_id, username: "ada", global_name: "Ada"}
+    }
+  end
+
+  @doc """
+  A slash command named `name`, as Ada runs it in the guild: an
+  application command interaction (type 2) for a slash command (data type
+  1), with no option.
+  """
+  def command_interaction(name) do
+    %Interaction{
+      id: 1_300_000_000_000_000_004,
+      application_id: 1_200_000_000_000_000_001,
+      type: @application_command,
+      token: "command-interaction-token",
+      guild_id: @guild_id,
+      data: %ApplicationCommandInteractionData{name: name, type: @slash_command},
       member: member(),
       user: %User{id: @user_id, username: "ada", global_name: "Ada"}
     }

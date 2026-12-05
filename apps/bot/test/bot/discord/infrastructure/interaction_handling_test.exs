@@ -1,0 +1,67 @@
+defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
+  use ExUnit.Case, async: true
+
+  import Bot.Test.Interactions
+  import Bot.Test.Mailbox
+  import Mox
+
+  alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Infrastructure.InteractionHandling
+
+  setup :verify_on_exit!
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+
+  # Every interaction in a guild reads the acting member's admin rights
+  # there; the tests find none. The command they run is /ping's shape.
+  setup do
+    stub(Bot.CommandHandlerMock, :definition, fn ->
+      %{name: "ping", description: "Check that the bot reaches the server", type: 1}
+    end)
+
+    stub_guild_without_admin_rights()
+  end
+
+  # Discord's 3 seconds run until the acknowledgement, and resolving the
+  # Person can take the server's timeout, so the acknowledgement comes
+  # first; the handler's work needs the member, so it comes last.
+  test "acknowledges a command, then resolves the acting Person, then hands the handler the resolution" do
+    interaction = command_interaction("ping")
+    acknowledgement = %{type: 5, data: %{flags: 64}}
+
+    expected_member = %DiscordMember{
+      user_id: "80351110224678912",
+      display_name: "Ada",
+      server_id: "1100000000000000001"
+    }
+
+    expected_calls = [
+      {:acknowledged, acknowledgement},
+      {:resolved, expected_member},
+      {:handled, {:ok, expected_member}}
+    ]
+
+    test_pid = self()
+
+    stub(Bot.CommandHandlerMock, :acknowledgement, fn ^interaction -> acknowledgement end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn ^interaction, response ->
+      send(test_pid, {:acknowledged, response})
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :resolve_person, fn member ->
+      send(test_pid, {:resolved, member})
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    expect(Bot.CommandHandlerMock, :handle, fn ^interaction, resolution ->
+      send(test_pid, {:handled, resolution})
+      :ok
+    end)
+
+    InteractionHandling.run_command(Bot.CommandHandlerMock, interaction)
+
+    assert received_in_order(length(expected_calls)) == expected_calls
+  end
+end
