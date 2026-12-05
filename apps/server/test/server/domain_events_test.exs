@@ -141,6 +141,43 @@ defmodule Server.DomainEventsTest do
     end
   end
 
+  describe "handler failures" do
+    @describetag :capture_log
+
+    for kind <- [:raise, :throw, :exit, :error_tuple, :timeout] do
+      test "a handler that fails with #{kind} neither stops the other handlers nor fails the command" do
+        notebook = Fixture.create_notebook!()
+        body = "Bring the tent"
+        handler_timeout = 100
+        test_pid = self()
+
+        bus =
+          start_supervised!(Task.Supervisor)
+          |> Bus.new(timeout: handler_timeout)
+          |> Bus.on(NoteWritten, :failing, failing_handler(unquote(kind)))
+          |> Bus.on(NoteWritten, :spy, &send(test_pid, {:handled, &1.event.body}))
+
+        assert {:ok, _note_ids, _published} =
+                 DomainEvents.transact(Fixture.write_notes(notebook, [body]), bus: bus)
+
+        assert_receive {:handled, ^body}
+      end
+    end
+  end
+
+  defp failing_handler(:raise), do: fn _published -> raise "the mail server is down" end
+  defp failing_handler(:throw), do: fn _published -> throw(:mail_lost) end
+  defp failing_handler(:exit), do: fn _published -> exit(:mail_server_gone) end
+  defp failing_handler(:error_tuple), do: fn _published -> {:error, :mailbox_full} end
+
+  defp failing_handler(:timeout) do
+    fn _published ->
+      receive do
+        :never_sent -> :ok
+      end
+    end
+  end
+
   defp caught(fun) do
     fun.()
   catch
