@@ -63,13 +63,17 @@ defmodule Janus.Client.Client do
   end
 
   defp decode_body(raw_body, {module, type}) do
-    {:ok, body} = JSON.decode(raw_body)
+    case JSON.decode(raw_body) do
+      {:ok, body} ->
+        fields =
+          for {name, _field_type} <- module.__fields__(type) do
+            {name, Map.get(body, Atom.to_string(name))}
+          end
 
-    fields =
-      for {name, _field_type} <- module.__fields__(type) do
-        {name, Map.get(body, Atom.to_string(name))}
-      end
+        {:ok, struct(module, fields)}
 
-    {:ok, struct(module, fields)}
+      {:error, json_error} ->
+        {:error, %Error{reason: :invalid_body, details: {json_error, raw_body}}}
+    end
   end
 end
