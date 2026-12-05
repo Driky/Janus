@@ -12,8 +12,11 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
 
   A command that answers later acknowledges with
   `deferred_private_response/0` and edits that response in `c:handle/2`.
-  Discord shows the bot thinking until it does, so `c:handle/2` always
-  edits it, after a crash of its own work too.
+  Discord shows the bot thinking until it does, so `c:handle/2` edits it
+  after a crash of its own work too, guarding its own risky steps. An edit
+  Discord refuses, or whose call crashes, is logged, and the member keeps
+  seeing the bot thinking until Discord gives up on the interaction:
+  nothing can answer once the edit itself fails.
   """
 
   alias Bot.Discord.Infrastructure.ActingPerson
