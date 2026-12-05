@@ -173,6 +173,28 @@ defmodule ServerWeb.DomainEventStreamTest do
              receive_messages(1, &Map.has_key?(&1, "comment"))
   end
 
+  # A client that goes away is routine (the bot restarts, a deploy): the
+  # stream ends without a crash or an error in the log.
+  test "ends normally, logging nothing above info, once a write fails because the client has gone",
+       %{pubsub: pubsub, tasks: tasks} do
+    end_wait = 2_000
+    {:ok, _result, [before]} = record([WireEvent.roster_changed()], pubsub)
+
+    {result, log} =
+      with_log(fn ->
+        %{spy: spy, task: task} = start_stream(tasks, before.sequence - 1, pubsub: pubsub)
+        [_before_message] = receive_events(1)
+
+        ChunkSpy.close(spy)
+        {:ok, _result, _published} = record([WireEvent.roster_changed()], pubsub)
+
+        Task.yield(task, end_wait)
+      end)
+
+    assert {:ok, %Plug.Conn{}} = result
+    assert log == ""
+  end
+
   # A PubSub of the test's own, so no other command wakes its stream.
   defp start_pubsub do
     name = :"#{__MODULE__}.PubSub#{System.unique_integer([:positive])}"
