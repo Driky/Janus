@@ -158,8 +158,8 @@ defmodule ServerWeb.DomainEventStream do
              {:ok, state} <- keep_alive_if_due(state),
              do: loop(state)
 
-      {:EXIT, parent, :shutdown} = shutdown when parent == state.parent ->
-        end_for_shutdown(state, shutdown)
+      {:EXIT, parent, _reason} = exit when parent == state.parent ->
+        end_for_parent_exit(state, exit)
     after
       wait(state) ->
         with {:ok, state} <- poll_if_due(state),
@@ -170,18 +170,21 @@ defmodule ServerWeb.DomainEventStream do
 
   # Bandit runs an HTTP/1.1 request in Thousand Island's connection process,
   # which traps exits, so a server shutting down (a deploy) reaches the
-  # stream as this message, and would otherwise wait out Thousand Island's
-  # shutdown_timeout before killing the stream. The stream ends its response
-  # and puts the message back, so the connection process, once the request
-  # has returned, stops as its supervisor asked. The client reconnects with
-  # its Last-Event-ID, to the server that replaces this one.
-  defp end_for_shutdown(state, shutdown) do
+  # stream as an exit from its parent, and would otherwise wait out Thousand
+  # Island's shutdown_timeout before killing the stream. A parent that
+  # crashed or was killed reaches it the same way, with another reason, and
+  # the stream would otherwise run on with no supervisor. Either way the
+  # stream ends its response and puts the message back, so the connection
+  # process, once the request has returned, stops as its parent's exit
+  # asks. The client reconnects with its Last-Event-ID, to whichever server
+  # serves it next.
+  defp end_for_parent_exit(state, {:EXIT, _parent, reason} = exit) do
     Logger.info(
       "domain event stream ended after sequence #{state.after_sequence}: " <>
-        "the server is shutting down"
+        "the connection's supervisor exited (#{inspect(reason)}), as when the server shuts down"
     )
 
-    send(self(), shutdown)
+    send(self(), exit)
     {:closed, state.conn}
   end
 
