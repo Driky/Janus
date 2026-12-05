@@ -3,6 +3,7 @@ defmodule Server.Identity.Domain.DiscordServerIdTest do
   use ExUnitProperties
 
   alias Server.Identity.Domain.DiscordServerId
+  alias Server.Identity.Domain.DomainError
 
   # Discord server (guild) IDs are snowflakes: unsigned 64-bit integers.
   @max_snowflake 0xFFFF_FFFF_FFFF_FFFF
@@ -61,6 +62,15 @@ defmodule Server.Identity.Domain.DiscordServerIdTest do
     check all value <- digits, max_runs: 1_000 do
       assert Regex.match?(pattern, value) == match?({:ok, _id}, DiscordServerId.new(value))
     end
+  end
+
+  # Trusted input, such as tests and values checked upstream: a broken
+  # rule raises the domain's error, never a bare match error.
+  test "raises the domain error with its rule for trusted input that breaks it" do
+    not_a_snowflake = "0123"
+    expected_message = DiscordServerId.rule()
+
+    assert_raise DomainError, expected_message, fn -> DiscordServerId.new!(not_a_snowflake) end
   end
 
   # Clients read it in the 422 for a refused Discord server ID.
