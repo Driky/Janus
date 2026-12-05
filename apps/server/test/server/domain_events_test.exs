@@ -268,6 +268,29 @@ defmodule Server.DomainEventsTest do
     end
   end
 
+  describe "dispatch latency" do
+    # The command waits for its dispatch, so more deliveries than schedulers
+    # must not queue up behind each other.
+    test "runs every delivery of a command at once, so slow handlers take about one handler's time" do
+      notebook = Fixture.create_notebook!()
+      handler_time = 200
+      deliveries = System.schedulers_online() * 2 + 1
+      bodies = Enum.map(1..deliveries, &"Note #{&1}")
+
+      bus =
+        start_supervised!(Task.Supervisor)
+        |> Bus.new()
+        |> Bus.on(NoteWritten, :slow, fn _published -> Process.sleep(handler_time) end)
+
+      {elapsed_us, {:ok, _note_ids, _published}} =
+        :timer.tc(fn ->
+          DomainEvents.transact(Fixture.write_notes(notebook, bodies), bus: bus)
+        end)
+
+      assert div(elapsed_us, 1000) < handler_time * 2
+    end
+  end
+
   defp failing_handler(:raise), do: fn _published -> raise "the mail server is down" end
   defp failing_handler(:throw), do: fn _published -> throw(:mail_lost) end
   defp failing_handler(:exit), do: fn _published -> exit(:mail_server_gone) end
