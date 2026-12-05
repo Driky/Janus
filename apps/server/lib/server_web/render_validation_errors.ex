@@ -12,7 +12,17 @@ defmodule ServerWeb.RenderValidationErrors do
   import Plug.Conn
 
   alias Plug.Conn.Status
+  alias Server.DiscordIntegration.Domain.ChannelId
+  alias Server.DiscordIntegration.Domain.DiscordServerId
   alias Server.Identity.Domain.DiscordUserId
+
+  # The fields checked with a Discord ID's generated pattern, each with the
+  # domain type whose rule/0 says in words what the pattern means.
+  @snowflake_fields %{
+    discord_user_id: DiscordUserId,
+    discord_server_id: DiscordServerId,
+    forum_channel_id: ChannelId
+  }
 
   @typedoc "A refused field: the JSON pointer to it and the reason."
   @type field_error :: %{pointer: String.t(), message: String.t()}
@@ -32,10 +42,15 @@ defmodule ServerWeb.RenderValidationErrors do
   end
 
   # OpenApiSpex's message for a broken pattern quotes the regular
-  # expression, which for a Discord user ID is twenty generated
-  # alternatives: the client reads the rule in words instead.
-  defp field_error(%OpenApiSpex.Cast.Error{reason: :invalid_format, path: [:discord_user_id]}),
-    do: %{pointer: "/discord_user_id", message: DiscordUserId.rule()}
+  # expression, which for a Discord ID is twenty generated alternatives:
+  # the client reads the rule in words instead. A path parameter's error
+  # has the parameter's name as its path, as a body field's has the
+  # field's, so the pointer to a refused Discord server ID in the path is
+  # /discord_server_id.
+  defp field_error(%OpenApiSpex.Cast.Error{reason: :invalid_format, path: [field]} = error)
+       when is_map_key(@snowflake_fields, field) do
+    %{pointer: OpenApiSpex.path_to_string(error), message: @snowflake_fields[field].rule()}
+  end
 
   defp field_error(%OpenApiSpex.Cast.Error{} = error),
     do: %{pointer: OpenApiSpex.path_to_string(error), message: to_string(error)}
