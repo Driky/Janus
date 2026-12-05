@@ -20,7 +20,7 @@ A Discord bot and a web app let a group of friends plan an event together: find 
 | Money | One ledger per event. Dropouts owe their share by default; the organizer can remove people and reassign shares. Every expense change is audited. |
 | Payment confirmation | Marking a transfer as sent is enough by default. An event can require the creditor to confirm. |
 | Roles | Organizer plus named co-organizers, server admins, and the bot admin as last resort. |
-| Discord permission | The bot requests the Server Members permission so it can notice when someone leaves an event post. The feature can be switched off. |
+| Discord permission | The bot requests the Server Members permission so it can notice when someone leaves an event post. It is a toggle in the Developer Portal below 10,000 users who can see the app, and needs a Discord review past that, renewed every year ([finding](spikes/server-members-intent-review.md)). The feature can be switched off. |
 
 ## Event timeline
 
@@ -387,7 +387,7 @@ The decisions taken so far are in the Overview table; these are the questions st
 ### To verify in a prototype
 
 - [ ] Whether Discord posts a visible system line each time the bot makes someone follow a post.
-- [ ] The exact server count at which Discord reviews the Server Members permission.
+- [x] The exact server count at which Discord reviews the Server Members permission: none since June 10, 2026; review starts at 10,000 unique users who can see the app, with a yearly reapplication ([finding](spikes/server-members-intent-review.md)).
 - [ ] That the forum can be locked so only the bot creates posts and sets tags while members still reply.
 - [ ] Dropdowns and user pickers inside pop-up forms, for the expense form's "shared by" field.
 - [ ] Rate limits when the status card is edited often during a busy poll.
