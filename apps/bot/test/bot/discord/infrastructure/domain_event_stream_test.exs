@@ -456,6 +456,30 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
                "#{second.id} (sequence 2)"
   end
 
+  @tag :capture_log
+  test "logs where it resumes each time it connects", context do
+    event_id = "0193f1a2-0000-7000-8000-000000000801"
+    reconnect_delay = 10
+    base_url = "http://localhost:#{context.bypass.port}"
+    first_response = {:end, [message("5", roster_changed_json(event_id))]}
+
+    first_line =
+      "Connected to the domain event stream at #{base_url}, reading from the start of the outbox."
+
+    second_line =
+      "Connected to the domain event stream at #{base_url}, resuming after sequence 5."
+
+    serve_script(context, [first_response])
+    stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> :ok end)
+    LogForwarder.forward_to_self()
+
+    start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+    assert_receive {:log, :info, ^first_line}, 1_000
+    assert_receive {:log, :info, ^second_line}, 1_000
+    finish(context)
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
