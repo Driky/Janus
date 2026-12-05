@@ -15,6 +15,11 @@ export class HttpError extends Error {
 // client is given another limit.
 export const REQUEST_TIMEOUT_MS = 30_000;
 
+// The User-Agent of every request, to Coolify and GitHub alike. GitHub's
+// API refuses a request without one, and Cloudflare in front of Coolify
+// refuses some clients' own agents (error 1010).
+export const USER_AGENT = "janus-deploy";
+
 // One JSON request to an HTTP API, shared by the Coolify and GitHub clients.
 // Error messages name the method and URL, never the headers, which carry
 // the token. A request that gets no answer within `timeoutMs` is aborted
@@ -29,7 +34,11 @@ export async function requestJson(
   let response: Response;
   let body: string;
   try {
-    response = await fetchFn(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+    response = await fetchFn(url, {
+      ...init,
+      headers: withUserAgent(init.headers),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
     body = await response.text();
   } catch (error) {
     throw new HttpError(`${request} failed: ${messageOf(error)}`, null);
@@ -45,6 +54,12 @@ export async function requestJson(
       response.status,
     );
   }
+}
+
+function withUserAgent(headers: HeadersInit | undefined): Headers {
+  const all = new Headers(headers);
+  all.set("user-agent", USER_AGENT);
+  return all;
 }
 
 // The error's message, followed by its cause's, where Node's fetch keeps the
