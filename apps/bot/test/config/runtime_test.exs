@@ -30,5 +30,18 @@ defmodule Bot.RuntimeConfigTest do
 
       assert get_in(config, [:bot, :server_base_url]) == server_base_url
     end
+
+    for {label, variables} <- [{"unset", %{}}, {"empty", %{"SERVER_BASE_URL" => ""}}] do
+      test "refuses to start in production when it is #{label}" do
+        variables = unquote(Macro.escape(variables))
+        expected_message = ~r/environment variable SERVER_BASE_URL is missing/
+
+        System.put_env(variables)
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
   end
 end
