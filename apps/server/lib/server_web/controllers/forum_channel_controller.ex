@@ -6,6 +6,7 @@ defmodule ServerWeb.ForumChannelController do
   alias Server.DiscordIntegration.Domain.ChannelId
   alias Server.DiscordIntegration.Domain.DiscordServerId
   alias Server.DiscordIntegration.Domain.ServerSettings
+  alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.ForumChannelResponse
   alias ServerWeb.Schemas.SetForumChannelRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
@@ -31,6 +32,7 @@ defmodule ServerWeb.ForumChannelController do
       ok:
         {"The forum channel is set for the Discord server", "application/json",
          ForumChannelResponse},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       unprocessable_entity:
         {"The Discord server ID in the path, or the body, is not what is described here",
          "application/json", ValidationErrorResponse}
