@@ -60,5 +60,19 @@ defmodule Server.DomainEventsTest do
         assert sequences == sequences |> Enum.uniq() |> Enum.sort()
       end
     end
+
+    test "gives each published event a UUIDv7 event ID" do
+      notebook = Fixture.create_notebook!()
+      uuid_version = 7
+      rfc_variant = 0b10
+
+      {:ok, _note_ids, [published]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]))
+
+      {:ok, <<_time::48, version::4, _rand_a::12, variant::2, _rand_b::62>>} =
+        Ecto.UUID.dump(published.event_id)
+
+      assert {version, variant} == {uuid_version, rfc_variant}
+    end
   end
 end
