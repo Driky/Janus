@@ -7,6 +7,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents
+  alias Server.DomainEvents.Outbox
   alias Server.DomainEventsFixture.WireEvent
   alias ServerWeb.{ChunkSpy, DomainEventStream, Sse}
 
@@ -130,6 +131,26 @@ defmodule ServerWeb.DomainEventStreamTest do
 
     {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
     expected_id = Integer.to_string(later.sequence)
+
+    assert [%{"id" => ^expected_id}] = receive_events(1)
+  end
+
+  # A wake-up is best effort: the PubSub may be restarting when a command
+  # commits, or the command may run on another node. Polling is the durable
+  # fallback.
+  test "sends an event that never woke it, at its next poll", %{pubsub: pubsub, tasks: tasks} do
+    poll_interval = 50
+    {:ok, _result, [before]} = record([WireEvent.roster_changed()], pubsub)
+
+    _stream =
+      start_stream(tasks, before.sequence - 1, pubsub: pubsub, poll_interval: poll_interval)
+
+    [_before_message] = receive_events(1)
+
+    {:ok, [unannounced]} =
+      Repo.transact(fn -> {:ok, Outbox.append([WireEvent.roster_changed()])} end)
+
+    expected_id = Integer.to_string(unannounced.sequence)
 
     assert [%{"id" => ^expected_id}] = receive_events(1)
   end
