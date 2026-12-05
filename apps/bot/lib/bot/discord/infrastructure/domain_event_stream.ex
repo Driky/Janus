@@ -63,14 +63,19 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - the stream ended (the server shuts it down on every deploy), or broke
     while streaming: the `retry` time the server last sent (`:retry` until
     it sends one; the server sends 3000 ms);
-  - a connect that never got a `200` (the server unreachable, an error
-    status, a crash): that delay, doubled for each such failure in a row
-    after the first, up to `:max_backoff`. A connect that gets a `200`
-    starts it over;
+  - a connection that never proved healthy (the server unreachable, an
+    error status, a crash, or a `200` that ended before it delivered a
+    message or a comment): that delay, doubled for each such failure in a
+    row after the first, up to `:max_backoff`. A connection proves healthy,
+    and starts the delay over, once it delivers a message (with an `id`, or
+    data) or a comment such as the keep-alive: the server sends its `retry`
+    with its `200`, before it first reads the outbox, so the `200` and the
+    `retry` alone show nothing, and a server whose reads fail for good (a
+    missing table) ends every stream right after them;
   - a stall: nothing at all, not even the server's keep-alive comment
     (every 15 seconds), arrived for `:stall_timeout`, counted from the
     connect or from the last chunk. The connection is dropped and counts as
-    a failure only if it never got a `200`.
+    a failure only if it never proved healthy.
 
   Every delay is at least `:min_delay` and at most `:max_backoff`, and the
   server's `retry` is bounded by `:max_backoff` as it arrives, so a `retry`
@@ -143,7 +148,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :position,
     :handled,
     failures: 0,
-    connected?: false
+    healthy?: false
   ]
 
   @spec start_link([option()]) :: GenServer.on_start()
@@ -178,7 +183,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     owner = self()
     connection = spawn_link(fn -> read(request, owner) end)
 
-    state = %{state | connection: connection, connected?: false, parser: ServerSentEvents.new()}
+    state = %{state | connection: connection, healthy?: false, parser: ServerSentEvents.new()}
     {:noreply, rearm_watchdog(state)}
   end
 
@@ -188,13 +193,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       "Connected to the domain event stream at #{state.base_url}, #{resume_point(state.position)}."
     )
 
-    {:noreply, rearm_watchdog(%{state | connected?: true, failures: 0})}
+    {:noreply, rearm_watchdog(state)}
   end
 
   def handle_info({:data, connection, chunk}, %{connection: connection} = state) do
     state = rearm_watchdog(state)
     {items, parser} = ServerSentEvents.parse(state.parser, chunk)
-    {:noreply, Enum.reduce(items, %{state | parser: parser}, &handle_item/2)}
+    healthy? = state.healthy? or Enum.any?(items, &shows_health?/1)
+    {:noreply, Enum.reduce(items, %{state | parser: parser, healthy?: healthy?}, &handle_item/2)}
   end
 
   def handle_info({:stalled, token}, %{watchdog: {token, _timer}} = state) do
@@ -212,7 +218,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   def handle_info({:EXIT, connection, reason}, %{connection: connection} = state) do
     log_end(reason, state)
-    failures = if state.connected?, do: 0, else: state.failures + 1
+    failures = if state.healthy?, do: 0, else: state.failures + 1
     delay = reconnect_delay(state, failures)
 
     Logger.info("Reconnecting to the domain event stream at #{state.base_url} in #{delay} ms.")
@@ -234,6 +240,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
     {:noreply, state}
   end
+
+  # The server sends its retry with its 200, before it first reads the
+  # outbox; a message or a keep-alive comment shows the reads work.
+  defp shows_health?({:retry, _retry}), do: false
+  defp shows_health?(_item), do: true
 
   # A comment, such as the server's keep-alive, carries nothing to handle.
   defp handle_item(:comment, state), do: state
