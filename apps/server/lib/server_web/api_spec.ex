@@ -78,7 +78,14 @@ defmodule ServerWeb.ApiSpec do
     {path, struct!(PathItem, item)}
   end
 
-  defp add_pipeline_responses(%Operation{responses: responses} = operation) do
+  @doc """
+  Adds to `operation` the responses the router's `/api` pipelines can give
+  before its controller runs: `401`, `406` naming the media types of its
+  successful responses, and `413` when it takes a request body. `spec/0`
+  runs it on every operation.
+  """
+  @spec add_pipeline_responses(Operation.t()) :: Operation.t()
+  def add_pipeline_responses(%Operation{responses: responses} = operation) do
     unauthorized =
       Operation.response("The request has no valid API token", "application/json", ErrorResponse,
         headers: %{
