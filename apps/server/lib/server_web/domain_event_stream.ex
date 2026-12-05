@@ -81,6 +81,7 @@ defmodule ServerWeb.DomainEventStream do
 
   @typep state :: %{
            conn: Plug.Conn.t(),
+           parent: pid() | :undefined,
            after_sequence: non_neg_integer(),
            client_sequence: non_neg_integer(),
            batch_size: pos_integer(),
@@ -121,6 +122,7 @@ defmodule ServerWeb.DomainEventStream do
 
     state = %{
       conn: conn,
+      parent: parent(),
       after_sequence: after_sequence,
       client_sequence: after_sequence,
       batch_size: Keyword.get(opts, :batch_size, @default_batch_size),
@@ -156,7 +158,7 @@ defmodule ServerWeb.DomainEventStream do
              {:ok, state} <- keep_alive_if_due(state),
              do: loop(state)
 
-      {:EXIT, _supervisor, :shutdown} = shutdown ->
+      {:EXIT, parent, :shutdown} = shutdown when parent == state.parent ->
         end_for_shutdown(state, shutdown)
     after
       wait(state) ->
@@ -181,6 +183,13 @@ defmodule ServerWeb.DomainEventStream do
 
     send(self(), shutdown)
     {:closed, state.conn}
+  end
+
+  # The process that started the one running the request: under Bandit,
+  # Thousand Island's connection supervisor, the one whose exit stops it.
+  defp parent do
+    {:parent, parent} = Process.info(self(), :parent)
+    parent
   end
 
   # One read sends everything committed so far, so the wake-ups queued
