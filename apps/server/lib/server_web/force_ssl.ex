@@ -4,8 +4,10 @@ defmodule ServerWeb.ForceSSL do
   `config/prod.exs`) leaves alone.
 
   Public traffic reaches the server through Coolify's proxy (Traefik), which
-  terminates TLS and sets `X-Forwarded-Proto` on every request it forwards,
-  overwriting any value the client sent. The web app and the bot call the
+  terminates TLS, and every request it forwards carries the scheme the
+  visitor used in `X-Forwarded-Proto`: Traefik overwrites any value a client
+  sent, except from Cloudflare's address ranges, where Cloudflare has already
+  overwritten it (see `apps/server/README.md`, "HTTPS in production"). The web app and the bot call the
   server directly on the container network, at a URL such as
   `http://server:4000`, so their requests carry no such header. Redirecting
   them would send them to `https://server/...`, where nothing listens.

@@ -2,7 +2,8 @@ import Config
 
 # Redirects plain HTTP to HTTPS and sets the Strict-Transport-Security header
 # (HSTS) on HTTPS responses. Coolify's proxy terminates TLS and tells the
-# scheme the client used in X-Forwarded-Proto, which rewrite_on reads, so a
+# scheme the client used in X-Forwarded-Proto (set by Traefik, or by
+# Cloudflare for requests from its ranges), which rewrite_on reads, so a
 # public request over HTTP is redirected. Two kinds of request are left
 # alone: the container health check, which calls /health over plain HTTP from
 # inside the container, and requests from the container network (the web app
