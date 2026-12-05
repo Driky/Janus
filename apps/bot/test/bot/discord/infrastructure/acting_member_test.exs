@@ -23,6 +23,10 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
   @guild_id 1_100_000_000_000_000_001
   @user_id 80_351_110_224_678_912
   @admin_role_id 1_400_000_000_000_000_001
+  @manage_server_role_id 1_400_000_000_000_000_002
+
+  # Discord's MANAGE_GUILD permission bit, shown as Manage Server.
+  @manage_guild 0x20
 
   # Interactions built the way Nostrum builds them from Discord's payloads,
   # decoded with atom keys: in a guild the user comes under member, in a DM
@@ -134,6 +138,31 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
       stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild} end)
 
       assert ActingMember.from_interaction(interaction).server_admin?
+    end
+  end
+
+  # Manage Server lets a member change a server's settings in Discord, but
+  # only Administrator makes them server admin here.
+  for {label, member_role_ids} <- [
+        {"their only role grants Manage Server, not Administrator", [@manage_server_role_id]},
+        {"a role grants Administrator but they do not hold it", []}
+      ] do
+    test "holds no admin rights in the Discord server when #{label}" do
+      member_role_ids = unquote(member_role_ids)
+
+      guild = %Guild{
+        id: @guild_id,
+        owner_id: 1,
+        roles: %{
+          @guild_id => %Role{id: @guild_id, permissions: 0},
+          @admin_role_id => %Role{id: @admin_role_id, permissions: @administrator},
+          @manage_server_role_id => %Role{id: @manage_server_role_id, permissions: @manage_guild}
+        }
+      }
+
+      stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild} end)
+
+      refute ActingMember.from_interaction(guild_interaction(member_role_ids)).server_admin?
     end
   end
 
