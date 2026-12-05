@@ -89,7 +89,8 @@ FROM debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e7436
 # Plus CA certificates, which the server client verifies an https
 # SERVER_BASE_URL against. Nostrum verifies Discord with the CA list of the
 # certifi package inside the release instead. No curl: the health check
-# runs find, from findutils, which every Debian image has (it is Essential).
+# script runs sh and find, from dash and findutils, which every Debian image
+# has (they are Essential).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     ca-certificates libsctp1 libssl3t64 libstdc++6 libtinfo6 \
@@ -125,24 +126,38 @@ ENV RELEASE_DISTRIBUTION=none
 # No EXPOSE: the bot listens on no port. It connects out to Discord's
 # gateway and REST API and to the server.
 
-# The bot has no HTTP endpoint to probe, so the check is a command: while
-# the bot is connected to Discord's gateway, its HealthFile process touches
-# /tmp/janus-bot-healthy every 10 seconds, and removes it once it is not
-# (path and interval in config/config.exs). find prints the file only
-# when it was modified less than a minute ago, so the check fails once the
-# bot loses the gateway, and also once the bot stops refreshing the file at
-# all (a hung VM). The start period covers the VM booting and Nostrum
-# connecting and identifying, a few seconds, with room for Discord's
-# connection queue; checks during it run every 2 seconds and only a success
-# counts. The bot's first check comes 10 seconds after it starts, so a
-# healthy bot turns healthy after about 12 seconds. After it, three
-# failures in a row, at least 45 seconds, mark the container unhealthy, which
-# outlasts a gateway reconnect (a resume takes a few seconds). Coolify runs
-# the same command as its own health check (see README.md).
-HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
-  CMD ["sh", "-c", "test -n \"$(find /tmp/janus-bot-healthy -mmin -1 2>/dev/null)\""]
+# The bot has no HTTP endpoint to probe, so the check is a command:
+# janus-bot-healthcheck, from docker/ in the bot's folder, succeeds only when
+# /tmp/janus-bot-healthy exists and was modified less than a minute ago.
+# While the bot is connected to Discord's gateway, its HealthFile process
+# touches that file every 10 seconds, and removes it once it is not (path
+# and interval in config/config.exs). Connected means a heartbeat sent and
+# acknowledged in the last two heartbeat intervals, so the check fails once
+# the bot loses the gateway or loops on reconnects Discord refuses, and also
+# once the bot stops refreshing the file at all (a hung VM). Coolify's
+# command health check runs the same one word, since its command field
+# refuses quotes, pipes and `$(...)` (see README.md). Owned by root and not
+# writable by the bot user, like the release.
+COPY --chmod=0755 apps/bot/docker/janus-bot-healthcheck /usr/local/bin/
 
-# Exec form, so the release's start script is PID 1 and execs the BEAM,
-# which then receives `docker stop`'s SIGTERM and shuts the bot down: Nostrum
-# closes its gateway connection.
-CMD ["bin/bot", "start"]
+# The start period covers the VM booting, Nostrum connecting and
+# identifying, and the first heartbeat, which Nostrum sends after a random
+# delay of up to one heartbeat interval (about 41 seconds) after Discord's
+# HELLO, then the next HealthFile check, up to 10 seconds later. A healthy
+# first boot turns healthy within about a minute, usually sooner; 90
+# seconds leave room for a slow start and Discord's connection queue.
+# Checks during it run every 2 seconds and only a success counts.
+# --start-interval needs Docker Engine 25 or later; an older engine checks
+# every 15 seconds during the start period too. After it, three failures in
+# a row, at least 45 seconds, mark the container unhealthy, which outlasts a
+# gateway resume (a few seconds). Exec form, so no shell runs the check.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --start-interval=2s --retries=3 \
+  CMD ["janus-bot-healthcheck"]
+
+# The shell removes a health file left by the run before, such as one
+# before Docker restarted the container after a crash: it would otherwise
+# pass the check until HealthFile starts, a second or two into the VM's
+# boot. It then execs the release's start script, which execs the BEAM, so
+# the BEAM is PID 1, receives `docker stop`'s SIGTERM and shuts the bot
+# down: Nostrum closes its gateway connection.
+CMD ["sh", "-c", "rm -f /tmp/janus-bot-healthy; exec bin/bot start"]
