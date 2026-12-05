@@ -4,13 +4,14 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
   alias Bot.Discord.Domain.ForumSetup
 
   @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
 
   test "replies that the picked forum is where the bot posts events, locked" do
     expected_reply =
       "<#1578694137836732426> is now the forum where I post events. It is locked: only I " <>
         "create posts and set tags; members can still reply, react and follow posts."
 
-    assert ForumSetup.reply({:locked, @forum_id}) == expected_reply
+    assert ForumSetup.reply({:locked, @forum_id, @post_id}) == expected_reply
   end
 
   # Each failure says what went wrong and what the admin can do about it.

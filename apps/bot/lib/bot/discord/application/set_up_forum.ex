@@ -34,6 +34,7 @@ defmodule Bot.Discord.Application.SetUpForum do
   both, while the server keeps the one saved last.
   """
 
+  alias Bot.Discord.Application.PostStartHere
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.ForumLock
   alias Bot.Discord.Domain.ForumSetup
@@ -55,21 +56,22 @@ defmodule Bot.Discord.Application.SetUpForum do
 
   @doc """
   Sets up the picked forum through `forums`, an implementation of
-  `Bot.Discord.Application.Forums`, and `server`, one of
+  `Bot.Discord.Application.Forums`, `posts`, one of
+  `Bot.Discord.Application.ForumPosts`, and `server`, one of
   `Bot.Discord.Application.Server`, and returns how it went.
   """
-  @spec run(module(), module(), request()) :: ForumSetup.outcome()
-  def run(_forums, _server, %{
+  @spec run(module(), module(), module(), request()) :: ForumSetup.outcome()
+  def run(_forums, _posts, _server, %{
         member: %DiscordMember{server_admin?: false},
         channel_id: channel_id
       }),
       do: {:not_server_admin, channel_id}
 
-  def run(_forums, _server, %{channel_id: channel_id, channel_type: channel_type})
+  def run(_forums, _posts, _server, %{channel_id: channel_id, channel_type: channel_type})
       when channel_type != @forum,
       do: {:not_a_forum, channel_id}
 
-  def run(forums, server, %{member: member, channel_id: forum_id}) do
+  def run(forums, posts, server, %{member: member, channel_id: forum_id}) do
     with {:ok, forum} <- step(:read, forums.fetch_forum(forum_id)),
          {:ok, bot_user_id} <- forums.bot_user_id(),
          # Checked before any write, so a forum the bot cannot fully lock
@@ -83,7 +85,10 @@ defmodule Bot.Discord.Application.SetUpForum do
          :ok <-
            step(:permissions, forums.put_overwrite(forum_id, ForumLock.everyone_overwrite(forum))),
          :ok <- lock_tags(forums, forum_id, tag_lock) do
-      save(server, member, forum_id)
+      with :ok <- save(server, member, forum_id) do
+        {:ok, post_id} = PostStartHere.run(forums, posts, forum_id, bot_user_id)
+        {:locked, forum_id, post_id}
+      end
     else
       {:error, :bot_user_unknown} ->
         {:still_connecting, forum_id}
@@ -124,7 +129,7 @@ defmodule Bot.Discord.Application.SetUpForum do
   # reason the reply needs.
   defp save(server, member, forum_id) do
     case server.set_forum_channel(member, forum_id) do
-      :ok -> {:locked, forum_id}
+      :ok -> :ok
       {:error, reason} -> {:server_failed, forum_id, reason}
     end
   end

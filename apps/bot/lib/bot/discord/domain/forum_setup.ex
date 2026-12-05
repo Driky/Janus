@@ -55,7 +55,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   @typedoc "How the setup of the forum whose ID it holds went."
   @type outcome ::
-          {:locked, forum_id :: String.t()}
+          {:locked, forum_id :: String.t(), post_id :: String.t()}
           | {:not_server_admin, forum_id :: String.t()}
           | {:not_a_forum, channel_id :: String.t()}
           | {:too_many_tags, forum_id :: String.t(), tag_count :: pos_integer()}
@@ -67,7 +67,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   @doc "The text the bot replies with for the setup's outcome."
   @spec reply(outcome()) :: String.t()
-  def reply({:locked, forum_id}) do
+  def reply({:locked, forum_id, _post_id}) do
     "#{mention(forum_id)} is now the forum where I post events. It is locked: only I " <>
       "create posts and set tags; members can still reply, react and follow posts."
   end

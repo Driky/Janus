@@ -24,6 +24,7 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   alias Bot.Discord.Infrastructure.ActingPerson
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.ForumChannels
+  alias Bot.Discord.Infrastructure.ForumThreads
   alias Bot.Discord.Infrastructure.SetupCommand
   alias Nostrum.Struct.Interaction
 
@@ -73,7 +74,12 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   end
 
   defp set_up(interaction, member, subject) do
-    SetUpForum.run(ForumChannels, server(), SetupCommand.request(interaction, member))
+    SetUpForum.run(
+      ForumChannels,
+      ForumThreads,
+      server(),
+      SetupCommand.request(interaction, member)
+    )
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
@@ -84,7 +90,7 @@ defmodule Bot.Discord.Infrastructure.SetupReply do
   # A success needs no line, and a crash has its own. The reply tells the
   # admin what to do; the log keeps the whole outcome, such as Discord's
   # error for a refusal the reply does not detail.
-  defp log_failure({:locked, _forum_id}, _interaction, _subject), do: :ok
+  defp log_failure({:locked, _forum_id, _post_id}, _interaction, _subject), do: :ok
   defp log_failure(:crashed, _interaction, _subject), do: :ok
 
   defp log_failure(outcome, interaction, subject) do
