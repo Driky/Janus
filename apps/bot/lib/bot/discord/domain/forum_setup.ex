@@ -64,6 +64,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
           | {:discord_refused, forum_id :: String.t(), step(), refusal()}
           | {:server_failed, forum_id :: String.t(), server_failure()}
           | {:start_here_failed, forum_id :: String.t(), start_here_step(), refusal()}
+          | {:start_here_tag_missing, forum_id :: String.t()}
           | :crashed
 
   @doc "The text the bot replies with for the setup's outcome."
@@ -171,6 +172,15 @@ defmodule Bot.Discord.Domain.ForumSetup do
     "#{mention(forum_id)} is locked and saved as this server's forum, but I could not " <>
       "post or pin its Start here post. #{start_here_fix(step, refusal)} Running /setup " <>
       "again is safe and finishes it."
+  end
+
+  # An admin renamed or deleted the Start here tag between the lock and
+  # posting; the forum is locked and saved by then, and a rerun puts the
+  # tag back.
+  def reply({:start_here_tag_missing, forum_id}) do
+    "#{mention(forum_id)} is locked and saved as this server's forum, but I could not " <>
+      "post or pin its Start here post. Someone renamed or deleted its Start here tag, " <>
+      "which /setup puts back. Running /setup again is safe and finishes it."
   end
 
   def reply(:crashed) do
