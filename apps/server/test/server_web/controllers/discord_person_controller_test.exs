@@ -93,6 +93,20 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     end
   end
 
+  # The spec bounds the length only; the domain drops the whitespace and
+  # refuses what is left when it is empty.
+  test "POST /api/persons/discord answers 422 naming the display name when it is only whitespace",
+       %{conn: conn} do
+    request = %{"discord_user_id" => "80351110224678912", "display_name" => "   "}
+    expected_status = 422
+    expected_pointers = ["/display_name"]
+
+    conn = post_json(conn, request)
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, request) do
     conn
