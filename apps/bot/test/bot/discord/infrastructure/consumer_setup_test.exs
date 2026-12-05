@@ -4,7 +4,10 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
-  import Bot.Test.Interactions, only: [member: 0, stub_guild_owned_by_member: 0]
+
+  import Bot.Test.Interactions,
+    only: [member: 0, stub_guild_owned_by_member: 0, stub_guild_without_admin_rights: 0]
+
   import Mox
 
   alias Bot.Discord.Domain.DiscordMember
@@ -128,6 +131,26 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
         assert log =~ expected_line
       end
     end
+  end
+
+  # The member's admin rights come from the acting Person step, read once;
+  # without them nothing on the forum or the server's save is expected, so
+  # touching either fails the test.
+  test "replies that only server admins can run /setup to a member without admin rights, touching nothing" do
+    interaction = setup_interaction(@forum_channel)
+
+    expected_edit = %{
+      content: ForumSetup.reply({:not_server_admin, Integer.to_string(@forum_id)})
+    }
+
+    stub_guild_without_admin_rights()
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn
+      ^interaction, ^expected_edit -> {:ok, %{}}
+    end)
+
+    capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
   end
 
   # The acting Person step logs its own crash and gives no member to set
