@@ -172,6 +172,13 @@ defmodule Bot.Discord.Domain.ForumLockTest do
     end
   end
 
+  # Discord's values, as the spike observed them: the tests above use the
+  # constants, so these pin them.
+  test "names Discord's bits for Send Messages, the bot's forum permissions and Require tag" do
+    assert {ForumLock.send_messages(), ForumLock.bot_permissions(), ForumLock.require_tag()} ==
+             {2048, 292_057_795_584, 16}
+  end
+
   # The outcome of ForumLock.tags/1 with the tags counted.
   defp counted({:ok, tags}), do: {:ok, length(tags)}
   defp counted(error), do: error
