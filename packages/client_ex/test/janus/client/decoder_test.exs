@@ -241,5 +241,14 @@ defmodule Janus.Client.DecoderTest do
 
       assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
     end
+
+    # Otherwise a value of the unknown form would read as a server error.
+    test "in a union no other type matches is reported as unsupported" do
+      type = {:union, [{:tuple, [:string, :integer]}, :null]}
+      value = ["pong", 4]
+      expected_reason = :unsupported_type
+
+      assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
+    end
   end
 end
