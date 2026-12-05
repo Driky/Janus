@@ -677,8 +677,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     start_stream(context, base_url: base_url, retry: 10, max_backoff: 10)
 
-    assert_receive {:log, :error, ^expected_start <> _first_crash}, @network_wait
+    assert_receive {:log, :error, ^expected_start <> first_crash}, @network_wait
     assert_receive {:log, :error, ^expected_start <> _second_crash}, @network_wait
+    refute first_crash =~ @api_token
     # The runtime hands its report of a crashed process to the logger
     # proxy, which logs it in its own time.
     _proxy_state = :sys.get_state(:logger_proxy)
