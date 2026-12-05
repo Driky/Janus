@@ -69,6 +69,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp cause(%Error{reason: {:unexpected_status, status}}, _timeout_ms),
     do: "it answered with status #{status}"
 
+  # Members see the same Down reply as for any failure; the log says what to
+  # fix.
+  defp cause(%Error{reason: {:error_response, 401}}, _timeout_ms),
+    do: "the server rejected the bot's API token (401); check SERVER_API_TOKEN"
+
   defp cause(%Error{reason: {:error_response, status}, details: details}, _timeout_ms),
     do: "it answered with status #{status}: #{inspect_details(details)}"
 
