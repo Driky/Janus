@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Infrastructure.ForumThreads
+  alias Nostrum.Error.ApiError
 
   setup :verify_on_exit!
 
@@ -180,6 +181,47 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
       end)
 
       assert unquote(write) == :ok
+    end
+  end
+
+  # Listing closed posts takes Read Message History, pinning, unpinning,
+  # reopening and deleting take Manage Threads: Discord refuses each with
+  # Missing Permissions (50013) without them, which becomes a refusal an
+  # admin can act on, as the forums port's do.
+  for {label, call} <- [
+        {"list_open_posts", quote(do: ForumThreads.list_open_posts(@guild_id, @forum_id))},
+        {"list_closed_posts", quote(do: ForumThreads.list_closed_posts(@forum_id))},
+        {"create_post",
+         quote(
+           do: ForumThreads.create_post(@forum_id, "Start here", [], %{content: "", buttons: []})
+         )},
+        {"delete_post", quote(do: ForumThreads.delete_post(@post_id))},
+        {"reopen_post", quote(do: ForumThreads.reopen_post(@post_id))},
+        {"edit_post", quote(do: ForumThreads.edit_post(@post_id, "Start here", []))},
+        {"edit_first_message",
+         quote(do: ForumThreads.edit_first_message(@post_id, %{content: "", buttons: []}))},
+        {"set_post_flags", quote(do: ForumThreads.set_post_flags(@post_id, 2))}
+      ] do
+    test "#{label} reports Discord's Missing Permissions as a refusal an admin can act on" do
+      error = %ApiError{
+        status_code: 403,
+        response: %{code: 50_013, message: "Missing Permissions"}
+      }
+
+      expected = {:error, :missing_permissions}
+
+      stub(Bot.DiscordApiMock, :list_active_guild_threads, fn _guild -> {:error, error} end)
+
+      stub(Bot.DiscordApiMock, :list_public_archived_threads, fn _forum, _before ->
+        {:error, error}
+      end)
+
+      stub(Bot.DiscordApiMock, :create_forum_thread, fn _forum, _thread -> {:error, error} end)
+      stub(Bot.DiscordApiMock, :delete_channel, fn _post -> {:error, error} end)
+      stub(Bot.DiscordApiMock, :modify_channel, fn _post, _changes -> {:error, error} end)
+      stub(Bot.DiscordApiMock, :edit_message, fn _post, _message, _changes -> {:error, error} end)
+
+      assert unquote(call) == expected
     end
   end
 
