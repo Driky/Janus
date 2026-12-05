@@ -36,4 +36,6 @@ if config_env() != :test do
           """
       end
   end
+
+  config :bot, server_base_url: System.get_env("SERVER_BASE_URL")
 end
