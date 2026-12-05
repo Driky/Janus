@@ -19,4 +19,12 @@ defmodule Bot.DiscordSetup.Terminal do
           ask: (String.t() -> String.t() | :eof),
           ask_secret: (String.t() -> {:ok, String.t()} | {:error, String.t()})
         }
+
+  @doc """
+  Whether the answer to a `[Y/n]` question declines. Anything else, Enter
+  and a closed standard input included, takes the default: yes.
+  """
+  @spec declined?(String.t() | :eof) :: boolean()
+  def declined?(answer) when is_binary(answer), do: String.downcase(answer) in ["n", "no"]
+  def declined?(:eof), do: false
 end

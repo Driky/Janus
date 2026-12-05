@@ -45,10 +45,9 @@ defmodule Bot.DiscordSetup.GuildChoice do
   end
 
   defp confirm(guild, terminal) do
-    case terminal.ask.("Use #{label(guild)} as the test guild? [Y/n] ") do
-      no when no in ["n", "N", "no"] -> {:ok, nil}
-      _yes -> {:ok, guild}
-    end
+    answer = terminal.ask.("Use #{label(guild)} as the test guild? [Y/n] ")
+
+    if Terminal.declined?(answer), do: {:ok, nil}, else: {:ok, guild}
   end
 
   defp pick(guilds, current_guild_id, terminal) do
