@@ -18,7 +18,15 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   reply of `Bot.Discord.Application.PingServer`. Once the response is
   deferred it is always edited: a ping that raises, exits or throws is
   logged as an error and answered with the failure reply. Any other
-  interaction is ignored. A refused Discord call is logged, never raised.
+  interaction is ignored.
+
+  Between the deferral and the ping, it resolves the Person behind the
+  member who acts (`Bot.Discord.Application.ResolveActingPerson`, with the
+  member translated by `Bot.Discord.Infrastructure.ActingMember`), the step
+  every interaction it handles starts with. A Person registered by this
+  interaction is logged at info, by ID only. A failure is logged as a
+  warning and a crash as an error, and the interaction goes on: the
+  `/ping` reply does not depend on it. A refused Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see
