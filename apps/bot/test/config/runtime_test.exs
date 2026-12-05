@@ -52,5 +52,25 @@ defmodule Bot.RuntimeConfigTest do
 
       assert get_in(config, [:bot, :server_base_url]) == expected_url
     end
+
+    for value <- [
+          "janus.example.com",
+          "localhost:4000",
+          "/api",
+          "http://",
+          "ftp://janus.example.com",
+          "http://janus example.com"
+        ] do
+      test "refuses #{inspect(value)}, which is not an absolute http or https URL" do
+        value = unquote(value)
+        expected_message = ~r/SERVER_BASE_URL must be an absolute http or https URL/
+
+        System.put_env("SERVER_BASE_URL", value)
+
+        assert_raise RuntimeError, expected_message, fn ->
+          Config.Reader.read!(@runtime_file, env: :prod)
+        end
+      end
+    end
   end
 end
