@@ -3,6 +3,7 @@ defmodule ServerWeb.DomainEventStreamController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
+  alias ServerWeb.DomainEventStream
   alias ServerWeb.Schemas.{DomainEvent, ErrorResponse}
 
   # The largest sequence number: the outbox's sequence is a Postgres bigint.
@@ -33,8 +34,8 @@ defmodule ServerWeb.DomainEventStreamController do
 
   def stream(conn, _params) do
     case last_event_id(conn) do
-      {:ok, _after_sequence} ->
-        send_resp(conn, :not_implemented, "")
+      {:ok, after_sequence} ->
+        DomainEventStream.serve(conn, after_sequence, stream_options())
 
       :error ->
         conn
@@ -47,6 +48,9 @@ defmodule ServerWeb.DomainEventStreamController do
         })
     end
   end
+
+  # The poll and keep-alive intervals, which config/test.exs shortens.
+  defp stream_options, do: Application.get_env(:janus_server, DomainEventStream, [])
 
   # Absent, the stream starts from the beginning of the outbox: sequence
   # numbers start at 1.
