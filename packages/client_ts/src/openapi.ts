@@ -207,7 +207,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description The sequence number of the last event the client handled, as an SSE client sends it when it reconnects: the stream resumes after it. Without it, the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). Decimal digits only, at most 9223372036854775807. */
+        /** @description The sequence number of the last event the client handled, as an SSE client sends it when it reconnects: the stream resumes after it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). Decimal digits only, at most 9223372036854775807; anything else gets `400`. */
         "Last-Event-ID"?: string;
       };
       path?: never;

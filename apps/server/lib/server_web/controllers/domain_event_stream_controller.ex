@@ -19,8 +19,8 @@ defmodule ServerWeb.DomainEventStreamController do
         in: :header,
         required: false,
         description:
-          "The sequence number of the last event the client handled, as an SSE client sends it when it reconnects: the stream resumes after it. Without it, the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). Decimal digits only, at most 9223372036854775807.",
-        schema: %Schema{type: :string, pattern: "^[0-9]+$"}
+          "The sequence number of the last event the client handled, as an SSE client sends it when it reconnects: the stream resumes after it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). Decimal digits only, at most 9223372036854775807; anything else gets `400`.",
+        schema: %Schema{type: :string, pattern: "^[0-9]*$"}
       ]
     ],
     responses: [
