@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   import Mox
 
   alias Bot.Discord.Infrastructure.DomainEventStream
+  alias Bot.Test.LogForwarder
 
   setup :set_mox_global
   setup :verify_on_exit!
@@ -310,6 +311,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       end)
 
     assert reconnect_delays(log) == expected_delays
+  end
+
+  @tag :capture_log
+  test "logs a server it cannot reach as a warning and retries", context do
+    reconnect_delay = 10
+    base_url = "http://localhost:#{context.bypass.port}"
+
+    expected_line =
+      "The domain event stream at #{base_url} failed: the server is unreachable " <>
+        "(connection refused)."
+
+    serve_script(context, [])
+    Bypass.down(context.bypass)
+    LogForwarder.forward_to_self()
+
+    start_stream(context, retry: reconnect_delay, max_backoff: reconnect_delay)
+
+    assert_receive {:log, :warning, ^expected_line}, 1_000
+    Bypass.up(context.bypass)
+    assert_receive {:request, _headers}, 1_000
+    finish(context)
   end
 
   # The delays the stream logged it would wait before each reconnect.
