@@ -107,9 +107,9 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
   property "encodes every button ID it builds in at most 100 characters" do
     max_custom_id_length = 100
 
-    # About a third of the drawn actions are too long and refused, so the
-    # filter allows far more than StreamData's default of 25 refusals in a
-    # row, which a run hit now and then.
+    # About a third of the drawn actions are too long and refused. A filter
+    # clause inside `check all` gives up after 10 refusals in a row, which a
+    # run hit now and then, so the filter here is filter/3, allowing 200.
     check all built <- filter(built_over_long_button_id(), &match?({:ok, _}, &1), 200) do
       {:ok, button_id} = built
 
