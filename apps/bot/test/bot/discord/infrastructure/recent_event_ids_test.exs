@@ -13,4 +13,22 @@ defmodule Bot.Discord.Infrastructure.RecentEventIdsTest do
     assert RecentEventIds.member?(ids, event_id)
     refute RecentEventIds.member?(ids, other_event_id)
   end
+
+  test "forgets the oldest event ID once it holds more than its capacity" do
+    capacity = 2
+    oldest = "0193f1a2-7b3c-7def-8123-000000000001"
+    middle = "0193f1a2-7b3c-7def-8123-000000000002"
+    newest = "0193f1a2-7b3c-7def-8123-000000000003"
+
+    ids =
+      capacity
+      |> RecentEventIds.new()
+      |> RecentEventIds.put(oldest)
+      |> RecentEventIds.put(middle)
+      |> RecentEventIds.put(newest)
+
+    refute RecentEventIds.member?(ids, oldest)
+    assert RecentEventIds.member?(ids, middle)
+    assert RecentEventIds.member?(ids, newest)
+  end
 end
