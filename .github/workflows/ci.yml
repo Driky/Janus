@@ -206,27 +206,27 @@ jobs:
       # Starts the image without a Discord token, which CI has none of, and
       # checks that the release refuses to start for that reason: it must
       # exit non-zero and name DISCORD_BOT_TOKEN. That proves the release
-      # boots and reads its configuration at runtime (config/runtime.exs),
-      # with SERVER_BASE_URL accepted, without connecting to Discord.
-      # SERVER_BASE_URL points at port 9 on the container's own loopback,
-      # where nothing listens; nothing calls it before the token check. The
-      # run is cut off after 2 minutes should the release ever start instead,
-      # and its output is printed when a check fails.
+      # boots and reads its configuration at runtime (config/runtime.exs)
+      # without connecting to Discord. runtime.exs checks the Discord token
+      # first, so the run says nothing about the other variables. The run is
+      # cut off after 2 minutes should the release ever start instead. The
+      # container is named so the trap removes it however the step ends,
+      # since `timeout` stops the docker client, not the container, and its
+      # output is printed when a check fails.
       - name: Run the production image
         run: |
-          status=0
-          timeout 120 docker run --rm -e SERVER_BASE_URL=http://127.0.0.1:9 janus-bot > bot.log 2>&1 || status=$?
-          if [ "$status" = 0 ]; then
-            cat bot.log
-            echo "::error::The bot image started without DISCORD_BOT_TOKEN instead of refusing to."
+          trap 'status=$?; [ "$status" = 0 ] || docker logs janus-bot; docker rm -f janus-bot > /dev/null 2>&1' EXIT
+          run_status=0
+          timeout 120 docker run --name janus-bot janus-bot > /dev/null 2>&1 || run_status=$?
+          if [ "$run_status" = 0 ] || [ "$run_status" = 124 ]; then
+            echo "::error::The bot image started without DISCORD_BOT_TOKEN instead of refusing to (status $run_status)."
             exit 1
           fi
-          if ! grep -q 'environment variable DISCORD_BOT_TOKEN is missing' bot.log; then
-            cat bot.log
-            echo "::error::The bot image exited with status $status without naming the missing DISCORD_BOT_TOKEN."
+          if ! docker logs janus-bot 2>&1 | grep -q 'environment variable DISCORD_BOT_TOKEN is missing'; then
+            echo "::error::The bot image exited with status $run_status without naming the missing DISCORD_BOT_TOKEN."
             exit 1
           fi
-          echo "The bot image exited with status $status and named the missing DISCORD_BOT_TOKEN."
+          echo "The bot image exited with status $run_status and named the missing DISCORD_BOT_TOKEN."
 
       - name: Save the Dialyzer PLTs
         if: ${{ !cancelled() }}
