@@ -99,7 +99,7 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
   test "refuses a Discord user ID that is not a snowflake, naming the field" do
     input = %{discord_user_id: "0123", display_name: "Ada"}
 
-    assert {:error, {:invalid, :discord_user_id, _message}} =
+    assert {:error, {:invalid, [:discord_user_id], _message}} =
              ResolveDiscordPerson.run(PersonRepositoryMock, input)
   end
 
@@ -109,7 +109,7 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
 
     stub(PersonRepositoryMock, :find_by_discord_user_id, fn _user_id -> {:error, :not_found} end)
 
-    assert {:error, {:invalid, :display_name, _message}} =
+    assert {:error, {:invalid, [:display_name], _message}} =
              ResolveDiscordPerson.run(PersonRepositoryMock, input)
   end
 

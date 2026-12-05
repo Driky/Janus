@@ -42,8 +42,9 @@ defmodule ServerWeb.DiscordPersonController do
         |> put_status(if created?, do: :created, else: :ok)
         |> json(%{person_id: person_id, created: created?})
 
-      {:error, {:invalid, field, message}} ->
-        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/#{field}", message: message}])
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
     end
   end
 end

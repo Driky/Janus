@@ -16,8 +16,11 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
   @type input :: %{discord_user_id: String.t(), display_name: String.t()}
   @type result :: %{person: Person.t(), created?: boolean()}
 
-  @typedoc "Which field of the input broke a rule, and the rule."
-  @type error :: {:invalid, :discord_user_id | :display_name, message :: String.t()}
+  @typedoc """
+  Which field of the input broke a rule, as the path of keys to it, and the
+  rule.
+  """
+  @type error :: {:invalid, field_path :: [atom(), ...], message :: String.t()}
 
   @doc """
   Runs the use case with `persons`, an implementation of
@@ -25,7 +28,7 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
   """
   @spec run(module(), input()) :: {:ok, result()} | {:error, error()}
   def run(persons, %{discord_user_id: discord_user_id, display_name: display_name}) do
-    with {:ok, user_id} <- valid(:discord_user_id, DiscordUserId.new(discord_user_id)) do
+    with {:ok, user_id} <- valid([:discord_user_id], DiscordUserId.new(discord_user_id)) do
       case persons.find_by_discord_user_id(user_id) do
         {:ok, person} -> {:ok, %{person: person, created?: false}}
         {:error, :not_found} -> register(persons, user_id, display_name)
@@ -33,13 +36,15 @@ defmodule Server.Identity.Application.ResolveDiscordPerson do
     end
   end
 
-  defp valid(_field, {:ok, value}), do: {:ok, value}
-  defp valid(field, {:error, {:invalid, message}}), do: {:error, {:invalid, field, message}}
+  defp valid(_field_path, {:ok, value}), do: {:ok, value}
+
+  defp valid(field_path, {:error, {:invalid, message}}),
+    do: {:error, {:invalid, field_path, message}}
 
   # The display name is checked only here: a returning member's Person
   # comes back whatever name they send today.
   defp register(persons, user_id, display_name) do
-    with {:ok, display_name} <- valid(:display_name, DisplayName.new(display_name)) do
+    with {:ok, display_name} <- valid([:display_name], DisplayName.new(display_name)) do
       {:ok, person} = Person.new(persons.next_id(), display_name, [DiscordAccount.new(user_id)])
       add(persons, person, user_id)
     end
