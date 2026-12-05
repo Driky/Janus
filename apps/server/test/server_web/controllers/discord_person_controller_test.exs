@@ -3,6 +3,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
   import OpenApiSpex.TestAssertions
 
+  alias Server.Identity.Domain.DiscordUserId
+
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
   @uuid_v7 ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/
@@ -80,6 +82,21 @@ defmodule ServerWeb.DiscordPersonControllerTest do
         %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
         assert Enum.map(fields, & &1["pointer"]) == expected_pointers
       end
+    end
+
+    # The spec's pattern refuses it, and its own message would show the
+    # generated regular expression: the client reads the domain's rule.
+    test "answers 422 with the domain's message for a Discord user ID that is not a snowflake",
+         %{conn: conn} do
+      request = %{"discord_user_id" => "080351110224678912", "display_name" => "Ada"}
+      expected_status = 422
+      {:error, {:invalid, domain_message}} = DiscordUserId.new(request["discord_user_id"])
+      expected_fields = [%{"pointer" => "/discord_user_id", "message" => domain_message}]
+
+      conn = post_json(conn, request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+      assert fields == expected_fields
     end
 
     # The spec's pattern refuses it before the domain sees it.
