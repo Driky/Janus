@@ -28,14 +28,16 @@ const healthy: Application = {
 const finished: Deployment = { status: "finished", url: null };
 
 // A Coolify whose application and deployment reads answer from scripts, one
-// entry per call, the last one repeating; an Error entry is thrown. Every
-// call is recorded.
+// entry per call, the last one repeating; an Error entry is thrown. Its
+// deploy fails with `deployError` when given. Every call is recorded.
 function fakeCoolify({
   applications = [healthy],
   deployments = [finished],
+  deployError = null,
 }: {
   applications?: (Application | Error)[];
   deployments?: (Deployment | Error)[];
+  deployError?: Error | null;
 }): { coolify: Coolify; calls: string[] } {
   const calls: string[] = [];
   const next = <T>(script: (T | Error)[]): T => {
@@ -52,6 +54,9 @@ function fakeCoolify({
     },
     deploy: async (uuid) => {
       calls.push(`deploy ${uuid}`);
+      if (deployError !== null) {
+        throw deployError;
+      }
       return deploymentUuid;
     },
     deployment: async (uuid) => {
@@ -428,6 +433,36 @@ describe("deployService", () => {
       firstCalls: calls.slice(0, 3),
       warnings: lines.filter((line) => line.startsWith("warning:")),
     }).toEqual(expected);
+  });
+
+  // A repeated POST could queue a second build of the service.
+  it.each([
+    {
+      label: "a server error",
+      deployError: new HttpError(
+        "POST /deploy?uuid=server-uuid&force=true answered 502: Bad Gateway",
+        502,
+      ),
+    },
+    {
+      label: "no answer",
+      deployError: new HttpError(
+        "POST /deploy?uuid=server-uuid&force=true failed: fetch failed",
+        null,
+      ),
+    },
+  ])("fails after one request to start the deploy that got $label", async ({ deployError }) => {
+    const { coolify, calls } = fakeCoolify({ deployError });
+    const expected = {
+      result: { ok: false, error: `Deploying janus-server failed: ${deployError.message}` },
+      deploys: ["deploy server-uuid"],
+    };
+
+    const result = await deployService(server, options(coolify).options);
+
+    expect({ result, deploys: calls.filter((call) => call.startsWith("deploy ")) }).toEqual(
+      expected,
+    );
   });
 });
 
