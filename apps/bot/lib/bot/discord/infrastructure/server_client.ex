@@ -136,11 +136,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
-  # What a rerun of /setup can fix, the server not answering, apart from
-  # what only whoever runs the bot can: a refused token, or a request the
-  # server refused or answered in a way the bot does not expect. A 403 is
-  # the server's role check, which a server admin's own run settles.
+  # What a rerun of /setup can fix, the server not answering or failing on
+  # its side (a 5xx, as during a deploy), apart from what only whoever runs
+  # the bot can: a refused token, or a request the server refused or
+  # answered in a way the bot does not expect. A 403 is the server's role
+  # check, which a server admin's own run settles.
   defp save_failure(reason) when reason in [:unreachable, :timeout], do: :unreachable
+  defp save_failure({:unexpected_status, status}) when status >= 500, do: :unreachable
+  defp save_failure({:error_response, status}) when status >= 500, do: :unreachable
   defp save_failure({:error_response, 401}), do: :unauthorized
   defp save_failure({:error_response, 403}), do: :not_server_admin
   defp save_failure(_reason), do: :rejected
