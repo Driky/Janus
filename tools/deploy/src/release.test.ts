@@ -1,0 +1,120 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import type { DeployResult } from "./deploy-service.ts";
+import type { DeploymentState, GitHub } from "./github.ts";
+import type { Git } from "./plan.ts";
+import { release, type ReleaseOptions } from "./release.ts";
+import type { Service } from "./services.ts";
+
+const server: Service = {
+  name: "janus-server",
+  coolifyUuid: "server-uuid",
+  stage: 1,
+  watchPaths: ["apps/server/**"],
+  healthChecked: true,
+};
+const bot: Service = {
+  name: "janus-bot",
+  coolifyUuid: "bot-uuid",
+  stage: 2,
+  watchPaths: ["apps/bot/**"],
+  healthChecked: false,
+};
+const web: Service = {
+  name: "janus-web",
+  coolifyUuid: "web-uuid",
+  stage: 2,
+  watchPaths: ["apps/web/**"],
+  healthChecked: true,
+};
+const services = [server, bot, web];
+
+// SHA-256 commit IDs: 64 hex characters.
+const head = "a".repeat(64);
+const logUrl = "https://github.example/owner/janus/actions/runs/42";
+
+// Every recorded commit is an ancestor of head, and nothing changed since:
+// a service deploys only when it has no record.
+const git: Git = {
+  commitExists: async () => true,
+  isAncestor: async (ancestor, descendant) => descendant === head || ancestor === descendant,
+  changedFiles: async () => [],
+};
+
+// A GitHub whose records say which services were deployed at head, whose
+// main points at the commits of `mainShas` (one per read, the last one
+// repeating), and that keeps every write.
+function fakeGitHub({
+  deployedAtHead = [] as Service[],
+  mainShas = [head],
+}: {
+  deployedAtHead?: Service[];
+  mainShas?: string[];
+}): { github: GitHub; writes: string[] } {
+  const writes: string[] = [];
+  let nextId = 1;
+  const github: GitHub = {
+    lastDeployedSha: async (task) =>
+      deployedAtHead.some((service) => task === `deploy:${service.name}`) ? head : null,
+    createDeployment: async ({ task }) => {
+      const id = nextId++;
+      writes.push(`create ${id} ${task}`);
+      return id;
+    },
+    setDeploymentStatus: async (id: number, state: DeploymentState, url: string) => {
+      writes.push(`status ${id} ${state} ${url}`);
+    },
+    branchSha: async () => (mainShas.length > 1 ? mainShas.shift() : mainShas[0]) ?? head,
+  };
+  return { github, writes };
+}
+
+// Options whose deploys succeed unless the service is in `failing`, and that
+// keep the order deploys start and end in, the log lines and the summary.
+function releaseOptions(
+  github: GitHub,
+  { failing = [] as Service[] }: { failing?: Service[] } = {},
+): { options: ReleaseOptions; events: string[]; lines: string[]; summaries: string[] } {
+  const events: string[] = [];
+  const lines: string[] = [];
+  const summaries: string[] = [];
+  const deploy = async (service: Service): Promise<DeployResult> => {
+    events.push(`start ${service.name}`);
+    await Promise.resolve();
+    events.push(`end ${service.name}`);
+    return failing.includes(service) ? { ok: false, error: `${service.name} broke` } : { ok: true };
+  };
+  return {
+    options: {
+      services,
+      head,
+      branch: "main",
+      git,
+      github,
+      deploy,
+      logUrl,
+      log: {
+        info: (message) => lines.push(message),
+        warning: (message) => lines.push(`warning: ${message}`),
+        error: (message) => lines.push(`error: ${message}`),
+      },
+      writeSummary: async (markdown) => {
+        summaries.push(markdown);
+      },
+    },
+    events,
+    lines,
+    summaries,
+  };
+}
+
+describe("release", () => {
+  it("deploys nothing and succeeds when every service is deployed already", async () => {
+    const { github } = fakeGitHub({ deployedAtHead: services });
+    const { options, events } = releaseOptions(github);
+
+    const exitCode = await release(options);
+
+    expect({ exitCode, events }).toEqual({ exitCode: 0, events: [] });
+  });
+});
