@@ -16,10 +16,9 @@ defmodule ServerWeb.ApiSpec do
   It adds the other answers the router's `/api` pipelines give before any
   controller runs the same way: `406` to every operation, for a request
   whose `Accept` header takes none of the formats the operation answers in
-  (`accepts`: JSON, or `text/event-stream` for the domain event stream),
-  and `413` to every
-  operation that takes a request body, for a body over the limit of
-  `Plug.Parsers` in the router.
+  (`accepts`), naming the media types of the operation's successful
+  responses, and `413` to every operation that takes a request body, for a
+  body over the limit of `Plug.Parsers` in the router.
   """
 
   @behaviour OpenApiSpex.OpenApi
@@ -32,6 +31,7 @@ defmodule ServerWeb.ApiSpec do
     Operation,
     PathItem,
     Paths,
+    Response,
     Schema,
     SecurityScheme
   }
@@ -91,7 +91,8 @@ defmodule ServerWeb.ApiSpec do
 
     not_acceptable =
       Operation.response(
-        "The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream",
+        "The request's Accept header takes none of the formats this operation answers in: " <>
+          success_media_types(operation),
         "application/json",
         ErrorResponse
       )
@@ -103,6 +104,18 @@ defmodule ServerWeb.ApiSpec do
       |> with_content_too_large_response(operation)
 
     %{operation | responses: responses}
+  end
+
+  # The formats of the operation's successful responses, the ones its
+  # route's `accepts` takes, as code spans: "`application/json`".
+  defp success_media_types(%Operation{responses: responses}) do
+    media_types =
+      for {status, %Response{content: content}} when status in 200..299 <- responses,
+          media_type <- Map.keys(content || %{}),
+          uniq: true,
+          do: "`" <> media_type <> "`"
+
+    media_types |> Enum.sort() |> Enum.join(", ")
   end
 
   defp with_content_too_large_response(responses, %Operation{requestBody: nil}), do: responses

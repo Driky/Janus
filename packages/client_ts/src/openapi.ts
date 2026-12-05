@@ -244,7 +244,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream */
+      /** @description The request's Accept header takes none of the formats this operation answers in: `text/event-stream` */
       406: {
         headers: {
           [name: string]: unknown;
@@ -307,7 +307,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream */
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
       406: {
         headers: {
           [name: string]: unknown;
@@ -365,7 +365,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream */
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
       406: {
         headers: {
           [name: string]: unknown;

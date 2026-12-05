@@ -335,7 +335,7 @@
                 }
               }
             },
-            "description": "The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream"
+            "description": "The request's Accept header takes none of the formats this operation answers in: `text/event-stream`"
           }
         },
         "summary": "Stream the domain events the server publishes, as server-sent events",
@@ -416,7 +416,7 @@
                 }
               }
             },
-            "description": "The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream"
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
           },
           "413": {
             "content": {
@@ -486,7 +486,7 @@
                 }
               }
             },
-            "description": "The request's Accept header takes none of the formats this operation answers in: JSON, or `text/event-stream` for the domain event stream"
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
           }
         },
         "summary": "Check that the server answers",
