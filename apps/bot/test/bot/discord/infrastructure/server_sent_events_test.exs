@@ -1,5 +1,6 @@
 defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Bot.Discord.Infrastructure.ServerSentEvents
 
@@ -129,6 +130,58 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
 
     assert items == expected
+  end
+
+  # After rows it skipped, the server sends an id with no data: it carries no
+  # event, only a position.
+  test "returns a message with an id and no data as one without data" do
+    stream = "id: 12\n\n"
+    expected = [{:message, "12", nil}]
+
+    {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
+
+    assert items == expected
+  end
+
+  test "returns nothing for blank lines that hold no field" do
+    stream = "\n\n\r\n"
+
+    {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
+
+    assert items == []
+  end
+
+  test "holds back a message until the blank line that ends it" do
+    stream = "id: 13\ndata: {}\n"
+
+    {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
+
+    assert items == []
+  end
+
+  # Every line end, a comment, a retry and a split CRLF, cut into chunks of
+  # any size.
+  @mixed_stream "retry: 3000\r\n\r\n: keep-alive\n\nid: 1\rdata: a\rdata: b\r\rid: 2\r\n\r\n"
+
+  property "parses the same items however the stream is cut into chunks" do
+    expected = [{:retry, 3000}, {:message, "1", "a\nb"}, {:message, "2", nil}]
+
+    check all cuts <- list_of(integer(0..byte_size(@mixed_stream))) do
+      {items, _parser} =
+        @mixed_stream
+        |> chunks_at(cuts)
+        |> Enum.flat_map_reduce(ServerSentEvents.new(), &ServerSentEvents.parse(&2, &1))
+
+      assert items == expected
+    end
+  end
+
+  defp chunks_at(stream, cuts) do
+    positions = Enum.sort(Enum.uniq([0, byte_size(stream) | cuts]))
+
+    positions
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.map(fn [from, to] -> binary_part(stream, from, to - from) end)
   end
 
   # Bytes reach the bot in whatever chunks TCP and the server's writes make,
