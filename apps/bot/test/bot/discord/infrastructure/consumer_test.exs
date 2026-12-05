@@ -256,6 +256,31 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end
+
+    # Discord refuses a response that comes too late (10062 Unknown
+    # interaction), and there is then no response to edit. No expectation is
+    # set on the server or on editing, so either call fails the test.
+    test "logs a refused acknowledgement and goes no further" do
+      interaction = ping_interaction()
+
+      refusal = %ApiError{
+        status_code: 404,
+        response: %{code: 10_062, message: "Unknown interaction"}
+      }
+
+      expected_line = "[error] Could not acknowledge the /ping interaction 1300000000000000001: "
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        {:error, refusal}
+      end)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
   end
 
   # The bot registers no other command and sends no buttons yet, but Discord
