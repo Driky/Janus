@@ -226,4 +226,32 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
 
     assert log =~ expected_line
   end
+
+  # A Discord call that exits, such as a call to Nostrum's rate limiter
+  # timing out during a 429 pause, or a bug that raises or throws. The
+  # answer is logged as not given, as a refused one is, and the consumer's
+  # task goes on.
+  for {label, crash, expected_crash} <- [
+        {"raises", quote(do: raise("discord bug")), "** (RuntimeError) discord bug"},
+        {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
+        {"throws", quote(do: throw(:discord_bug)), "** (throw) :discord_bug"}
+      ] do
+    test "logs an answer to an unknown button that #{label} as an error and returns" do
+      custom_id = "rsvp"
+      routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
+      interaction = button_interaction(custom_id)
+
+      expected_line =
+        "[error] Could not answer the button interaction 1300000000000000002 that the " <>
+          "button no longer works: #{unquote(expected_crash)}"
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+        unquote(crash)
+      end)
+
+      log = capture_log(fn -> assert ButtonRouter.route(interaction, routes) == :ok end)
+
+      assert log =~ expected_line
+    end
+  end
 end
