@@ -41,8 +41,10 @@ jobs:
       LANG: C.UTF-8
       MIX_ENV: test
     services:
-      # The same pinned image as the db service in compose.yaml. Move both in
-      # the same commit; the first step below fails if they differ. The
+      # The same pinned image as the db service in compose.yaml and as
+      # production's janus-db in Coolify. Move both files in the same commit,
+      # and janus-db with them; the first step below fails if the two files
+      # differ. The
       # gate's server-postgres check finds it listening on port 5432.
       postgres:
         image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e

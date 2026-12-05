@@ -12,7 +12,7 @@ It is an HTTP API only: the web UI is the SvelteKit app in `apps/web`, so there 
 
 ## Health
 
-`GET /health` runs `SELECT 1` against the database. It answers `200` with `{"status":"ok"}` when the query succeeds, and `503` with `{"status":"unavailable"}` when it fails, so the container health check marks an instance that cannot reach Postgres as unhealthy. Production reads `DATABASE_URL`, `SECRET_KEY_BASE` and `PHX_HOST` from the environment (see `config/runtime.exs`).
+`GET /health` runs `SELECT 1` against the database. It answers `200` with `{"status":"ok"}` when the query succeeds, and `503` with `{"status":"unavailable"}` when it fails, so the container health check marks an instance that cannot reach Postgres as unhealthy. Production reads `DATABASE_URL`, `SECRET_KEY_BASE` and `PHX_HOST` from the environment, and `BIND_ADDRESS` when set (see `config/runtime.exs` and [Bind address](#bind-address)).
 
 ## HTTPS in production
 
@@ -22,6 +22,26 @@ Treating a request without `X-Forwarded-Proto` as internal is safe only while th
 
 - Never publish the server's port: no port mapping on its Coolify resource. A browser reaching `http://<host>:4000` directly would be served plain HTTP, with no redirect and no HSTS.
 - Keep Coolify's Traefik on 2.11.9, 3.1.3 or later. Older releases let a client drop the `X-Forwarded` headers by listing them in its `Connection` header ([CVE-2024-45410](https://nvd.nist.gov/vuln/detail/CVE-2024-45410)).
+
+What the proxy does with the header, checked on 2026-12-05 with a header-echo container behind it:
+
+- Coolify runs `traefik:v3.8` (3.8.0). Both entrypoints, `http` (port 80) and `https` (port 443), trust `X-Forwarded-*` headers only from Cloudflare's address ranges (`forwardedHeaders.trustedIPs`; `insecure` is off).
+- From any other address, Traefik drops the value the client sent and sets the scheme it received: a forged `X-Forwarded-Proto: http` over HTTPS arrives as `https`, and a forged `https` over HTTP arrives as `http`.
+- From Cloudflare's ranges, Traefik keeps the value it gets, and Cloudflare always sets it to the scheme the visitor used, replacing a forged one. Cloudflare proxies the subdomains in Full (strict) mode and passes a visitor's plain HTTP request on to port 80, where the server's redirect applies.
+- `Connection: X-Forwarded-Proto` removes nothing, through Cloudflare or straight to the server's public IP.
+
+Cloudflare's ranges are trusted although the server's IP is public (`driky.lol` is DNS only), so a client can skip Cloudflare. That client is then untrusted, and Traefik overwrites its header. Anyone can also send requests from Cloudflare's ranges, through a Cloudflare zone of their own pointed at our IP, and Traefik keeps what Cloudflare passes on; a forged header there only changes the sender's own request, never a visitor's. Never treat a missing `X-Forwarded-Proto` as proof that a request is internal for anything but this redirect, such as authorization.
+
+## Bind address
+
+In production the endpoint listens on the address in `BIND_ADDRESS` (`config/runtime.exs`):
+
+| Value | Listens on |
+| --- | --- |
+| unset, or `::` | IPv6 and, through Linux's dual stack, IPv4 too |
+| `0.0.0.0` | IPv4 only |
+
+Keep the default. Coolify's Docker networks have IPv6 off, but the host kernel keeps it on, so `::` binds and takes IPv4 connections there (checked on 2026-12-05 on the `coolify` network). Set `BIND_ADDRESS=0.0.0.0` only in a container whose kernel has IPv6 off (`net.ipv6.conf.all.disable_ipv6=1`), where binding `::` stops the release at boot with `eafnosupport`. A value that is not an IP address stops the release at boot with an error naming the variable. `test/runtime_config_test.exs` reads `config/runtime.exs` with each value.
 
 ## API contract
 

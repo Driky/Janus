@@ -10,12 +10,13 @@ name: janus
 
 services:
   db:
-    # Same image as production (Coolify resource running postgres:19, which
-    # reports PostgreSQL 19.0) and as the CI service container. The tag says
-    # which major version this is; the digest pins the exact multi-platform
-    # image, so every machine runs identical bits until the pin is moved on
-    # purpose. When you move it, change the CI service container in the same
-    # commit: `docker compose config --images` prints this reference.
+    # Same image as production (the Coolify resource janus-db, pinned to this
+    # exact reference) and as the CI service container. The tag says which
+    # major version this is; the digest pins the exact multi-platform image,
+    # so every machine runs identical bits until the pin is moved on purpose.
+    # When you move it, change the CI service container in the same commit
+    # and janus-db's image in Coolify with it, then restart janus-db:
+    # `docker compose config --images` prints this reference.
     image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     environment:
       # Local-only credentials, the Phoenix generator defaults. Each
