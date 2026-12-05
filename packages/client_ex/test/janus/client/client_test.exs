@@ -66,4 +66,37 @@ defmodule Janus.Client.ClientTest do
     # this test failing.
     Bypass.pass(bypass)
   end
+
+  # Each piece arrives well within the timeout, so only a bound on the whole
+  # exchange stops the client from waiting for the full answer.
+  test "gives up on a server that keeps sending its answer past the timeout", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    timeout_ms = 200
+    piece_interval_ms = 50
+    leading_space_count = 20
+    expected_reason = :timeout
+
+    Bypass.stub(bypass, "GET", "/api/ping", fn conn ->
+      conn = Plug.Conn.send_chunked(conn, 200)
+
+      conn =
+        Enum.reduce(1..leading_space_count, conn, fn _piece, conn ->
+          Process.sleep(piece_interval_ms)
+          {:ok, conn} = Plug.Conn.chunk(conn, " ")
+          conn
+        end)
+
+      {:ok, conn} = Plug.Conn.chunk(conn, ~s({"message":"pong"}))
+      conn
+    end)
+
+    assert {:error, %Error{reason: ^expected_reason}} =
+             Operations.ping(base_url: base_url, timeout: timeout_ms)
+
+    # As above: the handler is shut down once the client closes the
+    # connection.
+    Bypass.pass(bypass)
+  end
 end
