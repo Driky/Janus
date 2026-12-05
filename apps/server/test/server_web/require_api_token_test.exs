@@ -41,4 +41,12 @@ defmodule ServerWeb.RequireApiTokenTest do
       assert conn.status == expected_status
     end
   end
+
+  test "accepts the web app's token", %{conn: conn} do
+    expected_status = 200
+
+    conn = conn |> put_api_token(:web) |> get(~p"/api/ping")
+
+    assert conn.status == expected_status
+  end
 end
