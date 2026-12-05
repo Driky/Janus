@@ -142,4 +142,15 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
 
     assert ForumChannels.set_tags(@forum_id, tags) == :ok
   end
+
+  test "set_flags sends the forum's flags" do
+    flags = 18
+    expected_changes = %{flags: flags}
+
+    expect(Bot.DiscordApiMock, :modify_channel, fn
+      1_578_694_137_836_732_426, ^expected_changes -> {:ok, %{}}
+    end)
+
+    assert ForumChannels.set_flags(@forum_id, flags) == :ok
+  end
 end
