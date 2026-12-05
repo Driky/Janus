@@ -246,6 +246,21 @@ defmodule Bot.Discord.Application.PostStartHereTest do
              {{:ok, @post_id}, expected_calls}
   end
 
+  # The open and closed posts come from two listings, so a post closed
+  # between them, by auto-archive or a moderator, is in both: it is one
+  # post, kept, not a duplicate of itself. No delete is expected, so one
+  # fails the test.
+  test "keeps the bot's Start here post found in both listings, deleting nothing" do
+    open_copy = %ForumPost{our_post() | flags: @pinned}
+    closed_copy = %ForumPost{our_post() | archived?: true}
+
+    expect_listing([open_copy], [closed_copy])
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    assert PostStartHere.run(Bot.ForumsMock, Bot.ForumPostsMock, @forum_id, @bot_user_id) ==
+             {:ok, @post_id}
+  end
+
   # Discord refuses to pin a second post in a forum (30047), so the pinned
   # post of someone else, such as a moderator's, is unpinned first, its
   # other flags kept. It is not the bot's, so nothing else touches it.
