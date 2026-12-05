@@ -96,6 +96,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     )
   end
 
+  defp log_end({:shutdown, {:status, 406}}, state) do
+    Logger.error(
+      "The server at #{state.base_url} answered 406 to the domain event stream: it does not " <>
+        "serve text/event-stream there; check that SERVER_BASE_URL is the Janus server."
+    )
+  end
+
+  defp log_end({:shutdown, {:status, 400}}, state) do
+    Logger.error(
+      "The server at #{state.base_url} answered 400 to the domain event stream: it refused " <>
+        "the Last-Event-ID the bot sent (#{state.position || "none"})."
+    )
+  end
+
+  defp log_end({:shutdown, {:status, status}}, state) do
+    Logger.warning(
+      "The domain event stream at #{state.base_url} failed: the server answered with " <>
+        "status #{status}."
+    )
+  end
+
   defp log_end(_reason, _state), do: :ok
 
   defp handle_item({:retry, retry}, state), do: %{state | retry: retry}

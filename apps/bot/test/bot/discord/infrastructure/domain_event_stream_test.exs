@@ -251,20 +251,20 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   for {status, expected_line} <- [
         {406,
-         "[error] The server at BASE_URL answered 406 to the domain event stream: it does not " <>
+         "[error] The server at <base url> answered 406 to the domain event stream: it does not " <>
            "serve text/event-stream there; check that SERVER_BASE_URL is the Janus server."},
         {400,
-         "[error] The server at BASE_URL answered 400 to the domain event stream: it refused " <>
+         "[error] The server at <base url> answered 400 to the domain event stream: it refused " <>
            "the Last-Event-ID the bot sent (none)."},
         {503,
-         "[warning] The domain event stream at BASE_URL failed: the server answered with " <>
+         "[warning] The domain event stream at <base url> failed: the server answered with " <>
            "status 503."}
       ] do
     @tag :capture_log
     test "logs a #{status} answer to the stream request and retries", context do
       reconnect_delay = 10
       base_url = "http://localhost:#{context.bypass.port}"
-      expected_line = String.replace(unquote(expected_line), "BASE_URL", base_url)
+      expected_line = String.replace(unquote(expected_line), "<base url>", base_url)
       serve_script(context, [{:status, unquote(status)}])
 
       log =
