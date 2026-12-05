@@ -214,7 +214,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     Logger.info("Reconnecting to the domain event stream at #{state.base_url} in #{delay} ms.")
 
     _timer = Process.send_after(self(), :reconnect, delay)
-    {:noreply, %{disarm_watchdog(state) | connection: nil, failures: failures}}
+    state = %{disarm_watchdog(state) | connection: nil, failures: failures}
+    {:noreply, %{state | position: position_after(reason, state.position)}}
   end
 
   def handle_info(:reconnect, state), do: {:noreply, state, {:continue, :connect}}
@@ -305,6 +306,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       %{state | handled: RecentEventIds.put(state.handled, event.id)}
     end
   end
+
+  # The server refused the position the bot sent: sending it again would be
+  # refused again, so the next connect reads from the start of the outbox.
+  defp position_after({:shutdown, {:status, 400}}, _position), do: nil
+  defp position_after(_reason, position), do: position
 
   # Restarts the stall timer: each message from the connection shows it is
   # alive. The token tells a timer that fired before it was cancelled, its
