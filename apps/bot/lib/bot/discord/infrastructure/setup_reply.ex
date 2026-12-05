@@ -1,18 +1,18 @@
 defmodule Bot.Discord.Infrastructure.SetupReply do
   @moduledoc """
-  Answers `/setup`, with which a server admin picks the forum the bot posts
-  events in: acknowledges the interaction with a deferred private
+  The handler of `/setup`, with which a server admin picks the forum the
+  bot posts events in. It acknowledges the command with a deferred private
   response, since locking the forum takes several Discord calls and one to
   the server, and Discord drops an interaction not answered within 3
-  seconds, then edits that response into the reply of
+  seconds; then, once `Bot.Discord.Infrastructure.InteractionHandling` has
+  resolved the acting Person, it edits that response into the reply of
   `Bot.Discord.Domain.ForumSetup` for how
   `Bot.Discord.Application.SetUpForum` went.
 
-  Between the two it resolves the Person behind the member who acts,
-  through `Bot.Discord.Infrastructure.ActingPerson`, and sets up the forum
-  for the member that step read, whatever the Person's resolution gave.
-  When that step crashed, which it logs, there is no member, and the reply
-  is the crash reply.
+  It sets up the forum for the member that resolving the Person read,
+  whatever the Person's resolution gave. When resolving crashed, which
+  `Bot.Discord.Infrastructure.ActingPerson` logs, there is no member, and
+  the reply is the crash reply.
 
   Once the response is deferred it is always edited: a setup that raises,
   exits or throws is logged as an error, without the arguments its stack

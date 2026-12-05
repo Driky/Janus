@@ -1,29 +1,31 @@
 defmodule Bot.Discord.Infrastructure.Consumer do
   @moduledoc """
   Receives the Discord gateway events Nostrum dispatches: logs the bot's
-  connection state, registers the `/ping` and `/setup` slash commands,
-  and answers them.
+  connection state, registers the slash commands, and hands each
+  interaction to its handler.
 
-  On READY it also logs the settings of the bot's Discord application (see
-  `Bot.Discord.Infrastructure.ApplicationFacts`), after registering the
-  command, so a failed fetch only logs a warning.
+  On READY it registers the commands of its command table, exactly those,
+  in one bulk overwrite, then logs the settings of the bot's Discord
+  application (see `Bot.Discord.Infrastructure.ApplicationFacts`), after
+  registering the commands, so a failed fetch only logs a warning.
 
   When `:test_guild_id` is set in the `:bot` application environment, the
   logs say whether the bot reached that guild, so a developer can check the
-  bot is connected to their test guild, and `/ping` is registered there,
-  where it shows up at once; otherwise it is registered globally.
+  bot is connected to their test guild, and the commands are registered
+  there, where they show up at once; otherwise they are registered
+  globally.
 
-  `/ping` is answered privately through
-  `Bot.Discord.Infrastructure.PingReply`: first with a deferred response,
-  then by editing it into the reply, with a Ping again button. Between the
-  two it resolves the Person behind the member who acts, through
-  `Bot.Discord.Infrastructure.ActingPerson`. `/setup` is answered the
-  same way through `Bot.Discord.Infrastructure.SetupReply`, which locks
-  the forum the admin picked and saves it on the server. A button click
-  goes to
-  `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its custom
-  ID alone. Any other interaction, a select menu's included, is ignored. A
-  refused Discord call is logged, never raised.
+  The command table holds one `Bot.Discord.Infrastructure.CommandHandler`
+  per command, `Bot.Discord.Infrastructure.PingCommand` for `/ping` and
+  `Bot.Discord.Infrastructure.SetupReply` for `/setup`, checked while the
+  consumer compiles. A slash command is run through its handler, looked up
+  by the command's name, by `Bot.Discord.Infrastructure.InteractionHandling`,
+  which acknowledges it, resolves the acting Person and then calls the
+  handler. A command with no handler, such as one an older version left
+  registered, is logged as a warning and otherwise ignored. A button click
+  goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its
+  custom ID alone. Any other interaction, a select menu's included, is
+  ignored. A refused Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see

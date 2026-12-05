@@ -1,6 +1,11 @@
 defmodule Bot.Discord.Infrastructure.PingCommand do
   @moduledoc """
-  The `/ping` slash command, which checks that the bot reaches the server.
+  The handler of the `/ping` slash command, which checks that the bot
+  reaches the server. It acknowledges the command with a deferred private
+  response, since the server may take up to the ping's timeout and Discord
+  drops an interaction not answered within 3 seconds, then, once the
+  acting Person is resolved, pings the server and edits that response into
+  the reply through `Bot.Discord.Infrastructure.PingReply`.
   """
 
   @behaviour Bot.Discord.Infrastructure.CommandHandler

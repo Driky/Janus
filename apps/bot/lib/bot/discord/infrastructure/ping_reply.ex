@@ -1,15 +1,12 @@
 defmodule Bot.Discord.Infrastructure.PingReply do
   @moduledoc """
-  Answers a ping, asked for with `/ping` or with the Ping again button:
-  acknowledges the interaction with a deferred response, since the server
-  may take up to the ping's timeout and Discord drops an interaction not
-  answered within 3 seconds, then edits that response into the reply of
-  `Bot.Discord.Application.PingServer`, with the Ping again button of
-  `Bot.Discord.Infrastructure.PingButton`.
-
-  Between the two it resolves the Person behind the member who acts,
-  through `Bot.Discord.Infrastructure.ActingPerson`; the reply does not
-  depend on the outcome.
+  Answers a ping, asked for with `/ping` (`Bot.Discord.Infrastructure.PingCommand`)
+  or with the Ping again button (`Bot.Discord.Infrastructure.PingButton`),
+  once the interaction is acknowledged with a deferred response and the
+  acting Person resolved (see `Bot.Discord.Infrastructure.InteractionHandling`):
+  pings the server and edits that response into the reply of
+  `Bot.Discord.Application.PingServer`, with the Ping again button. The
+  reply does not depend on how resolving the Person went.
 
   Once the response is deferred it is always edited: a ping that raises,
   exits or throws is logged as an error, without the arguments its stack

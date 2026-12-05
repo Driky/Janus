@@ -1,6 +1,31 @@
 defmodule Bot.Discord.Infrastructure.InteractionHandling do
   @moduledoc """
-  Runs an interaction's handler.
+  Runs an interaction through its handler, in the one order every
+  interaction follows: it acknowledges the interaction with the response
+  the handler gives, then resolves the Person behind the member who acts
+  (`Bot.Discord.Infrastructure.ActingPerson`), then hands the handler that
+  resolution to do its work. Discord drops an interaction not acknowledged
+  within 3 seconds, and resolving the Person can take up to the server's
+  timeout, so the acknowledgement comes first; a handler that needs the
+  member, as `/setup` does, gets it as an argument, so its work comes last.
+
+  It is the only caller of a handler's callbacks, and the button router
+  (`run_button/3`) and the consumer (`run_command/2`) are its only callers,
+  each with a handler from its table: a `Bot.Discord.Infrastructure.ButtonHandler`
+  or a `Bot.Discord.Infrastructure.CommandHandler`, which expose no entry
+  point of their own. `ensure_handler!/2` checks those tables while they
+  compile. So a handler cannot skip the acknowledgement or the Person.
+
+  An acknowledgement Discord refuses, or whose call raises, exits or
+  throws, is logged as an error, and the interaction goes no further: no
+  Person is resolved and the handler is not called. A failed resolution is
+  logged by `ActingPerson`, and the handler gets it all the same. A
+  handler that crashes is logged as an error, without the arguments its
+  stack frames carry (see `Bot.Discord.Infrastructure.Crash`), and nothing
+  more is answered, since the handler may have edited its response before
+  it crashed. The lines name the interaction, and a click's action:
+  `The handler of the button interaction ... (action ping) crashed: ...`,
+  `Could not acknowledge the /ping interaction ...: ...`.
   """
 
   alias Bot.Discord.Domain.ButtonId

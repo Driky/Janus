@@ -4,11 +4,18 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alone decides the route (see `Bot.Discord.Domain.ButtonId`): the bot
   holds no state, so a button posted before a restart works after it.
 
+  Each handler in the route table is a
+  `Bot.Discord.Infrastructure.ButtonHandler`, checked while the router
+  compiles, and the router runs the click through
+  `Bot.Discord.Infrastructure.InteractionHandling`, which acknowledges it,
+  resolves the acting Person and then calls the handler.
+
   A click it cannot route, because its custom ID is malformed, its action
   has no route, or it carries an event ID its action does not take or
   lacks one its action needs, is answered privately that the button no
-  longer works, and logged as a warning. An answer Discord refuses, or
-  whose call crashes, is logged as an error.
+  longer works, and logged as a warning, without resolving the Person: no
+  handler takes it. An answer Discord refuses, or whose call crashes, is
+  logged as an error.
   """
 
   alias Bot.Discord.Domain.ButtonId

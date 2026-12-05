@@ -1,6 +1,19 @@
 defmodule Bot.Discord.Infrastructure.CommandHandler do
   @moduledoc """
-  Answers one slash command.
+  Answers one slash command. A handler implements only these callbacks:
+  `Bot.Discord.Infrastructure.Consumer` names it in its command table,
+  which it checks while it compiles, registers its `c:definition/0` with
+  Discord with the others, and runs every interaction of that command
+  through `Bot.Discord.Infrastructure.InteractionHandling`, which sends the
+  handler's `c:acknowledgement/1` within Discord's 3 seconds, then
+  resolves the acting Person, then calls `c:handle/2` with that
+  resolution. A handler therefore never answers Discord first itself, nor
+  resolves the Person, and a command cannot be registered without one.
+
+  A command that answers later acknowledges with
+  `deferred_private_response/0` and edits that response in `c:handle/2`.
+  Discord shows the bot thinking until it does, so `c:handle/2` always
+  edits it, after a crash of its own work too.
   """
 
   alias Bot.Discord.Infrastructure.ActingPerson

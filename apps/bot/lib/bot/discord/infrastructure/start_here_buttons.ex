@@ -2,13 +2,14 @@ defmodule Bot.Discord.Infrastructure.StartHereButtons do
   @moduledoc """
   The handler of the clicks on the Start here post's buttons, New event
   and My to-do list (their actions are `Bot.Discord.Domain.StartHere`'s),
-  until the stories
-  that draft an event and open the to-do list replace it, keeping the
-  actions. Each click is answered privately, honestly, that what the
-  button opens is not ready yet, rather than that the button no longer
-  works; then, like every interaction, it resolves the acting Person
-  (`Bot.Discord.Infrastructure.ActingPerson`). An answer Discord refuses is
-  logged as an error, and the click goes no further.
+  until the stories that draft an event and open the to-do list replace
+  it, keeping the actions. Its acknowledgement is the whole answer: a
+  private message, honest that what the button opens is not ready yet,
+  rather than that the button no longer works. Then, like every
+  interaction, the click resolves the acting Person (see
+  `Bot.Discord.Infrastructure.InteractionHandling`), and the handler has
+  nothing left to do. An answer Discord refuses is logged as an error, and
+  the click goes no further.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
