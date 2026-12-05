@@ -180,4 +180,18 @@ describe("release", () => {
       warnings: lines.filter((line) => line.startsWith("warning:")),
     }).toEqual(expected);
   });
+
+  it("records a service's deployment on GitHub as in progress, then as its outcome", async () => {
+    const { github, writes } = fakeGitHub({ deployedAtHead: [bot, web] });
+    const { options } = releaseOptions(github);
+    const expected = [
+      "create 1 deploy:janus-server",
+      `status 1 in_progress ${logUrl}`,
+      `status 1 success ${logUrl}`,
+    ];
+
+    await release(options);
+
+    expect(writes).toEqual(expected);
+  });
 });
