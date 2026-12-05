@@ -366,6 +366,64 @@ defmodule Server.DomainEventsCommitTest do
                "for #{duration} ms by the visibility horizon, transaction #{xmin}"
   end
 
+  # The warning of a stall needs its end, so the log shows how long the
+  # stream was held back in all.
+  test "the stream logs at info when a stall it warned about clears, and how long it lasted",
+       %{notebook: notebook, tasks: tasks, test: test} do
+    held_back_warning_after = 100
+    poll_interval = 20
+    held_back_event = [:server, :domain_events, :stream, :held_back]
+    _pubsub = start_supervised!({Phoenix.PubSub, name: test})
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [held_back_event])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    previous_level = Logger.level()
+    Logger.configure(level: :info)
+    on_exit(fn -> Logger.configure(level: previous_level) end)
+    after_position = Fixture.outside_sandbox(tasks, &Feed.last_position/0)
+    spy = ChunkSpy.new()
+
+    first =
+      hold_open_after(tasks, fn -> Fixture.write_note(notebook, "Bring the tent") end)
+
+    assert_receive {:held_open, first_pid, _note_id}
+
+    {:ok, [second_published]} =
+      Fixture.outside_sandbox(tasks, fn ->
+        Repo.transact(fn -> {:ok, Outbox.append([wire_event(notebook)])} end)
+      end)
+
+    expected_position = StreamPosition.event_id(Position.of(second_published))
+
+    log =
+      capture_log([level: :info], fn ->
+        stream =
+          Task.Supervisor.async_nolink(tasks, fn ->
+            Sandbox.unboxed_run(Repo, fn ->
+              spy
+              |> ChunkSpy.conn("/api/domain-events")
+              |> DomainEventStream.serve(after_position,
+                pubsub: test,
+                poll_interval: poll_interval,
+                keep_alive_interval: poll_interval * 5,
+                held_back_warning_after: held_back_warning_after
+              )
+            end)
+          end)
+
+        assert_receive {^held_back_event, ^telemetry_ref, _measurements, _metadata}, @horizon_wait
+        send(first_pid, :commit)
+        {:ok, _note_id} = Task.await(first)
+        [_second_message] = stream_messages(notebook, 1, @horizon_wait)
+        # The stream logs once its read has sent the rows: closing the
+        # client ends it at its next write, so its log is complete.
+        :ok = ChunkSpy.close(spy)
+        Task.await(stream, @horizon_wait)
+      end)
+
+    assert log =~
+             ~r/\[info\] domain event stream is no longer held back by the visibility horizon, after \d+ ms, at position #{expected_position}/
+  end
+
   # The same guarantee, end to end: the stream withholds the younger
   # transaction's event while the older one is open, then sends both, the
   # older first, each with its position as id.
