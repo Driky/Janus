@@ -73,11 +73,28 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       expected_line =
         "[warning] Ping to the server at #{base_url} failed: the server rejected the bot's API token (401); check SERVER_API_TOKEN."
 
-      answer(bypass, 401, @unauthorized_body)
+      arrange(:answers_401, bypass)
 
       log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
 
       assert log =~ expected_line
+    end
+
+    # The log line of a failed ping holds the client's error, whose details
+    # may come from the request that carried the token.
+    for {label, server_behavior} <- [
+          {"rejects the token", :answers_401},
+          {"cannot be reached because the request crashes", :crashes}
+        ] do
+      test "without the API token when the server #{label}", %{bypass: bypass} do
+        api_token = Application.fetch_env!(:bot, :server_api_token)
+
+        arrange(unquote(server_behavior), bypass)
+
+        log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+        refute log =~ api_token
+      end
     end
 
     # A proxy in front of the server may answer with a whole error page, on
@@ -133,6 +150,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   end
 
   defp arrange(:refuses_connections, bypass), do: Bypass.down(bypass)
+  # The runtime configuration refuses this port, and Finch exits on it.
+  defp arrange(:crashes, _bypass),
+    do: Application.put_env(:bot, :server_base_url, "http://localhost:99999")
+
+  defp arrange(:answers_401, bypass), do: answer(bypass, 401, @unauthorized_body)
   defp arrange(:answers_503, bypass), do: answer(bypass, 503, @error_body)
   defp arrange(:answers_html, bypass), do: answer(bypass, 200, @html_body)
   defp arrange(:answers_ping, bypass), do: answer(bypass, 200, @wrong_message_body)
