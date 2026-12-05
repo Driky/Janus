@@ -114,10 +114,14 @@ FROM node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da07
 
 # curl, which Coolify's health check runs inside the container. It only calls
 # the app over plain HTTP on localhost, so no CA certificates are installed;
-# Node.js verifies TLS with its built-in list.
+# Node.js verifies TLS with its built-in list. npm and npx, which the Node.js
+# image ships (it has no corepack), are removed: like the server's runner,
+# this one carries no package tooling a compromised process could install
+# code with. The app only needs node.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends curl \
-  && rm -rf /var/lib/apt/lists/*
+  && rm -rf /var/lib/apt/lists/* \
+  && rm -r /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 RUN useradd --system --user-group --home-dir /app --shell /usr/sbin/nologin web
 
