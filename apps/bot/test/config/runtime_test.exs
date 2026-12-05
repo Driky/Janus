@@ -4,7 +4,7 @@ defmodule Bot.RuntimeConfigTest do
   use ExUnit.Case, async: false
 
   @runtime_file "config/runtime.exs"
-  @variables ["DISCORD_BOT_TOKEN", "DISCORD_TEST_GUILD_ID", "SERVER_BASE_URL"]
+  @variables ["DISCORD_BOT_TOKEN", "DISCORD_TEST_GUILD_ID", "SERVER_BASE_URL", "SERVER_API_TOKEN"]
 
   # Each test starts from a known environment and puts the developer's own
   # values back afterwards, without ever reading them into an assertion.
@@ -131,6 +131,18 @@ defmodule Bot.RuntimeConfigTest do
 
         refute Exception.message(error) =~ password
       end
+    end
+  end
+
+  describe "SERVER_API_TOKEN" do
+    # The server's development default for BOT_API_TOKEN, so the bot and the
+    # server work together in development with nothing set.
+    test "falls back to the development token in development when unset" do
+      expected_token = "dev-only-bot-api-token-not-for-production"
+
+      config = Config.Reader.read!(@runtime_file, env: :dev)
+
+      assert get_in(config, [:bot, :server_api_token]) == expected_token
     end
   end
 end
