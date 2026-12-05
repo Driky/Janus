@@ -218,7 +218,7 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
       {:ok, {:require_tag, opening_tags, _flags}} = ForumLock.tag_lock(forum)
 
-      assert hd(opening_tags) == %{start_here | moderated: false}
+      assert hd(opening_tags) == %{start_here | name: "Start here", moderated: false}
     end
 
     # A rerun of /setup: Discord keeps the flag when every tag turns

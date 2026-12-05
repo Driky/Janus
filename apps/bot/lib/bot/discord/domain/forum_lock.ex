@@ -90,7 +90,9 @@ defmodule Bot.Discord.Domain.ForumLock do
   The forum's tags once locked: its own tags, in their order, with their
   IDs and emojis, then the bot's tags it lacks. A forum's tag named like
   one of the bot's, whatever its case and the whitespace around it,
-  counts as that tag and keeps its own name. Every one is moderated, an admin's own included, so only the bot and
+  counts as that tag and takes the bot's spelling, keeping its ID and
+  emoji, so posts keep it and later code finds it by the bot's name.
+  Every one is moderated, an admin's own included, so only the bot and
   moderators set them: with a tag required on every post, one tag members
   could set would let them create posts again.
 
@@ -101,7 +103,8 @@ defmodule Bot.Discord.Domain.ForumLock do
   """
   @spec tags(Forum.t()) ::
           {:ok, [ForumTag.t()]} | {:error, {:too_many_tags, pos_integer()}}
-  def tags(%Forum{available_tags: existing}) do
+  def tags(%Forum{available_tags: available_tags}) do
+    existing = Enum.map(available_tags, &spelled_as_the_bot/1)
     existing_names = MapSet.new(existing, &tag_key(&1.name))
 
     missing =
@@ -148,6 +151,11 @@ defmodule Bot.Discord.Domain.ForumLock do
   # Tag names are matched whatever their case and surrounding whitespace,
   # so an admin's "done " counts as Done.
   defp tag_key(name), do: name |> String.trim() |> String.downcase()
+
+  defp spelled_as_the_bot(%ForumTag{name: name} = tag) do
+    bot_name = Enum.find(@tag_names, name, &(tag_key(&1) == tag_key(name)))
+    %{tag | name: bot_name}
+  end
 
   defp open_start_here(%ForumTag{name: name} = tag),
     do: %{tag | moderated: tag_key(name) != tag_key(@start_here)}
