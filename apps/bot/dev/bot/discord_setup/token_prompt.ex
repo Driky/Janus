@@ -20,6 +20,7 @@ defmodule Bot.DiscordSetup.TokenPrompt do
 
   def read(existing_token, terminal) do
     case terminal.ask.(".env already holds a bot token. Keep it? [Y/n] ") do
+      no when no in ["n", "N", "no"] -> ask_new_token(terminal)
       _keep -> {:ok, existing_token}
     end
   end
