@@ -2,6 +2,27 @@
   "components": {
     "responses": {},
     "schemas": {
+      "DiscordPersonResponse": {
+        "additionalProperties": false,
+        "description": "The Person behind a Discord account.",
+        "properties": {
+          "created": {
+            "description": "Whether this request registered the Person. The status says the same (201 or 200), for clients that do not see it.",
+            "type": "boolean"
+          },
+          "person_id": {
+            "description": "The Person's internal ID, a UUIDv7, never a Discord ID.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "created"
+        ],
+        "title": "DiscordPersonResponse",
+        "type": "object"
+      },
       "ErrorResponse": {
         "additionalProperties": false,
         "description": "Why the server refused or failed a request.",
@@ -43,6 +64,26 @@
         ],
         "title": "PingResponse",
         "type": "object"
+      },
+      "ResolveDiscordPersonRequest": {
+        "additionalProperties": false,
+        "description": "The Discord account of a member who interacts with the bot.",
+        "properties": {
+          "discord_user_id": {
+            "description": "The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string.",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "The name the member goes by on Discord, used only to register a new Person.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "discord_user_id",
+          "display_name"
+        ],
+        "title": "ResolveDiscordPersonRequest",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -59,6 +100,67 @@
   },
   "openapi": "3.0.0",
   "paths": {
+    "/api/persons/discord": {
+      "post": {
+        "callbacks": {},
+        "operationId": "resolveDiscordPerson",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveDiscordPersonRequest"
+              }
+            }
+          },
+          "description": "The member's Discord account",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscordPersonResponse"
+                }
+              }
+            },
+            "description": "A Person was already linked to the account, unchanged"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscordPersonResponse"
+                }
+              }
+            },
+            "description": "The account was seen for the first time: a Person was created for it"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          }
+        },
+        "summary": "Resolve the Person behind a Discord account, creating it on first sight",
+        "tags": []
+      }
+    },
     "/api/ping": {
       "get": {
         "callbacks": {},

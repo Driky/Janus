@@ -1,6 +1,6 @@
 defmodule Janus.Client.Operations do
   @moduledoc """
-  Provides API endpoint related to operations
+  Provides API endpoints related to operations
   """
 
   @default_client Janus.Client.Client
@@ -19,6 +19,38 @@ defmodule Janus.Client.Operations do
       url: "/api/ping",
       method: :get,
       response: [{200, {Janus.Client.PingResponse, :t}}, {401, {Janus.Client.ErrorResponse, :t}}],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Resolve the Person behind a Discord account, creating it on first sight
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The member's Discord account
+  """
+  @spec resolve_discord_person(
+          body :: Janus.Client.ResolveDiscordPersonRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.DiscordPersonResponse.t()} | {:error, Janus.Client.Error.t()}
+  def resolve_discord_person(body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [body: body],
+      call: {Janus.Client.Operations, :resolve_discord_person},
+      url: "/api/persons/discord",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.ResolveDiscordPersonRequest, :t}}],
+      response: [
+        {200, {Janus.Client.DiscordPersonResponse, :t}},
+        {201, {Janus.Client.DiscordPersonResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}}
+      ],
       opts: opts
     })
   end

@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+  "/api/persons/discord": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Resolve the Person behind a Discord account, creating it on first sight */
+    post: operations["resolveDiscordPerson"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/ping": {
     parameters: {
       query?: never;
@@ -26,6 +43,19 @@ export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     /**
+     * DiscordPersonResponse
+     * @description The Person behind a Discord account.
+     */
+    DiscordPersonResponse: {
+      /** @description Whether this request registered the Person. The status says the same (201 or 200), for clients that do not see it. */
+      created: boolean;
+      /**
+       * Format: uuid
+       * @description The Person's internal ID, a UUIDv7, never a Discord ID.
+       */
+      person_id: string;
+    };
+    /**
      * ErrorResponse
      * @description Why the server refused or failed a request.
      */
@@ -46,6 +76,16 @@ export interface components {
        */
       message: "pong";
     };
+    /**
+     * ResolveDiscordPersonRequest
+     * @description The Discord account of a member who interacts with the bot.
+     */
+    ResolveDiscordPersonRequest: {
+      /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string. */
+      discord_user_id: string;
+      /** @description The name the member goes by on Discord, used only to register a new Person. */
+      display_name: string;
+    };
   };
   responses: never;
   parameters: never;
@@ -55,6 +95,51 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+  resolveDiscordPerson: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The member's Discord account */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResolveDiscordPersonRequest"];
+      };
+    };
+    responses: {
+      /** @description A Person was already linked to the account, unchanged */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DiscordPersonResponse"];
+        };
+      };
+      /** @description The account was seen for the first time: a Person was created for it */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DiscordPersonResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   ping: {
     parameters: {
       query?: never;

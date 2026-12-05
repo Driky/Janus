@@ -26,5 +26,6 @@ defmodule ServerWeb.Router do
     pipe_through [:api_spec, :api_token, :api]
 
     get "/ping", PingController, :show
+    post "/persons/discord", DiscordPersonController, :resolve
   end
 end
