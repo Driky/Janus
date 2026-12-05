@@ -1,6 +1,8 @@
 defmodule ServerWeb.DiscordPersonControllerTest do
   use ServerWeb.ConnCase, async: true
 
+  import OpenApiSpex.TestAssertions
+
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
   @uuid_v7 ~r/\A[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/
@@ -28,5 +30,17 @@ defmodule ServerWeb.DiscordPersonControllerTest do
              "person_id" => first["person_id"],
              "created" => false
            }
+  end
+
+  # The first request answers 201, the second 200.
+  test "POST /api/persons/discord answers what the API spec describes, both times", %{conn: conn} do
+    request = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+    operation_id = "resolveDiscordPerson"
+
+    created = post(conn, ~p"/api/persons/discord", request)
+    found = post(conn, ~p"/api/persons/discord", request)
+
+    assert_operation_response(created, operation_id)
+    assert_operation_response(found, operation_id)
   end
 end
