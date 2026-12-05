@@ -19,6 +19,17 @@ defmodule Server.Identity.Domain.PersonTest do
              {person_id, display_name, [discord_account]}
   end
 
+  # Stored twice, the account would collide with itself in storage, which
+  # reports that as an account another Person holds.
+  test "refuses a Person with the same identity linked twice" do
+    person_id = PersonId.new!("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f")
+    display_name = DisplayName.new!("Ada")
+    discord_account = DiscordAccount.new(DiscordUserId.new!("80351110224678912"))
+
+    assert {:error, {:invariant_violation, _message}} =
+             Person.new(person_id, display_name, [discord_account, discord_account])
+  end
+
   # The invariant: at least one identity. Every refusal is for that reason,
   # and only a Person without one is refused.
   property "refuses a Person exactly when it has no identity" do
