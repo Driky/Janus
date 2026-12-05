@@ -101,6 +101,19 @@ defmodule Server.DomainEvents.FeedTest do
 
       assert Feed.foreign?(position)
     end
+
+    # Only tests read in the transaction that recorded the events (the SQL
+    # sandbox runs each test in one), and that transaction's ID can be at or
+    # above xmax while no later transaction has ended: a stream test that
+    # resumes after an event it recorded must not get a 400 for it.
+    test "takes the position of an event the reading transaction recorded for this database's own" do
+      notebook = Fixture.create_notebook!()
+
+      {:ok, _note_ids, [published]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]))
+
+      refute Feed.foreign?(Position.of(published))
+    end
   end
 
   describe "retryable?/1" do
