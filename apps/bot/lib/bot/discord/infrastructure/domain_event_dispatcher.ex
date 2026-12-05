@@ -17,8 +17,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   as `The domain event handler Bot.StatusCards failed on RosterChanged
   0193... (sequence 42): it did not finish within 5000 ms`, and emits the
   `:telemetry` event `failure_telemetry_event/0`. A crash is logged without
-  the arguments of its stack frames (see `Bot.Discord.Infrastructure.Crash`),
-  so no event payload reaches the log.
+  the arguments of its stack frames, and what a handler returned, or the
+  reason a linked process exited with, only by its shape, such as
+  `{:error, a binary}` (see `Bot.Discord.Infrastructure.Crash`), so no
+  event payload or Discord response body reaches the log.
 
   A failed handler is not retried, and the event still counts as handled:
   the stream moves past it. The handlers render current state, as status
@@ -95,7 +97,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
 
   # An exit signal from a process linked to the task, which no catch sees.
   defp report({:exit, reason}, handler, event, sequence, _timeout),
-    do: log_failure(handler, event, sequence, "it exited: #{inspect(reason)}")
+    do: log_failure(handler, event, sequence, "it exited: #{Crash.shape(reason)}")
 
   defp log_failure(handler, event, sequence, why) do
     Logger.error(
