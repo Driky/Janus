@@ -20,6 +20,7 @@ A Discord bot and a web app let a group of friends plan an event together: find 
 | Money | One ledger per event. Dropouts owe their share by default; the organizer can remove people and reassign shares. Every expense change is audited. |
 | Payment confirmation | Marking a transfer as sent is enough by default. An event can require the creditor to confirm. |
 | Roles | Organizer plus named co-organizers, server admins, and the bot admin as last resort. |
+| Install permissions | The bot's invite link asks for `292326231056`: View Channel, Send Messages, Embed Links, Manage Threads and Send Messages in Threads, which the bot gives itself on the forum (Discord lets a bot give, in an overwrite, only what it holds in the server), plus Manage Channels and Manage Roles to lock the forum ([finding](spikes/forum-bot-only-posts.md)). |
 | Discord permission | The bot requests the Server Members permission so it can notice when someone leaves an event post. It is a toggle in the Developer Portal below 10,000 users who can see the app, and needs a Discord review past that, renewed every year ([finding](spikes/server-members-intent-review.md)). The feature can be switched off. |
 
 ## Event timeline
@@ -73,7 +74,7 @@ The model rests on a person who is independent of Discord, an event with its ros
 | Aggregate | Holds | Main rules |
 | --- | --- | --- |
 | Person | Internal ID, display name, linked identities (Discord account, email with sign-in link, passkeys), notification preferences | At least one identity, and none linked twice. Linking a second identity merges two persons into one and keeps both histories. A member's first interaction with the bot registers their Person, with their Discord global display name (or their username when they set none, or one that is only whitespace) as display name; a Discord user ID is a snowflake, carried as its decimal string. |
-| Server settings | Forum channel, optional notice channel, defaults for new events, server admins | One per Discord server. |
+| Server settings | Forum channel, optional notice channel, defaults for new events, server admins | One per Discord server; setting the forum channel again replaces it. Owned by Discord Integration and stored by the server (the bot holds no state), in `Server.DiscordIntegration`. So far it holds the forum channel only; the other fields come with the stories that use them. |
 | Event | Organizers, title, description, schedule, place, status, commitment deadline, settings (auto-accept, require payment confirmation), invite links, forum post reference | At least one organizer. Status follows the lifecycle in the design model. |
 | Date poll | Options, deadline, auto-accept flag, one ballot per person | Votes only while open. The chosen date is one of the options. A tie is never auto-accepted. |
 | Participation | Person, event, status (Interested, Going, Declined, Withdrawn, Removed), number of plus-ones with optional names | Going is possible only once the event is scheduled. Plus-ones count in headcount and their shares belong to the host participant. |
@@ -167,6 +168,7 @@ One backend holds all the rules; the bot and the web app are thin clients of it,
 | `/event view <name>` | Personal event view; the name autocompletes |
 | `/events` | Event list with a dropdown to open one; optional, since the forum already lists events |
 | `/me` | Action list across all events in the server |
+| `/setup forum:<forum>` | Server admins only (Discord shows it to members with Administrator, in servers only). The admin picks an existing forum; the bot locks it as in Forum layout, then the server saves it as the Discord server's forum channel. The reply names the forum, or says what to fix: a channel that is not a forum, a forum with too many tags for the bot's seven (Discord allows 20), a permission the bot lacks (Manage Roles for the overwrites, Manage Channels for the tags and flag), or a server that could not be reached. Running it again is safe and replaces the forum channel |
 
 ### Cards and controls
 
@@ -217,7 +219,7 @@ Cancelled is reachable from any state before Took place. Other state sets: parti
 - **Modular monolith:** one module per bounded context, talking through in-process domain events backed by an outbox table.
 - **Bot process:** keeps a permanent connection to Discord, needed to see people leaving posts, and holds no state of its own.
 - **Scheduler:** poll and commitment deadlines, digests, "event took place".
-- **Storage:** one relational database, one schema per module, named after it (`identity` for Identity and Access), which the module's own migration creates. Ledger and roster changes are append-only for the audit trail.
+- **Storage:** one relational database, one schema per module, named after it (`identity` for Identity and Access, `discord_integration` for the server settings of Discord Integration), which the module's own migration creates. Ledger and roster changes are append-only for the audit trail.
 - **Domain events:** a command's state change and its events commit in one transaction. Each event becomes a row of the `domain_events.outbox` table, with a sequence number and a UUIDv7 event ID that Postgres generates. In-process handlers run once the command has committed and are best effort: a node that dies between the commit and the dispatch loses them. An effect that must survive a crash reads the outbox instead.
 - **Email:** a transactional mail provider for sign-in links and web-only notifications.
 - **Button IDs:** each carries the action and the event ID, so buttons on old messages keep working after a restart. The custom ID is `<action>`, or `<action>:<event_id>` for a button tied to an event; buttons not tied to one, such as the pinned post's, carry no event ID. The action is lowercase snake case of at most 63 characters, so that with the colon and the 36-character UUID it fits Discord's 100-character limit. An action, once posted, is never renamed, removed or given another meaning: a changed behaviour gets a new action, and the old one keeps a handler unless it is retired on purpose. Each action is declared tied to an event or not, and a click whose action is unknown, whose custom ID is malformed, or whose event ID disagrees with its action (one on an action tied to no event, none on an event's action) is answered privately that the button no longer works.
