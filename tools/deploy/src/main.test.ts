@@ -218,3 +218,66 @@ describe("run plan", () => {
     );
   });
 });
+
+describe("run release", () => {
+  it("deploys every service without a record and records each deploy against the run", async () => {
+    const head = "a".repeat(64);
+    const env = {
+      COOLIFY_TOKEN: "coolify-token",
+      GITHUB_TOKEN: "github-token",
+      GITHUB_REPOSITORY: "owner/janus",
+      GITHUB_SHA: head,
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_RUN_ID: "42",
+    };
+    const posts: string[] = [];
+    // GitHub has no records and main points at head; Coolify tracks main
+    // with the table's watch paths, and every deploy finishes healthy.
+    const services: typeof fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const method = init?.method ?? "GET";
+      const json = (answer: unknown): Response => new Response(JSON.stringify(answer));
+      if (method === "POST") {
+        posts.push(`${url} ${typeof init?.body === "string" ? init.body : ""}`.trim());
+      }
+      if (url.startsWith("https://api.github.com/repos/owner/janus/deployments?")) {
+        return json([]);
+      }
+      if (url === "https://api.github.com/repos/owner/janus/git/ref/heads/main") {
+        return json({ object: { sha: head } });
+      }
+      if (url === "https://api.github.com/repos/owner/janus/deployments") {
+        return json({ id: 7 });
+      }
+      if (url.startsWith("https://coolify.driky.lol/api/v1/applications/server")) {
+        return json({
+          git_branch: "main",
+          watch_paths: "apps/server/**\napi/openapi.json",
+          status: "running:healthy",
+        });
+      }
+      if (url.startsWith("https://coolify.driky.lol/api/v1/applications/")) {
+        return json({ git_branch: "main", watch_paths: null, status: "running:healthy" });
+      }
+      if (url.startsWith("https://coolify.driky.lol/api/v1/deploy?")) {
+        return json({ deployments: [{ deployment_uuid: "deployment-uuid" }] });
+      }
+      return json({ status: "finished" });
+    };
+    const { io: cli } = io(env);
+    // The server deploys alone first: its record, then Coolify, then the
+    // record of the outcome.
+    const expectedServerPosts = [
+      `https://api.github.com/repos/owner/janus/deployments/7/statuses {"state":"in_progress","log_url":"https://github.com/owner/janus/actions/runs/42"}`,
+      "https://coolify.driky.lol/api/v1/deploy?uuid=sqy3fmtalnscys20xexklprd&force=true",
+      `https://api.github.com/repos/owner/janus/deployments/7/statuses {"state":"success","log_url":"https://github.com/owner/janus/actions/runs/42"}`,
+    ];
+
+    const exitCode = await run(["release"], { ...cli, fetch: services });
+
+    expect({ exitCode, serverPosts: posts.slice(1, 4) }).toEqual({
+      exitCode: 0,
+      serverPosts: expectedServerPosts,
+    });
+  });
+});
