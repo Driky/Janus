@@ -1,4 +1,5 @@
 import { requestJson } from "./http.ts";
+import { field } from "./json.ts";
 
 // The parts of Coolify's API (v4.7.10, under /api/v1) a deploy uses.
 export type Application = {
@@ -84,19 +85,15 @@ export function coolifyApi({ baseUrl, token, fetch, requestTimeoutMs }: CoolifyO
 
 // The UUID in `{"deployments": [{"deployment_uuid": ...}]}`, or null.
 function deploymentUuidOf(answer: unknown): string | null {
-  const deployments = isRecord(answer) ? answer["deployments"] : undefined;
+  const deployments = field(answer, "deployments");
   const first: unknown = Array.isArray(deployments) ? deployments[0] : undefined;
-  const uuid = isRecord(first) ? first["deployment_uuid"] : undefined;
+  const uuid = field(first, "deployment_uuid");
   return typeof uuid === "string" && uuid !== "" ? uuid : null;
 }
 
 // A string field of a JSON object, or "" when it is missing or not a string
 // (Coolify answers null for an empty setting).
 function stringField(answer: unknown, name: string): string {
-  const value = isRecord(answer) ? answer[name] : undefined;
+  const value = field(answer, name);
   return typeof value === "string" ? value : "";
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
