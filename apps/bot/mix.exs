@@ -31,8 +31,10 @@ defmodule Bot.MixProject do
       # gun, Nostrum's websocket client, is left out with it, and the
       # Nostrum.Struct.WSState type the health check reads names one of its
       # types. The setup task in dev/ calls Mix, and OTP's HTTP client and TLS
-      # certificates, which the bot itself does not depend on.
-      plt_add_apps: [:nostrum, :gun, :mix, :inets, :ssl, :public_key],
+      # certificates, which the bot itself does not depend on. The test
+      # support in test/support, compiled in the test environment, asserts
+      # with ExUnit.
+      plt_add_apps: [:nostrum, :gun, :mix, :inets, :ssl, :public_key, :ex_unit],
       # Beyond the default checks: ignored error returns, functions that can
       # only raise, and specs that disagree with the code in either direction.
       flags: [:error_handling, :extra_return, :missing_return, :underspecs, :unmatched_returns]
