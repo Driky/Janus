@@ -163,6 +163,20 @@ defmodule Bot.RuntimeConfigTest do
       end
     end
 
+    test "refuses a token shorter than 32 characters" do
+      short_token = String.duplicate("s", 31)
+      expected_message = ~r/SERVER_API_TOKEN must be at least 32 characters long/
+
+      System.put_env(%{
+        "SERVER_BASE_URL" => "https://janus.example.com",
+        "SERVER_API_TOKEN" => short_token
+      })
+
+      assert_raise RuntimeError, expected_message, fn ->
+        Config.Reader.read!(@runtime_file, env: :prod)
+      end
+    end
+
     test "sets the token the bot sends to the server" do
       server_api_token = "prod-bot-api-token-0123456789abcdef"
 
