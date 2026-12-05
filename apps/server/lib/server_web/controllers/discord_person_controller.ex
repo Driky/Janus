@@ -25,6 +25,9 @@ defmodule ServerWeb.DiscordPersonController do
         {"A Person was already linked to the account, unchanged", "application/json",
          DiscordPersonResponse},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The body states a Discord server (server), and the client is not the bot: only the bot, which reads Discord interactions, may state where a member acts and their admin rights there",
+         "application/json", ErrorResponse},
       unprocessable_entity:
         {"The body is not the request described here", "application/json",
          ValidationErrorResponse}
@@ -34,6 +37,16 @@ defmodule ServerWeb.DiscordPersonController do
   # domain holds rules the spec cannot say, such as a display name that is
   # only whitespace; those come back as a 422 of the same shape. The roles
   # are the Identity context's answer, rendered as they come.
+  #
+  # Only the bot reads Discord interactions, so only its token may state
+  # the Discord server a member acts in and their admin rights there.
+  def resolve(%{body_params: %{server: %{}}, assigns: %{api_client: client}} = conn, _params)
+      when client != :bot do
+    conn
+    |> put_status(:forbidden)
+    |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
+  end
+
   def resolve(%{body_params: request} = conn, _params) do
     input = %{
       discord_user_id: request.discord_user_id,

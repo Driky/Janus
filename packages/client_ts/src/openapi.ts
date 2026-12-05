@@ -248,6 +248,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+      /** @description The body states a Discord server (server), and the client is not the bot: only the bot, which reads Discord interactions, may state where a member acts and their admin rights there */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
       /** @description The request's Accept header takes no JSON, the one format the API answers in */
       406: {
         headers: {
