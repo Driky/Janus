@@ -7,7 +7,11 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
 
   Bytes arrive in whatever chunks the connection makes, so the parser keeps
   an incomplete line, and the fields of an incomplete message, for the next
-  chunk; a message incomplete when the stream ends is never returned.
+  chunk; a message incomplete when the stream ends is never returned. What
+  waits for the next chunk, the incomplete line and the data of the
+  incomplete message, is bounded by `new/1`'s `max_pending_bytes`: past it,
+  `parse/2` fails rather than cut a message short. Each chunk is scanned
+  only for its own line ends.
 
   - A UTF-8 byte order mark at the start of the stream is skipped, even
     when it is split between the first chunks.

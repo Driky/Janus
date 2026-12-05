@@ -89,7 +89,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - a stall: nothing at all, not even the server's keep-alive comment
     (every 15 seconds), arrived for `:stall_timeout`, counted from the
     connect or from the moment the last chunk was handled. The connection is dropped and counts as
-    a failure only if it never proved healthy.
+    a failure only if it never proved healthy;
+  - more than `:max_pending_bytes` without the end of a line or a message:
+    the connection is dropped with a warning rather than cut an event
+    short, and counts as a failure whatever it delivered before, so a
+    server that sends it again is backed off from.
 
   Every delay is at least `:min_delay` and at most `:max_backoff`, and the
   server's `retry` is bounded by `:max_backoff` as it arrives, so a `retry`
