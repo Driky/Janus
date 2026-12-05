@@ -30,9 +30,15 @@ defmodule Bot.Discord.Application.PostStartHere do
       %{keep: post} ->
         :ok = retitle(posts, post)
         :ok = posts.edit_first_message(post.id, message)
-        :ok = posts.set_post_flags(post.id, ForumPost.pinned(post.flags))
+        :ok = pin(posts, post)
         {:ok, post.id}
     end
+  end
+
+  defp pin(posts, %ForumPost{} = post) do
+    if ForumPost.pinned?(post),
+      do: :ok,
+      else: posts.set_post_flags(post.id, ForumPost.pinned(post.flags))
   end
 
   # Discord lets a channel be renamed twice in 10 minutes and Nostrum waits
