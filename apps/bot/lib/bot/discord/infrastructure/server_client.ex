@@ -21,6 +21,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.DiscordMember
   alias Janus.Client.DiscordPersonResponse
+  alias Janus.Client.DiscordServerContext
   alias Janus.Client.Error
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
@@ -71,7 +72,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
     request = %ResolveDiscordPersonRequest{
       discord_user_id: member.user_id,
-      display_name: member.display_name
+      display_name: member.display_name,
+      server: %DiscordServerContext{
+        discord_server_id: member.server_id,
+        administrator: member.server_admin?
+      }
     }
 
     case Operations.resolve_discord_person(request, options) do
