@@ -99,6 +99,19 @@ describe("server status", () => {
     expect(console.warn).toHaveBeenCalledWith(expect.any(String), expectedDetail);
   });
 
+  it("logs the server rejecting the API token as such", async () => {
+    const baseUrl = "http://server.test:4000";
+    const unauthorizedStatus = 401;
+    const expectedLine =
+      "The server rejected the web app's API token (401); check SERVER_API_TOKEN. Showing it as down.";
+    const fetch = async () =>
+      Response.json({ errors: { detail: "Unauthorized" } }, { status: unauthorizedStatus });
+
+    await getServerStatus(createServerClient(baseUrl, apiToken, fetch));
+
+    expect(console.warn).toHaveBeenCalledWith(expectedLine);
+  });
+
   // openapi-fetch returns no data for a 204 or an empty success, which is
   // not an error status: the log has to say what really happened.
   it("logs a success without a body as such, not as an error status", async () => {
