@@ -135,6 +135,14 @@ describe("server status", () => {
         throw new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED") });
       },
     },
+    // A fetch wrapper or middleware may attach the request to its error, and
+    // inspecting the request prints its Authorization header.
+    {
+      label: "the request fails with the request as its cause",
+      fetch: async (request: Request) => {
+        throw new TypeError("fetch failed", { cause: request });
+      },
+    },
   ])("keeps the API token out of the log when $label", async ({ fetch }) => {
     const baseUrl = "http://server.test:4000";
 
