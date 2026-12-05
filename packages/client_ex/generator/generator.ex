@@ -16,9 +16,32 @@ defmodule Janus.Client.Generator do
   supplemental file lives in `_build` for the run only, and the committed
   spec is never touched.
 
+  oapi_generator writes no module for a `oneOf` schema: it types it as the
+  union of its variants wherever it is used. For each component schema with
+  a `oneOf` and a `discriminator`, such as `DomainEvent`, `run/1` then
+  writes one module beside the others, named after the schema, holding:
+
+    * `@type t`, the union of the variants' `t()` types;
+    * `__discriminator__/0`, the name of the property that tells them apart;
+    * `__variants__/0`, the map from each discriminator value to the module
+      of its variant, read from the discriminator's `mapping`.
+
+  Each variant's module is the one oapi_generator wrote for the schema the
+  mapping names, found through that schema's synthetic operation. The run
+  fails when a mapping is missing or names something other than a
+  component schema, or when a variant does not fix the discriminator
+  property to its mapping value, so the module cannot drift from the spec.
+
   It lives outside `lib/` because it uses oapi_generator, a dev-only
   dependency, like the renderer.
   """
+
+  alias OpenAPI.Processor.Naming
+  alias OpenAPI.Processor.Operation
+  alias OpenAPI.Processor.Schema
+  alias OpenAPI.Processor.Schema.Field
+  alias OpenAPI.Spec.Schema, as: SchemaSpec
+  alias OpenAPI.Spec.Schema.Discriminator
 
   # Every real path is under /api (the server's tests require it), so this
   # prefix cannot collide with one.
@@ -52,12 +75,16 @@ defmodule Janus.Client.Generator do
 
     File.mkdir_p!(supplement_dir)
 
-    try do
-      File.write!(supplement_file, spec |> supplement(spec_ref) |> JSON.encode!())
-      OpenAPI.run(profile, [supplement_file])
-    after
-      File.rm_rf!(supplement_dir)
-    end
+    state =
+      try do
+        File.write!(supplement_file, spec |> supplement(spec_ref) |> JSON.encode!())
+        OpenAPI.run(profile, [supplement_file])
+      after
+        File.rm_rf!(supplement_dir)
+      end
+
+    write_unions(state, profile)
+    state
   end
 
   # A description holding one synthetic operation per component schema of
@@ -91,6 +118,118 @@ defmodule Janus.Client.Generator do
         }
       }
     }
+  end
+
+  defp write_unions(state, profile) do
+    %OpenAPI.State{operations: operations, schemas: schemas, spec: spec} = state
+    output = profile |> config() |> Keyword.fetch!(:output)
+    schemas_by_component = schemas_by_component(operations, schemas)
+
+    for {name, %SchemaSpec{one_of: [_ | _], discriminator: %Discriminator{} = discriminator}} <-
+          spec.components.schemas do
+      variants = variants(name, discriminator, schemas_by_component, output[:base_module])
+      write_union(name, discriminator.property_name, variants, output)
+    end
+  end
+
+  # The processed schema of every component a synthetic operation reaches,
+  # by component name. A `oneOf` component is typed as a union rather than
+  # processed into a schema of its own, so it is left out.
+  defp schemas_by_component(operations, schemas) do
+    synthetic_module = synthetic_module()
+
+    for %Operation{module_name: ^synthetic_module, request_path: path, responses: responses} <-
+          operations,
+        [{200, %{"application/json" => ref}}] = responses,
+        is_reference(ref),
+        into: %{} do
+      {String.replace_prefix(path, @synthetic_path_prefix, ""), Map.fetch!(schemas, ref)}
+    end
+  end
+
+  # The variants of the union `name`, as {discriminator value, module} pairs
+  # sorted by value.
+  defp variants(name, %Discriminator{mapping: mapping}, _schemas, _base) when mapping == %{},
+    do: raise("#{name}: its discriminator needs a mapping for the client to be generated")
+
+  defp variants(name, discriminator, schemas_by_component, base_module) do
+    %Discriminator{property_name: property, mapping: mapping} = discriminator
+
+    for {value, target} <- Enum.sort(mapping) do
+      schema = variant_schema!(name, target, schemas_by_component)
+      ensure_fixes_discriminator!(name, schema, property, value)
+      # As in the renderer, module names come from the committed API spec, at
+      # generation time, never from a server's answer.
+      # credo:disable-for-next-line Credo.Check.Warning.UnsafeToAtom
+      {value, Module.concat(base_module, schema.module_name)}
+    end
+  end
+
+  defp variant_schema!(name, "#/components/schemas/" <> component, schemas_by_component) do
+    case Map.fetch(schemas_by_component, component) do
+      {:ok, schema} ->
+        schema
+
+      :error ->
+        raise "#{name}: its discriminator maps to #{component}, which is not an object schema"
+    end
+  end
+
+  defp variant_schema!(name, target, _schemas_by_component),
+    do: raise("#{name}: its discriminator maps to #{target}, not to a component schema")
+
+  defp ensure_fixes_discriminator!(name, %Schema{fields: fields}, property, value) do
+    case Enum.find(fields, &(&1.name == property)) do
+      %Field{type: {:const, ^value}} ->
+        :ok
+
+      _other ->
+        raise "#{name}: the variant mapped from #{inspect(value)} does not fix #{property} to it"
+    end
+  end
+
+  defp write_union(name, property, variants, output) do
+    relative_module = Naming.normalize_identifier(name, :camel)
+    # credo:disable-for-next-line Credo.Check.Warning.UnsafeToAtom
+    module = Module.concat(output[:base_module], relative_module)
+    file = Path.join(output[:location], Macro.underscore(relative_module) <> ".ex")
+
+    if File.exists?(file), do: raise("#{name}: #{file} already exists")
+
+    File.write!(file, [union_source(name, module, property, variants), "\n"])
+  end
+
+  # The module's source, formatted, in the shape of the modules
+  # oapi_generator writes: a heredoc moduledoc, then the type and functions.
+  defp union_source(name, module, property, variants) do
+    module_name = inspect(module)
+    property_literal = inspect(property)
+
+    union_type =
+      Enum.map_join(variants, " | ", fn {_value, variant} -> inspect(variant) <> ".t()" end)
+
+    variants_map =
+      Enum.map_join(variants, ", ", fn {value, variant} ->
+        inspect(value) <> " => " <> inspect(variant)
+      end)
+
+    Code.format_string!(~s'''
+    defmodule #{module_name} do
+      @moduledoc """
+      Provides the type of a #{name}: one of its variants, told apart by their `#{property}`
+      """
+
+      @type t :: #{union_type}
+
+      @doc false
+      @spec __discriminator__() :: String.t()
+      def __discriminator__, do: #{property_literal}
+
+      @doc false
+      @spec __variants__() :: %{String.t() => module()}
+      def __variants__, do: %{#{variants_map}}
+    end
+    ''')
   end
 
   defp config(profile) do
