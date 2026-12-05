@@ -8,24 +8,57 @@ defmodule Server.Identity do
   layers are the sub-boundaries `Server.Identity.Domain`,
   `Server.Identity.Application` and `Server.Identity.Infrastructure` (see
   `Server.Layer`). Its tables live in the Postgres schema `identity`.
+
+  The actor `server_admin?/2` takes comes from `resolve_discord_person/1`,
+  which trusts the Discord server and admin rights it is given: it does
+  not know which client stated them. The web layer passes them only from
+  the bot's API token, the one client that reads Discord interactions,
+  through the plug `ServerWeb.RequireBotForDiscordServer`; any controller
+  whose request body carries a Discord server must plug it. Other contexts
+  must not build an actor from their own input. `Server.Identity.Domain.Actor` is exported so the web
+  layer can read the actor this API returns, which exposes its
+  constructors too; they are not a way to grant admin rights.
   """
 
   # Interface code may use domain types, never the layers' modules that act
   # on them. The web layer reads the Person this API returns, made up of
-  # Domain.Person and Domain.PersonId, and checks a request's Discord user
-  # ID with Domain.DiscordUserId's pattern/0, refusing it with its rule/0.
+  # Domain.Person and Domain.PersonId, and the Domain.Actor it returns with
+  # it, which server_admin?/2 takes. It checks a request's Discord user ID
+  # and Discord server ID with Domain.DiscordUserId's and
+  # Domain.DiscordServerId's pattern/0, refusing them with their rule/0, and
+  # builds the Discord server ID server_admin?/2 takes with the latter.
   use Boundary,
     deps: [Server.Repo],
-    exports: [Domain.DiscordUserId, Domain.Person, Domain.PersonId]
+    exports: [
+      Domain.Actor,
+      Domain.DiscordServerId,
+      Domain.DiscordUserId,
+      Domain.Person,
+      Domain.PersonId
+    ]
 
   alias Server.Identity.Application.ResolveDiscordPerson
+  alias Server.Identity.Domain.Actor
+  alias Server.Identity.Domain.DiscordServerId
+  alias Server.Identity.Domain.RoleCheck
   alias Server.Identity.Infrastructure.EctoPersonRepository
 
   @doc """
   The Person behind a Discord account, registered on first sight with the
-  display name given; see `Server.Identity.Application.ResolveDiscordPerson`.
+  display name given, with who acts where (the actor) and the roles the
+  role check gives them in the Discord server they act in; see
+  `Server.Identity.Application.ResolveDiscordPerson`.
   """
   @spec resolve_discord_person(ResolveDiscordPerson.input()) ::
           {:ok, ResolveDiscordPerson.result()} | {:error, ResolveDiscordPerson.error()}
   def resolve_discord_person(input), do: ResolveDiscordPerson.run(EctoPersonRepository, input)
+
+  @doc """
+  The role check every context gates on: whether `actor`, as resolved by
+  `resolve_discord_person/1`, is server admin of the Discord server
+  `discord_server_id`. Only admin rights Discord stated for the Discord
+  server they act in count; see `Server.Identity.Domain.RoleCheck`.
+  """
+  @spec server_admin?(Actor.t(), DiscordServerId.t()) :: boolean()
+  defdelegate server_admin?(actor, discord_server_id), to: RoleCheck
 end

@@ -8,6 +8,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ServerClient
 
+  # The server's answer for a member whose Person exists, who holds no role.
+  @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false,"roles":[]})
+
   # The bodies the local server answers with in the failure cases below.
   @ping_body ~s({"message":"pong"})
   @error_body ~s({"errors":{}})
@@ -174,8 +177,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
         status = unquote(status)
         created? = unquote(created?)
-        body = JSON.encode!(%{"person_id" => person_id, "created" => created?})
-        expected = {:ok, %{person_id: person_id, created?: created?}}
+        body = JSON.encode!(%{"person_id" => person_id, "created" => created?, "roles" => []})
+        expected = {:ok, %{person_id: person_id, created?: created?, roles: []}}
 
         Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
           conn
@@ -185,6 +188,115 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
         assert ServerClient.resolve_person(member) == expected
       end
+    end
+  end
+
+  describe "resolve_person returns the roles" do
+    test "the server gives the member in the Discord server they act in", %{bypass: bypass} do
+      member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001",
+        server_admin?: true
+      }
+
+      person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+
+      body =
+        JSON.encode!(%{"person_id" => person_id, "created" => false, "roles" => ["server_admin"]})
+
+      expected = {:ok, %{person_id: person_id, created?: false, roles: [:server_admin]}}
+
+      Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(200, body)
+      end)
+
+      assert ServerClient.resolve_person(member) == expected
+    end
+
+    # The server ships a new role before the bot learns it, so a bot still
+    # on the previous build gets a role it does not know.
+    @tag :capture_log
+    test "the bot knows, leaving out a role it does not know", %{bypass: bypass} do
+      member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001",
+        server_admin?: true
+      }
+
+      person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+      unknown_role = "role_from_a_later_server"
+
+      body =
+        JSON.encode!(%{
+          "person_id" => person_id,
+          "created" => false,
+          "roles" => ["server_admin", unknown_role]
+        })
+
+      expected = {:ok, %{person_id: person_id, created?: false, roles: [:server_admin]}}
+
+      Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(200, body)
+      end)
+
+      assert ServerClient.resolve_person(member) == expected
+    end
+  end
+
+  describe "resolve_person sends" do
+    test "the Discord server the member acts in, with their admin rights there", %{
+      bypass: bypass
+    } do
+      member = %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001",
+        server_admin?: true
+      }
+
+      expected_server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:sent, JSON.decode!(body)})
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(200, @existing_person_body)
+      end)
+
+      ServerClient.resolve_person(member)
+
+      assert_received {:sent, %{"server" => ^expected_server}}
+    end
+
+    # The spec's server object is absent outside any server, never null.
+    test "no Discord server for a member acting outside any server, as in a DM", %{
+      bypass: bypass
+    } do
+      member = %DiscordMember{user_id: "80351110224678912", display_name: "Ada"}
+      expected_body = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:sent, JSON.decode!(body)})
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(200, @existing_person_body)
+      end)
+
+      ServerClient.resolve_person(member)
+
+      assert_received {:sent, ^expected_body}
     end
   end
 

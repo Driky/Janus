@@ -1,0 +1,85 @@
+defmodule Bot.Test.Interactions do
+  @moduledoc """
+  Interactions as Nostrum hands them to consumers, for the tests that feed
+  the consumer or the button router a click.
+  """
+
+  # Test code, outside the bot's layers, as the server's test support is.
+  use Boundary, top_level?: true, check: [in: false, out: false]
+
+  import ExUnit.Assertions
+  import ExUnit.CaptureLog
+
+  alias Nostrum.Struct.ApplicationCommandInteractionData
+  alias Nostrum.Struct.Guild
+  alias Nostrum.Struct.Guild.Member
+  alias Nostrum.Struct.Guild.Role
+  alias Nostrum.Struct.Interaction
+  alias Nostrum.Struct.User
+
+  # Discord's interaction type for a click on a message component, and the
+  # component type of a button.
+  @message_component 3
+  @button 2
+
+  @guild_id 1_100_000_000_000_000_001
+  @user_id 80_351_110_224_678_912
+  @owner_id 1_500_000_000_000_000_001
+
+  # The start of the line the button router logs when a handler crashes.
+  @handler_crash "The handler of the button interaction"
+
+  @doc """
+  A click on a button whose custom ID is `custom_id`: a message component
+  interaction (type 3) on a button (component type 2), by the member Ada. The custom ID is all
+  the click says about the button, as after a restart.
+  """
+  def button_interaction(custom_id) do
+    %Interaction{
+      id: 1_300_000_000_000_000_002,
+      application_id: 1_200_000_000_000_000_001,
+      type: @message_component,
+      token: "button-interaction-token",
+      guild_id: @guild_id,
+      data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: @button},
+      member: member(),
+      user: %User{id: @user_id, username: "ada", global_name: "Ada"}
+    }
+  end
+
+  @doc """
+  The member Ada as Discord sends her with an interaction in the guild,
+  holding no role but @everyone, which every member holds.
+  """
+  def member, do: %Member{user_id: @user_id, roles: []}
+
+  @doc """
+  Has the Discord API mock's guild cache hold the guild, where Ada holds no
+  admin rights: she does not own it and @everyone grants no permission. The
+  tests about something else read the acting member's rights from it.
+  """
+  def stub_guild_without_admin_rights do
+    guild = %Guild{
+      id: @guild_id,
+      owner_id: @owner_id,
+      roles: %{@guild_id => %Role{id: @guild_id, permissions: 0}}
+    }
+
+    Mox.stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild} end)
+    :ok
+  end
+
+  @doc """
+  Runs `click`, which hands a button click to the consumer or the button
+  router, and returns what it logged, failing if a button handler crashed.
+  The router catches whatever a handler raises, a mock's unexpected call or
+  unmatched arguments included, so a mistake made inside a handler would
+  otherwise pass unseen. A mock reached through a handler therefore sends
+  what it gets to the test process, which asserts on it there.
+  """
+  def capture_click_log(click) do
+    log = capture_log(click)
+    refute log =~ @handler_crash, "A button handler crashed:\n#{log}"
+    log
+  end
+end

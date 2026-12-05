@@ -4,7 +4,9 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
   import Mox
 
   alias Server.Identity.Application.ResolveDiscordPerson
+  alias Server.Identity.Domain.Actor
   alias Server.Identity.Domain.DiscordAccount
+  alias Server.Identity.Domain.DiscordServerId
   alias Server.Identity.Domain.DiscordUserId
   alias Server.Identity.Domain.DisplayName
   alias Server.Identity.Domain.Person
@@ -32,7 +34,14 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
         display_name: name_on_discord_today
       })
 
-    assert result == {:ok, %{person: existing, created?: false}}
+    assert result ==
+             {:ok,
+              %{
+                person: existing,
+                created?: false,
+                actor: Actor.outside_server(existing.id),
+                roles: []
+              }}
   end
 
   # The display name is used only to register a Person, so a name that
@@ -50,7 +59,14 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
         display_name: blank_display_name
       })
 
-    assert result == {:ok, %{person: existing, created?: false}}
+    assert result ==
+             {:ok,
+              %{
+                person: existing,
+                created?: false,
+                actor: Actor.outside_server(existing.id),
+                roles: []
+              }}
   end
 
   test "registers a Person with a new ID, the display name and the Discord account on first sight" do
@@ -69,7 +85,14 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
         display_name: display_name
       })
 
-    assert result == {:ok, %{person: expected, created?: true}}
+    assert result ==
+             {:ok,
+              %{
+                person: expected,
+                created?: true,
+                actor: Actor.outside_server(expected.id),
+                roles: []
+              }}
   end
 
   # Two first interactions of the same member at once (two clicks): both
@@ -92,14 +115,21 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
         display_name: "Ada"
       })
 
-    assert result == {:ok, %{person: winner, created?: false}}
+    assert result ==
+             {:ok,
+              %{
+                person: winner,
+                created?: false,
+                actor: Actor.outside_server(winner.id),
+                roles: []
+              }}
   end
 
   # The repository mock expects nothing, so any call to it fails the test.
   test "refuses a Discord user ID that is not a snowflake, naming the field" do
     input = %{discord_user_id: "0123", display_name: "Ada"}
 
-    assert {:error, {:invalid, :discord_user_id, _message}} =
+    assert {:error, {:invalid, [:discord_user_id], _message}} =
              ResolveDiscordPerson.run(PersonRepositoryMock, input)
   end
 
@@ -109,7 +139,91 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
 
     stub(PersonRepositoryMock, :find_by_discord_user_id, fn _user_id -> {:error, :not_found} end)
 
-    assert {:error, {:invalid, :display_name, _message}} =
+    assert {:error, {:invalid, [:display_name], _message}} =
+             ResolveDiscordPerson.run(PersonRepositoryMock, input)
+  end
+
+  # Discord states the admin right for this interaction; the role check
+  # turns it into the role, for the Discord server the member acts in.
+  test "returns the server admin role of a member with admin rights in the Discord server they act in" do
+    discord_user_id = "80351110224678912"
+    discord_server_id = "1100000000000000001"
+    existing = person("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", "Ada", discord_user_id)
+    server = %{discord_server_id: discord_server_id, administrator: true}
+
+    expected_actor =
+      Actor.in_server(existing.id, DiscordServerId.new!(discord_server_id), true)
+
+    expected_roles = [:server_admin]
+
+    stub(PersonRepositoryMock, :find_by_discord_user_id, fn _user_id -> {:ok, existing} end)
+
+    result =
+      ResolveDiscordPerson.run(PersonRepositoryMock, %{
+        discord_user_id: discord_user_id,
+        display_name: "Ada",
+        server: server
+      })
+
+    assert result ==
+             {:ok,
+              %{person: existing, created?: false, actor: expected_actor, roles: expected_roles}}
+  end
+
+  # The API spec's pattern lets a valid ID with a final newline through;
+  # the domain refuses it. The repository mock expects nothing, so the
+  # request is refused before any lookup.
+  test "refuses a Discord server ID that is not a snowflake, naming the field by its path" do
+    server = %{discord_server_id: "1100000000000000001\n", administrator: true}
+    input = %{discord_user_id: "80351110224678912", display_name: "Ada", server: server}
+    expected_field_path = [:server, :discord_server_id]
+    expected_message = DiscordServerId.rule()
+
+    assert ResolveDiscordPerson.run(PersonRepositoryMock, input) ==
+             {:error, {:invalid, expected_field_path, expected_message}}
+  end
+
+  # The web layer's spec cast shields this path, but other contexts call
+  # the use case through Server.Identity with maps of their own. The
+  # repository mock expects nothing, so the input is refused before any
+  # lookup.
+  for {label, server} <- [
+        {"without admin rights", %{discord_server_id: "1100000000000000001"}},
+        {"with admin rights that are not a boolean",
+         %{discord_server_id: "1100000000000000001", administrator: "true"}}
+      ] do
+    test "refuses a Discord server #{label}, naming the admin rights by their path" do
+      input = %{
+        discord_user_id: "80351110224678912",
+        display_name: "Ada",
+        server: unquote(Macro.escape(server))
+      }
+
+      expected_field_path = [:server, :administrator]
+
+      assert {:error, {:invalid, ^expected_field_path, _message}} =
+               ResolveDiscordPerson.run(PersonRepositoryMock, input)
+    end
+  end
+
+  # As above: a map another context builds may leave the ID out.
+  test "refuses a Discord server without its ID, naming the ID by its path" do
+    server = %{administrator: true}
+    input = %{discord_user_id: "80351110224678912", display_name: "Ada", server: server}
+    expected_field_path = [:server, :discord_server_id]
+    expected_message = DiscordServerId.rule()
+
+    assert ResolveDiscordPerson.run(PersonRepositoryMock, input) ==
+             {:error, {:invalid, expected_field_path, expected_message}}
+  end
+
+  # As above: another context may pass the Discord server ID alone.
+  test "refuses a Discord server that is not a map of its ID and admin rights, naming it" do
+    server = "1100000000000000001"
+    input = %{discord_user_id: "80351110224678912", display_name: "Ada", server: server}
+    expected_field_path = [:server]
+
+    assert {:error, {:invalid, ^expected_field_path, _message}} =
              ResolveDiscordPerson.run(PersonRepositoryMock, input)
   end
 

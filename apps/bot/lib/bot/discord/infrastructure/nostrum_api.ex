@@ -6,7 +6,9 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   @behaviour Bot.Discord.Infrastructure.DiscordApi
 
   alias Nostrum.Api.ApplicationCommand
+  alias Nostrum.Api.Guild
   alias Nostrum.Api.Interaction
+  alias Nostrum.Cache.GuildCache
 
   # Nostrum.Api.Self.application_information/0 asks /oauth2/applications/@me
   # and decodes the keys into atoms, made from whatever Discord sends. This
@@ -20,6 +22,12 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
       {:error, _reason} = error -> error
     end
   end
+
+  @impl true
+  def cached_guild(guild_id), do: GuildCache.get(guild_id)
+
+  @impl true
+  def fetch_guild(guild_id), do: Guild.get(guild_id)
 
   @impl true
   def bulk_overwrite_guild_commands(application_id, guild_id, commands),

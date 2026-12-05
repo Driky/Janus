@@ -1,16 +1,19 @@
 defmodule Bot.Discord.PingIntegrationTest do
-  # The whole bot side of /ping: the consumer, the use case, the server port
-  # over the real generated client and Req, against a local HTTP server that
-  # answers like the server's /api/ping. Only Discord is mocked.
+  # The whole bot side of /ping and of its Ping again button: the consumer,
+  # the button router, the use case, the server port over the real
+  # generated client and Req, against a local HTTP server that answers like
+  # the server's /api/ping. Only Discord is mocked.
   #
   # Not async: it points the application environment at the real server
   # client and at the local server.
   use ExUnit.Case, async: false
 
+  import Bot.Test.Interactions
   import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.ServerClient
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.Interaction
@@ -19,7 +22,13 @@ defmodule Bot.Discord.PingIntegrationTest do
 
   setup :verify_on_exit!
 
-  @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false})
+  # Every interaction in a guild reads the acting member's admin rights
+  # there; the tests about something else find none.
+  setup do
+    stub_guild_without_admin_rights()
+  end
+
+  @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false,"roles":[]})
 
   setup do
     bypass = Bypass.open()
@@ -49,7 +58,11 @@ defmodule Bot.Discord.PingIntegrationTest do
   } do
     interaction = ping_interaction()
     ping_body = ~s({"message":"pong"})
-    expected_edit = %{content: ~s(Up: the server answered "pong" to a ping.)}
+
+    expected_edit = %{
+      content: ~s(Up: the server answered "pong" to a ping.),
+      components: PingButton.components()
+    }
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
       conn
@@ -67,7 +80,11 @@ defmodule Bot.Discord.PingIntegrationTest do
   @tag :capture_log
   test "a /ping is answered with the failure reply when the server errors", %{bypass: bypass} do
     interaction = ping_interaction()
-    expected_edit = %{content: "Down: the ping to the server failed."}
+
+    expected_edit = %{
+      content: "Down: the ping to the server failed.",
+      components: PingButton.components()
+    }
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
       Plug.Conn.resp(conn, 503, "")
@@ -88,7 +105,11 @@ defmodule Bot.Discord.PingIntegrationTest do
     interaction = ping_interaction()
     unauthorized_status = 401
     unauthorized_body = ~s({"errors":{"detail":"Unauthorized"}})
-    expected_edit = %{content: "Down: the ping to the server failed."}
+
+    expected_edit = %{
+      content: "Down: the ping to the server failed.",
+      components: PingButton.components()
+    }
 
     Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
       conn
@@ -121,12 +142,65 @@ defmodule Bot.Discord.PingIntegrationTest do
     assert_received {:authorization, ^expected_authorization}
   end
 
+  # The after-restart case: the click is built from nothing but the custom
+  # ID the message carries, with no state left from the /ping that posted
+  # the button, as when the bot restarted between the two. The custom ID
+  # alone takes it through the consumer and the button router to the ping.
+  # The router catches whatever the handler raises, so the mocks report
+  # their calls by message and a crashed handler fails the test.
+  test "a Ping again click on an earlier reply pings the server and edits that reply", %{
+    bypass: bypass
+  } do
+    custom_id = "ping"
+    interaction = button_interaction(custom_id)
+    ping_body = ~s({"message":"pong"})
+    expected_response = %{type: 6}
+
+    expected_edit = %{
+      content: ~s(Up: the server answered "pong" to a ping.),
+      components: PingButton.components()
+    }
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(200, ping_body)
+    end)
+
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+      send(test_pid, {:acknowledged, received, response})
+      {:ok}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn received, edit ->
+      send(test_pid, {:edited, received, edit})
+      {:ok, %{}}
+    end)
+
+    capture_click_log(fn ->
+      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+    end)
+
+    assert_received {:acknowledged, ^interaction, ^expected_response}
+    assert_received {:edited, ^interaction, ^expected_edit}
+  end
+
   test "a /ping first resolves the member's Person on the server, with the bot's API token, then pings",
        %{bypass: bypass} do
     interaction = ping_interaction()
     expected_authorization = ["Bearer " <> Application.fetch_env!(:bot, :server_api_token)]
-    expected_body = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
-    created_body = ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":true})
+
+    expected_body = %{
+      "discord_user_id" => "80351110224678912",
+      "display_name" => "Ada",
+      "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false}
+    }
+
+    created_body =
+      ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":true,"roles":[]})
+
     ping_body = ~s({"message":"pong"})
     test_process = self()
 
@@ -172,6 +246,7 @@ defmodule Bot.Discord.PingIntegrationTest do
       token: "interaction-token",
       guild_id: 1_100_000_000_000_000_001,
       data: %ApplicationCommandInteractionData{name: "ping", type: 1},
+      member: member(),
       user: %User{id: 80_351_110_224_678_912, username: "ada", global_name: "Ada"}
     }
   end

@@ -2,6 +2,7 @@ defmodule Server.IdentityTest do
   use Server.DataCase, async: true
 
   alias Server.Identity
+  alias Server.Identity.Domain.DiscordServerId
 
   test "registers a Person on a Discord account's first sight and finds the same one after" do
     input = %{discord_user_id: "80351110224678912", display_name: "Ada"}
@@ -10,5 +11,16 @@ defmodule Server.IdentityTest do
     {:ok, second} = Identity.resolve_discord_person(input)
 
     assert {first.created?, second.created?, second.person} == {true, false, first.person}
+  end
+
+  # How a later command gates on the role: resolve who acts, then ask.
+  test "treats a member who acts with admin rights in the Discord server as its server admin" do
+    discord_server_id = "1100000000000000001"
+    server = %{discord_server_id: discord_server_id, administrator: true}
+    input = %{discord_user_id: "80351110224678912", display_name: "Ada", server: server}
+
+    {:ok, %{actor: actor}} = Identity.resolve_discord_person(input)
+
+    assert Identity.server_admin?(actor, DiscordServerId.new!(discord_server_id))
   end
 end
