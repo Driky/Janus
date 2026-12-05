@@ -68,17 +68,25 @@ defmodule ServerWeb.Schemas.DomainEvent do
           description: "When the change happened, in RFC 3339."
         },
         data: data_module
-      }
+      },
+      required: [:type, :id, :occurred_at, :data]
     }
   end
 
   @doc """
-  The schema of a variant's `data`, as `OpenApiSpex.schema/2` takes it.
-  Payloads carry IDs and plain facts only: a consumer reloads what it needs.
+  The schema of a variant's `data`, as `OpenApiSpex.schema/2` takes it,
+  with every property required. Payloads carry IDs and plain facts only: a
+  consumer reloads what it needs.
   """
   @spec data_schema(String.t(), String.t(), %{atom() => Schema.t()}) :: map()
   def data_schema(title, description, properties) do
-    %{title: title, description: description, type: :object, properties: properties}
+    %{
+      title: title,
+      description: description,
+      type: :object,
+      properties: properties,
+      required: properties |> Map.keys() |> Enum.sort()
+    }
   end
 
   defp mapping_entry(variant) do

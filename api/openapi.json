@@ -69,6 +69,12 @@
             "type": "string"
           }
         },
+        "required": [
+          "type",
+          "id",
+          "occurred_at",
+          "data"
+        ],
         "title": "EventCancelled",
         "type": "object"
       },
@@ -80,6 +86,9 @@
             "type": "string"
           }
         },
+        "required": [
+          "event_id"
+        ],
         "title": "EventCancelledData",
         "type": "object"
       },
@@ -124,6 +133,12 @@
             "type": "string"
           }
         },
+        "required": [
+          "type",
+          "id",
+          "occurred_at",
+          "data"
+        ],
         "title": "RosterChanged",
         "type": "object"
       },
@@ -135,6 +150,9 @@
             "type": "string"
           }
         },
+        "required": [
+          "event_id"
+        ],
         "title": "RosterChangedData",
         "type": "object"
       }
