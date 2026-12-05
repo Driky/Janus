@@ -223,6 +223,19 @@ defmodule Server.DomainEventsTest do
 
       assert DomainEvents.list_after(first.sequence - 1, limit) == expected
     end
+
+    test "returns at most limit events, the first ones after the sequence number" do
+      notebook = Fixture.create_notebook!()
+      bodies = ["Bring the tent", "Bring the stove", "Bring the map"]
+      limit = 2
+
+      {:ok, _note_ids, [first, second, _third]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      listed = DomainEvents.list_after(first.sequence - 1, limit)
+
+      assert Enum.map(listed, & &1.sequence) == [first.sequence, second.sequence]
+    end
   end
 
   describe "handler failures" do
