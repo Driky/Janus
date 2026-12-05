@@ -32,6 +32,7 @@ defmodule ServerWeb.ChunkSpy do
       owner: self(),
       method: "GET",
       host: "localhost",
+      remote_ip: {127, 0, 0, 1},
       request_path: path,
       path_info: String.split(path, "/", trim: true),
       req_headers: req_headers

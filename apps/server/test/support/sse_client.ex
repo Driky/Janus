@@ -13,8 +13,6 @@ defmodule ServerWeb.SseClient do
   # Test support, so its checks are off like the case templates.
   use Boundary, top_level?: true, check: [in: false, out: false]
 
-  import ExUnit.Assertions
-
   @enforce_keys [:socket]
   defstruct [:socket, :status, headers: [], raw: "", text: ""]
 
@@ -99,7 +97,7 @@ defmodule ServerWeb.SseClient do
   defp read_body(client, timeout), do: client |> recv(timeout) |> decode_chunks()
 
   defp recv(client, timeout) do
-    assert {:ok, data} = :gen_tcp.recv(client.socket, 0, timeout)
+    {:ok, data} = :gen_tcp.recv(client.socket, 0, timeout)
     %{client | raw: client.raw <> data}
   end
 
