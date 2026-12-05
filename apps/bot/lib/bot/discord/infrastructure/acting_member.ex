@@ -13,9 +13,10 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   guild's owner always holds. It works them out from the member's roles in
   the interaction and the guild's roles and owner, from Nostrum's guild
   cache or, when the cache misses it, Discord's REST API, both through
-  `Bot.Discord.Infrastructure.DiscordApi`. When neither gives the guild, the
-  member counts as no server admin and a warning names the guild and the
-  user by ID. In a DM there is no server and no admin rights.
+  `Bot.Discord.Infrastructure.DiscordApi`. When neither gives the guild, or
+  the interaction carries no member, the member counts as no server admin
+  and a warning names the guild and the user by ID. In a DM there is no
+  server and no admin rights.
   """
 
   require Logger
@@ -61,14 +62,27 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
         :administrator in Member.guild_permissions(member, guild)
 
       {:error, reason} ->
-        Logger.warning(
-          "Could not read the admin rights of Discord user #{member.user_id} in guild " <>
-            "#{guild_id}, so they count as no server admin: the guild cache does not hold " <>
-            "the guild and fetching it failed (#{inspect(reason)})."
+        no_admin_rights(
+          member.user_id,
+          guild_id,
+          "the guild cache does not hold the guild and fetching it failed (#{inspect(reason)})"
         )
-
-        false
     end
+  end
+
+  # Discord sends the member with every guild interaction, but Nostrum's
+  # interaction makes it optional: without it, the roles are unknown.
+  defp server_admin?(%Interaction{guild_id: guild_id, user: %User{id: user_id}}),
+    do: no_admin_rights(user_id, guild_id, "the interaction carries no member")
+
+  # The line names the guild and the user by ID, never the member's names.
+  defp no_admin_rights(user_id, guild_id, cause) do
+    Logger.warning(
+      "Could not read the admin rights of Discord user #{user_id} in guild #{guild_id}, " <>
+        "so they count as no server admin: #{cause}."
+    )
+
+    false
   end
 
   # The cache answers without a request; it misses a guild whose
