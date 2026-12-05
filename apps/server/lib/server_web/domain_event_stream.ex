@@ -11,6 +11,8 @@ defmodule ServerWeb.DomainEventStream do
   alias Server.DomainEvents.StoredEvent
 
   @default_batch_size 100
+  # How long a generic SSE client waits before it reconnects, in ms.
+  @default_retry 3_000
 
   @doc """
   Streams the events recorded after `after_sequence` on `conn`.
@@ -18,6 +20,7 @@ defmodule ServerWeb.DomainEventStream do
   @spec serve(Plug.Conn.t(), non_neg_integer(), keyword()) :: Plug.Conn.t()
   def serve(conn, after_sequence, opts) do
     batch_size = Keyword.get(opts, :batch_size, @default_batch_size)
+    retry = Keyword.get(opts, :retry, @default_retry)
 
     conn =
       conn
@@ -29,6 +32,8 @@ defmodule ServerWeb.DomainEventStream do
       # to pass each chunk on at once.
       |> Plug.Conn.put_resp_header("x-accel-buffering", "no")
       |> Plug.Conn.send_chunked(200)
+
+    {:ok, conn} = Plug.Conn.chunk(conn, ["retry: ", Integer.to_string(retry), "\n\n"])
 
     {:ok, conn} =
       after_sequence
