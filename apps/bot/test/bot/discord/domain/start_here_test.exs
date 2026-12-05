@@ -185,7 +185,7 @@ defmodule Bot.Discord.Domain.StartHereTest do
     gen all posts <- forum_posts(),
             copied <- list_of(boolean(), length: length(posts)) do
       closed_copies =
-        for {post, true} <- Enum.zip(posts, copied),
+        for {%ForumPost{} = post, true} <- Enum.zip(posts, copied),
             do: %ForumPost{post | flags: 0, archived?: true}
 
       posts ++ closed_copies
