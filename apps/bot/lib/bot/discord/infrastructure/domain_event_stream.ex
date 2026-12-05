@@ -63,17 +63,23 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   def handle_info(:reconnect, state), do: {:noreply, state, {:continue, :connect}}
 
   defp handle_item({:message, sequence, data}, state) when is_binary(data) do
-    {:ok, envelope} = JSON.decode(data)
-
     state =
-      case DomainEvents.decode(envelope) do
-        {:ok, event} ->
-          handle_event(event, sequence, state)
-
+      with {:ok, envelope} <- JSON.decode(data),
+           {:ok, event} <- DomainEvents.decode(envelope) do
+        handle_event(event, sequence, state)
+      else
         {:error, %Error{reason: :unknown_event_type, details: %{type: type}}} ->
           Logger.info(
-            "Skipped the domain event #{envelope["id"]} (sequence #{sequence}) of type " <>
+            "Skipped the domain event #{envelope_id(data)} (sequence #{sequence}) of type " <>
               "#{type}, which this bot does not know yet."
+          )
+
+          state
+
+        {:error, reason} ->
+          Logger.warning(
+            "Skipped the message at sequence #{sequence} of the domain event stream: its data " <>
+              "is not a DomainEvent envelope: #{inspect(reason, limit: 50, printable_limit: 500)}"
           )
 
           state
@@ -87,6 +93,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     do: %{state | position: sequence}
 
   defp handle_item(_item, state), do: state
+
+  # The envelope's ID, for the log line of an event skipped for its type.
+  defp envelope_id(data) do
+    case JSON.decode!(data) do
+      %{"id" => id} when is_binary(id) -> id
+      envelope -> inspect(envelope["id"])
+    end
+  end
 
   defp handle_event(event, sequence, state) do
     if RecentEventIds.member?(state.handled, event.id) do
