@@ -25,6 +25,10 @@ defmodule ServerWeb.DomainEventStream do
     batch_size = Keyword.get(opts, :batch_size, @default_batch_size)
     retry = Keyword.get(opts, :retry, @default_retry)
 
+    # Before the first read, so an event committed between that read and
+    # the subscription still wakes the stream.
+    :ok = DomainEvents.subscribe(Keyword.take(opts, [:pubsub]))
+
     conn =
       conn
       |> Plug.Conn.put_resp_content_type("text/event-stream", nil)
@@ -38,10 +42,15 @@ defmodule ServerWeb.DomainEventStream do
 
     {:ok, conn} = Plug.Conn.chunk(conn, ["retry: ", Integer.to_string(retry), "\n\n"])
 
-    {:ok, conn, _last_sequence} = catch_up(conn, after_sequence, batch_size)
+    {:ok, conn, last_sequence} = catch_up(conn, after_sequence, batch_size)
+    loop(conn, last_sequence, batch_size)
+  end
 
+  defp loop(conn, after_sequence, batch_size) do
     receive do
-      :stop -> conn
+      {DomainEvents, :appended} ->
+        {:ok, conn, last_sequence} = catch_up(conn, after_sequence, batch_size)
+        loop(conn, last_sequence, batch_size)
     end
   end
 
