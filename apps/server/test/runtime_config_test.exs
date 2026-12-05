@@ -79,6 +79,29 @@ defmodule Server.RuntimeConfigTest do
     end
   end
 
+  # Anything outside 0x21 to 0x7E would break the Authorization header, or
+  # inject another header or line into the request.
+  for variable <- ["BOT_API_TOKEN", "WEB_API_TOKEN"],
+      {label, character} <- [
+        {"a space", " "},
+        {"a tab", "\t"},
+        {"a newline", "\n"},
+        {"a delete character", <<0x7F>>},
+        {"a non-ASCII character", "é"}
+      ] do
+    test "refuses a #{variable} with #{label}" do
+      variable = unquote(variable)
+      token = String.duplicate("t", 32) <> unquote(character) <> String.duplicate("t", 32)
+      expected_message = "#{variable} must hold visible ASCII characters only"
+      set_env({variable, token})
+
+      error =
+        assert_raise RuntimeError, fn -> Config.Reader.read!(@runtime_config, env: :prod) end
+
+      assert error.message =~ expected_message
+    end
+  end
+
   defp set_env({name, nil}), do: System.delete_env(name)
   defp set_env({name, value}), do: System.put_env(name, value)
 end
