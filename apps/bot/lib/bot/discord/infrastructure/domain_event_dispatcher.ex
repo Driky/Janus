@@ -62,16 +62,20 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   def dispatch(event, sequence, options) do
     handlers = Keyword.fetch!(options, :handlers)
     timeout = Keyword.fetch!(options, :timeout)
+    # Every task starts at once, after this, so none is stopped for its
+    # timeout before this deadline.
+    deadline = System.monotonic_time(:millisecond) + timeout
 
     options
     |> Keyword.fetch!(:task_supervisor)
-    |> Task.Supervisor.async_stream_nolink(handlers, &run(&1, event),
+    |> Task.Supervisor.async_stream_nolink(handlers, &{&1, run(&1, event)},
       timeout: timeout,
       on_timeout: :kill_task,
-      max_concurrency: max(length(handlers), 1)
+      max_concurrency: max(length(handlers), 1),
+      ordered: false,
+      zip_input_on_exit: true
     )
-    |> Enum.zip(handlers)
-    |> Enum.each(fn {result, handler} -> report(result, handler, event, sequence, timeout) end)
+    |> Enum.each(&report(&1, event, sequence, timeout, deadline))
   end
 
   # Inside the handler's task: a raise, throw or exit becomes a result, so
@@ -84,19 +88,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
     kind, reason -> {:crashed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
 
-  defp report({:ok, {:returned, :ok}}, _handler, _event, _sequence, _timeout), do: :ok
+  defp report({:ok, {_handler, {:returned, :ok}}}, _event, _sequence, _timeout, _deadline),
+    do: :ok
 
-  defp report({:ok, {:returned, returned}}, handler, event, sequence, _timeout),
+  defp report({:ok, {handler, {:returned, returned}}}, event, sequence, _timeout, _deadline),
     do: log_failure(handler, event, sequence, "it returned #{Crash.shape(returned)}")
 
-  defp report({:ok, {:crashed, crash}}, handler, event, sequence, _timeout),
+  defp report({:ok, {handler, {:crashed, crash}}}, event, sequence, _timeout, _deadline),
     do: log_failure(handler, event, sequence, crash)
 
-  defp report({:exit, :timeout}, handler, event, sequence, timeout),
-    do: log_failure(handler, event, sequence, "it did not finish within #{timeout} ms")
+  # The task stopped for its timeout, or taken down by a linked process that
+  # exited with :timeout, as a GenServer.call/3 that timed out does: only
+  # the time tells them apart, since the task cannot have timed out before
+  # the deadline.
+  defp report({:exit, {handler, :timeout}}, event, sequence, timeout, deadline) do
+    if System.monotonic_time(:millisecond) >= deadline,
+      do: log_failure(handler, event, sequence, "it did not finish within #{timeout} ms"),
+      else: log_failure(handler, event, sequence, "it exited: :timeout")
+  end
 
   # An exit signal from a process linked to the task, which no catch sees.
-  defp report({:exit, reason}, handler, event, sequence, _timeout),
+  defp report({:exit, {handler, reason}}, event, sequence, _timeout, _deadline),
     do: log_failure(handler, event, sequence, "it exited: #{Crash.shape(reason)}")
 
   defp log_failure(handler, event, sequence, why) do
