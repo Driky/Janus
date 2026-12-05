@@ -49,4 +49,13 @@ defmodule ServerWeb.RequireApiTokenTest do
 
     assert conn.status == expected_status
   end
+
+  # RFC 6750: a 401 names the scheme the client must use.
+  test "names the bearer scheme when it refuses a request", %{conn: conn} do
+    expected_challenge = ["Bearer"]
+
+    conn = get(conn, ~p"/api/ping")
+
+    assert get_resp_header(conn, "www-authenticate") == expected_challenge
+  end
 end
