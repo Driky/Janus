@@ -154,16 +154,14 @@ defmodule Bot.Discord.Domain.ForumLockTest do
 
         forum = forum(available_tags: admin_tags)
 
-        result =
-          case ForumLock.tags(forum) do
-            {:ok, tags} -> {:ok, length(tags)}
-            error -> error
-          end
-
-        assert result == unquote(Macro.escape(expected))
+        assert forum |> ForumLock.tags() |> counted() == unquote(Macro.escape(expected))
       end
     end
   end
+
+  # The outcome of ForumLock.tags/1 with the tags counted.
+  defp counted({:ok, tags}), do: {:ok, length(tags)}
+  defp counted(error), do: error
 
   # Discord's permissions fit in 53 bits today.
   defp permissions, do: integer(0..(2 ** 53 - 1))
