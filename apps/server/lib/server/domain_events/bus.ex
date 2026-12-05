@@ -350,7 +350,7 @@ defmodule Server.DomainEvents.Bus do
 
   defp report_dispatch_failure(published, reason) do
     events =
-      Enum.map_join(published, ", ", &"#{&1.type} #{&1.event_id} at sequence #{&1.sequence}")
+      Enum.map_join(published, ", ", &describe_event/1)
 
     Logger.error(
       "domain event dispatch failed for #{events}, so their handlers may not have run: " <>
@@ -362,6 +362,9 @@ defmodule Server.DomainEvents.Bus do
       reason: reason
     })
   end
+
+  defp describe_event(%Published{} = event),
+    do: "#{event.type} #{event.event_id} at position #{Position.to_string(Position.of(event))}"
 
   defp describe(reason) when is_binary(reason), do: reason
   defp describe({:unexpected_return, value}), do: "returned #{inspect(value)} instead of :ok"
