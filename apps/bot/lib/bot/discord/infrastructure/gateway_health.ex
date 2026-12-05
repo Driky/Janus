@@ -13,7 +13,22 @@ defmodule Bot.Discord.Infrastructure.GatewayHealth do
   """
   @type session :: {state_name :: atom(), WSState.t()}
 
-  @doc "Whether the bot counts as connected to the gateway at `now`."
+  @doc """
+  Whether the bot counts as connected to the gateway at `now`: at least one
+  session is in the `:connected` state and had its last heartbeat
+  acknowledged no more than two heartbeat intervals before `now`.
+
+  Nostrum sends a heartbeat every interval and reconnects when the previous
+  one went unacknowledged, so a working session's last acknowledgement is
+  never much older than two intervals.
+  """
   @spec connected?([session()], DateTime.t()) :: boolean()
-  def connected?(sessions, _now), do: Enum.any?(sessions, &match?({:connected, _ws_state}, &1))
+  def connected?(sessions, now), do: Enum.any?(sessions, &session_connected?(&1, now))
+
+  defp session_connected?({:connected, %WSState{} = ws_state}, now) do
+    ack_age_ms = DateTime.diff(now, ws_state.last_heartbeat_ack, :millisecond)
+    ack_age_ms <= 2 * ws_state.heartbeat_interval
+  end
+
+  defp session_connected?({_state_name, _ws_state}, _now), do: false
 end
