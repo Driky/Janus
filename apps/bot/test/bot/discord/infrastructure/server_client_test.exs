@@ -68,6 +68,19 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       end
     end
 
+    # A proxy in front of the server may answer with a whole error page, on
+    # every ping.
+    test "with the body cut short when the server answers a large one", %{bypass: bypass} do
+      large_body = String.duplicate("<p>Bad Gateway</p>", 5_000)
+      max_log_bytes = 2_000
+
+      answer(bypass, 200, large_body)
+
+      log = capture_log(fn -> ServerClient.ping(@timeout_ms) end)
+
+      assert byte_size(log) < max_log_bytes
+    end
+
     # The spec lists no error status for the ping yet; once it does, the
     # server's error statuses come back as error responses.
     test "when the server answers with an error status the spec lists", %{base_url: base_url} do
