@@ -121,4 +121,22 @@ describe("coolifyApi", () => {
       coolifyApi({ baseUrl, token, fetch }).deploy(applicationUuid),
     ).rejects.toMatchObject(expected);
   });
+
+  it("fails without a status when the connection drops while the answer is read", async () => {
+    const dropping: typeof fetch = async () =>
+      new Response(
+        new ReadableStream({
+          start: (controller) => controller.error(new Error("socket hang up")),
+        }),
+      );
+    const expected = {
+      status: null,
+      message:
+        "POST https://coolify.example.com/api/v1/deploy?uuid=server-uuid&force=true failed: socket hang up",
+    };
+
+    await expect(
+      coolifyApi({ baseUrl, token, fetch: dropping }).deploy(applicationUuid),
+    ).rejects.toMatchObject(expected);
+  });
 });
