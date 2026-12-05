@@ -109,5 +109,20 @@ defmodule Janus.Client.DecoderTest do
         assert Decoder.decode(value, type) == {:ok, expected}
       end
     end
+
+    for {format, value} <- [
+          {"date-time", "2026-12-05"},
+          {"date-time", "2026-12-05T10:30:00"},
+          {"date", "5 December 2026"},
+          {"time", "10h30"}
+        ] do
+      test "rejects #{inspect(value)} as a #{format} string" do
+        type = {:string, unquote(format)}
+        value = unquote(value)
+        expected_reason = :invalid_body
+
+        assert {:error, %Error{reason: ^expected_reason}} = Decoder.decode(value, type)
+      end
+    end
   end
 end
