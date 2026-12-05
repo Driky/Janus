@@ -165,6 +165,30 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
                "#{unknown_type}, which this bot does not know yet."
   end
 
+  # The server never sends either; a bug or a proxy could, and the stream
+  # must not stall on it.
+  for {label, data} <- [
+        {"is not JSON", "{not json"},
+        {"is not a DomainEvent envelope", ~s({"type":"RosterChanged","id":"0193f1a2"})}
+      ] do
+    test "skips a message whose data #{label} and moves its position past it", context do
+      sequence = "12"
+      data = unquote(data)
+      stub_handled()
+
+      log =
+        capture_log(fn ->
+          assert reconnect_position(context, {:end, [message(sequence, data)]}) == sequence
+        end)
+
+      refute_received {:handled, _handler, _event}
+
+      assert log =~
+               "[warning] Skipped the message at sequence #{sequence} of the domain event " <>
+                 "stream: its data is not a DomainEvent envelope:"
+    end
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
