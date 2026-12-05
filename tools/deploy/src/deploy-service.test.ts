@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Application, Coolify, Deployment } from "./coolify.ts";
-import { deployService, type DeployOptions } from "./deploy-service.ts";
+import {
+  deployService,
+  UNCHECKED_RUNNING_WINDOW_MS,
+  type DeployOptions,
+} from "./deploy-service.ts";
 import { HttpError } from "./http.ts";
 import type { Service } from "./services.ts";
 
@@ -296,6 +300,29 @@ describe("deployService", () => {
     expect({
       result,
       applicationReads: calls.filter((call) => call.startsWith("application ")).length,
+    }).toEqual(expected);
+  });
+
+  // Coolify refreshes an application's status from a periodic container
+  // check, so the first read after the deploy can still describe the old
+  // container; reads across the window describe the new one.
+  it("waits for a service without a health check to keep running for the window", async () => {
+    const bot: Service = { ...server, name: "janus-bot", healthChecked: false };
+    const running = { ...healthy, status: "running:unknown" };
+    const { coolify, calls } = fakeCoolify({ applications: [healthy, running] });
+    const { options: deployOptions, sleeps } = options(coolify);
+    const expected = {
+      result: { ok: true },
+      healthReads: UNCHECKED_RUNNING_WINDOW_MS / pollIntervalMs + 1,
+      waited: UNCHECKED_RUNNING_WINDOW_MS,
+    };
+
+    const result = await deployService(bot, deployOptions);
+
+    expect({
+      result,
+      healthReads: calls.filter((call) => call.startsWith("application ")).length - 1,
+      waited: sleeps.reduce((total, ms) => total + ms, 0),
     }).toEqual(expected);
   });
 
