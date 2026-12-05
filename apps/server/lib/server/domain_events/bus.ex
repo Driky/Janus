@@ -50,7 +50,7 @@ defmodule Server.DomainEvents.Bus do
 
   require Logger
 
-  alias Server.DomainEvents.Published
+  alias Server.DomainEvents.{Position, Published}
 
   # Emitted once per handler failure; ServerWeb.Telemetry counts it.
   @failure_event [:server, :domain_events, :handler, :failure]
@@ -335,7 +335,7 @@ defmodule Server.DomainEvents.Bus do
   defp report_failure({%Published{} = event, name, _handler}, reason) do
     Logger.error(
       "domain event handler #{name} failed for #{event.type} #{event.event_id} " <>
-        "at sequence #{event.sequence}: #{describe(reason)}"
+        "at position #{Position.to_string(Position.of(event))}: #{describe(reason)}"
     )
 
     :telemetry.execute(@failure_event, %{count: 1}, %{
