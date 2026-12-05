@@ -178,18 +178,21 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "the bot's log says why."
   end
 
+  # Listing a forum's closed (archived) posts takes Read Message History,
+  # which the bot does not give itself on the forum: a role without it
+  # could not grant it. Without it Discord answers Missing Access (50001),
+  # as measured, not Missing Permissions, so this comes before the View
+  # Channel reply that Missing Access gets at every other step.
+  defp start_here_fix(:list_closed_posts, refusal)
+       when refusal in [:missing_access, :missing_permissions],
+       do: "Give my role Read Message History there, which I need to find its closed posts."
+
   defp start_here_fix(_step, :missing_access), do: "Give me View Channel there."
 
   defp start_here_fix(:read, :missing_permissions), do: "Give my role View Channel there."
 
   defp start_here_fix(_step, :no_start_here_tag),
     do: "Someone renamed or deleted its Start here tag, which /setup puts back."
-
-  # Listing a forum's closed (archived) posts takes Read Message History,
-  # which the bot does not give itself on the forum: a role without it
-  # could not grant it.
-  defp start_here_fix(:list_closed_posts, :missing_permissions),
-    do: "Give my role Read Message History there, which I need to find its closed posts."
 
   defp start_here_fix(:create, :missing_permissions),
     do: "Give my role Send Messages there, which I need to create the post."
