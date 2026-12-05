@@ -35,6 +35,24 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
     assert result == {:ok, %{person: existing, created?: false}}
   end
 
+  # The display name is used only to register a Person, so a name that
+  # breaks its rules today does not cost a returning member theirs.
+  test "returns the Person already linked to the Discord account for a blank display name" do
+    discord_user_id = "80351110224678912"
+    blank_display_name = "  "
+    existing = person("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", "Ada", discord_user_id)
+
+    stub(PersonRepositoryMock, :find_by_discord_user_id, fn _user_id -> {:ok, existing} end)
+
+    result =
+      ResolveDiscordPerson.run(PersonRepositoryMock, %{
+        discord_user_id: discord_user_id,
+        display_name: blank_display_name
+      })
+
+    assert result == {:ok, %{person: existing, created?: false}}
+  end
+
   test "registers a Person with a new ID, the display name and the Discord account on first sight" do
     discord_user_id = "80351110224678912"
     display_name = "  Ada  "
