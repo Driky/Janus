@@ -49,6 +49,14 @@ export async function deployService(
     await options.sleep(options.pollIntervalMs);
     deployment = await coolify.deployment(deploymentUuid);
   }
+  // "failed", "cancelled-by-user" and "skipped" end it too, and so does any
+  // status this tool does not know.
+  if (deployment.status !== "finished") {
+    return {
+      ok: false,
+      error: `${service.name}'s Coolify deployment ${deploymentUuid} ended as ${deployment.status}.`,
+    };
+  }
   await coolify.application(service.coolifyUuid);
   return { ok: true };
 }
