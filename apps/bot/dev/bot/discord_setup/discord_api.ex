@@ -11,6 +11,9 @@ defmodule Bot.DiscordSetup.DiscordApi do
   # reject a request without one.
   @user_agent "DiscordBot (https://github.com/Driky/Janus, #{Mix.Project.config()[:version]})"
 
+  @typedoc "A guild (a Discord server) the bot is in."
+  @type guild :: %{id: String.t(), name: String.t()}
+
   @typedoc "Sends a GET request and returns the status and body of the answer."
   @type get ::
           (url :: String.t(), headers :: [{String.t(), String.t()}] ->
@@ -33,6 +36,29 @@ defmodule Bot.DiscordSetup.DiscordApi do
       _other -> :error
     end)
   end
+
+  @doc """
+  The guilds the bot is in, in Discord's order.
+
+  Discord returns up to 200 guilds on one page, far more than a bot made
+  for testing is in, so the next pages are not fetched.
+  """
+  @spec current_guilds(get(), String.t()) :: {:ok, [guild()]} | {:error, String.t()}
+  def current_guilds(get, token) do
+    fetch(get, token, "/users/@me/guilds", fn
+      guilds when is_list(guilds) -> read_guilds(guilds, [])
+      _other -> :error
+    end)
+  end
+
+  defp read_guilds([], read), do: {:ok, Enum.reverse(read)}
+
+  defp read_guilds([%{"id" => id, "name" => name} | rest], read)
+       when is_binary(id) and is_binary(name) do
+    read_guilds(rest, [%{id: id, name: name} | read])
+  end
+
+  defp read_guilds([_not_a_guild | _rest], _read), do: :error
 
   # Sends the request, then reads the JSON of a successful answer with
   # `read`, which returns :error when the JSON lacks what it needs.
