@@ -62,6 +62,20 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
     end
   end
 
+  # Discord hands back whatever custom ID a message carries, and the bot
+  # trusts none of it: it never posted any of these.
+  for {label, custom_id} <- [
+        {"a third segment", "interested:0193f1a2-7b3c-7def-8123-456789abcdef:extra"},
+        {"more than 100 characters", String.duplicate("a", 101)},
+        {"no string at all", nil}
+      ] do
+    test "rejects a custom ID with #{label} as malformed" do
+      custom_id = unquote(custom_id)
+
+      assert ButtonId.decode(custom_id) == {:error, :malformed}
+    end
+  end
+
   # A button posted before a restart is routed from its custom ID alone.
   property "decodes every custom ID it encodes back into the same button ID" do
     check all action <- action(),
