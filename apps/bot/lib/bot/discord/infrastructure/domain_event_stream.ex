@@ -296,7 +296,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
         {:invalid, reason} ->
           Logger.warning(
             "Skipped the message at sequence #{sequence} of the domain event stream: its data " <>
-              "is not a DomainEvent envelope: #{inspect(reason, limit: 50, printable_limit: 500)}"
+              "is not a DomainEvent envelope: #{why_invalid(reason)}"
           )
 
           state
@@ -304,6 +304,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
     move_position(state, sequence)
   end
+
+  # The value that did not match can be the whole envelope or its whole
+  # payload: only its type is logged, after where it is and what was
+  # expected there, which come from the schema.
+  defp why_invalid(%Error{
+         reason: :invalid_body,
+         details: %{path: path, expected: expected, got: got}
+       }),
+       do:
+         "invalid_body at #{inspect(path)}, expected #{inspect(expected)}, got #{Crash.shape(got)}"
+
+  defp why_invalid(reason), do: inspect(reason, limit: 50, printable_limit: 500)
 
   # A message without an ID keeps the position, as SSE keeps the last ID.
   defp move_position(state, nil = _sequence), do: state
