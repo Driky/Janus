@@ -61,4 +61,21 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
       assert payload |> Interaction.to_struct() |> ActingMember.from_interaction() == expected
     end
   end
+
+  # The server the member acts in travels as plain data, the decimal string
+  # of the guild's snowflake.
+  test "takes the Discord server of a guild interaction as the one the member acts in" do
+    payload = %{
+      id: "1300000000000000001",
+      type: 2,
+      guild_id: "1100000000000000001",
+      member: %{roles: [], user: %{id: "80351110224678912", username: "ada"}}
+    }
+
+    expected_server_id = "1100000000000000001"
+
+    member = payload |> Interaction.to_struct() |> ActingMember.from_interaction()
+
+    assert member.server_id == expected_server_id
+  end
 end
