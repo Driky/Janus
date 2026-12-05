@@ -18,3 +18,9 @@ describe("requestJson", () => {
     expect(agents).toEqual([USER_AGENT]);
   });
 });
+
+describe("USER_AGENT", () => {
+  it("names the tool", () => {
+    expect(USER_AGENT).toBe("janus-deploy");
+  });
+});

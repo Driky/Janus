@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { coolifyApi } from "./coolify.ts";
+import { USER_AGENT } from "./http.ts";
 
 const baseUrl = "https://coolify.example.com";
 const token = "coolify-token";
@@ -209,5 +210,17 @@ describe("coolifyApi", () => {
       deployment: expected,
       urls: [expectedUrl],
     });
+  });
+
+  it("sends the tool's User-Agent to Coolify", async () => {
+    const agents: (string | null)[] = [];
+    const fetch: typeof globalThis.fetch = async (_input, init) => {
+      agents.push(new Headers(init?.headers).get("user-agent"));
+      return new Response(JSON.stringify({ status: "queued" }));
+    };
+
+    await coolifyApi({ baseUrl, token, fetch }).deployment(deploymentUuid);
+
+    expect(agents).toEqual([USER_AGENT]);
   });
 });

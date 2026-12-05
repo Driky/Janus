@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { gitHubApi } from "./github.ts";
+import { USER_AGENT } from "./http.ts";
 
 const apiUrl = "https://api.github.example";
 const repository = "owner/janus";
@@ -173,5 +174,18 @@ describe("gitHubApi", () => {
     });
 
     expect(await gitHubApi({ apiUrl, repository, token, fetch }).branchSha("main")).toBe(newerSha);
+  });
+
+  // GitHub's API refuses a request without a User-Agent.
+  it("sends the tool's User-Agent to GitHub", async () => {
+    const agents: (string | null)[] = [];
+    const fetch: typeof globalThis.fetch = async (_input, init) => {
+      agents.push(new Headers(init?.headers).get("user-agent"));
+      return new Response(JSON.stringify({ object: { sha: newerSha } }));
+    };
+
+    await gitHubApi({ apiUrl, repository, token, fetch }).branchSha("main");
+
+    expect(agents).toEqual([USER_AGENT]);
   });
 });
