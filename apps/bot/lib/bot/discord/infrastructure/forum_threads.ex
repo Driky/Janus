@@ -48,6 +48,10 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   def edit_post(post_id, title, tag_ids),
     do: modify(post_id, %{name: title, applied_tags: tag_ids})
 
+  # Archiving a post unpins it; a locked one only moderators can reopen,
+  # which the bot is through Manage Threads.
+  def reopen_post(post_id), do: modify(post_id, %{archived: false, locked: false})
+
   defp modify(post_id, changes) do
     {:ok, _post} = discord_api().modify_channel(String.to_integer(post_id), changes)
     :ok
