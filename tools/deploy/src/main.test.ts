@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vite-plus/test";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { requiredEnv, run, USAGE, type Io } from "./main.ts";
 
@@ -117,6 +122,62 @@ describe("run", () => {
       ["deploy-service", "janus-server", `--poll-interval=${interval}`],
       cli,
     );
+
+    expect({ exitCode, out }).toEqual(expected);
+  });
+});
+
+describe("run plan", () => {
+  // A throwaway SHA-256 repository with a base commit and a head commit
+  // that changes one file of the web app.
+  let repository: string;
+  let base: string;
+  let head: string;
+  const gitEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+  );
+  const git = (...args: string[]): string =>
+    execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+      cwd: repository,
+      env: gitEnv,
+      encoding: "utf8",
+    }).trim();
+  const commitFile = (path: string, content: string): string => {
+    mkdirSync(dirname(join(repository, path)), { recursive: true });
+    writeFileSync(join(repository, path), content);
+    git("add", "--all");
+    git("commit", "--quiet", "--message", path);
+    return git("rev-parse", "HEAD");
+  };
+
+  beforeEach(() => {
+    repository = mkdtempSync(join(tmpdir(), "deploy-main-"));
+    git("init", "--quiet", "--object-format=sha256", "--initial-branch=main");
+    base = commitFile("README.md", "Janus\n");
+    head = commitFile("apps/web/src/app.html", "<html></html>\n");
+  });
+
+  afterEach(() => {
+    rmSync(repository, { recursive: true, force: true });
+  });
+
+  it("prints what a release of HEAD would deploy, diffing against the base given", async () => {
+    const { io: cli, out } = io();
+    const since = base.slice(0, 12);
+    const expected = {
+      exitCode: 0,
+      out: [
+        [
+          `Deploy plan for ${head.slice(0, 12)}:`,
+          `  janus-server  skip    unchanged since ${since}`,
+          `  janus-bot     skip    unchanged since ${since}`,
+          `  janus-web     deploy  1 changed file since ${since} matches its paths: apps/web/src/app.html`,
+          "Stage 2: janus-web",
+        ].join("\n"),
+      ],
+    };
+
+    const exitCode = await run(["plan", "--base", base], { ...cli, cwd: repository });
 
     expect({ exitCode, out }).toEqual(expected);
   });
