@@ -81,12 +81,21 @@ defmodule Janus.Client.Client do
         decode_body(response.body, type)
 
       {status, type} ->
-        with {:ok, details} <- decode_body(response.body, type),
-             do: {:error, %Error{reason: {:error_response, status}, details: details}}
+        details = decoded_or_raw(response.body, type)
+        {:error, %Error{reason: {:error_response, status}, details: details}}
 
       nil ->
         reason = {:unexpected_status, response.status}
         {:error, %Error{reason: reason, details: response.body}}
+    end
+  end
+
+  # The body of an error response, for the logs: decoded when it matches the
+  # type the operation declares for the status, as it is otherwise.
+  defp decoded_or_raw(raw_body, type) do
+    case decode_body(raw_body, type) do
+      {:ok, body} -> body
+      {:error, _error} -> raw_body
     end
   end
 
