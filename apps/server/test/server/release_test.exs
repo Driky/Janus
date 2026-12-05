@@ -85,6 +85,24 @@ defmodule Server.ReleaseTest do
     assert_raise Postgrex.Error, fn -> Release.migrate() end
   end
 
+  @tag :tmp_dir
+  test "rollback reverts the migrations down to the given version", %{migrations: migrations} do
+    first_version = 20_260_101_000_000
+    second_version = 20_260_102_000_000
+    write_migration(migrations, first_version, "create_first", ~s[create table("first")])
+    write_migration(migrations, second_version, "create_second", ~s[create table("second")])
+    Release.migrate()
+    # The rollback compiles the migration files again, in the same VM here
+    # (in production each `bin/server eval` starts a new one), which would
+    # warn that their modules are redefined.
+    Code.put_compiler_option(:ignore_module_conflict, true)
+    on_exit(fn -> Code.put_compiler_option(:ignore_module_conflict, false) end)
+
+    Release.rollback(ReleaseTestRepo, second_version)
+
+    assert migrated_versions() == [first_version]
+  end
+
   defp migrated_versions do
     {:ok, versions, _started} =
       Ecto.Migrator.with_repo(ReleaseTestRepo, &Ecto.Migrator.migrated_versions/1)
