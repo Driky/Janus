@@ -1,8 +1,11 @@
 defmodule ServerWeb.StreamPosition do
   @moduledoc """
-  The one place that writes a `Server.DomainEvents.Position` as the SSE
+  The one place that turns a `Server.DomainEvents.Position` into the SSE
   event ID of the domain event stream, and reads it back from a
-  `Last-Event-ID` header.
+  `Last-Event-ID` header. The ID is the position as
+  `Server.DomainEvents.Position.to_string/1` writes it, the form the
+  server's log lines name too; parsing it stays here, with the forms a
+  client may send.
 
   The ID is one opaque token, `<transaction_id>-<sequence>`, both in
   decimal digits, such as `742-18`; rows of transaction 0 go out as `0-5`.
@@ -16,10 +19,9 @@ defmodule ServerWeb.StreamPosition do
   @max_transaction_id 18_446_744_073_709_551_615
   @max_sequence 9_223_372_036_854_775_807
 
-  @doc "The SSE event ID of `position`."
+  @doc "The SSE event ID of `position`, as `Position.to_string/1` writes it."
   @spec event_id(Position.t()) :: String.t()
-  def event_id(%Position{transaction_id: transaction_id, sequence: sequence}),
-    do: "#{transaction_id}-#{sequence}"
+  def event_id(%Position{} = position), do: Position.to_string(position)
 
   @doc """
   Reads a position back from a `Last-Event-ID` value, or `:error` when the

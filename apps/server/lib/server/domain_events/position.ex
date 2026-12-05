@@ -32,6 +32,16 @@ defmodule Server.DomainEvents.Position do
   def of(%{transaction_id: transaction_id, sequence: sequence}),
     do: %__MODULE__{transaction_id: transaction_id, sequence: sequence}
 
+  @doc """
+  The position written out, `<transaction_id>-<sequence>` in decimal
+  digits, such as `742-18`: the SSE event ID the stream sends
+  (`ServerWeb.StreamPosition`), and the position the server's and the
+  bot's log lines name, so a line of one can be matched to the other's.
+  """
+  @spec to_string(t()) :: String.t()
+  def to_string(%__MODULE__{transaction_id: transaction_id, sequence: sequence}),
+    do: "#{transaction_id}-#{sequence}"
+
   @doc "Compares two positions in the order the outbox is read in."
   @spec compare(t(), t()) :: :lt | :eq | :gt
   def compare(%__MODULE__{} = left, %__MODULE__{} = right) do
