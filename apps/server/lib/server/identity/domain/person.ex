@@ -7,6 +7,7 @@ defmodule Server.Identity.Domain.Person do
 
   alias Server.Identity.Domain.DiscordAccount
   alias Server.Identity.Domain.DisplayName
+  alias Server.Identity.Domain.DomainError
   alias Server.Identity.Domain.PersonId
 
   @typedoc """
@@ -24,7 +25,15 @@ defmodule Server.Identity.Domain.Person do
           identities: [identity()]
         }
 
-  @spec new(PersonId.t(), DisplayName.t(), [identity()]) :: {:ok, t()}
-  def new(%PersonId{} = id, %DisplayName{} = display_name, identities) when is_list(identities),
+  @doc """
+  A Person with their ID, display name and linked identities. Refused
+  without an identity: nobody could act as them.
+  """
+  @spec new(PersonId.t(), DisplayName.t(), [identity()]) ::
+          {:ok, t()} | {:error, DomainError.reason()}
+  def new(%PersonId{}, %DisplayName{}, []),
+    do: {:error, {:invariant_violation, "a Person has at least one identity"}}
+
+  def new(%PersonId{} = id, %DisplayName{} = display_name, [_ | _] = identities),
     do: {:ok, %__MODULE__{id: id, display_name: display_name, identities: identities}}
 end
