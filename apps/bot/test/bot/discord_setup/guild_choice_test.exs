@@ -69,7 +69,28 @@ defmodule Bot.DiscordSetup.GuildChoiceTest do
     assert GuildChoice.choose(source, terminal) == {:ok, first}
   end
 
+  test "shows the invite link when the bot is in no guild, then lists them again on Enter" do
+    guild = %{id: "1100000000000000001", name: "Janus test"}
+    terminal = FakeTerminal.new(["", ""])
+    send(self(), {:guilds, []})
+    send(self(), {:guilds, [guild]})
+    source = source(&next_guilds/0)
+
+    assert GuildChoice.choose(source, terminal) == {:ok, guild}
+    assert FakeTerminal.output() =~ @invite_url
+  end
+
   defp source(fetch_guilds, current_guild_id \\ nil) do
     %{fetch_guilds: fetch_guilds, invite_url: @invite_url, current_guild_id: current_guild_id}
+  end
+
+  # Each call lists the guilds of the next {:guilds, list} message, as
+  # Discord would after the bot joins one.
+  defp next_guilds do
+    receive do
+      {:guilds, guilds} -> {:ok, guilds}
+    after
+      0 -> flunk("listed the guilds more often than expected")
+    end
   end
 end
