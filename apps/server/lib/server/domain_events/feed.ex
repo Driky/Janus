@@ -48,6 +48,9 @@ defmodule Server.DomainEvents.Feed do
     query =
       from row in OutboxRow,
         where: row.sequence > ^sequence,
+        where:
+          fragment("? < pg_snapshot_xmin(pg_current_snapshot())", row.transaction_id) or
+            fragment("? = pg_current_xact_id_if_assigned()", row.transaction_id),
         order_by: row.sequence,
         limit: ^limit
 
