@@ -3,16 +3,26 @@ defmodule Janus.Client.SetForumChannelRequest do
   Provides struct and type for a SetForumChannelRequest
   """
 
-  @type t :: %__MODULE__{forum_channel_id: String.t()}
+  @type t :: %__MODULE__{
+          discord_user_id: String.t() | nil,
+          display_name: String.t() | nil,
+          forum_channel_id: String.t(),
+          server: Janus.Client.DiscordServerContext.t() | nil
+        }
 
-  defstruct [:forum_channel_id]
+  defstruct [:discord_user_id, :display_name, :forum_channel_id, :server]
 
   @doc false
   @spec __fields__(atom) :: keyword
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [forum_channel_id: :string]
+    [
+      discord_user_id: :string,
+      display_name: :string,
+      forum_channel_id: :string,
+      server: {Janus.Client.DiscordServerContext, :t}
+    ]
   end
 
   @doc false

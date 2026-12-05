@@ -6,6 +6,7 @@ defmodule ServerWeb.ForumChannelController do
   alias Server.DiscordIntegration.Domain.ChannelId
   alias Server.DiscordIntegration.Domain.DiscordServerId
   alias Server.DiscordIntegration.Domain.ServerSettings
+  alias Server.Identity.Domain.DiscordServerId, as: ActingServerId
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.ForumChannelResponse
   alias ServerWeb.Schemas.SetForumChannelRequest
@@ -33,6 +34,9 @@ defmodule ServerWeb.ForumChannelController do
         {"The forum channel is set for the Discord server", "application/json",
          ForumChannelResponse},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The member is not a server admin of the Discord server in the path, as the role check of the Identity context decides it from the Discord server they act in (server); nothing is saved",
+         "application/json", ErrorResponse},
       unprocessable_entity:
         {"The Discord server ID in the path, or the body, is not what is described here",
          "application/json", ValidationErrorResponse}
@@ -44,9 +48,32 @@ defmodule ServerWeb.ForumChannelController do
   # and the body in body_params. The domain refuses what the spec's pattern
   # lets through, an ID with a final newline; that comes back as a 422 of
   # the same shape.
+  #
+  # The web layer orchestrates the two contexts: the Identity context
+  # resolves who acts, and its role check decides whether they are server
+  # admin of the Discord server in the path; only then does Discord
+  # Integration save the forum.
   def update(%{body_params: request} = conn, _params) do
     %{discord_server_id: discord_server_id} = conn.private.open_api_spex.params
-    input = %{discord_server_id: discord_server_id, forum_channel_id: request.forum_channel_id}
+
+    with {:ok, %{actor: actor}} <- Server.Identity.resolve_discord_person(member(request)),
+         {:ok, acting_server_id} <- acting_server_id(discord_server_id),
+         true <- Server.Identity.server_admin?(actor, acting_server_id) do
+      save(conn, discord_server_id, request.forum_channel_id)
+    else
+      false ->
+        conn
+        |> put_status(:forbidden)
+        |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
+
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+    end
+  end
+
+  defp save(conn, discord_server_id, forum_channel_id) do
+    input = %{discord_server_id: discord_server_id, forum_channel_id: forum_channel_id}
 
     case Server.DiscordIntegration.set_forum_channel(input) do
       {:ok,
@@ -58,6 +85,28 @@ defmodule ServerWeb.ForumChannelController do
 
       {:error, {:invalid, field, message}} ->
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/#{field}", message: message}])
+    end
+  end
+
+  # The member who picked the forum, as the Identity context resolves them.
+  defp member(request) do
+    %{
+      discord_user_id: Map.get(request, :discord_user_id),
+      display_name: Map.get(request, :display_name),
+      server: server(request)
+    }
+  end
+
+  defp server(%{server: %{discord_server_id: discord_server_id, administrator: administrator?}}),
+    do: %{discord_server_id: discord_server_id, administrator: administrator?}
+
+  defp server(_request), do: nil
+
+  # The Discord server in the path, as the role check takes it.
+  defp acting_server_id(discord_server_id) do
+    case ActingServerId.new(discord_server_id) do
+      {:ok, acting_server_id} -> {:ok, acting_server_id}
+      {:error, {:invalid, message}} -> {:error, {:invalid, [:discord_server_id], message}}
     end
   end
 end

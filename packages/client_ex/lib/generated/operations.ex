@@ -92,6 +92,7 @@ defmodule Janus.Client.Operations do
         {200, {Janus.Client.ForumChannelResponse, :t}},
         {400, {Janus.Client.ErrorResponse, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}}
