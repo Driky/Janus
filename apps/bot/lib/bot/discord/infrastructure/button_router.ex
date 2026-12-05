@@ -12,7 +12,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.StartHere
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.PingButton
+  alias Bot.Discord.Infrastructure.StartHereButtons
   alias Nostrum.Struct.Interaction
 
   require Logger
@@ -34,7 +37,11 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   # An action, once a button carrying it has been posted, is never renamed,
   # removed or given another meaning, its tie to an event included: Discord
   # keeps the buttons already posted (see the README's "Buttons").
-  @routes %{"ping" => {PingButton, :no_event}}
+  @routes %{
+    "ping" => {PingButton, :no_event},
+    StartHere.new_event_action() => {StartHereButtons, :no_event},
+    StartHere.my_to_do_list_action() => {StartHereButtons, :no_event}
+  }
 
   # Seen only by the member who clicked (interaction response type 4,
   # message flag EPHEMERAL).
@@ -57,12 +64,13 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
 
   # The handler may have answered before it crashed, and an interaction is
   # answered only once, so the router answers nothing more (see
-  # `ButtonHandler`). The crash is logged, and the consumer's task goes on.
+  # `ButtonHandler`). The crash is logged, without the arguments its stack
+  # frames carry (see `Crash`), and the consumer's task goes on.
   defp handle(handler, interaction, button_id) do
     handler.handle(interaction, button_id)
   catch
     kind, reason ->
-      crash = Exception.format(kind, reason, __STACKTRACE__)
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
       action = ButtonId.action(button_id)
 
       Logger.error(
@@ -116,7 +124,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
       _answered -> :ok
     end
   catch
-    kind, reason -> {:not_answered, Exception.format(kind, reason, __STACKTRACE__)}
+    kind, reason ->
+      {:not_answered, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)

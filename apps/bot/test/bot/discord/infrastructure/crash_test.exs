@@ -32,6 +32,26 @@ defmodule Bot.Discord.Infrastructure.CrashTest do
     assert banner(:throw, thrown) == expected_banner
   end
 
+  # An exception's message can carry runtime terms, such as the value a
+  # match failed on or the map a key was missing from, and a caught error
+  # arrives as Erlang raised it, so the banner names only the exception's
+  # module, the Elixir one for an Erlang error. The stack frames say where.
+  for {label, reason, expected_banner} <- [
+        {"a failed match on a term holding a name", {:badmatch, %{display_name: "Ada"}},
+         "** (MatchError)"},
+        {"a missing key in a map holding a name",
+         %KeyError{key: :user_id, term: %{display_name: "Ada"}}, "** (KeyError)"},
+        {"a raised message holding a name", %RuntimeError{message: "no Person for Ada"},
+         "** (RuntimeError)"},
+        {"an Erlang badarg", :badarg, "** (ArgumentError)"}
+      ] do
+    test "prints an error as its exception's module only: #{label}" do
+      reason = unquote(Macro.escape(reason))
+
+      assert banner(:error, reason) == unquote(expected_banner)
+    end
+  end
+
   # The crash as formatted with no stack frames, which leaves the banner.
   defp banner(kind, reason),
     do: kind |> Crash.format_without_arguments(reason, []) |> String.trim_trailing()

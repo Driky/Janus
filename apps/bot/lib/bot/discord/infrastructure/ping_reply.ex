@@ -12,13 +12,15 @@ defmodule Bot.Discord.Infrastructure.PingReply do
   depend on the outcome.
 
   Once the response is deferred it is always edited: a ping that raises,
-  exits or throws is logged as an error and answered with the failure
-  reply. A refused Discord call is logged, never raised.
+  exits or throws is logged as an error, without the arguments its stack
+  frames carry (see `Bot.Discord.Infrastructure.Crash`), and answered with
+  the failure reply. A refused Discord call is logged, never raised.
   """
 
   alias Bot.Discord.Application.PingServer
   alias Bot.Discord.Domain.ServerPing
   alias Bot.Discord.Infrastructure.ActingPerson
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.PingButton
   alias Nostrum.Struct.Interaction
 
@@ -61,7 +63,7 @@ defmodule Bot.Discord.Infrastructure.PingReply do
     PingServer.run(server())
   catch
     kind, reason ->
-      crash = Exception.format(kind, reason, __STACKTRACE__)
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
       Logger.error("The ping for the #{subject} #{interaction.id} crashed: #{crash}")
       ServerPing.reply(:failed)
   end

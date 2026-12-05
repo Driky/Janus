@@ -4,10 +4,10 @@ defmodule Bot.Discord.Domain.ButtonIdTest do
 
   alias Bot.Discord.Domain.ButtonId
 
-  # The pinned post's buttons, such as New event, belong to no event.
+  # Some buttons, such as the pinned post's, belong to no event.
   test "encodes a button not tied to an event as its action alone" do
-    action = "new_event"
-    expected_custom_id = "new_event"
+    action = "ping"
+    expected_custom_id = "ping"
 
     {:ok, button_id} = ButtonId.new(action)
 

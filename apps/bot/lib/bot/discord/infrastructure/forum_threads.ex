@@ -1,0 +1,141 @@
+defmodule Bot.Discord.Infrastructure.ForumThreads do
+  @moduledoc """
+  The forum posts port (`Bot.Discord.Application.ForumPosts`) over
+  Discord's REST API, through `Bot.Discord.Infrastructure.DiscordApi`. A
+  forum post is a thread in the forum; this translates Discord's threads
+  into `Bot.Discord.Domain.ForumPost`s, and the Start here message's
+  buttons into Discord's components, so no Discord type crosses inward.
+  """
+
+  @behaviour Bot.Discord.Application.ForumPosts
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Infrastructure.DiscordRefusal
+
+  require Logger
+
+  @impl true
+  def list_open_posts(guild_id, forum_id) do
+    case discord_api().list_active_guild_threads(String.to_integer(guild_id)) do
+      {:ok, %{"threads" => threads}} ->
+        {:ok, for(%{"parent_id" => ^forum_id} = thread <- threads, do: to_post(thread))}
+
+      {:error, error} ->
+        {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  @impl true
+  def list_closed_posts(forum_id), do: list_closed_posts(String.to_integer(forum_id), nil, [])
+
+  # Discord answers a page of at most 100, newest archived first, and says
+  # whether older ones remain: the next page asks for those archived before
+  # the last post of this one. An empty page ends the listing, whatever it
+  # says, since it gives no timestamp to go on from, and so does a last
+  # post without one, which Discord marks optional: asking with none would
+  # get the newest page again, without end.
+  defp list_closed_posts(forum_id, before, pages) do
+    case discord_api().list_public_archived_threads(forum_id, before) do
+      {:ok, %{"threads" => [_ | _] = threads, "has_more" => true}} ->
+        list_older_closed_posts(forum_id, threads, pages)
+
+      {:ok, %{"threads" => threads}} ->
+        {:ok, closed_posts([threads | pages])}
+
+      {:error, error} ->
+        {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  defp list_older_closed_posts(forum_id, threads, pages) do
+    case get_in(List.last(threads), ["thread_metadata", "archive_timestamp"]) do
+      nil ->
+        Logger.warning(
+          "Stopped listing the closed posts of forum #{forum_id}: the last post of a page " <>
+            "has no archive timestamp to list older ones from, so older posts are left out."
+        )
+
+        {:ok, closed_posts([threads | pages])}
+
+      last_timestamp ->
+        list_closed_posts(forum_id, last_timestamp, [threads | pages])
+    end
+  end
+
+  # The posts of `pages`, which holds the pages listed, the last one first,
+  # in the order Discord gave them.
+  defp closed_posts(pages),
+    do: pages |> Enum.reverse() |> Enum.concat() |> Enum.map(&to_post/1)
+
+  @impl true
+  def create_post(forum_id, title, tag_ids, message) do
+    thread = %{name: title, applied_tags: tag_ids, message: discord_message(message)}
+
+    case discord_api().create_forum_thread(String.to_integer(forum_id), thread) do
+      {:ok, %{"id" => post_id}} -> {:ok, post_id}
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  @impl true
+  def delete_post(post_id),
+    do: post_id |> String.to_integer() |> discord_api().delete_channel() |> written()
+
+  # A post's first message has the post's ID.
+  @impl true
+  def edit_first_message(post_id, message) do
+    id = String.to_integer(post_id)
+
+    id
+    |> discord_api().edit_message(id, discord_message(message))
+    |> written()
+  end
+
+  @impl true
+  def edit_post(post_id, title, tag_ids),
+    do: modify(post_id, %{name: title, applied_tags: tag_ids})
+
+  # Archiving a post unpins it; a locked one only moderators can reopen,
+  # which the bot is through Manage Threads.
+  @impl true
+  def reopen_post(post_id), do: modify(post_id, %{archived: false, locked: false})
+
+  @impl true
+  def set_post_flags(post_id, flags), do: modify(post_id, %{flags: flags})
+
+  defp modify(post_id, changes),
+    do: post_id |> String.to_integer() |> discord_api().modify_channel(changes) |> written()
+
+  defp written({:ok, _answer}), do: :ok
+  defp written({:error, error}), do: {:error, DiscordRefusal.from_error(error)}
+
+  # The buttons sit in one action row (component type 1), each a primary
+  # (style 1) button (component type 2).
+  defp discord_message(%{content: content, buttons: buttons}) do
+    row = %{type: 1, components: Enum.map(buttons, &discord_button/1)}
+    %{content: content, components: [row]}
+  end
+
+  defp discord_button(%{label: label, button_id: button_id}),
+    do: %{type: 2, style: 1, label: label, custom_id: ButtonId.encode(button_id)}
+
+  # Discord's channel object marks a thread's flags, tags and metadata
+  # optional: one it leaves out has none, and a post without metadata is
+  # neither closed nor locked.
+  defp to_post(thread) do
+    metadata = Map.get(thread, "thread_metadata", %{})
+
+    %ForumPost{
+      id: thread["id"],
+      owner_id: thread["owner_id"],
+      name: thread["name"],
+      applied_tag_ids: Map.get(thread, "applied_tags", []),
+      flags: Map.get(thread, "flags", 0),
+      archived?: metadata["archived"] == true,
+      locked?: metadata["locked"] == true
+    }
+  end
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+end

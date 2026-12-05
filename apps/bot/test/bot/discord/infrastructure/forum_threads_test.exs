@@ -1,0 +1,371 @@
+defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
+  use ExUnit.Case, async: true
+
+  import ExUnit.CaptureLog
+  import Mox
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.StartHere
+  alias Bot.Discord.Infrastructure.ForumThreads
+  alias Nostrum.Error.ApiError
+
+  setup :verify_on_exit!
+
+  @guild_id "1100000000000000001"
+  @forum_id "1578694137836732426"
+  @bot_user_id "1578564390074974320"
+  @start_here_tag_id "1578694137836731007"
+  @post_id "1578694137836750001"
+  @other_post_id "1578694137836750002"
+
+  describe "list_open_posts" do
+    # GET /guilds/{id}/threads/active lists the active threads of the
+    # whole guild, as Discord answers it, decoded with string keys.
+    test "reads a forum post's ID, owner, title, tags, flags and state" do
+      thread = %{
+        "id" => @post_id,
+        "parent_id" => @forum_id,
+        "owner_id" => @bot_user_id,
+        "name" => "Start here",
+        "flags" => 2,
+        "applied_tags" => [@start_here_tag_id],
+        "thread_metadata" => %{"archived" => false, "locked" => true}
+      }
+
+      expected = %ForumPost{
+        id: @post_id,
+        owner_id: @bot_user_id,
+        name: "Start here",
+        applied_tag_ids: [@start_here_tag_id],
+        flags: 2,
+        archived?: false,
+        locked?: true
+      }
+
+      expect(Bot.DiscordApiMock, :list_active_guild_threads, fn 1_100_000_000_000_000_001 ->
+        {:ok, %{"threads" => [thread], "members" => []}}
+      end)
+
+      assert ForumThreads.list_open_posts(@guild_id, @forum_id) == {:ok, [expected]}
+    end
+
+    # The listing holds the active threads of every channel of the guild.
+    test "leaves out the active threads of other channels" do
+      other_channel_id = "1578694137836799999"
+      ours = open_thread(@post_id, @forum_id)
+      elsewhere = open_thread("1578694137836750009", other_channel_id)
+
+      expect(Bot.DiscordApiMock, :list_active_guild_threads, fn _guild_id ->
+        {:ok, %{"threads" => [ours, elsewhere], "members" => []}}
+      end)
+
+      {:ok, posts} = ForumThreads.list_open_posts(@guild_id, @forum_id)
+
+      assert Enum.map(posts, & &1.id) == [@post_id]
+    end
+
+    # Discord marks a thread's flags and tags optional: one it leaves out
+    # has none.
+    test "reads a thread without flags or tags as carrying none" do
+      thread = open_thread(@post_id, @forum_id)
+
+      expect(Bot.DiscordApiMock, :list_active_guild_threads, fn _guild_id ->
+        {:ok, %{"threads" => [thread], "members" => []}}
+      end)
+
+      {:ok, [post]} = ForumThreads.list_open_posts(@guild_id, @forum_id)
+
+      assert {post.flags, post.applied_tag_ids} == {0, []}
+    end
+
+    # Discord marks a channel's thread_metadata optional and sends it on
+    # every thread today; a post without it is neither closed nor locked,
+    # so ForumPost holds booleans either way.
+    test "reads a thread without thread metadata as open and unlocked" do
+      thread = %{
+        "id" => @post_id,
+        "parent_id" => @forum_id,
+        "owner_id" => @bot_user_id,
+        "name" => "Start here"
+      }
+
+      expect(Bot.DiscordApiMock, :list_active_guild_threads, fn _guild_id ->
+        {:ok, %{"threads" => [thread], "members" => []}}
+      end)
+
+      {:ok, [post]} = ForumThreads.list_open_posts(@guild_id, @forum_id)
+
+      assert {post.archived?, post.locked?} == {false, false}
+    end
+  end
+
+  describe "list_closed_posts" do
+    # Discord answers at most 100 closed posts a page, newest archived
+    # first, and says whether more are older: the next page asks for those
+    # archived before the last one it got.
+    test "reads every page of the forum's closed posts" do
+      older_timestamp = "2026-12-01T10:00:00.000000+00:00"
+      first_post = closed_thread("1578694137836750003", "2026-12-04T10:00:00.000000+00:00")
+      second_post = closed_thread("1578694137836750002", older_timestamp)
+      third_post = closed_thread("1578694137836750001", "2026-11-20T10:00:00.000000+00:00")
+
+      expected_ids = ["1578694137836750003", "1578694137836750002", "1578694137836750001"]
+
+      expect(Bot.DiscordApiMock, :list_public_archived_threads, fn
+        1_578_694_137_836_732_426, nil ->
+          {:ok, %{"threads" => [first_post, second_post], "has_more" => true}}
+      end)
+
+      expect(Bot.DiscordApiMock, :list_public_archived_threads, fn
+        1_578_694_137_836_732_426, ^older_timestamp ->
+          {:ok, %{"threads" => [third_post], "has_more" => false}}
+      end)
+
+      {:ok, posts} = ForumThreads.list_closed_posts(@forum_id)
+
+      assert Enum.map(posts, & &1.id) == expected_ids
+    end
+
+    # Listing a forum's closed posts takes Read Message History, and
+    # without it Discord answers Missing Access (50001), as measured, not
+    # Missing Permissions.
+    test "reports Discord's Missing Access as a refusal an admin can act on" do
+      error = %ApiError{status_code: 403, response: %{code: 50_001, message: "Missing Access"}}
+      expected = {:error, :missing_access}
+
+      expect(Bot.DiscordApiMock, :list_public_archived_threads, fn _forum_id, nil ->
+        {:error, error}
+      end)
+
+      assert ForumThreads.list_closed_posts(@forum_id) == expected
+    end
+
+    # A page with no thread gives no timestamp to ask for the next one
+    # from, so the listing ends there even when Discord says more remain.
+    # Only one call is expected, so asking again fails the test.
+    test "stops at an empty page even when Discord says more remain" do
+      closed_post = closed_thread(@post_id, "2026-12-04T10:00:00.000000+00:00")
+
+      expect(Bot.DiscordApiMock, :list_public_archived_threads, fn _forum_id, nil ->
+        {:ok, %{"threads" => [closed_post], "has_more" => true}}
+      end)
+
+      expect(Bot.DiscordApiMock, :list_public_archived_threads, fn _forum_id, _before ->
+        {:ok, %{"threads" => [], "has_more" => true}}
+      end)
+
+      {:ok, posts} = ForumThreads.list_closed_posts(@forum_id)
+
+      assert Enum.map(posts, & &1.id) == [@post_id]
+    end
+
+    # Discord marks thread metadata optional, though it sends it on every
+    # closed post today: a last post without it gives no timestamp to ask
+    # for older ones from, and asking without one would get the newest page
+    # again, without end. The listing ends there, and says so in the log.
+    # Only one call is expected, so asking again fails the test.
+    test "stops at a page whose last post has no archive timestamp, and logs it" do
+      closed_post = closed_thread(@post_id, "2026-12-04T10:00:00.000000+00:00")
+      post_without_metadata = Map.delete(closed_thread(@other_post_id, nil), "thread_metadata")
+      expected_ids = [@post_id, @other_post_id]
+      expected_log = "Stopped listing the closed posts of forum #{@forum_id}"
+
+      expect(Bot.DiscordApiMock, :list_public_archived_threads, fn _forum_id, nil ->
+        {:ok, %{"threads" => [closed_post, post_without_metadata], "has_more" => true}}
+      end)
+
+      {result, log} = with_log(fn -> ForumThreads.list_closed_posts(@forum_id) end)
+      {:ok, posts} = result
+
+      assert {Enum.map(posts, & &1.id), log =~ expected_log} == {expected_ids, true}
+    end
+  end
+
+  # POST /channels/{forum}/threads creates the post and its first message
+  # in one call; a locked forum refuses one without a tag (40067). The
+  # buttons sit in one action row (type 1), each a primary (style 1)
+  # button (type 2).
+  test "create_post sends the title, the tags and the first message with its buttons, and gives the post's ID" do
+    title = "Start here"
+    content = "Plan an event."
+    action = StartHere.new_event_action()
+    {:ok, button_id} = ButtonId.new(action)
+    message = %{content: content, buttons: [%{label: "New event", button_id: button_id}]}
+
+    expected_thread = %{
+      name: title,
+      applied_tags: [@start_here_tag_id],
+      message: %{
+        content: content,
+        components: [
+          %{
+            type: 1,
+            components: [%{type: 2, style: 1, label: "New event", custom_id: action}]
+          }
+        ]
+      }
+    }
+
+    expect(Bot.DiscordApiMock, :create_forum_thread, fn
+      1_578_694_137_836_732_426, ^expected_thread -> {:ok, %{"id" => @post_id}}
+    end)
+
+    assert ForumThreads.create_post(@forum_id, title, [@start_here_tag_id], message) ==
+             {:ok, @post_id}
+  end
+
+  # A post's first message has the post's own ID, so a rerun updates the
+  # text and buttons of the post it finds without remembering anything.
+  test "edit_first_message replaces the text and buttons of the message with the post's ID" do
+    content = "Plan an event."
+    action = StartHere.my_to_do_list_action()
+    {:ok, button_id} = ButtonId.new(action)
+    message = %{content: content, buttons: [%{label: "My to-do list", button_id: button_id}]}
+
+    expected_changes = %{
+      content: content,
+      components: [
+        %{
+          type: 1,
+          components: [%{type: 2, style: 1, label: "My to-do list", custom_id: action}]
+        }
+      ]
+    }
+
+    expect(Bot.DiscordApiMock, :edit_message, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_001, ^expected_changes -> {:ok, %{}}
+    end)
+
+    assert ForumThreads.edit_first_message(@post_id, message) == :ok
+  end
+
+  # A moderator can delete a post's first message and keep the post; the
+  # message can then no longer be edited (Unknown Message, 10008).
+  test "edit_first_message reports a deleted first message as an unknown message" do
+    error = %ApiError{status_code: 404, response: %{code: 10_008, message: "Unknown Message"}}
+    expected = {:error, :unknown_message}
+
+    expect(Bot.DiscordApiMock, :edit_message, fn _post_id, _message_id, _changes ->
+      {:error, error}
+    end)
+
+    assert ForumThreads.edit_first_message(@post_id, %{content: "", buttons: []}) == expected
+  end
+
+  # Deleting a post deletes its messages with it.
+  test "delete_post deletes the post's channel" do
+    expect(Bot.DiscordApiMock, :delete_channel, fn 1_578_694_137_836_750_001 -> {:ok, %{}} end)
+
+    assert ForumThreads.delete_post(@post_id) == :ok
+  end
+
+  # PATCH /channels/{post} changes a post as it does any channel. A tag
+  # sent replaces the post's tags, so the ones it keeps go with it.
+  for {label, write, expected_changes} <- [
+        {"edit_post sends the post's title and tags",
+         quote(do: ForumThreads.edit_post(@post_id, "Start here", ["1", "2"])),
+         %{name: "Start here", applied_tags: ["1", "2"]}},
+        {"reopen_post opens and unlocks the post", quote(do: ForumThreads.reopen_post(@post_id)),
+         %{archived: false, locked: false}},
+        {"set_post_flags sends the post's flags",
+         quote(do: ForumThreads.set_post_flags(@post_id, 6)), %{flags: 6}}
+      ] do
+    test label do
+      expected_changes = unquote(Macro.escape(expected_changes))
+
+      expect(Bot.DiscordApiMock, :modify_channel, fn
+        1_578_694_137_836_750_001, ^expected_changes -> {:ok, %{}}
+      end)
+
+      assert unquote(write) == :ok
+    end
+  end
+
+  # Pinning, unpinning, reopening and deleting take Manage Threads, and
+  # creating takes Send Messages: Discord refuses each with Missing
+  # Permissions (50013) without them, which becomes a refusal an admin can
+  # act on, as the forums port's do. Every call gets the same mapping.
+  for {label, call} <- [
+        {"list_open_posts", quote(do: ForumThreads.list_open_posts(@guild_id, @forum_id))},
+        {"list_closed_posts", quote(do: ForumThreads.list_closed_posts(@forum_id))},
+        {"create_post",
+         quote(
+           do: ForumThreads.create_post(@forum_id, "Start here", [], %{content: "", buttons: []})
+         )},
+        {"delete_post", quote(do: ForumThreads.delete_post(@post_id))},
+        {"reopen_post", quote(do: ForumThreads.reopen_post(@post_id))},
+        {"edit_post", quote(do: ForumThreads.edit_post(@post_id, "Start here", []))},
+        {"edit_first_message",
+         quote(do: ForumThreads.edit_first_message(@post_id, %{content: "", buttons: []}))},
+        {"set_post_flags", quote(do: ForumThreads.set_post_flags(@post_id, 2))}
+      ] do
+    test "#{label} reports Discord's Missing Permissions as a refusal an admin can act on" do
+      error = %ApiError{
+        status_code: 403,
+        response: %{code: 50_013, message: "Missing Permissions"}
+      }
+
+      expected = {:error, :missing_permissions}
+
+      stub(Bot.DiscordApiMock, :list_active_guild_threads, fn _guild -> {:error, error} end)
+
+      stub(Bot.DiscordApiMock, :list_public_archived_threads, fn _forum, _before ->
+        {:error, error}
+      end)
+
+      stub(Bot.DiscordApiMock, :create_forum_thread, fn _forum, _thread -> {:error, error} end)
+      stub(Bot.DiscordApiMock, :delete_channel, fn _post -> {:error, error} end)
+      stub(Bot.DiscordApiMock, :modify_channel, fn _post, _changes -> {:error, error} end)
+      stub(Bot.DiscordApiMock, :edit_message, fn _post, _message, _changes -> {:error, error} end)
+
+      assert unquote(call) == expected
+    end
+  end
+
+  # A forum pins one post: Discord refuses to pin a second (30047), as when
+  # another setup pinned its post between this one's listing and pinning.
+  test "set_post_flags reports Discord's refusal to pin a second post as another post pinned" do
+    error = %ApiError{
+      status_code: 400,
+      response: %{
+        code: 30_047,
+        message: "Maximum number pinned threads in this channel reached (1)."
+      }
+    }
+
+    pinned_flags = 2
+    expected = {:error, :another_post_pinned}
+
+    expect(Bot.DiscordApiMock, :modify_channel, fn _post_id, _changes -> {:error, error} end)
+
+    assert ForumThreads.set_post_flags(@post_id, pinned_flags) == expected
+  end
+
+  # An open post of the channel `parent_id`, with no flags and no tags.
+  defp open_thread(id, parent_id) do
+    %{
+      "id" => id,
+      "parent_id" => parent_id,
+      "owner_id" => "80351110224678912",
+      "name" => "Questions",
+      "thread_metadata" => %{"archived" => false, "locked" => false}
+    }
+  end
+
+  # A closed post of the forum, archived at `archive_timestamp`.
+  defp closed_thread(id, archive_timestamp) do
+    %{
+      "id" => id,
+      "parent_id" => @forum_id,
+      "owner_id" => @bot_user_id,
+      "name" => "Start here",
+      "applied_tags" => [@start_here_tag_id],
+      "thread_metadata" => %{
+        "archived" => true,
+        "locked" => false,
+        "archive_timestamp" => archive_timestamp
+      }
+    }
+  end
+end

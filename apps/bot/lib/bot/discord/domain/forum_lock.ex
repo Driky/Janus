@@ -42,6 +42,10 @@ defmodule Bot.Discord.Domain.ForumLock do
   # requires a tag.
   @start_here "Start here"
 
+  @doc "The name of the Start here post's tag."
+  @spec start_here_tag() :: String.t()
+  def start_here_tag, do: @start_here
+
   # REQUIRE_TAG, a channel flag of forums.
   @require_tag 1 <<< 4
 

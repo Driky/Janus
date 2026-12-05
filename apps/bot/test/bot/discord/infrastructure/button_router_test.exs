@@ -49,9 +49,9 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   # handler answered before it crashed, so it answers nothing more, but the
   # crash must reach the log and must not take the consumer's task down.
   for {label, crash, expected_crash} <- [
-        {"raises", quote(do: raise("handler bug")), "** (RuntimeError) handler bug"},
+        {"raises", quote(do: raise("handler bug")), "** (RuntimeError)\n"},
         {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
-        {"throws", quote(do: throw(:handler_bug)), "** (throw) :handler_bug"}
+        {"throws", quote(do: throw(:handler_bug)), "** (throw) an atom"}
       ] do
     test "logs a handler that #{label} as an error and returns" do
       custom_id = "ping"
@@ -68,6 +68,26 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
 
       assert log =~ expected_line
     end
+  end
+
+  # A handler's top stack frame carries the interaction it was called with,
+  # which holds the member's names, when no clause of it matches.
+  test "logs a handler that crashes without the arguments its stack frames carry" do
+    custom_id = "ping"
+    member_name = "SecretMemberName"
+    routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
+    interaction = button_interaction(custom_id)
+    expected_crash = "** (FunctionClauseError)"
+
+    expect(Bot.ButtonHandlerMock, :handle, fn _interaction, _button_id ->
+      unmatched = fn %{display_name: "nobody"} -> :ok end
+      unmatched.(%{display_name: member_name})
+    end)
+
+    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+    assert log =~ expected_crash
+    refute log =~ member_name
   end
 
   # A button whose action was retired, or a custom ID the bot never made.
@@ -227,14 +247,33 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     assert log =~ expected_line
   end
 
+  # An exit reason can hold whatever the exiting process held, such as the
+  # interaction it answered, so the log says only what kind of term it was.
+  test "logs an answer to an unknown button that exits without the terms its exit reason holds" do
+    custom_id = "rsvp"
+    member_name = "SecretMemberName"
+    routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
+    interaction = button_interaction(custom_id)
+    expected_crash = "** (exit) a tuple of 2 elements"
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
+      exit({:bad_answer, %{display_name: member_name}})
+    end)
+
+    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
+
+    assert log =~ expected_crash
+    refute log =~ member_name
+  end
+
   # A Discord call that exits, such as a call to Nostrum's rate limiter
   # timing out during a 429 pause, or a bug that raises or throws. The
   # answer is logged as not given, as a refused one is, and the consumer's
   # task goes on.
   for {label, crash, expected_crash} <- [
-        {"raises", quote(do: raise("discord bug")), "** (RuntimeError) discord bug"},
+        {"raises", quote(do: raise("discord bug")), "** (RuntimeError)\n"},
         {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
-        {"throws", quote(do: throw(:discord_bug)), "** (throw) :discord_bug"}
+        {"throws", quote(do: throw(:discord_bug)), "** (throw) an atom"}
       ] do
     test "logs an answer to an unknown button that #{label} as an error and returns" do
       custom_id = "rsvp"
