@@ -61,4 +61,19 @@ describe("coolifyApi", () => {
       expected,
     );
   });
+
+  // 429 is how Coolify says its deployment queue is full.
+  it("fails with the status and the body Coolify answered an error with", async () => {
+    const status = 429;
+    const { fetch } = fakeFetch(status, { message: "Deployment queue is full." });
+    const expected = {
+      status,
+      message:
+        'POST https://coolify.example.com/api/v1/deploy?uuid=server-uuid&force=true answered 429: {"message":"Deployment queue is full."}',
+    };
+
+    await expect(
+      coolifyApi({ baseUrl, token, fetch }).deploy(applicationUuid),
+    ).rejects.toMatchObject(expected);
+  });
 });
