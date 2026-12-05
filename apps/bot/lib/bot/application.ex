@@ -3,7 +3,7 @@ defmodule Bot.Application do
 
   # The composition root: it starts the Discord context, so it sits beside
   # it as a boundary of its own. It names the context's supervised processes
-  # (the consumer) without the context exporting them, which only the
+  # (the consumer and the health file process) without the context exporting them, which only the
   # composition root may do (see Bot.Discord).
   #
   # The adapters the consumer uses (the server port and Discord's REST API)
@@ -22,7 +22,19 @@ defmodule Bot.Application do
   end
 
   # Nostrum itself is not started in tests (see mix.exs), so neither is the
-  # consumer that joins its event stream.
-  defp discord_children(true = _connect_to_discord), do: [Bot.Discord.Infrastructure.Consumer]
+  # consumer that joins its event stream, nor the health file process that
+  # reads its shard sessions.
+  defp discord_children(true = _connect_to_discord) do
+    health_file_options =
+      :bot
+      |> Application.fetch_env!(:health_file)
+      |> Keyword.put(:gateway_sessions, Application.fetch_env!(:bot, :gateway_sessions))
+
+    [
+      Bot.Discord.Infrastructure.Consumer,
+      {Bot.Discord.Infrastructure.HealthFile, health_file_options}
+    ]
+  end
+
   defp discord_children(false = _connect_to_discord), do: []
 end
