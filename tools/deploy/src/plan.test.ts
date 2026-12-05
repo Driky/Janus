@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildPlan, formatPlan, planService, type Git, type Plan } from "./plan.ts";
+import { buildPlan, formatPlan, planMarkdown, planService, type Git, type Plan } from "./plan.ts";
 import type { Service } from "./services.ts";
 
 const server: Service = {
@@ -234,5 +234,29 @@ describe("formatPlan", () => {
     ].join("\n");
 
     expect(formatPlan(plan)).toBe(expected);
+  });
+});
+
+describe("planMarkdown", () => {
+  it("renders the plan as a table for the job summary", () => {
+    const plan: Plan = {
+      head,
+      entries: [
+        { service: server, deploy: true, reason: "no previous deploy recorded" },
+        { service: bot, deploy: false, reason: "already deployed from this commit" },
+      ],
+      stages: [{ number: 1, services: [server] }],
+    };
+    const expected = [
+      "### Deploy plan for `aaaaaaaaaaaa`",
+      "",
+      "| Service | Stage | Action | Reason |",
+      "| --- | --- | --- | --- |",
+      "| janus-server | 1 | deploy | no previous deploy recorded |",
+      "| janus-bot | 2 | skip | already deployed from this commit |",
+      "",
+    ].join("\n");
+
+    expect(planMarkdown(plan)).toBe(expected);
   });
 });
