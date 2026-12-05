@@ -84,16 +84,16 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
 
   # A tag not created yet is sent without an ID, which Discord then gives
   # it; the emoji goes back as the admin set it.
-  defp discord_tag(%ForumTag{id: nil} = tag),
-    do: %{
+  defp discord_tag(%ForumTag{} = tag) do
+    fields = %{
       name: tag.name,
       moderated: tag.moderated,
       emoji_id: tag.emoji_id,
       emoji_name: tag.emoji_name
     }
 
-  defp discord_tag(%ForumTag{} = tag),
-    do: tag |> Map.put(:id, nil) |> discord_tag() |> Map.put(:id, tag.id)
+    if tag.id, do: Map.put(fields, :id, tag.id), else: fields
+  end
 
   defp to_tag(tag) do
     %ForumTag{
