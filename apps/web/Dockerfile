@@ -101,12 +101,15 @@ RUN node_modules/.bin/vp build \
 # aside because it resolves dependencies again, asking the registry for
 # metadata instead of trusting the lockfile, and copies the whole web app
 # folder, sources included. pnpm also links every workspace project into
-# node_modules/.pnpm/node_modules, where nothing resolves them from; both links
-# are removed, since the runner has no packages/client_ts for one to point at
-# and the image keeps only the two packages it runs with.
+# node_modules/.pnpm/node_modules, where nothing resolves them from. They are
+# removed, since the runner has no packages/client_ts for one to point at and
+# the image keeps only the two packages it runs with. They are found by their
+# target, which climbs out of node_modules to the project (../../../), while a
+# package's link stays inside node_modules/.pnpm (../<name>@<version>/...), so
+# a workspace project added later is removed too.
 FROM pnpm AS production-dependencies
 RUN pnpm install --offline --frozen-lockfile --prod --filter web --ignore-scripts \
-  && rm node_modules/.pnpm/node_modules/client_ts node_modules/.pnpm/node_modules/web \
+  && find node_modules/.pnpm/node_modules -maxdepth 1 -type l -lname '../../../*' -delete \
   && chmod -R a+rX,go-w node_modules apps/web/node_modules
 
 # The same Node.js image as the builder, without pnpm.
