@@ -41,4 +41,14 @@ describe("planService", () => {
 
     expect(await planService(server, null, head, fakeGit({}))).toEqual(expected);
   });
+
+  it("skips a service already deployed from this commit", async () => {
+    const expected = {
+      service: server,
+      deploy: false,
+      reason: "already deployed from this commit",
+    };
+
+    expect(await planService(server, head, head, fakeGit({}))).toEqual(expected);
+  });
 });
