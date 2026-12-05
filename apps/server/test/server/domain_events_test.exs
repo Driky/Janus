@@ -197,6 +197,19 @@ defmodule Server.DomainEventsTest do
     end
   end
 
+  describe "subscribe/1" do
+    test "wakes a subscriber once a command that recorded events has committed" do
+      notebook = Fixture.create_notebook!()
+      pubsub = start_pubsub()
+      :ok = DomainEvents.subscribe(pubsub: pubsub)
+
+      {:ok, _note_ids, _published} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]), pubsub: pubsub)
+
+      assert_receive {DomainEvents, :appended}
+    end
+  end
+
   describe "list_after/2" do
     test "returns the events recorded after a sequence number, in sequence order" do
       notebook = Fixture.create_notebook!()
@@ -561,6 +574,14 @@ defmodule Server.DomainEventsTest do
          receive do: (:stop -> :ok)
        end}
     )
+  end
+
+  # A PubSub of the test's own, so other tests' commands do not wake its
+  # subscribers.
+  defp start_pubsub do
+    name = :"#{__MODULE__}.PubSub#{System.unique_integer([:positive])}"
+    _pid = start_supervised!({Phoenix.PubSub, name: name})
+    name
   end
 
   defp receive_started(count, wait) do
