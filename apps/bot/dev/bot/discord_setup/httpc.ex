@@ -38,15 +38,26 @@ defmodule Bot.DiscordSetup.Httpc do
   """
   @spec proxy_options(%{optional(String.t()) => String.t()}) :: keyword()
   def proxy_options(env) do
-    case env["HTTPS_PROXY"] do
+    case variable(env, "HTTPS_PROXY") do
       nil ->
         []
 
       proxy ->
         %URI{host: host, port: port} = URI.parse(proxy)
-        no_proxy = env["NO_PROXY"] |> String.split(",") |> Enum.map(&String.to_charlist/1)
-        [https_proxy: {{String.to_charlist(host), port}, no_proxy}]
+        [https_proxy: {{String.to_charlist(host), port}, no_proxy(env)}]
     end
+  end
+
+  defp no_proxy(env) do
+    case variable(env, "NO_PROXY") do
+      nil -> []
+      hosts -> hosts |> String.split(",", trim: true) |> Enum.map(&String.to_charlist/1)
+    end
+  end
+
+  # The uppercase name wins, as in Mix; an empty value counts as unset.
+  defp variable(env, name) do
+    Enum.find([env[name], env[String.downcase(name)]], &(&1 not in [nil, ""]))
   end
 
   defp start_profile do
