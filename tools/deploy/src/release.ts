@@ -57,6 +57,7 @@ export async function release(options: ReleaseOptions): Promise<number> {
   const plan = await buildPlan(services, head, (service) => records.get(service) ?? null, git);
   log.info(formatPlan(plan));
   await options.writeSummary(planMarkdown(plan));
+  const mainTip: MainTip = { movedOnTo: null };
   for (const [index, stage] of plan.stages.entries()) {
     // Coolify deploys the tip of the branch, not a given commit (it cannot
     // take SHA-256 IDs), so once the branch moved on, a deploy would ship
@@ -71,7 +72,7 @@ export async function release(options: ReleaseOptions): Promise<number> {
       return 0;
     }
     const results = await Promise.all(
-      stage.services.map((service) => deployRecorded(service, options)),
+      stage.services.map((service) => deployRecorded(service, options, mainTip)),
     );
     let failed = false;
     for (const result of results) {
@@ -109,6 +110,10 @@ function stageNames(stage: Stage): string {
 // since main moved on before.
 const NOT_DEPLOYED = "not deployed";
 
+// What the services of a release learned about main while they ran: the
+// newer commit a deployment GitHub created names, once one did.
+type MainTip = { movedOnTo: string | null };
+
 // Deploys the service inside a GitHub deployment of `head`: in progress
 // before Coolify starts, then success or failure. The newest successful one
 // is the service's record, which the next release diffs against.
@@ -118,9 +123,19 @@ const NOT_DEPLOYED = "not deployed";
 // deploys it again, which is the safe way to err. The write is reported as
 // a warning. A deployment GitHub created for another commit is different:
 // it proves main moved on, so the service is not deployed (NOT_DEPLOYED).
+//
+// The services of a stage deploy side by side, and one of them can learn
+// that main moved on while the other has not started its deploy yet. Main
+// only moves forward, so the other one's Coolify would clone the newer
+// commit too, even if its own deployment named `head` a moment earlier: no
+// service starts a deploy once any service of the release saw main move on
+// (`mainTip`). A service whose deploy had already started runs to its end,
+// and the check after it (doubtAfterDeploy) records what it may have
+// shipped.
 async function deployRecorded(
   service: Service,
   options: ReleaseOptions,
+  mainTip: MainTip,
 ): Promise<DeployResult | typeof NOT_DEPLOYED> {
   const { github, logUrl, log } = options;
   // A warning alone is easy to miss in a green run, so the job summary
@@ -166,6 +181,9 @@ async function deployRecorded(
   // stage, the service is not deployed, and the newer push's run deploys
   // it. Its record lags, so nothing is lost.
   if (created !== null && created.sha !== options.head) {
+    // Before any wait, so a service of the stage that has not started its
+    // deploy sees it.
+    mainTip.movedOnTo ??= created.sha;
     const newer = shortSha(created.sha);
     const released = shortSha(options.head);
     log.warning(
@@ -199,6 +217,29 @@ async function deployRecorded(
         );
       },
     );
+  }
+  // Another service of the release saw main move on while this one wrote
+  // its records.
+  if (mainTip.movedOnTo !== null) {
+    const newer = shortSha(mainTip.movedOnTo);
+    log.warning(
+      `${options.branch} moved on to ${newer} before ${service.name} deployed, so a deploy would ship commits whose checks have not passed. The run of the newer push deploys it.`,
+    );
+    await options.writeSummary(
+      `\n- **${service.name}**: not deployed, since ${options.branch} moved on to ${newer} before its deploy started; the run of the newer push deploys it.\n`,
+    );
+    if (id !== null) {
+      const description = `not deployed: ${options.branch} moved on to ${newer} before the deploy started`;
+      await recording(
+        () => github.setDeploymentStatus(id, "error", logUrl, description),
+        async (error) => {
+          log.warning(
+            `Could not mark ${service.name}'s deployment as not deployed on GitHub: ${messageOf(error)}`,
+          );
+        },
+      );
+    }
+    return NOT_DEPLOYED;
   }
   const result = await options.deploy(service);
   const doubt = result.ok ? await doubtAfterDeploy(service, options) : null;
