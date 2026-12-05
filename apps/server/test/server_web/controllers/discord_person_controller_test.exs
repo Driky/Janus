@@ -141,6 +141,26 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     assert_error_sent(expected_status, fn -> post_json(conn, request) end)
   end
 
+  # Phoenix renders the 413 of Plug.Parsers with ErrorJSON.
+  test "POST /api/persons/discord answers a body over 64 KB with the 413 the API spec describes",
+       %{conn: conn} do
+    body_limit_bytes = 65_536
+    expected_status = 413
+    padding = String.duplicate("a", body_limit_bytes)
+    request = %{"discord_user_id" => "80351110224678912", "display_name" => padding}
+    spec = ServerWeb.ApiSpec.spec()
+
+    {_status, _headers, body} =
+      assert_error_sent(expected_status, fn -> post_json(conn, request) end)
+
+    response = spec.paths["/api/persons/discord"].post.responses[expected_status]
+
+    %OpenApiSpex.Reference{"$ref": "#/components/schemas/" <> schema_title} =
+      response.content["application/json"].schema
+
+    assert_schema(Jason.decode!(body), schema_title, spec)
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, request) do
     conn
