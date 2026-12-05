@@ -6,6 +6,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   alias Bot.Discord.Application.SetUpForum
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumLock
+  alias Bot.Discord.Domain.ForumTag
 
   setup :verify_on_exit!
 
@@ -155,7 +156,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
 
   defp admin_tags(count) do
     for n <- 1..count,
-        do: %Bot.Discord.Domain.ForumTag{
+        do: %ForumTag{
           id: Integer.to_string(1_578_694_137_836_730_000 + n),
           name: "Topic #{n}",
           moderated: false,

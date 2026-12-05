@@ -19,21 +19,28 @@ defmodule Server.Repo.Migrations.CreateDiscordIntegrationServerSettings do
     # only, no leading zero, at most 2^64 - 1. The CASE runs the cast only on
     # a string of digits, since Postgres does not promise to evaluate an AND
     # from left to right.
-    for column <- [:discord_server_id, :forum_channel_id] do
-      create constraint(:server_settings, :"#{column}_is_a_snowflake",
-               prefix: "discord_integration",
-               check: """
-               CASE WHEN #{column} ~ '^[1-9][0-9]{0,19}$'
-                 THEN #{column}::numeric <= 18446744073709551615
-                 ELSE false
-               END
-               """
-             )
-    end
+    create constraint(:server_settings, :discord_server_id_is_a_snowflake,
+             prefix: "discord_integration",
+             check: snowflake_check("discord_server_id")
+           )
+
+    create constraint(:server_settings, :forum_channel_id_is_a_snowflake,
+             prefix: "discord_integration",
+             check: snowflake_check("forum_channel_id")
+           )
   end
 
   def down do
     drop table(:server_settings, prefix: "discord_integration")
     execute "DROP SCHEMA discord_integration"
+  end
+
+  defp snowflake_check(column) do
+    """
+    CASE WHEN #{column} ~ '^[1-9][0-9]{0,19}$'
+      THEN #{column}::numeric <= 18446744073709551615
+      ELSE false
+    END
+    """
   end
 end

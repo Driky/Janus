@@ -7,6 +7,8 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
 
   alias Nostrum.Api.ApplicationCommand
   alias Nostrum.Api.Channel
+  alias Nostrum.Cache.Me
+  alias Nostrum.Struct.User
   alias Nostrum.Api.Interaction
 
   # Nostrum.Api.Self.application_information/0 asks /oauth2/applications/@me
@@ -51,8 +53,8 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
 
   @impl true
   def bot_user_id do
-    case Nostrum.Cache.Me.get() do
-      %Nostrum.Struct.User{id: id} -> id
+    case Me.get() do
+      %User{id: id} -> id
       nil -> nil
     end
   end
