@@ -217,6 +217,19 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.edit_first_message(@post_id, message) == :ok
   end
 
+  # A moderator can delete a post's first message and keep the post; the
+  # message can then no longer be edited (Unknown Message, 10008).
+  test "edit_first_message reports a deleted first message as an unknown message" do
+    error = %ApiError{status_code: 404, response: %{code: 10_008, message: "Unknown Message"}}
+    expected = {:error, :unknown_message}
+
+    expect(Bot.DiscordApiMock, :edit_message, fn _post_id, _message_id, _changes ->
+      {:error, error}
+    end)
+
+    assert ForumThreads.edit_first_message(@post_id, %{content: "", buttons: []}) == expected
+  end
+
   # Deleting a post deletes its messages with it.
   test "delete_post deletes the post's channel" do
     expect(Bot.DiscordApiMock, :delete_channel, fn 1_578_694_137_836_750_001 -> {:ok, %{}} end)
@@ -287,30 +300,6 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     end
   end
 
-  # An open post of the channel `parent_id`, with no flags and no tags.
-  defp open_thread(id, parent_id) do
-    %{
-      "id" => id,
-      "parent_id" => parent_id,
-      "owner_id" => "80351110224678912",
-      "name" => "Questions",
-      "thread_metadata" => %{"archived" => false, "locked" => false}
-    }
-  end
-
-  # A moderator can delete a post's first message and keep the post; the
-  # message can then no longer be edited (Unknown Message, 10008).
-  test "edit_first_message reports a deleted first message as an unknown message" do
-    error = %ApiError{status_code: 404, response: %{code: 10_008, message: "Unknown Message"}}
-    expected = {:error, :unknown_message}
-
-    expect(Bot.DiscordApiMock, :edit_message, fn _post_id, _message_id, _changes ->
-      {:error, error}
-    end)
-
-    assert ForumThreads.edit_first_message(@post_id, %{content: "", buttons: []}) == expected
-  end
-
   # A forum pins one post: Discord refuses to pin a second (30047), as when
   # another setup pinned its post between this one's listing and pinning.
   test "set_post_flags reports Discord's refusal to pin a second post as another post pinned" do
@@ -322,11 +311,23 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
       }
     }
 
+    pinned_flags = 2
     expected = {:error, :another_post_pinned}
 
     expect(Bot.DiscordApiMock, :modify_channel, fn _post_id, _changes -> {:error, error} end)
 
-    assert ForumThreads.set_post_flags(@post_id, 2) == expected
+    assert ForumThreads.set_post_flags(@post_id, pinned_flags) == expected
+  end
+
+  # An open post of the channel `parent_id`, with no flags and no tags.
+  defp open_thread(id, parent_id) do
+    %{
+      "id" => id,
+      "parent_id" => parent_id,
+      "owner_id" => "80351110224678912",
+      "name" => "Questions",
+      "thread_metadata" => %{"archived" => false, "locked" => false}
+    }
   end
 
   # A closed post of the forum, archived at `archive_timestamp`.
