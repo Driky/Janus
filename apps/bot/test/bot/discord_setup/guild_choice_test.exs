@@ -22,6 +22,17 @@ defmodule Bot.DiscordSetup.GuildChoiceTest do
     assert GuildChoice.choose(source, terminal) == {:ok, nil}
   end
 
+  test "lists the bot's guilds by number and takes the one picked" do
+    first = %{id: "1100000000000000001", name: "Janus test"}
+    second = %{id: "1100000000000000002", name: "Raid night"}
+    expected_line = "  2. Raid night (1100000000000000002)"
+    terminal = FakeTerminal.new(["2"])
+    source = source(fn -> {:ok, [first, second]} end)
+
+    assert GuildChoice.choose(source, terminal) == {:ok, second}
+    assert FakeTerminal.output() =~ expected_line
+  end
+
   defp source(fetch_guilds, current_guild_id \\ nil) do
     %{fetch_guilds: fetch_guilds, invite_url: @invite_url, current_guild_id: current_guild_id}
   end
