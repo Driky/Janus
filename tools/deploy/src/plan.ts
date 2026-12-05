@@ -71,6 +71,23 @@ export function formatPlan(plan: Plan): string {
   return [`Deploy plan for ${head}:`, ...decisions, ...outcome].join("\n");
 }
 
+// The plan as a Markdown table, for the job summary ($GITHUB_STEP_SUMMARY).
+export function planMarkdown(plan: Plan): string {
+  const head = shortSha(plan.head);
+  const rows = plan.entries.map((entry) => {
+    const action = entry.deploy ? "deploy" : "skip";
+    return `| ${entry.service.name} | ${entry.service.stage} | ${action} | ${entry.reason} |`;
+  });
+  return [
+    `### Deploy plan for \`${head}\``,
+    "",
+    "| Service | Stage | Action | Reason |",
+    "| --- | --- | --- | --- |",
+    ...rows,
+    "",
+  ].join("\n");
+}
+
 // Decides whether `service` deploys at `head`, given the commit it was last
 // deployed from (`previous`, null when none is recorded).
 export async function planService(
