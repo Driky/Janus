@@ -87,6 +87,28 @@ defmodule Bot.Discord.Application.SetUpForumTest do
              {:too_many_tags, @forum_id, expected_count}
   end
 
+  # The server mock expects nothing, so saving the forum fails the test: a
+  # forum Discord did not let the bot lock is never saved. The later steps
+  # are stubbed, so a step after the refused one may run or not; a rerun
+  # of /setup redoes them all.
+  for {label, failing_call, refusal, expected_step} <- [
+        {"reading the forum", :fetch_forum, :missing_access, :read},
+        {"reading the bot's own user ID", :bot_user_id, :bot_user_unknown, :read},
+        {"writing a permission overwrite", :put_overwrite, :missing_permissions, :permissions},
+        {"setting the tags", :set_tags, :missing_permissions, :tags},
+        {"setting the flags", :set_flags, {:status, 500}, :flags}
+      ] do
+    test "says which step Discord refused, and saves nothing, when it refuses #{label}" do
+      request = %{guild_id: @guild_id, channel_id: @forum_id, channel_type: @forum_channel}
+      refusal = unquote(Macro.escape(refusal))
+      expected = {:discord_refused, @forum_id, unquote(expected_step), refusal}
+
+      stub_forums(%{unquote(failing_call) => {:error, refusal}})
+
+      assert SetUpForum.run(Bot.ForumsMock, Bot.ServerMock, request) == expected
+    end
+  end
+
   # The messages already in the test process's mailbox, oldest first.
   defp received_in_order(count) do
     for _message <- 1..count//1 do
@@ -96,6 +118,27 @@ defmodule Bot.Discord.Application.SetUpForumTest do
         0 -> :nothing
       end
     end
+  end
+
+  # Every call of the forums port succeeds, except those `results` replace.
+  defp stub_forums(results) do
+    results =
+      Map.merge(
+        %{
+          fetch_forum: {:ok, forum()},
+          bot_user_id: {:ok, @bot_user_id},
+          put_overwrite: :ok,
+          set_tags: :ok,
+          set_flags: :ok
+        },
+        results
+      )
+
+    stub(Bot.ForumsMock, :fetch_forum, fn _forum_id -> results.fetch_forum end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> results.bot_user_id end)
+    stub(Bot.ForumsMock, :put_overwrite, fn _forum_id, _overwrite -> results.put_overwrite end)
+    stub(Bot.ForumsMock, :set_tags, fn _forum_id, _tags -> results.set_tags end)
+    stub(Bot.ForumsMock, :set_flags, fn _forum_id, _flags -> results.set_flags end)
   end
 
   defp admin_tags(count) do
