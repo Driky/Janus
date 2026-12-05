@@ -77,7 +77,9 @@ describe("server status", () => {
     expect(status).toEqual({ state: "down" });
   });
 
-  const failure = new TypeError("fetch failed");
+  const failure = new TypeError("fetch failed", {
+    cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }),
+  });
 
   it.each([
     {
@@ -90,7 +92,7 @@ describe("server status", () => {
       fetch: async () => {
         throw failure;
       },
-      expectedDetail: failure,
+      expectedDetail: "TypeError: fetch failed (cause: ECONNREFUSED)",
     },
   ])("logs why the server counts as down after $label", async ({ fetch, expectedDetail }) => {
     const baseUrl = "http://server.test:4000";

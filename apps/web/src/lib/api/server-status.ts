@@ -46,9 +46,34 @@ export async function getServerStatus(
     }
     return { state: "up", message: data.message };
   } catch (error) {
-    console.warn("The request to /api/ping failed; showing the server as down.", error);
+    console.warn(
+      "The request to /api/ping failed; showing the server as down.",
+      describeFailure(error),
+    );
     return { state: "down" };
   }
+}
+
+// Never the error itself: its cause may be the request, and inspecting the
+// request prints its Authorization header, which holds the token.
+function describeFailure(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return "a thrown value that is not an Error";
+  }
+  const description = `${error.name}: ${error.message}`;
+  const cause = describeCause(error.cause);
+  return cause === undefined ? description : `${description} (cause: ${cause})`;
+}
+
+// Node's fetch puts the system error, such as ECONNREFUSED, in the cause.
+function describeCause(cause: unknown): string | undefined {
+  if (typeof cause === "object" && cause !== null && "code" in cause) {
+    return String(cause.code);
+  }
+  if (cause instanceof Error) {
+    return `${cause.name}: ${cause.message}`;
+  }
+  return undefined;
 }
 
 function isPingResponse(body: unknown): body is PingResponse {
