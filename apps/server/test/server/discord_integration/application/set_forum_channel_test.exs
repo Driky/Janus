@@ -28,4 +28,20 @@ defmodule Server.DiscordIntegration.Application.SetForumChannelTest do
 
     assert result == {:ok, expected}
   end
+
+  # The repository mock expects nothing, so a save fails the test.
+  for {field, input} <- [
+        {:discord_server_id,
+         %{discord_server_id: "0123", forum_channel_id: "1578694137836732426"}},
+        {:forum_channel_id,
+         %{discord_server_id: "1100000000000000001", forum_channel_id: "not a channel"}}
+      ] do
+    test "refuses a #{field} that is not a snowflake, naming the field, and saves nothing" do
+      input = unquote(Macro.escape(input))
+      expected_field = unquote(field)
+
+      assert {:error, {:invalid, ^expected_field, _message}} =
+               SetForumChannel.run(ServerSettingsRepositoryMock, input)
+    end
+  end
 end
