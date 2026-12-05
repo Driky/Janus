@@ -11,4 +11,15 @@ defmodule Server.Identity do
   """
 
   use Boundary, deps: [Server.Repo], exports: []
+
+  alias Server.Identity.Application.ResolveDiscordPerson
+  alias Server.Identity.Infrastructure.EctoPersonRepository
+
+  @doc """
+  The Person behind a Discord account, registered on first sight with the
+  display name given; see `Server.Identity.Application.ResolveDiscordPerson`.
+  """
+  @spec resolve_discord_person(ResolveDiscordPerson.input()) ::
+          {:ok, ResolveDiscordPerson.result()} | {:error, ResolveDiscordPerson.error()}
+  def resolve_discord_person(input), do: ResolveDiscordPerson.run(EctoPersonRepository, input)
 end

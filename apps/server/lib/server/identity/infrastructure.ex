@@ -5,5 +5,5 @@ defmodule Server.Identity.Infrastructure do
   layers and the context's deps; see `Server.Layer`.
   """
 
-  use Server.Layer, layer: :infrastructure
+  use Server.Layer, layer: :infrastructure, exports: [EctoPersonRepository]
 end
