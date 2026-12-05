@@ -43,7 +43,10 @@ defmodule Bot.DiscordSetup.GuildChoice do
     |> Enum.each(fn {guild, number} -> terminal.info.("  #{number}. #{label(guild)}") end)
 
     default = Enum.find(guilds, &(&1.id == current_guild_id))
+    ask_number(guilds, default, terminal)
+  end
 
+  defp ask_number(guilds, default, terminal) do
     case terminal.ask.(pick_prompt(default)) do
       "" ->
         {:ok, default}
@@ -52,8 +55,21 @@ defmodule Bot.DiscordSetup.GuildChoice do
         {:ok, nil}
 
       answer ->
-        {number, ""} = Integer.parse(answer)
-        {:ok, Enum.at(guilds, number - 1)}
+        case listed_guild(guilds, answer) do
+          {:ok, guild} ->
+            {:ok, guild}
+
+          :error ->
+            terminal.info.("#{answer} is not one of the numbers listed.")
+            ask_number(guilds, default, terminal)
+        end
+    end
+  end
+
+  defp listed_guild(guilds, answer) do
+    case Integer.parse(answer) do
+      {number, ""} when number in 1..length(guilds)//1 -> {:ok, Enum.at(guilds, number - 1)}
+      _not_listed -> :error
     end
   end
 
