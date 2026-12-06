@@ -113,10 +113,12 @@ defmodule Bot.Discord.Domain.SetupCard do
   defp footer(status), do: "Status: " <> String.replace(status, "_", " ") <> "."
 
   # The card's buttons, in order. Each is tied to the event, so the click
-  # says which event it is about.
-  defp controls(%Event{event_id: event_id}) do
+  # says which event it is about. Only a draft can be published.
+  defp controls(%Event{status: "draft", event_id: event_id}) do
     [control("Publish", @publish, event_id), control("Refresh", @refresh, event_id)]
   end
+
+  defp controls(%Event{event_id: event_id}), do: [control("Refresh", @refresh, event_id)]
 
   defp control(label, action, event_id) do
     {:ok, button_id} = ButtonId.new(action, event_id)
