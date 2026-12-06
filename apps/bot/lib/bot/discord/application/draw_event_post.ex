@@ -55,6 +55,13 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
+  # A post recorded: redrawn in place.
+  defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: post_id}} = event) do
+    {:ok, _post} = ports.posts.fetch_post(post_id)
+    :ok = ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)})
+    {:ok, :drawn}
+  end
+
   # The bot's posts titled as the event, open or recently closed (one page
   # of the closed ones, newest first: a post closed long ago is not looked
   # for), whose first message carries the event's post marker.
