@@ -131,7 +131,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 - **Linked identity:** a way a Person signs in or is recognized: a Discord account, an email with sign-in link, or a passkey. A Person has at least one, and none is linked twice. Code: `Server.Identity.Domain.DiscordAccount`.
 - **Merge:** linking a second identity that belongs to another Person, which merges the two Persons into one and keeps both histories. `IdentityLinked`, `PersonsMerged`.
 - **Organizer** (role, one event): runs an Event: picks the date, sets deadlines and settings, assigns tasks, removes participants, edits any expense, reassigns shares, settles up, closes a Disputed transfer as moderation (audited), cancels. An Event has at least one; the first is the Person who drafted it (`organizer_ids`).
-- **Participant** (role, one event): a Person with a **Participation** in an Event, whatever its status: RSVP, vote, claim tasks (only while on the **roster**), answer questions, add and edit their own expenses, mark the transfers they owe as sent, and confirm, dispute or waive those owed to them. One who withdrew or was removed after having been Going keeps their shares and still settles up, but no longer RSVPs, votes or claims tasks.
+- **Participant** (role, one event): a Person with a **Participation** in an Event, whatever its status. On the **roster**, they RSVP, vote, claim tasks, answer questions, add and edit their own expenses, mark the transfers they owe as sent, and confirm, dispute or waive those owed to them. One who withdrew or was removed after having been Going still settles up (keeps their shares, marks the transfers they owe as sent, confirms, disputes or waives those owed to them), but no longer RSVPs, votes or claims tasks. Anyone may still click Interested. See [Open](#open) for participants off the roster.
 - **Person** (aggregate): someone using the app, independent of Discord: internal ID, display name, linked identities, notification preferences. Registered on a Discord member's first interaction with the bot. Code: `Server.Identity.Domain.Person`, table `identity.persons`.
 - **Person's time zone:** the IANA time zone a Person lives in, a preference, none until given. Each Event they draft remembers its zone as theirs (a retried draft only when they have none yet), and it prefills their next form. Not an Event's **event time zone**. Code: `Server.Identity.Domain.TimeZone`, `identity.persons.time_zone`.
 - **Role check:** Identity and Access answering which roles an actor holds; every other context asks it. Code: `Server.Identity.Domain.RoleCheck`.
@@ -199,7 +199,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 [Design: Read models](design.md#read-models), [Notifications](design.md#notifications)
 
 - **Action list:** per Person, everything waiting on them (pending votes, answers, tasks, transfers). Opened with `/me` or the My to-do list button; feeds digests, direct messages and emails. Say "action list" in prose; "My to-do list" is the button's label.
-- **Audit view:** per Event, the ordered list of expense and roster changes, visible to participants.
+- **Audit view:** per Event, the ordered list of expense and roster changes, visible to the **roster** (see [Open](#open) for participants off it).
 - **Balance sheet:** per Event, who is up or down and by how much.
 - **Digest:** a summary in the event post, at most once a day per Event, only when something changed or a deadline is near.
 - **Direct message:** a private Discord message from the bot to one Person; opt-in for most notifications.
@@ -244,5 +244,6 @@ Points the design leaves unclear. Ask before settling one.
 
 - **Auto-accept's owner:** it is listed both in the Event's settings and as the Date poll's flag, and called a per-poll setting.
 - **Frozen Event:** the Janus admin's duties include frozen Events, but the design does not define a frozen Event.
+- **Participants off the roster:** whether participants off the roster (Declined, Withdrawn, Removed), in particular those who still hold shares and settle up, see the audit view and the balance sheet, and which rights a Declined participant keeps, is not stated.
 - **Re-entry after withdrawal or removal:** the design allows re-entry, while a participant who withdrew or was removed after having been Going no longer RSVPs; whether such a participant may re-enter is not stated.
 - **Tag while Took place:** there is a tag for every lifecycle status but Draft (which has no post) and Took place; which tag the post carries while the Event is Took place is not stated.

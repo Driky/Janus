@@ -91,7 +91,7 @@ The model rests on a person who is independent of Discord, an event with its ros
 
 | Role | Scope | Can do |
 | --- | --- | --- |
-| Participant | One event | RSVP, vote, claim tasks (only while on the roster), answer questions, add expenses, edit their own expenses, mark the transfers they owe as sent, and confirm, dispute or waive the transfers owed to them. One who withdrew or was removed after having been Going keeps their shares and still settles up, but no longer RSVPs, votes or claims tasks |
+| Participant | One event | On the roster: RSVP, vote, claim tasks, answer questions, add expenses, edit their own expenses, mark the transfers they owe as sent, and confirm, dispute or waive the transfers owed to them. One who withdrew or was removed after having been Going still settles up: keeps their shares, marks the transfers they owe as sent, and confirms, disputes or waives those owed to them, but no longer RSVPs, votes or claims tasks. Anyone may still click Interested, as the Event timeline says |
 | Organizer or co-organizer | One event | Everything a participant can, plus: pick the date, set deadlines and settings, assign tasks, remove participants, edit any expense, change who owes any share, settle up, close a Disputed transfer as moderation (audited), cancel |
 | Discord server admin | One Discord server | Configure server settings; act as organizer on any event in the Discord server |
 | Bot admin | Everything | Last line of moderation on any event; not involved in normal operation. Every action is audited like any other. |
@@ -106,7 +106,7 @@ A member is Discord server admin of a Discord server when they hold the Administ
 - **Event list:** events in the server with the viewer's status in each.
 - **Action list:** per person, everything waiting on them. Feeds `/me`, digests, direct messages and emails.
 - **Balance sheet:** per event, who is up or down and by how much.
-- **Audit view:** per event, the ordered list of expense and roster changes, visible to participants.
+- **Audit view:** per event, the ordered list of expense and roster changes, visible to the roster.
 
 ## Bounded contexts
 
