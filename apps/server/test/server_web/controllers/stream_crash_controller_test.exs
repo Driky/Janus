@@ -16,11 +16,15 @@ defmodule ServerWeb.StreamCrashControllerTest do
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
   describe "POST /api/domain-events/consumers/:consumer/crashes" do
+    # Transaction 3, the first one Postgres hands out, so the position is
+    # one this database has reached whatever ran before: the endpoint
+    # refuses a transaction ID it has not handed out yet, which a fresh
+    # database has not reached when this test runs early.
     test "counts the crash and answers 200 with the count, as the API spec describes", %{
       conn: conn
     } do
       consumer = "bot"
-      position = "742-18"
+      position = "3-18"
       expected_status = 200
 
       expected_body = %{
