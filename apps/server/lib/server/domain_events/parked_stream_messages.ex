@@ -389,20 +389,67 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   @doc """
   Claims the replays asked for `consumer` and not sent yet, marking them
-  sent, and returns their outbox rows, in position order, for the
-  consumer's stream to send, each once. A replay whose outbox row is gone
-  is claimed all the same, with a warning, and not returned: it stays
-  `"replaying"`, and a Janus admin dismisses it.
+  sent at `claimed_at`, and returns their outbox rows, in position order,
+  for the consumer's stream to send, each once. A replay whose outbox row
+  is gone is claimed all the same, with a warning, and not returned: it
+  stays `"replaying"`, and a Janus admin dismisses it. The stream gives
+  back what it could not write with `give_back_replays/3`.
   """
-  @spec claim_replays(String.t()) :: [StoredEvent.t()]
-  def claim_replays(consumer) when is_binary(consumer) do
-    %{rows: rows} = Repo.query!(@claim_replays, [consumer, DateTime.utc_now()])
+  @spec claim_replays(String.t(), DateTime.t()) :: [StoredEvent.t()]
+  def claim_replays(consumer, claimed_at \\ DateTime.utc_now()) when is_binary(consumer) do
+    %{rows: rows} = Repo.query!(@claim_replays, [consumer, claimed_at])
 
     for [transaction_id, sequence, event_id, type, occurred_at, payload] <- rows,
         stored =
           stored_event(consumer, transaction_id, sequence, event_id, type, occurred_at, payload),
         stored != nil,
         do: stored
+  end
+
+  @doc """
+  Gives back the replays of `consumer` at the positions of `unsent`, which
+  its stream claimed at `claimed_at` and could not write, the client
+  having gone: they turn unsent again, so the consumer's next stream sends
+  them. A record asked for again since, or no longer replaying, is left as
+  it is. Logged at info, with the positions given back.
+  """
+  @spec give_back_replays(String.t(), [StoredEvent.t()], DateTime.t()) :: :ok
+  def give_back_replays(_consumer, [], _claimed_at), do: :ok
+
+  def give_back_replays(consumer, unsent, claimed_at) do
+    now = DateTime.utc_now()
+
+    given_back =
+      for %StoredEvent{} = event <- unsent,
+          position = Position.of(event),
+          give_back(consumer, position, claimed_at, now) == 1,
+          do: Position.to_string(position)
+
+    if given_back != [] do
+      Logger.info(
+        "the domain event stream of consumer #{consumer} claimed the replays at positions " <>
+          "#{Enum.join(given_back, ", ")} but the client went before it sent them: they " <>
+          "will be sent again by the consumer's next stream"
+      )
+    end
+
+    :ok
+  end
+
+  # Only the claim this stream made: a record asked for again since has
+  # another, or none yet.
+  defp give_back(consumer, position, claimed_at, now) do
+    still_claimed =
+      where(
+        at(consumer, position),
+        [parked],
+        parked.status == "replaying" and parked.replay_sent_at == ^claimed_at
+      )
+
+    {given_back, _rows} =
+      Repo.update_all(still_claimed, set: [replay_sent_at: nil, updated_at: now])
+
+    given_back
   end
 
   defp stored_event(consumer, transaction_id, sequence, nil = _event_id, _type, _at, _payload) do

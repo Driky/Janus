@@ -555,19 +555,29 @@ defmodule ServerWeb.DomainEventStream do
   defp send_replays(%{consumer: nil} = state), do: {:ok, state}
 
   defp send_replays(state) do
-    case read_outbox(state, fn -> ParkedStreamMessages.claim_replays(state.consumer) end) do
-      {:ok, replays} -> write_replays(state, replays)
+    claimed_at = DateTime.utc_now()
+    claim = fn -> ParkedStreamMessages.claim_replays(state.consumer, claimed_at) end
+
+    case read_outbox(state, claim) do
+      {:ok, replays} -> write_replays(state, replays, claimed_at)
       :error -> {:ok, state}
     end
   end
 
-  defp write_replays(state, replays) do
-    Enum.reduce_while(replays, {:ok, state}, fn replay, {:ok, state} ->
-      case write(state, replay_message(replay)) do
-        {:ok, state} -> {:cont, {:ok, state}}
-        {:closed, conn} -> {:halt, {:closed, conn}}
-      end
-    end)
+  # A replay is claimed before it is written: once the client has gone, the
+  # ones not written are given back, so the consumer's next stream sends
+  # them rather than leave them claimed and never sent.
+  defp write_replays(state, [], _claimed_at), do: {:ok, state}
+
+  defp write_replays(state, [replay | rest] = unsent, claimed_at) do
+    case write(state, replay_message(replay)) do
+      {:ok, state} ->
+        write_replays(state, rest, claimed_at)
+
+      {:closed, conn} ->
+        :ok = ParkedStreamMessages.give_back_replays(state.consumer, unsent, claimed_at)
+        {:closed, conn}
+    end
   end
 
   defp replay_message(%StoredEvent{} = event) do
