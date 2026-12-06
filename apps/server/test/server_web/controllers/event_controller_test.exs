@@ -451,29 +451,32 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
-  # Both clients may publish; only the bot may add the Discord server the
-  # member acts in, so that a server admin there may publish as organizer.
-  for {label, client, request} <- [
-        {"the web app, stating no Discord server", :web,
-         %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"}},
+  # Both clients may publish: the web app for the Person of its session,
+  # stating no Discord server, the bot for the Person its interaction
+  # resolved, stating the Discord server the member acts in.
+  for {label, client, server} <- [
+        {"the web app, stating no Discord server", :web, nil},
         {"the bot, stating the Discord server the member acts in", :bot,
-         %{
-           "acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
-           "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => true}
-         }}
+         %{"discord_server_id" => "1100000000000000001", "administrator" => false}}
       ] do
-    test "POST /api/events/:event_id/publish answers a valid request from #{label} with the 501 the API spec describes",
+    test "POST /api/events/:event_id/publish publishes an organizer's draft for #{label}, in its Discord server's forum channel, as the API spec describes",
          %{conn: conn} do
-      request = unquote(Macro.escape(request))
-      expected_status = 501
-      expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+      acting_person_id = register_person!()
+
+      drafted =
+        conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+      forum_channel_id = set_forum_channel!("1100000000000000001")
+      request = publish_request(acting_person_id, unquote(Macro.escape(server)))
+      expected_forum_post = %{"forum_channel_id" => forum_channel_id, "post_id" => nil}
 
       conn =
         conn
         |> put_api_token(unquote(client))
-        |> post_json(~p"/api/events/#{@event_id}/publish", request)
+        |> post_json(~p"/api/events/#{drafted["event_id"]}/publish", request)
 
-      assert json_response(conn, expected_status) == expected_body
+      body = json_response(conn, 200)
+      assert {body["status"], body["forum_post"]} == {"scheduled", expected_forum_post}
       assert_operation_response(conn, @publish_operation_id)
     end
   end
@@ -613,6 +616,25 @@ defmodule ServerWeb.EventControllerTest do
       },
       "idempotency_key" => "discord-interaction:1300000000000000020"
     }
+  end
+
+  # What a client sends to publish: the acting Person, and, from the bot,
+  # the Discord server the member acts in.
+  defp publish_request(acting_person_id, nil = _server),
+    do: %{"acting_person_id" => acting_person_id}
+
+  defp publish_request(acting_person_id, server),
+    do: %{"acting_person_id" => acting_person_id, "server" => server}
+
+  # The forum channel a server admin's /setup saved for the Discord server.
+  defp set_forum_channel!(discord_server_id, forum_channel_id \\ "1578694137836732426") do
+    {:ok, _settings} =
+      Server.DiscordIntegration.set_forum_channel(%{
+        discord_server_id: discord_server_id,
+        forum_channel_id: forum_channel_id
+      })
+
+    forum_channel_id
   end
 
   # A draft by a newly registered Person, as the API answered it.
