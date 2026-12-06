@@ -614,6 +614,35 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "a replay that crashes" do
+    # A replay is out of the stream's order: a crash in it is no stream
+    # message's to count, and must not take the stream down.
+    @tag :capture_log
+    test "reports it failed with the crash formatted without arguments, and keeps the stream up",
+         context do
+      parked = roster_changed("0193f1a2-0000-7000-8000-000000003701")
+      parked_position = "7421-1"
+      test_process = self()
+      :ok = Bot.Test.CrashingDispatcher.crash_on([parked.id])
+
+      stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, outcome, _conn ->
+        send(test_process, {:replay_reported, position, outcome})
+        :ok
+      end)
+
+      serve_script(context, [{:last, [replay(parked_position, roster_changed_json(parked.id))]}])
+
+      stream = start_temporary_stream(context, dispatcher: Bot.Test.CrashingDispatcher)
+      monitor = Process.monitor(stream)
+
+      assert_receive {:replay_reported, ^parked_position, {:failed, error}}, @network_wait
+      assert error =~ ~r/\A\*\* \(RuntimeError\)\n/
+      refute error =~ parked.id
+      finish(context)
+      refute_received {:DOWN, ^monitor, :process, ^stream, _reason}
+    end
+  end
+
   describe "a crash on a stream message" do
     # So that the stream supervisor never sees more restarts within its
     # period than it allows, however many stream messages crash in a row.
