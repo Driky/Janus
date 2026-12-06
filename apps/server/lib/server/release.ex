@@ -22,7 +22,13 @@ defmodule Server.Release do
   transaction) makes them take turns. The server runs one replica.
   """
   alias Server.DomainEvents
-  alias Server.DomainEvents.ConsumerPositions
+
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    ParkedStreamMessageRow,
+    ParkedStreamMessages,
+    Position
+  }
 
   require Logger
 
@@ -94,6 +100,75 @@ defmodule Server.Release do
   @spec reset_consumer_positions(String.t()) :: [String.t()]
   def reset_consumer_positions(consumer) when is_binary(consumer),
     do: reset_with(fn -> ConsumerPositions.reset(consumer) end)
+
+  # The first line of an error, at most this long, in a listing.
+  @error_preview 200
+
+  @doc """
+  Prints the parked stream messages a Janus admin still has to act on,
+  open or replaying, of every consumer, one per line, and returns them:
+
+      bin/server eval "Server.Release.parked_stream_messages()"
+
+  Each line names the consumer, the position (the token to give
+  `replay_parked_stream_message/3` and `dismiss_parked_stream_message/4`),
+  the domain event type, the envelope ID, the Event it is about, its
+  status, when it was parked, how many crashes parked it, how many replays
+  were asked for, and the first line of its error. `bin/server eval`
+  prints nothing of a return value, so this prints.
+  """
+  @spec parked_stream_messages() :: [ParkedStreamMessageRow.t()]
+  def parked_stream_messages, do: print_parked([], "of every consumer")
+
+  @doc """
+  Prints the parked stream messages of `consumer` alone, as
+  `parked_stream_messages/0` does:
+
+      bin/server eval 'Server.Release.parked_stream_messages("bot")'
+  """
+  @spec parked_stream_messages(String.t()) :: [ParkedStreamMessageRow.t()]
+  def parked_stream_messages(consumer) when is_binary(consumer),
+    do: print_parked([consumer: consumer], "of consumer #{consumer}")
+
+  defp print_parked(options, whose) do
+    parked = with_repo(fn -> ParkedStreamMessages.list(options) end)
+    IO.puts("#{length(parked)} parked stream messages #{whose}, open or replaying:")
+    Enum.each(parked, &IO.puts(parked_line(&1)))
+    parked
+  end
+
+  defp parked_line(%ParkedStreamMessageRow{} = parked) do
+    "- #{parked.consumer} #{Position.to_string(Position.of(parked))}: " <>
+      "#{ParkedStreamMessages.describe(parked)}; #{status_text(parked)}, parked at " <>
+      "#{DateTime.to_iso8601(parked.parked_at)} after #{parked.crashes} crashes, " <>
+      "#{parked.replays} replays; error: #{error_preview(parked.error)}"
+  end
+
+  defp status_text(%ParkedStreamMessageRow{status: "replaying"} = parked) do
+    sent =
+      if parked.replay_sent_at,
+        do: "sent at #{DateTime.to_iso8601(parked.replay_sent_at)}, no outcome yet",
+        else: "not sent yet"
+
+    "replaying, asked for by #{parked.replay_requested_by} at " <>
+      "#{DateTime.to_iso8601(parked.replay_requested_at)}, #{sent}"
+  end
+
+  defp status_text(%ParkedStreamMessageRow{status: status}), do: status
+
+  defp error_preview(error) do
+    [first_line | _rest] = String.split(error, "\n", parts: 2)
+
+    if String.length(first_line) > @error_preview,
+      do: String.slice(first_line, 0, @error_preview) <> "...",
+      else: first_line
+  end
+
+  defp with_repo(fun) do
+    load_app()
+    {:ok, result, _started} = Ecto.Migrator.with_repo(Server.Repo, fn _repo -> fun.() end)
+    result
+  end
 
   defp reset_with(reset) do
     load_app()
