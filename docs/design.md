@@ -18,8 +18,8 @@ A Discord bot and a web app let a group of friends plan an event together: find 
 | Roster | Starts when someone clicks Interested. There is no "invited" list. |
 | Participants | Discord members, web-only users who joined by invite link, and plus-ones attached to a participant. |
 | Commitment | Interested and Going are separate steps, with a commitment deadline. An event can start as a call for interest before anything is organised. |
-| Date choice | The organizer picks by default. Auto-accepting the leading option is a per-poll setting; a tie falls back to the organizer. |
-| Money | One ledger per event. Dropouts owe their share by default; the organizer can remove people and reassign shares. Every expense change is audited. |
+| Date choice | The organizers pick by default. Auto-accepting the leading option is a per-poll setting; a tie falls back to the organizers. |
+| Money | One ledger per event. Dropouts owe their share by default; the organizers can remove people and reassign shares. Every expense change is audited. |
 | Payment confirmation | Marking a transfer as sent is enough by default. An event can require the creditor to confirm. |
 | Roles | Organizer plus named co-organizers, server admins, and the bot admin as last resort. |
 | Install permissions | The bot's invite link asks for `292326296592`: View Channel, Send Messages, Embed Links, Manage Threads and Send Messages in Threads, which the bot gives itself on the forum (Discord lets a bot give, in an overwrite, only what it holds in the server), plus Manage Channels and Manage Roles to lock the forum ([finding](spikes/forum-bot-only-posts.md)), and Read Message History to list the forum's closed posts when it looks for its Start here post. The bot does not give itself Read Message History on the forum: a role that lacks it could not grant it, and setup would break. |
@@ -37,15 +37,15 @@ An event moves through six phases, from a call for interest to an archived post.
 | Kick-off | Organizer | Create an invite link for web-only guests | `InviteLinkCreated` | Link can be revoked |
 | Date | Organizer | Add date options, deadline, auto-accept on or off | `DatePollOpened` | Schedule the deadline job |
 | Date | Participant | Pick dates in a dropdown (yes or no), or use the web grid (yes, if needed, no) | `AvailabilitySubmitted`, `AvailabilityChanged` | Update the tally on the status card |
-| Date | Organizer or system | Pick date, or deadline reached with auto-accept and a clear leader | `DatePollClosed`, `DateChosen`, `EventScheduled` | Ask everyone interested to confirm; a tie goes to the organizer |
+| Date | Organizer or system | Pick date, or deadline reached with auto-accept and a clear leader | `DatePollClosed`, `DateChosen`, `EventScheduled` | Ask everyone interested to confirm; a tie goes to the organizers |
 | Date | Organizer | Set a fixed date directly | `EventScheduled` | Same confirmation request |
 | Attendance | Anyone | Interested button | `InterestDeclared` | Add to the roster; make them follow the post |
 | Attendance | Web-only guest | Open invite link, sign in by email | `GuestJoined`, `InterestDeclared` | Create a person with a web identity |
 | Attendance | Participant | Going | `AttendanceConfirmed` | Count in headcount; eligible for cost splits |
 | Attendance | Participant | Add or remove plus-ones | `PlusOnesChanged` | Adjust headcount; shares fall on the host participant |
 | Attendance | Organizer | Set commitment deadline | `CommitmentDeadlineSet` | Remind people who are only interested before it passes |
-| Attendance | System | Deadline passes | `CommitmentDeadlinePassed` | People still only interested stay listed but are excluded from headcount and splits; flag them to the organizer |
-| Attendance | Participant | Can't make it, or Withdraw | `ParticipationDeclined`, `ParticipantWithdrew` | Release their tasks; keep their expense shares; notify the organizer |
+| Attendance | System | Deadline passes | `CommitmentDeadlinePassed` | People still only interested stay listed but are excluded from headcount and splits; flag them to the organizers |
+| Attendance | Participant | Can't make it, or Withdraw | `ParticipationDeclined`, `ParticipantWithdrew` | Release their tasks; keep their expense shares; notify the organizers |
 | Attendance | Organizer | Remove one person, or everyone not going | `ParticipantRemoved` | Offer to reassign their expense shares |
 | Attendance | System | Someone leaves the event post | `PostLeft` | Message them: withdraw or stay in; no answer means they stay a participant |
 | Preparation | Organizer or participant | Add task (item, booking, chore) | `TaskAdded` | Show in open tasks |
@@ -54,7 +54,7 @@ An event moves through six phases, from a call for interest to an archived post.
 | Preparation | Participant | Mark done, with optional cost | `TaskCompleted` | If a cost is given, prompt to record an expense |
 | Preparation | Organizer | Ask a question (diet, car seats, arrival time) | `InfoRequested` | Add to every participant's action list |
 | Preparation | Participant | Answer | `InfoProvided` | Clear from their list |
-| Preparation | System | Task unclaimed near its due date | `UnclaimedTaskFlagged` | Include in the digest; flag to the organizer |
+| Preparation | System | Task unclaimed near its due date | `UnclaimedTaskFlagged` | Include in the digest; flag to the organizers |
 | Money | Participant | Add expense: amount, what for, shared by | `ExpenseRecorded` | Recompute balances |
 | Money | Payer, organizer or admin | Edit or void | `ExpenseAmended`, `ExpenseVoided` | Keep before and after in the audit log; recompute |
 | Money | Organizer | Reassign a removed person's share | `ExpenseSharesReassigned` | Audit; recompute |
@@ -197,7 +197,7 @@ Private cards are snapshots: they can vanish, and without a new click the bot ca
 | Money hand-offs ("Alex says they paid you") | Same mention; direct message as well if the person opted in |
 | Daily digest | In the event post, at most once a day, only if something changed or a deadline is near |
 | Poll about to close | One bump per event, in the post |
-| Someone left the post | Direct message: withdraw or stay in. If blocked, shown on `/me` and flagged to the organizer |
+| Someone left the post | Direct message: withdraw or stay in. If blocked, shown on `/me` and flagged to the organizers |
 | Web-only participants | Email for everything above |
 
 ### Web app
@@ -209,7 +209,7 @@ Private cards are snapshots: they can vanish, and without a new click the bot ca
 
 ### Event lifecycle
 
-1. **Draft:** private to the organizer until published.
+1. **Draft:** private to its organizers until published.
 2. **Gauging interest** (optional): a call for interest with no date yet.
 3. **Picking a date** (optional): poll open.
 4. **Scheduled:** date fixed; confirmations, commitment deadline, preparation and expenses.

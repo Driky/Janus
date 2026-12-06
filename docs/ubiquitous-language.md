@@ -40,7 +40,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 
 [Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline), [Event lifecycle](design.md#event-lifecycle)
 
-- **Auto-accept:** a setting by which, at the poll deadline, a date poll's clear leading option becomes the chosen date. A tie is never auto-accepted and goes to the organizer. The design lists it both on the Event's settings and on the Date poll (see [Open](#open)).
+- **Auto-accept:** a setting by which, at the poll deadline, a date poll's clear leading option becomes the chosen date. A tie is never auto-accepted and goes to the organizers. The design lists it both on the Event's settings and on the Date poll (see [Open](#open)).
 - **Availability:** a participant's answers to a date poll's options: yes or no in Discord, yes, if needed or no in the web grid. Domain events `AvailabilitySubmitted`, `AvailabilityChanged`.
 - **Ballot:** one Person's availability in one date poll; a date poll holds one per Person. Casting it is voting.
 - **Call for interest:** an Event published with no date yet, to see who would come. Its status is Gauging interest.
@@ -88,7 +88,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Claim:** a participant taking an open task; only people Interested or Going can. `TaskClaimed`. An organizer assigns instead (`TaskAssigned`).
 - **Info request** (aggregate): a question an organizer asks every participant (diet, car seats, arrival time), with an answer type and one answer per Person, editable until the Event takes place. `InfoRequested`, `InfoProvided`.
 - **Task** (aggregate): something to prepare, of a kind (**item**, **booking** or **chore**), with quantity, assignee, due date, status and an optional linked expense. Statuses: **Open**, **Claimed**, **Done**. `TaskAdded`, `TaskCompleted`.
-- **Unclaimed task:** an Open task near its due date, flagged to the organizer and in the digest. `UnclaimedTaskFlagged`.
+- **Unclaimed task:** an Open task near its due date, flagged to the organizers and in the digest. `UnclaimedTaskFlagged`.
 
 ## Expenses and Settlement
 
@@ -181,7 +181,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Private card:** a card in a private reply. A snapshot: it can vanish, without a new click the bot can edit it only for 15 minutes, and it has a Refresh button.
 - **Private reply:** a reply visible only to the Person who clicked or ran the command.
 - **Server settings** (aggregate): how one Discord server is set up for the bot: forum channel, optional notice channel, defaults for new events (so far the forum channel only). One per Discord server, owned by Discord Integration and stored by the server. Code: `Server.DiscordIntegration.Domain.ServerSettings`, table `discord_integration.server_settings`.
-- **Setup card:** the private card the organizer gets after drafting an Event (`EventDrafted`), from which they publish it. It shows the event's title, description, schedule and duration, and that it is a draft only its organizers see (once it is past the draft, its status and where its event post is, or that the post is on its way), with a Publish button while it is a draft, and a Refresh button. Code: `Bot.Discord.Domain.SetupCard`.
+- **Setup card:** the private card the organizer who drafted an Event gets (`EventDrafted`), from which they publish it. It shows the event's title, description, schedule and duration, and that it is a draft only its organizers see (once it is past the draft, its status and where its event post is, or that the post is on its way), with a Publish button while it is a draft, and a Refresh button. Code: `Bot.Discord.Domain.SetupCard`.
 - **Slash command:** a Discord command: `/event new`, `/event view`, `/events`, `/me`, `/setup`.
 - **Snowflake:** Discord's 64-bit ID, carried as its decimal string with no leading zero.
 - **Start here post:** the forum post the bot pins in the forum channel, tagged Start here, with the New event and My to-do list buttons. A rerun of `/setup` leaves one per forum. Code: `Bot.Discord.Domain.StartHere`. Also called the pinned post.
