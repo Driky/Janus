@@ -155,6 +155,41 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp about_event(_payload), do: nil
 
   @doc """
+  Dismisses the parked stream message of `consumer` at `position`: closes
+  its record as `"dismissed"`, with the name of the Janus admin who
+  dismissed it and their `reason`. Nothing is deleted: the record stays
+  for the audit trail, the consumer never gets that stream message again,
+  and the outbox row goes later by normal retention, once nothing open
+  holds it back.
+  """
+  @spec dismiss(String.t(), Position.t(), String.t(), String.t()) ::
+          {:ok, ParkedStreamMessageRow.t()}
+  def dismiss(consumer, %Position{} = position, janus_admin, reason) do
+    now = DateTime.utc_now()
+    parked = Repo.one!(at(consumer, position))
+
+    dismissed =
+      parked
+      |> Ecto.Changeset.change(
+        status: "dismissed",
+        dismissed_by: janus_admin,
+        dismissal_reason: reason,
+        closed_at: now,
+        updated_at: now
+      )
+      |> Repo.update!()
+
+    {:ok, dismissed}
+  end
+
+  defp at(consumer, position) do
+    from parked in ParkedStreamMessageRow,
+      where:
+        parked.consumer == ^consumer and parked.transaction_id == ^position.transaction_id and
+          parked.sequence == ^position.sequence
+  end
+
+  @doc """
   The parked stream messages, in the order of their positions.
 
   Options:
