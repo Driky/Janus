@@ -449,6 +449,25 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:error, {:create_post, :missing_permissions}}
   end
 
+  # The design gives Took place no tag, and a locked forum requires one on
+  # every post: an event that took place before its post was created (its
+  # handler failed for good meanwhile) cannot get one.
+  test "fails, creating nothing, for an event whose status has no tag and that has no post" do
+    took_place = event(%{status: "took_place"})
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, took_place} end)
+    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, 0, fn _forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:error, {:no_status_tag, "took_place"}}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
