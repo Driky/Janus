@@ -123,6 +123,17 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert published.status == expected_status
   end
 
+  # Already published (a second click, two clicks racing), or cancelled.
+  for status <- [:scheduled, :gauging_interest, :cancelled] do
+    test "refuses to publish an event that is #{status}, not a draft" do
+      forum_channel_id = ChannelId.new!("1578694137836732426")
+      {event, _event_drafted} = draft()
+      not_a_draft = %{event | status: unquote(status)}
+
+      assert Event.publish(not_a_draft, forum_channel_id) == {:error, :not_a_draft}
+    end
+  end
+
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
 end
