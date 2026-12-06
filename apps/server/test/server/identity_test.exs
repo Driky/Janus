@@ -41,4 +41,13 @@ defmodule Server.IdentityTest do
       refute Identity.person_exists?(unquote(person_id))
     end
   end
+
+  # The form of a new event is prefilled from it before the member's
+  # Person is resolved, so the lookup registers nobody.
+  test "knows no time zone for a Discord account no Person is linked to, registering nobody" do
+    discord_user_id = "80351110224678912"
+
+    assert Identity.time_zone_for_discord_user(discord_user_id) == {:ok, nil}
+    assert Repo.aggregate(Server.Identity.Infrastructure.PersonRecord, :count) == 0
+  end
 end
