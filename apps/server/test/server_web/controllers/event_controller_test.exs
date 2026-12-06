@@ -1,6 +1,7 @@
 defmodule ServerWeb.EventControllerTest do
   use ServerWeb.ConnCase, async: true
 
+  import ExUnit.CaptureLog
   import OpenApiSpex.TestAssertions
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
@@ -357,6 +358,26 @@ defmodule ServerWeb.EventControllerTest do
       get(conn, ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: acting_person_id]}")
 
     assert json_response(conn, 200)["organizers"] == expected_organizers
+    assert_operation_response(conn, @get_operation_id)
+  end
+
+  # Event Planning keeps an organizer's PersonId whatever becomes of the
+  # Person: a merge of two Persons (PersonsMerged) will leave one gone
+  # while events still name it. The event is still answered, the gone
+  # Person left out of organizers, kept in organizer_ids, and logged.
+  test "GET /api/events/:event_id leaves out of organizers an organizer no Person has any more, and logs it",
+       %{conn: conn} do
+    published = publish!(conn)
+    [organizer_id] = published["organizer_ids"]
+    remove_person!(organizer_id)
+
+    {conn, log} = with_log(fn -> get(conn, ~p"/api/events/#{published["event_id"]}") end)
+
+    body = json_response(conn, 200)
+
+    assert {body["organizer_ids"], body["organizers"]} == {[organizer_id], []}
+    assert log =~ "[warning]"
+    assert log =~ organizer_id
     assert_operation_response(conn, @get_operation_id)
   end
 
@@ -982,6 +1003,21 @@ defmodule ServerWeb.EventControllerTest do
       _key, %{} = value, %{} = change -> deep_merge(value, change)
       _key, _value, change -> change
     end)
+  end
+
+  # A Person gone from Identity, as a merge into another will leave one,
+  # their Discord accounts with them.
+  defp remove_person!(person_id) do
+    import Ecto.Query
+
+    Server.Repo.delete_all(
+      from account in Server.Identity.Infrastructure.DiscordAccountRecord,
+        where: account.person_id == ^person_id
+    )
+
+    Server.Repo.delete_all(
+      from person in Server.Identity.Infrastructure.PersonRecord, where: person.id == ^person_id
+    )
   end
 
   # A Person, as the bot's first interaction for a member registers them,
