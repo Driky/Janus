@@ -243,6 +243,8 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 Points the design leaves unclear. Ask before settling one.
 
 - **Auto-accept's owner:** it is listed both in the Event's settings and as the Date poll's flag, and called a per-poll setting.
+- **Dispute after a transfer closed as Sent:** a transfer is closed once Sent when the Event does not require payment confirmation (the default); whether its creditor can still dispute it, and what that does to `EventSettled` and the Event being Done, is not stated.
+- **Disputed transfer closed as moderation:** the organizers can close a Disputed transfer as moderation, but a **closed** transfer is only one that is Confirmed or Waived, or Sent when the Event does not require payment confirmation; which status, and which domain event, such a transfer gets is not stated.
 - **Frozen Event:** the Janus admin's duties include frozen Events, but the design does not define a frozen Event.
 - **Participants off the roster:** whether participants off the roster (Declined, Withdrawn, Removed), in particular those who still hold shares and settle up, see the audit view and the balance sheet, and which rights a Declined participant keeps, is not stated.
 - **Re-entry after withdrawal or removal:** the design allows re-entry, while a participant who withdrew or was removed after having been Going no longer RSVPs; whether such a participant may re-enter is not stated.
