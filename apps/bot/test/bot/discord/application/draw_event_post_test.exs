@@ -37,6 +37,38 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :not_published}
   end
 
+  # No post recorded, and none of the bot's in the forum carries the
+  # event's post marker: the post is created in the forum fixed at
+  # publish, titled and tagged, its status card first, then recorded.
+  test "creates the post of a published event that has none, with its title, tag and status card, and records it" do
+    published = event()
+
+    expected_create =
+      {:create, @forum_id, StatusCard.post_title(published), [@scheduled_tag_id],
+       %{embed: StatusCard.card(published)}}
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn forum_id, title, tag_ids, message ->
+      send(test_pid, {:create, forum_id, title, tag_ids, message})
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id ->
+      {:ok,
+       %{published | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}}}
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert_received ^expected_create
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
