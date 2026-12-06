@@ -303,7 +303,11 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     end
   end
 
+  # A record replaying whose replay was sent got no outcome yet: the
+  # consumer may still be handling it, so the result says when it was sent.
   defp mark_replaying(parked, janus_admin, now) do
+    unanswered_since = if parked.status == "replaying", do: parked.replay_sent_at
+
     parked
     |> Ecto.Changeset.change(
       status: "replaying",
@@ -314,6 +318,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       updated_at: now
     )
     |> Repo.update()
+    |> case do
+      {:ok, replaying} -> {:ok, %{replaying | unanswered_replay_sent_at: unanswered_since}}
+      {:error, _changeset} = failed -> failed
+    end
   end
 
   # One statement claims every replay asked for and not sent yet, so two

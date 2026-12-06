@@ -35,6 +35,10 @@ defmodule Server.DomainEvents.ParkedStreamMessageRow do
     field :dismissal_reason, :string
     field :closed_at, :utc_datetime_usec
     field :updated_at, :utc_datetime_usec
+
+    # Not stored: set by ParkedStreamMessages.replay/4 alone, to when the
+    # replay it asked for again had been sent, with no outcome yet, or nil.
+    field :unanswered_replay_sent_at, :utc_datetime_usec, virtual: true
   end
 
   @type t :: %__MODULE__{}
