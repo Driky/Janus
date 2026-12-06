@@ -36,4 +36,15 @@ defmodule Server.DiscordIntegrationTest do
     assert DiscordIntegration.forum_channel(settings.discord_server_id) ==
              {:ok, settings.forum_channel_id}
   end
+
+  # No server admin ran /setup there yet; an ID that is no snowflake names
+  # no Discord server that has one.
+  for {label, discord_server_id} <- [
+        {"that has none", "1100000000000000001"},
+        {"whose ID is no snowflake", "01100000000000000001"}
+      ] do
+    test "gives no forum channel for a Discord server #{label}" do
+      assert DiscordIntegration.forum_channel(unquote(discord_server_id)) == :none
+    end
+  end
 end
