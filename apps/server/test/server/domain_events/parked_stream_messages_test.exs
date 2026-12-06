@@ -285,6 +285,21 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "report_replay/3" do
+    test "closes the record as replayed once the consumer handled the replay" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, position, :handled)
+
+      [record] = ParkedStreamMessages.list(consumer: consumer, include_closed: true)
+      assert record.status == "replayed"
+      assert %DateTime{} = record.closed_at
+    end
+  end
+
   describe "list/1" do
     # What a Janus admin still has to act on.
     test "lists the open parked stream messages of the consumer, not the closed ones, in position order" do
