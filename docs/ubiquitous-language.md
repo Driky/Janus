@@ -113,7 +113,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 - **Split method:** how an expense is divided: **equal**, **by shares** or **exact**. Uneven splits are done in the web app.
 - **Transfer** (in the ledger): one payment from a **debtor** to a **creditor**, with an amount, proposed by **Settle up**. Statuses: **Proposed**; **Sent** when the debtor says they paid; then **Confirmed** or **Disputed** by the creditor; **Waived** when the creditor forgives it ("It's on me"), so nobody fakes a payment. A Disputed transfer leaves Disputed only when the debtor, the creditor and the organizers agree (for example the creditor confirms or waives it after all, or the organizers close it as moderation, audited): Janus helps people settle, it is no guarantee that everyone paid, and it records, it does not arbitrate. `TransferMarkedSent`, `TransferConfirmed`, `TransferDisputed`, `TransferWaived`.
 - **Void:** cancelling an expense, kept in the audit log. `ExpenseVoided`.
-- **Waive:** a creditor forgiving a transfer ("It's on me") rather than have the debtor fake a payment; the transfer becomes Waived, which **closes** it. `TransferWaived`.
+- **Waive:** a creditor forgiving a transfer ("It's on me") rather than have the debtor fake a payment; the transfer becomes Waived, and so **closed**. `TransferWaived`.
 
 ## People, identities and roles
 
@@ -236,20 +236,13 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 - **Retention:** the hourly job that deletes outbox rows older than 30 days that every checkpoint has passed, always keeping the last row and the rows from the lowest open or replaying parked stream message on. Code: `Server.DomainEvents.Retention`.
 - **Stall:** one transaction holding the stream back behind the horizon; warned about after 30 seconds by default.
 - **Stream message:** one domain event as it travels on the domain event stream, with its position. The unit the bot handles, checkpoints, and skips, and the unit the server parks once it crashed the bot's stream 3 times in a row (see **Park**). A stream message with an `id` and no data moves the position past rows the server skipped.
-- **Unknown event type:** a domain event type the bot's generated client does not know yet; the bot skips it (`:unknown_event_type`). The server likewise skips, for good, an outbox row with no `DomainEvent` variant.
+- **Unknown domain event type:** a domain event type the bot's generated client does not know yet; the bot skips it (`:unknown_event_type`). The server likewise skips, for good, an outbox row with no `DomainEvent` variant.
 
 ## Open
 
 Points the design leaves unclear. Ask before settling one.
 
-- **"Event" in the design's older prose:** the Architecture section and Bot and server communication still say "event" for a domain event or a stream message ("Event contract", "Unknown events", "event stream"). Read them with this glossary until they are reworded.
-- **Which organizer:** rules say "the organizer" in the singular (a tie goes to the organizer, notify the organizer), while an Event has several. Whether that means any organizer, all of them, or the first is not stated.
-- **Plus-ones as participants:** the Overview lists plus-ones among participants, while the Participation aggregate holds them as a count on the host's Participation, not as Persons.
-- **Who is a participant:** whether a Person who is Declined, Withdrawn or Removed is still a participant, or on the roster, is not stated.
 - **Auto-accept's owner:** it is listed both in the Event's settings and as the Date poll's flag, and called a per-poll setting.
-- **A closed transfer:** `EventSettled` comes "when every transfer is closed"; which statuses count as closed (Sent without required confirmation, Disputed) is not stated.
 - **A Removed participant's re-entry:** re-entry is allowed, but whether a participant an organizer removed may re-enter by RSVP is not stated.
 - **Frozen Event:** the Janus admin's duties include frozen Events, but the design does not define a frozen Event.
 - **Tag while Took place:** there is a tag for every lifecycle status but Draft (which has no post) and Took place; which tag the post carries while the Event is Took place is not stated.
-- **"Admin" alone:** the design writes "admin" without a qualifier in a few places (an expense edited by "payer, organizer or admin"; the chat channel "the admin configured"). Server admin is the likely meaning, but it is not stated.
-- **Web-only guest and web-only user:** the design uses both; whether they differ (for example, a guest only until they sign in) is not stated.
