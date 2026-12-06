@@ -160,6 +160,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert EctoEventRepository.fetch(published.id) == {:ok, expected_event}
   end
 
+  # First writer wins, in the statement itself: of two records of
+  # different posts that both read the event before either wrote, the
+  # second finds a post already there and changes nothing.
+  test "leaves the post already stored when it is asked to store another" do
+    post_id = ChannelId.new!("1578694137836732500")
+    other_post_id = ChannelId.new!("1578694137836732501")
+    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    :ok = EctoEventRepository.publish(published, [event_published])
+    :ok = EctoEventRepository.record_forum_post(published.id, post_id)
+    {:ok, expected_event} = Event.record_forum_post(published, post_id)
+
+    :ok = EctoEventRepository.record_forum_post(published.id, other_post_id)
+
+    assert EctoEventRepository.fetch(published.id) == {:ok, expected_event}
+  end
+
   # The table holds the forum post reference's rules too, should anything
   # write past the repository: a forum channel exactly when the event is
   # past the draft, a post only with a forum channel, both snowflakes.
