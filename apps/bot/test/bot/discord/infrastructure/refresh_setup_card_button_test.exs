@@ -52,6 +52,26 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     assert_received {:edited, %{embeds: [%{title: "Picnic by the river"}]}}
   end
 
+  # A card stays on screen after its event is published, so a click can
+  # read an event that is no longer a draft.
+  test "redraws the card of an event that is no longer a draft, with its status" do
+    interaction = button_interaction(@custom_id)
+    scheduled = %{event() | status: "scheduled"}
+    expected_footer = %{text: "Status: scheduled."}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, scheduled} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_click_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, %{embeds: [%{footer: ^expected_footer}]}}
+  end
+
   # The server does not tell a draft the Person may no longer see from a
   # missing event, and neither does the card.
   test "redraws the card into a line saying the event is no longer available to the Person" do
