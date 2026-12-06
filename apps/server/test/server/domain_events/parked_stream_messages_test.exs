@@ -225,6 +225,22 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "replay/4, without waking" do
+    # bin/server eval runs in a VM of its own, whose PubSub reaches no
+    # running server: the stream picks the request up at its next poll.
+    test "wakes no reader when told not to", %{test: test} do
+      _pid = start_supervised!({Phoenix.PubSub, name: test})
+      :ok = Feed.subscribe(pubsub: test)
+      consumer = unique_consumer()
+      position = park!(consumer)
+
+      {:ok, _replaying} =
+        ParkedStreamMessages.replay(consumer, position, @janus_admin, pubsub: test, wake: false)
+
+      refute_received {Feed, :appended}
+    end
+  end
+
   describe "replay/3, again" do
     # A replay that got no outcome (the connection dropped before the
     # consumer reported it) can be asked for again.
