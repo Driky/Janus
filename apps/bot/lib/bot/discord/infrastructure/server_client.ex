@@ -218,6 +218,21 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp draft_failure(_reason, _details), do: :rejected
 
+  @impl true
+  def get_event(event_id, person_id), do: get_event(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Reads an event like `get_event/2`, giving up after `timeout_ms`
+  milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec get_event(String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.read_failure()}
+  def get_event(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = [acting_person_id: person_id] ++ operation_options(timeout_ms, client_options)
+    {:ok, event} = Operations.get_event(event_id, options)
+    {:ok, to_event(event)}
+  end
+
   # The server's event as plain data, for the inner layers.
   defp to_event(%Janus.Client.Event{} = event) do
     %Event{

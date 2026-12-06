@@ -82,4 +82,20 @@ defmodule Bot.Discord.Application.Server do
   when the first attempt may not have reached the server or failed there.
   """
   @callback draft_event(draft_request()) :: {:ok, Event.t()} | {:error, draft_failure()}
+
+  @typedoc """
+  Why the server did not give an event: none has the ID, or the Person may
+  not see it (a draft of someone else's, which the server does not tell
+  apart from a missing event); the server could not be reached, timed out,
+  failed or limited the bot's rate; or it refused the request otherwise.
+  """
+  @type read_failure :: :not_found | :unavailable | :rejected
+
+  @doc """
+  Reads the event `event_id` as the Person `person_id` may see it. Returns
+  the event, or a coarse reason, the implementation having logged the
+  whole cause.
+  """
+  @callback get_event(event_id :: String.t(), person_id :: String.t()) ::
+              {:ok, Event.t()} | {:error, read_failure()}
 end
