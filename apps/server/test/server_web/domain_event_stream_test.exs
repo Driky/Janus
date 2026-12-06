@@ -377,7 +377,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   describe "replays of parked stream messages" do
     # Out of the stream's order: no id, so no client's Last-Event-ID moves.
     @tag :capture_log
-    test "sends a replay asked for the stream's consumer as an event: replay message with no id",
+    test "sends a replay asked for the stream's consumer as an event: replay message with no id and its replay number",
          %{pubsub: pubsub, tasks: tasks} do
       consumer = "bot"
       event = WireEvent.roster_changed()
@@ -387,10 +387,13 @@ defmodule ServerWeb.DomainEventStreamTest do
       _record = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
       {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
 
+      expected_replay = 1
+
       expected = %{
         "event" => "replay",
         "data" => %{
           "position" => id_of(parked),
+          "replay" => expected_replay,
           "domain_event" => %{
             "type" => event.type,
             "id" => parked.event_id,
