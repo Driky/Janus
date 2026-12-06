@@ -2,6 +2,25 @@
   "components": {
     "responses": {},
     "schemas": {
+      "ConsumerPositionResponse": {
+        "additionalProperties": false,
+        "description": "The checkpoint a consumer of the domain event stream saved: the position of the last message it dealt with.",
+        "properties": {
+          "consumer": {
+            "description": "The consumer, named after its API client, such as bot.",
+            "type": "string"
+          },
+          "position": {
+            "description": "The opaque position token the consumer saved, as the stream sent it as a message's id, to send back as Last-Event-ID. Absent when the consumer saved none, or its checkpoint was reset: it then reads the stream from the start.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consumer"
+        ],
+        "title": "ConsumerPositionResponse",
+        "type": "object"
+      },
       "DiscordPersonResponse": {
         "additionalProperties": false,
         "description": "The Person behind a Discord account.",
@@ -536,6 +555,66 @@
           }
         },
         "summary": "Stream the domain events the server publishes, as server-sent events",
+        "tags": []
+      }
+    },
+    "/api/domain-events/consumers/{consumer}/position": {
+      "get": {
+        "callbacks": {},
+        "operationId": "getConsumerPosition",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumerPositionResponse"
+                }
+              }
+            },
+            "description": "The consumer's checkpoint"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          }
+        },
+        "summary": "Read the checkpoint a consumer of the domain event stream saved",
         "tags": []
       }
     },

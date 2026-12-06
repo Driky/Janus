@@ -20,7 +20,7 @@ defmodule Server.DomainEvents do
 
   use Boundary,
     deps: [Server.Repo],
-    exports: [Contract, Feed, Handler, Position, Published, StoredEvent]
+    exports: [ConsumerPositions, Contract, Feed, Handler, Position, Published, StoredEvent]
 
   require Logger
 

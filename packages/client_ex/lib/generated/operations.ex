@@ -6,6 +6,28 @@ defmodule Janus.Client.Operations do
   @default_client Janus.Client.Client
 
   @doc """
+  Read the checkpoint a consumer of the domain event stream saved
+  """
+  @spec get_consumer_position(consumer :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.ConsumerPositionResponse.t()} | {:error, Janus.Client.Error.t()}
+  def get_consumer_position(consumer, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer],
+      call: {Janus.Client.Operations, :get_consumer_position},
+      url: "/api/domain-events/consumers/#{consumer}/position",
+      method: :get,
+      response: [
+        {200, {Janus.Client.ConsumerPositionResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Check that the server answers
   """
   @spec ping(opts :: keyword) ::

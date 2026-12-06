@@ -19,6 +19,7 @@ defmodule Server do
       Health,
       {DiscordIntegration, :all},
       {Identity, :all},
+      DomainEvents.ConsumerPositions,
       DomainEvents.Feed,
       DomainEvents.Position,
       DomainEvents.StoredEvent

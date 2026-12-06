@@ -8,11 +8,11 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
   describe "GET /api/domain-events/consumers/:consumer/position" do
     # Not 404: the bot reads a 404 as a server that serves no checkpoints,
     # never as "start from the beginning", which replays everything.
-    test "answers 200 with a null position for a consumer that saved none, as the API spec describes",
+    test "answers 200 without a position for a consumer that saved none, as the API spec describes",
          %{conn: conn} do
       consumer = "bot"
       expected_status = 200
-      expected_body = %{"consumer" => consumer, "position" => nil}
+      expected_body = %{"consumer" => consumer}
 
       conn = get(conn, ~p"/api/domain-events/consumers/#{consumer}/position")
 
