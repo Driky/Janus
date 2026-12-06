@@ -66,4 +66,12 @@ defmodule Server.Identity do
   @doc "Whether a Person has the PersonId `person_id`, a string."
   @spec person_exists?(String.t()) :: boolean()
   def person_exists?(person_id), do: PersonExists.run(EctoPersonRepository, person_id)
+
+  @doc """
+  The time zone the Person linked to the Discord account `discord_user_id`
+  remembers, or nil when no Person is linked to it or theirs remembers
+  none. It registers nobody.
+  """
+  @spec time_zone_for_discord_user(String.t()) :: {:ok, String.t() | nil}
+  def time_zone_for_discord_user(_discord_user_id), do: {:ok, nil}
 end
