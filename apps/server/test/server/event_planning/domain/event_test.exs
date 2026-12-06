@@ -8,6 +8,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.EventPublished
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
@@ -96,6 +97,30 @@ defmodule Server.EventPlanning.Domain.EventTest do
     {:ok, published, _event_published} = Event.publish(event, forum_channel_id)
 
     assert {published.status, published.forum_post} == {:scheduled, expected_forum_post}
+  end
+
+  test "records that the event was published, naming it by its ID" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    expected_event_published = %EventPublished{event_id: @event_id}
+    {event, _event_drafted} = draft()
+
+    {:ok, _published, event_published} = Event.publish(event, forum_channel_id)
+
+    assert event_published == expected_event_published
+  end
+
+  # No command drafts an event without a schedule yet, but the aggregate
+  # allows one (a call for interest), which the lifecycle publishes as
+  # gauging interest.
+  test "publishes a draft with no schedule as gauging interest" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    expected_status = :gauging_interest
+    {event, _event_drafted} = draft()
+    unscheduled = %{event | schedule: nil}
+
+    {:ok, published, _event_published} = Event.publish(unscheduled, forum_channel_id)
+
+    assert published.status == expected_status
   end
 
   defp draft,
