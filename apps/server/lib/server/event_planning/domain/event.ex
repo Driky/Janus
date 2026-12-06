@@ -7,8 +7,9 @@ defmodule Server.EventPlanning.Domain.Event do
 
   An event starts as a draft with a fixed start and duration (`draft/6`);
   its schedule is nil only for the kinds of event that have no start yet
-  (a call for interest, a date poll), which later stories add. The place, commitment deadline, settings, invite links and forum post join
-  it with the stories that use them.
+  (a call for interest, a date poll), which later stories add. The place,
+  commitment deadline, settings, invite links and forum post join it with
+  the stories that use them.
   """
 
   alias Server.EventPlanning.Domain.Description

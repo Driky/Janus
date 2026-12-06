@@ -30,11 +30,11 @@ defmodule Bot.Discord.Infrastructure.ButtonHandler do
   what it needs to build itself, such as the time zone that prefills New
   event's form, with a timeout that keeps it within Discord's 3 seconds;
   such a read has no side effect and is not the resolution of the acting
-  Person, which the interaction handling still does after it. A refused acknowledgement ends the click before
-  `c:handle/3`. A handler that crashes is logged as an error naming the
-  interaction and the action, and the click is left as the handler left
-  it, so a handler that must always edit its deferred response guards its
-  own risky steps.
+  Person, which the interaction handling still does after it. A refused
+  acknowledgement ends the click before `c:handle/3`. A handler that
+  crashes is logged as an error naming the interaction and the action, and
+  the click is left as the handler left it, so a handler that must always
+  edit its deferred response guards its own risky steps.
 
   Each click is its own interaction, handled in its own process, and
   nothing orders the handlers of quick repeated clicks: their edits of the

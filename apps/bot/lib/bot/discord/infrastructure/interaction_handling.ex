@@ -38,12 +38,12 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
       runs the use case behind it, any but that use case calls the
       server port's `resolve_person`, any but this one and the custom ID
       routing the button and form routers share (its "no longer works"
-      answer) sends an interaction response, Nostrum's own call being made by the Discord API's
-      adapter alone, or any module calls a table handler's callbacks by
-      name. A call to `resolve/1`, `resolve_person` or
-      `create_interaction_response` through a module held in a variable
-      is matched by its function's name alone, and one to a handler's
-      callback that way is not seen.
+      answer) sends an interaction response, Nostrum's own call being
+      made by the Discord API's adapter alone, or any module calls a
+      table handler's callbacks by name. A call to `resolve/1`,
+      `resolve_person` or `create_interaction_response` through a module
+      held in a variable is matched by its function's name alone, and one
+      to a handler's callback that way is not seen.
 
   An acknowledgement Discord refuses, or whose call raises, exits or
   throws, is logged as an error, and the interaction goes no further: no

@@ -49,9 +49,9 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Nostrum.Struct.User
 
   # Discord's interaction types for a slash command, a message component
-  # and a form's submission, and the component type of a button. Other components, such
-  # as select menus, are not routed yet, so they fall through to Nostrum's
-  # catch-all, which ignores them.
+  # and a form's submission, and the component type of a button. Other
+  # components, such as select menus, are not routed yet, so they fall
+  # through to Nostrum's catch-all, which ignores them.
   @application_command 2
   @message_component 3
   @button 2
