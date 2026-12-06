@@ -18,11 +18,22 @@ defmodule Server.EventPlanning.Application.RecordForumPost do
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`.
   """
-  @spec run(module(), input()) :: {:ok, Event.t()}
+  @spec run(module(), input()) :: {:ok, Event.t()} | {:error, :another_post_recorded}
   def run(events, input) do
     event_id = EventId.new!(input.event_id)
     post_id = ChannelId.new!(input.post_id)
-    :ok = events.record_forum_post(event_id, post_id)
-    events.fetch(event_id)
+    {:ok, event} = events.fetch(event_id)
+
+    with {:ok, _recorded} <- Event.record_forum_post(event, post_id) do
+      :ok = events.record_forum_post(event_id, post_id)
+      {:ok, stored} = events.fetch(event_id)
+      won(stored, post_id)
+    end
   end
+
+  # The repository keeps the first post stored, even against a record that
+  # raced with this one after it read the event: the event read back says
+  # which post won.
+  defp won(%Event{forum_post: %{post_id: post_id}} = stored, post_id), do: {:ok, stored}
+  defp won(%Event{}, _post_id), do: {:error, :another_post_recorded}
 end
