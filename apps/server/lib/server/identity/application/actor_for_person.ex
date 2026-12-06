@@ -3,8 +3,8 @@ defmodule Server.Identity.Application.ActorForPerson do
   Says who acts, and where, for a request that names its acting Person by
   PersonId, as the event endpoints do: the Person, acting in the Discord
   server the request states with the admin rights Discord states there,
-  or outside any server when it states none. Nothing about admin rights
-  is stored.
+  or outside any Discord server when it states none. Nothing about admin
+  rights is stored.
 
   It trusts the Discord server and admin rights it is given, as
   `Server.Identity.Application.ResolveDiscordPerson` does: the web layer
