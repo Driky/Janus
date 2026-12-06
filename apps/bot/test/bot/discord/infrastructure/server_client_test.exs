@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false,"roles":[]})
 
   @checkpoint_path "/api/domain-events/consumers/bot/position"
+  @crashes_path "/api/domain-events/consumers/bot/crashes"
 
   # The bodies the local server answers with in the failure cases below.
   @ping_body ~s({"message":"pong"})
@@ -477,6 +478,33 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
         assert log =~ expected_line
       end
+    end
+  end
+
+  describe "report_stream_crash" do
+    test "reports the crash with a POST to the consumer's crashes and returns what the server counted",
+         %{bypass: bypass, base_url: base_url} do
+      position = "742-18"
+      error = "** (RuntimeError)\n    (bot) lib/stream.ex:1: f/1"
+      expected_body = %{"position" => position, "error" => error}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", @crashes_path, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:reported, JSON.decode!(body)})
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(
+          200,
+          ~s({"consumer":"bot","position":"#{position}","crashes":3,"parked":true})
+        )
+      end)
+
+      assert ServerClient.report_stream_crash("bot", position, error, stream_connection(base_url)) ==
+               {:ok, %{crashes: 3, parked: true}}
+
+      assert_received {:reported, ^expected_body}
     end
   end
 
