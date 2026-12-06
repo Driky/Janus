@@ -387,6 +387,22 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.fetch_first_message(@post_id) == {:ok, %{footer: nil}}
   end
 
+  # Closed posts come newest first. An event's post the bot created but
+  # could not record is recent, so one page is all it reads; an unrecorded
+  # post deep in the archive is not looked for.
+  test "list_recent_closed_posts reads the first page of the forum's closed posts only" do
+    page = [closed_thread(@post_id, "2026-12-01T10:00:00.000000+00:00")]
+
+    expect(Bot.DiscordApiMock, :list_public_archived_threads, 1, fn 1_578_694_137_836_732_426,
+                                                                    nil ->
+      {:ok, %{"threads" => page, "has_more" => true}}
+    end)
+
+    {:ok, posts} = ForumThreads.list_recent_closed_posts(@forum_id)
+
+    assert Enum.map(posts, & &1.id) == [@post_id]
+  end
+
   # An open post of the channel `parent_id`, with no flags and no tags.
   defp open_thread(id, parent_id) do
     %{
