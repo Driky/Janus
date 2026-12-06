@@ -91,6 +91,33 @@ defmodule Bot.Discord.Domain.SetupCard do
       "Could not refresh this card: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
 
+  @doc """
+  What the member is told, privately, when a click on Publish did not
+  publish and the card was left as it was: the Discord server has no
+  forum channel yet, which a server admin sets with `/setup`
+  (`:no_forum_channel`), or as for a refresh.
+  """
+  @spec publish_failure(:no_forum_channel | :unavailable | :rejected | :crashed) :: String.t()
+  def publish_failure(:no_forum_channel),
+    do:
+      "Could not publish this event: this Discord server has no forum for events yet. " <>
+        "A server admin must run /setup first, then click Publish again."
+
+  def publish_failure(:unavailable),
+    do:
+      "Could not publish this event: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def publish_failure(:rejected),
+    do:
+      "Could not publish this event: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def publish_failure(:crashed),
+    do:
+      "Could not publish this event: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
   # Where a published event is posted, as a channel mention, which Discord
   # shows as the post's title and links to. A draft has no post.
   defp forum_post_fields(nil), do: []
