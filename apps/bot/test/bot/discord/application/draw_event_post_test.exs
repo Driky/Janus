@@ -1087,14 +1087,9 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     {:ok, discord} = Agent.start_link(fn -> [recorded, duplicate] end)
     test_pid = self()
 
-    wait_at = fn step ->
-      if step == gate do
-        send(test_pid, {:waiting, self()})
-
-        receive do
-          :go -> :ok
-        end
-      end
+    wait_at = fn
+      ^gate -> wait_for_go(test_pid)
+      _step -> :ok
     end
 
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
@@ -1119,11 +1114,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     stub(Bot.ForumPostsMock, :delete_post, fn post_id ->
       wait_at.(:delete)
 
-      Agent.get_and_update(discord, fn posts ->
-        if Enum.any?(posts, &(&1.id == post_id)),
-          do: {:ok, Enum.reject(posts, &(&1.id == post_id))},
-          else: {{:error, :unknown_channel}, posts}
-      end)
+      Agent.get_and_update(discord, &deleted_from(&1, post_id))
     end)
 
     runs = for _run <- 1..2, do: Task.async(fn -> DrawEventPost.run(ports(), @event_id) end)
@@ -1135,6 +1126,23 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     first = Task.await(first_run)
     send(second_pid, :go)
     {first, Task.await(second_run)}
+  end
+
+  # Discord's answer to deleting the post `post_id` from `posts`, and the
+  # posts left: one already gone is unknown.
+  defp deleted_from(posts, post_id) do
+    if Enum.any?(posts, &(&1.id == post_id)),
+      do: {:ok, Enum.reject(posts, &(&1.id == post_id))},
+      else: {{:error, :unknown_channel}, posts}
+  end
+
+  # Tells the test this run is waiting, and waits until it lets it go.
+  defp wait_for_go(test_pid) do
+    send(test_pid, {:waiting, self()})
+
+    receive do
+      :go -> :ok
+    end
   end
 
   # The ports a run takes, the mocks, no wait before its one retry and a
