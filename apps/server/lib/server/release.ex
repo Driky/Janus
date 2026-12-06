@@ -75,12 +75,25 @@ defmodule Server.Release do
   "Backups and restore" in the server's README.
   """
   @spec reset_consumer_positions() :: [String.t()]
-  def reset_consumer_positions do
+  def reset_consumer_positions, do: reset_with(&ConsumerPositions.reset_all/0)
+
+  @doc """
+  Clears the stream checkpoint of `consumer` alone, and returns `[consumer]`,
+  or `[]` when it had none:
+
+      bin/server eval 'Server.Release.reset_consumer_positions("web")'
+
+  Run it for a consumer that is gone for good: its checkpoint holds back
+  the retention of the outbox (`Server.DomainEvents.Retention`), which
+  never deletes a row a consumer with a checkpoint has not read.
+  """
+  @spec reset_consumer_positions(String.t()) :: [String.t()]
+  def reset_consumer_positions(consumer) when is_binary(consumer),
+    do: reset_with(fn -> ConsumerPositions.reset(consumer) end)
+
+  defp reset_with(reset) do
     load_app()
-
-    {:ok, cleared, _started} =
-      Ecto.Migrator.with_repo(Server.Repo, fn _repo -> ConsumerPositions.reset_all() end)
-
+    {:ok, cleared, _started} = Ecto.Migrator.with_repo(Server.Repo, fn _repo -> reset.() end)
     log_cleared(cleared)
     cleared
   end
