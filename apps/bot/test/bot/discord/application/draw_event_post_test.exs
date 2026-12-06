@@ -405,6 +405,26 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :not_published}
   end
 
+  test "runs again once when Discord failed for a moment" do
+    published = event()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, 2, fn _forum_id, _title, _tag_ids, _message ->
+      if Process.put(:created_once?, true),
+        do: {:ok, @post_id},
+        else: {:error, {:discord_unavailable, :timeout}}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, published} end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
