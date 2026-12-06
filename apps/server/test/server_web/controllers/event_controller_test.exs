@@ -752,6 +752,14 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @record_post_operation_id)
   end
 
+  test "PUT /api/events/:event_id/forum-post answers the 404 the API spec describes under an ID no event has",
+       %{conn: conn} do
+    conn = put_json(conn, ~p"/api/events/#{@event_id}/forum-post", %{"post_id" => @post_id})
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @record_post_operation_id)
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
