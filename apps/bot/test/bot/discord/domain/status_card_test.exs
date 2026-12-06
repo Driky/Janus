@@ -48,6 +48,17 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert StatusCard.card(event()) == expected_card
   end
 
+  # An embed's description cannot be empty.
+  for {label, description} <- [{"none", ""}, {"only whitespace", "  \n "}] do
+    test "says the event has no description when it has #{label}" do
+      expected_description = "No description yet."
+
+      card = StatusCard.card(event(%{description: unquote(description)}))
+
+      assert card.description == expected_description
+    end
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
