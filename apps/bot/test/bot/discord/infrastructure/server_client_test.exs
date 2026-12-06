@@ -507,6 +507,38 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       assert_received {:reported, ^expected_body}
     end
+
+    # The server refuses an error past 8,000 characters, which it counts as
+    # graphemes, so a crash that long would never be counted nor parked.
+    test "cuts an error past 8,000 characters short, keeping its start and marking the cut",
+         %{bypass: bypass, base_url: base_url} do
+      position = "742-18"
+      max_length = 8_000
+      cut_mark = "[cut]"
+      error_start = "** (RuntimeError) é"
+      error = error_start <> String.duplicate("é", max_length)
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", @crashes_path, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:reported, JSON.decode!(body)})
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(
+          200,
+          ~s({"consumer":"bot","position":"#{position}","crashes":1,"parked":false})
+        )
+      end)
+
+      {:ok, _crash_report} =
+        ServerClient.report_stream_crash("bot", position, error, stream_connection(base_url))
+
+      assert_received {:reported, %{"error" => sent_error}}
+      assert String.length(sent_error) == max_length
+      assert String.starts_with?(sent_error, error_start)
+      assert String.ends_with?(sent_error, cut_mark)
+    end
   end
 
   describe "report_stream_crash logs why it failed" do
