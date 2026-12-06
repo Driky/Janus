@@ -535,6 +535,33 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
+  # A second click, or two clicks racing: the bot reads the event again
+  # and shows it as it is.
+  test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying it is not a draft, to an event already published",
+       %{conn: conn} do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    set_forum_channel!("1100000000000000001")
+    path = ~p"/api/events/#{drafted["event_id"]}/publish"
+    request = publish_request(acting_person_id, nil)
+    _published = conn |> post_json(path, request) |> json_response(200)
+
+    expected_body = %{
+      "errors" => %{
+        "detail" => "The event is not a draft: it is already published, or cancelled.",
+        "reason" => "not_a_draft"
+      }
+    }
+
+    conn = post_json(conn, path, request)
+
+    assert json_response(conn, 409) == expected_body
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
   # Only the bot reads Discord interactions, so only its token may state
   # where a member acts and their admin rights there.
   test "POST /api/events/:event_id/publish answers 403 to a client other than the bot stating a Discord server",
