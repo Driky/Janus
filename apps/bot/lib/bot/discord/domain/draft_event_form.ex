@@ -89,22 +89,24 @@ defmodule Bot.Discord.Domain.DraftEventForm do
         }
 
   @doc """
-  Reads the submitted fields, by their IDs, into the draft they ask for.
-  A field left empty may come back empty or not at all.
+  Reads the submitted fields, by their IDs, into the draft they ask for,
+  or says which the bot cannot read: the start, then the duration. A field
+  left empty may come back empty or not at all.
   """
-  @spec read(%{String.t() => String.t()}) :: {:ok, draft()}
+  @spec read(%{String.t() => String.t()}) ::
+          {:ok, draft()} | {:error, :invalid_start | :invalid_duration}
   def read(submitted) do
-    {:ok, starts_at_local} = parse_start(Map.get(submitted, "start", ""))
-    {:ok, duration_minutes} = parse_duration(Map.get(submitted, "duration", ""))
-
-    {:ok,
-     %{
-       title: Map.get(submitted, "title", ""),
-       description: Map.get(submitted, "description", ""),
-       starts_at_local: starts_at_local,
-       duration_minutes: duration_minutes,
-       time_zone: submitted |> Map.get("time_zone", "") |> String.trim()
-     }}
+    with {:ok, starts_at_local} <- parse_start(Map.get(submitted, "start", "")),
+         {:ok, duration_minutes} <- parse_duration(Map.get(submitted, "duration", "")) do
+      {:ok,
+       %{
+         title: Map.get(submitted, "title", ""),
+         description: Map.get(submitted, "description", ""),
+         starts_at_local: starts_at_local,
+         duration_minutes: duration_minutes,
+         time_zone: submitted |> Map.get("time_zone", "") |> String.trim()
+       }}
+    end
   end
 
   # ISO 8601's order only: a day and month in another order read
