@@ -36,7 +36,7 @@ An event moves through six phases, from a call for interest to an archived post.
 | Kick-off | Organizer | Name co-organizers | `CoOrganizerNamed` | Grant organizer rights |
 | Kick-off | Organizer | Create an invite link for web-only Persons | `InviteLinkCreated` | Link can be revoked |
 | Date | Organizer | Add date options, deadline, auto-accept on or off | `DatePollOpened` | Schedule the deadline job |
-| Date | Participant | Pick dates in a dropdown (yes or no), or use the web grid (yes, if needed, no) | `AvailabilitySubmitted`, `AvailabilityChanged` | Update the tally on the status card |
+| Date | Participant on the roster | Pick dates in a dropdown (yes or no), or use the web grid (yes, if needed, no) | `AvailabilitySubmitted`, `AvailabilityChanged` | Update the tally on the status card |
 | Date | Organizer or system | Pick date, or deadline reached with auto-accept and a clear leader | `DatePollClosed`, `DateChosen`, `EventScheduled` | Ask everyone interested to confirm; a tie goes to the organizers |
 | Date | Organizer | Set a fixed date directly | `EventScheduled` | Same confirmation request |
 | Attendance | Anyone | Interested button | `InterestDeclared` | Add to the roster; make them follow the post |
@@ -53,7 +53,7 @@ An event moves through six phases, from a call for interest to an archived post.
 | Preparation | Organizer | Assign | `TaskAssigned` | Notify the assignee |
 | Preparation | Participant | Mark done, with optional cost | `TaskCompleted` | If a cost is given, prompt to record an expense |
 | Preparation | Organizer | Ask a question (diet, car seats, arrival time) | `InfoRequested` | Add to the action list of everyone on the roster |
-| Preparation | Participant | Answer | `InfoProvided` | Clear from their list |
+| Preparation | Participant on the roster | Answer | `InfoProvided` | Clear from their list |
 | Preparation | System | Task unclaimed near its due date | `UnclaimedTaskFlagged` | Include in the digest; flag to the organizers |
 | Money | Participant | Add expense: amount, what for, shared by | `ExpenseRecorded` | Recompute balances |
 | Money | Payer, organizer or Discord server admin | Edit or void | `ExpenseAmended`, `ExpenseVoided` | Keep before and after in the audit log; recompute; after Settle up, keep the existing transfers as they are and propose new transfers for the difference |
