@@ -26,4 +26,12 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusalTest do
       assert DiscordRefusal.from_error(error) == {:discord_unavailable, error}
     end
   end
+
+  # Nostrum's ApiError leaves its status code nil unless it is given one,
+  # and Erlang orders an atom above every number, so nil >= 500 holds.
+  test "keeps an API error with no status code as it is, not as Discord unavailable" do
+    error = %ApiError{status_code: nil, response: "no status"}
+
+    assert DiscordRefusal.from_error(error) == error
+  end
 end
