@@ -102,6 +102,30 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
+  describe "give_back_replays/3, in the log" do
+    setup :log_at_info
+
+    test "logs at info which claimed replays go back unsent, to be sent again" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      claimed_at = DateTime.utc_now()
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      unsent = ParkedStreamMessages.claim_replays(consumer, claimed_at)
+
+      expected_line =
+        "[info] the domain event stream of consumer #{consumer} claimed the replays at " <>
+          "positions #{Position.to_string(position)} but the client went before it sent " <>
+          "them: they will be sent again by the consumer's next stream"
+
+      log =
+        capture_log([level: :info], fn ->
+          :ok = ParkedStreamMessages.give_back_replays(consumer, unsent, claimed_at)
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "replay/4, refused, in the log" do
     test "logs a refused replay, with who asked and why it was refused" do
       consumer = unique_consumer()
