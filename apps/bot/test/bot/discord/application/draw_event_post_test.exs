@@ -164,6 +164,24 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     end
   end
 
+  # A moderator deleted the event's post. The reference is first writer
+  # wins, so another post could never be recorded: none is created, and
+  # the caller logs it. Replacing a deleted event post is a later decision.
+  test "leaves a post recorded that Discord no longer has, creating none" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :unknown_channel} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    expect(Bot.ForumPostsMock, :create_post, 0, fn _forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, {:post_gone, @post_id}}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
