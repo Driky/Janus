@@ -394,6 +394,10 @@ defmodule ServerWeb.EventController do
         |> put_status(:not_found)
         |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
 
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
       {:error, reason} when reason in [:another_post_recorded, :not_published] ->
         conn
         |> put_status(:conflict)
