@@ -42,7 +42,11 @@ config :bot,
 # - stall_timeout: how long a connection may send nothing at all before the
 #   bot drops it and reconnects; the server sends a keep-alive after 15
 #   seconds without a write, so three of them;
-# - handler_timeout: how long each handler may run on one event;
+# - handler_timeout: how long each handler may run on one event: drawing an
+#   event's forum post takes about six Discord and server calls, and Nostrum
+#   pauses every request for up to 5 seconds on a 429, so 15 seconds; the
+#   stall timer does not run while handlers do (see the stream's
+#   handle_info of a chunk);
 # - recent_event_ids: how many envelope IDs of handled events the bot
 #   remembers, to skip an event delivered again;
 # - max_pending_bytes: how much of a line or message not yet ended the
@@ -69,7 +73,7 @@ config :bot, :domain_event_stream,
   min_delay: :timer.seconds(1),
   max_backoff: :timer.seconds(30),
   stall_timeout: :timer.seconds(45),
-  handler_timeout: :timer.seconds(5),
+  handler_timeout: :timer.seconds(15),
   recent_event_ids: 10_000,
   max_pending_bytes: 1_048_576
 
