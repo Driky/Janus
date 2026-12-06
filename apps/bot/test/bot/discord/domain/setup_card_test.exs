@@ -113,6 +113,23 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert List.last(card.fields) == expected_field
   end
 
+  # What the member is told, privately, when Publish did not publish; the
+  # card stays as it was.
+  for {reason, expected} <- [
+        {:no_forum_channel,
+         "Could not publish this event: this Discord server has no forum for events yet. A server admin must run /setup first, then click Publish again."},
+        {:unavailable,
+         "Could not publish this event: the server could not be reached or failed. Try again in a moment."},
+        {:rejected,
+         "Could not publish this event: the server refused. Ask whoever runs the bot, whose log says why."},
+        {:crashed,
+         "Could not publish this event: something went wrong in the bot. Try again, and if it happens again, ask whoever runs the bot."}
+      ] do
+    test "says why the event was not published: #{reason}" do
+      assert SetupCard.publish_failure(unquote(reason)) == unquote(expected)
+    end
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
