@@ -717,6 +717,28 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @record_post_operation_id)
   end
 
+  # First writer wins: the bot whose post lost reads the event to learn
+  # which post won, and deletes its own.
+  test "PUT /api/events/:event_id/forum-post answers the 409 the API spec describes to another post once one is recorded, keeping the first",
+       %{conn: conn} do
+    published = publish!(conn)
+    path = ~p"/api/events/#{published["event_id"]}/forum-post"
+    recorded = conn |> put_json(path, %{"post_id" => @post_id}) |> json_response(200)
+    expected_body = %{"errors" => %{"detail" => "Conflict"}}
+
+    conn = put_json(conn, path, %{"post_id" => "1578694137836732501"})
+
+    assert json_response(conn, 409) == expected_body
+    assert_operation_response(conn, @record_post_operation_id)
+
+    assert conn
+           |> recycle()
+           |> put_api_token(:bot)
+           |> get(~p"/api/events/#{published["event_id"]}")
+           |> json_response(200) ==
+             recorded
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
