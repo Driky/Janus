@@ -186,6 +186,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
     * `:pubsub`: the `Phoenix.PubSub` to wake the readers on, as in
       `Server.DomainEvents.transact/2`. Defaults to `Server.PubSub`.
+    * `:wake`: `false` wakes no reader, for a caller whose PubSub reaches
+      no running server, such as `bin/server eval`, which runs in a VM of
+      its own: the stream then sends the replay at its next poll.
+      Defaults to `true`.
   """
   @spec replay(String.t(), Position.t(), String.t(), keyword()) ::
           {:ok, ParkedStreamMessageRow.t()} | {:error, refusal()}
@@ -198,7 +202,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
           "stream message at position #{Position.to_string(position)} of consumer #{consumer}"
       )
 
-      :ok = wake(Keyword.take(options, [:pubsub]))
+      if Keyword.get(options, :wake, true), do: :ok = wake(Keyword.take(options, [:pubsub]))
       {:ok, replaying}
     end
     |> log_refusal("replay", janus_admin, consumer, position)
