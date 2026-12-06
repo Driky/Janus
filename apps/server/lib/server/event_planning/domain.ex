@@ -6,5 +6,5 @@ defmodule Server.EventPlanning.Domain do
 
   use Server.Layer,
     layer: :domain,
-    exports: [Description, DiscordServerId, DomainError, EventDate, EventId, Title]
+    exports: [Description, DiscordServerId, DomainError, EventDate, EventId, PersonId, Title]
 end
