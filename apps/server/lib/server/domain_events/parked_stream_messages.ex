@@ -178,8 +178,15 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @spec replay(String.t(), Position.t(), String.t()) ::
           {:ok, ParkedStreamMessageRow.t()} | {:error, refusal()}
   def replay(consumer, %Position{} = position, janus_admin) do
-    with :ok <- require_text(janus_admin, :no_janus_admin) do
-      Repo.transact(fn -> request_replay(consumer, position, janus_admin) end)
+    with :ok <- require_text(janus_admin, :no_janus_admin),
+         {:ok, replaying} <-
+           Repo.transact(fn -> request_replay(consumer, position, janus_admin) end) do
+      Logger.info(
+        "Janus admin #{janus_admin} asked for replay #{replaying.replays} of the parked " <>
+          "stream message at position #{Position.to_string(position)} of consumer #{consumer}"
+      )
+
+      {:ok, replaying}
     end
   end
 
