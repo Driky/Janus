@@ -292,6 +292,17 @@ defmodule ServerWeb.EventController do
             reason: "not_a_draft"
           }
         })
+
+      {:error, :no_forum_channel} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          errors: %{
+            detail:
+              "The event's Discord server has no forum channel yet: a server admin must run /setup there first.",
+            reason: "no_forum_channel"
+          }
+        })
     end
   end
 
