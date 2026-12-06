@@ -38,6 +38,15 @@ defmodule Server.EventPlanning.Application.GetEventTest do
     end
   end
 
+  # The API spec takes any UUID, and EventIds are UUIDv7s only.
+  test "finds no event under a UUID of another version, which no event has" do
+    uuid_v4 = "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
+
+    result = GetEvent.run(EctoEventRepository, %{event_id: uuid_v4, acting_person_id: nil})
+
+    assert result == {:error, :not_found}
+  end
+
   defp draft! do
     {:ok, event} =
       DraftEvent.run(
