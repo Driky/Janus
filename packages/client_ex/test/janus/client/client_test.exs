@@ -199,13 +199,13 @@ defmodule Janus.Client.ClientTest do
     event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
     acting_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
     expected_query = %{"acting_person_id" => acting_person_id}
-    not_implemented_body = ~s({"errors":{"detail":"Not Implemented"}})
+    not_found_body = ~s({"errors":{"detail":"Not Found"}})
     test_process = self()
 
     Bypass.expect_once(bypass, "GET", "/api/events/#{event_id}", fn conn ->
       conn = Plug.Conn.fetch_query_params(conn)
       send(test_process, {:query, conn.query_params})
-      Plug.Conn.resp(conn, 501, not_implemented_body)
+      Plug.Conn.resp(conn, 404, not_found_body)
     end)
 
     Operations.get_event(event_id, base_url: base_url, acting_person_id: acting_person_id)
@@ -219,12 +219,12 @@ defmodule Janus.Client.ClientTest do
   test "sends no query parameter whose option is nil", %{bypass: bypass, base_url: base_url} do
     event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
     expected_query_string = ""
-    not_implemented_body = ~s({"errors":{"detail":"Not Implemented"}})
+    not_found_body = ~s({"errors":{"detail":"Not Found"}})
     test_process = self()
 
     Bypass.expect_once(bypass, "GET", "/api/events/#{event_id}", fn conn ->
       send(test_process, {:query_string, conn.query_string})
-      Plug.Conn.resp(conn, 501, not_implemented_body)
+      Plug.Conn.resp(conn, 404, not_found_body)
     end)
 
     Operations.get_event(event_id, base_url: base_url, acting_person_id: nil)

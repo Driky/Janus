@@ -12,6 +12,8 @@ type PublishEventRequest = components["schemas"]["PublishEventRequest"];
 type GetEvent = paths["/api/events/{event_id}"]["get"];
 type DraftEvent = paths["/api/events"]["post"];
 type PublishEvent = paths["/api/events/{event_id}/publish"]["post"];
+type GetNewEventDefaults =
+  paths["/api/persons/discord/{discord_user_id}/new-event-defaults"]["get"];
 
 const eventId = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c";
 const actingPersonId = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b";
@@ -40,6 +42,18 @@ expectTypeOf<EventSchedule>().toEqualTypeOf<{
   ends_at: string;
   time_zone: string;
   duration_minutes: number;
+}>();
+
+// The bot reads a new event's defaults for a member, in the Discord server
+// they act in when there is one; a member with nothing to go on gets no zone.
+expectTypeOf<GetNewEventDefaults["parameters"]["path"]>().toEqualTypeOf<{
+  discord_user_id: string;
+}>();
+expectTypeOf<GetNewEventDefaults["parameters"]["query"]>().toEqualTypeOf<
+  { discord_server_id?: string } | undefined
+>();
+expectTypeOf<GetNewEventDefaults["responses"][200]["content"]["application/json"]>().toEqualTypeOf<{
+  time_zone: string | null;
 }>();
 
 // The whole lifecycle, so a later state needs no change in the web app's

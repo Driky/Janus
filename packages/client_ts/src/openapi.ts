@@ -118,6 +118,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/persons/discord/{discord_user_id}/new-event-defaults": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read what the form of a new event is prefilled with for a Discord member
+     * @description Only the bot may call it: it names Discord IDs. The bot reads it before it opens the form, which is the first answer to a click and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody.
+     */
+    get: operations["getNewEventDefaults"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/ping": {
     parameters: {
       query?: never;
@@ -375,6 +395,14 @@ export interface components {
       discord_server_id: string;
       /** @description The forum channel's Discord channel ID, a snowflake as its decimal string. */
       forum_channel_id: string;
+    };
+    /**
+     * NewEventDefaults
+     * @description What the form of a new event is prefilled with for a Discord member in a Discord server.
+     */
+    NewEventDefaults: {
+      /** @description The IANA time zone to prefill, such as Europe/Paris: the one the member's Person remembers (each draft remembers its zone as its organizer's), else the zone of the event drafted last in the Discord server, else null, when the form starts empty. */
+      time_zone: string | null;
     };
     /**
      * PingResponse
@@ -956,6 +984,70 @@ export interface operations {
         };
       };
       /** @description The body is not the request described here */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  getNewEventDefaults: {
+    parameters: {
+      query?: {
+        /** @description The Discord server the member opens the form in, whose last drafted event gives the zone when their Person remembers none. Absent outside any server, as in a direct message. */
+        discord_server_id?: string;
+      };
+      header?: never;
+      path: {
+        /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+        discord_user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The form's defaults */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["NewEventDefaults"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The client is not the bot, which alone may name Discord members */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The Discord user ID or the Discord server ID is not a snowflake */
       422: {
         headers: {
           [name: string]: unknown;
