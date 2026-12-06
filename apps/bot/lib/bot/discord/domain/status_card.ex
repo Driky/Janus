@@ -19,7 +19,28 @@ defmodule Bot.Discord.Domain.StatusCard do
 
   alias Bot.Discord.Domain.Event
 
-  @doc "The title of the event's post: the event's title."
+  # Discord takes a post's name of at most 100 characters, counted as
+  # Unicode code points.
+  @max_post_title 100
+
+  @doc """
+  The title of the event's post: the event's title, cut to the 100
+  characters (Unicode code points) Discord takes in a post's name. The
+  server caps a title at 100 graphemes, which can be more characters; the
+  cut keeps whole graphemes only. The bot both creates the post with it
+  and recognises its post by it, so one function writes it.
+  """
   @spec post_title(Event.t()) :: String.t()
-  def post_title(%Event{title: title}), do: title
+  def post_title(%Event{title: title}) do
+    title
+    |> String.graphemes()
+    |> Enum.reduce_while({"", 0}, fn grapheme, {kept, length} ->
+      length = length + length(String.to_charlist(grapheme))
+
+      if length <= @max_post_title,
+        do: {:cont, {kept <> grapheme, length}},
+        else: {:halt, {kept, length}}
+    end)
+    |> elem(0)
+  end
 end
