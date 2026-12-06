@@ -50,4 +50,16 @@ defmodule Server.IdentityTest do
     assert Identity.time_zone_for_discord_user(discord_user_id) == {:ok, nil}
     assert Repo.aggregate(Server.Identity.Infrastructure.PersonRecord, :count) == 0
   end
+
+  # A draft's zone becomes its organizer's, to prefill their next form.
+  test "remembers the time zone a Person gives, for their Discord account" do
+    discord_user_id = "80351110224678912"
+    time_zone = "America/New_York"
+    input = %{discord_user_id: discord_user_id, display_name: "Ada"}
+    {:ok, %{person: person}} = Identity.resolve_discord_person(input)
+
+    :ok = Identity.remember_time_zone(person.id.value, time_zone)
+
+    assert Identity.time_zone_for_discord_user(discord_user_id) == {:ok, time_zone}
+  end
 end
