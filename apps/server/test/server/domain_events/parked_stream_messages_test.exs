@@ -3,8 +3,6 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
   import ExUnit.CaptureLog
 
-  require Logger
-
   alias Server.DomainEvents.{Outbox, ParkedStreamMessageRow, ParkedStreamMessages, Position}
   alias Server.DomainEventsFixture.WireEvent
 
@@ -154,32 +152,6 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
                  {{:error, unquote(expected_refusal)}, "open"}
       end
     end
-  end
-
-  describe "dismiss/4, in the log" do
-    setup :log_at_info
-
-    test "logs at info who dismissed which parked stream message, and why" do
-      consumer = unique_consumer()
-      position = park!(consumer)
-      token = Position.to_string(position)
-
-      expected_line =
-        "[info] Janus admin #{@janus_admin} dismissed the parked stream message at position " <>
-          "#{token} of consumer #{consumer}: #{@reason}"
-
-      log =
-        capture_log([level: :info], fn ->
-          {:ok, _dismissed} =
-            ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
-        end)
-
-      assert log =~ expected_line
-    end
-  end
-
-  defp log_at_info(_context) do
-    :ok = Logger.put_process_level(self(), :info)
   end
 
   # Parks a stream message recorded in the outbox and returns its position.

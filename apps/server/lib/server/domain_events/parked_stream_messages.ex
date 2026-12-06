@@ -178,7 +178,18 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   def dismiss(consumer, %Position{} = position, janus_admin, reason) do
     with :ok <- require_text(janus_admin, :no_janus_admin),
          :ok <- require_text(reason, :no_reason) do
-      Repo.transact(fn -> close_dismissed(consumer, position, janus_admin, reason) end)
+      case Repo.transact(fn -> close_dismissed(consumer, position, janus_admin, reason) end) do
+        {:ok, dismissed} ->
+          Logger.info(
+            "Janus admin #{janus_admin} dismissed the parked stream message at position " <>
+              "#{Position.to_string(position)} of consumer #{consumer}: #{reason}"
+          )
+
+          {:ok, dismissed}
+
+        {:error, refusal} ->
+          {:error, refusal}
+      end
     end
   end
 

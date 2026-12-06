@@ -1,0 +1,54 @@
+defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
+  # Runs apart from the async tests (async: false): it logs at info, for
+  # every process, and the log is captured from every process.
+  use Server.DataCase, async: false
+
+  import ExUnit.CaptureLog
+
+  alias Server.DomainEvents.{Outbox, ParkedStreamMessages, Position}
+  alias Server.DomainEventsFixture.WireEvent
+
+  @error "** (RuntimeError) the stream could not get past it"
+  @crashes 3
+  @janus_admin "ada"
+  @reason "the decode bug is fixed in the next release, and the roster is right already"
+
+  describe "dismiss/4, in the log" do
+    setup :log_at_info
+
+    test "logs at info who dismissed which parked stream message, and why" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      token = Position.to_string(position)
+
+      expected_line =
+        "[info] Janus admin #{@janus_admin} dismissed the parked stream message at position " <>
+          "#{token} of consumer #{consumer}: #{@reason}"
+
+      log =
+        capture_log([level: :info], fn ->
+          {:ok, _dismissed} =
+            ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  defp log_at_info(_context) do
+    previous_level = Logger.level()
+    Logger.configure(level: :info)
+    on_exit(fn -> Logger.configure(level: previous_level) end)
+  end
+
+  defp park!(consumer) do
+    {:ok, [published]} =
+      Repo.transact(fn -> {:ok, Outbox.append([WireEvent.roster_changed()])} end)
+
+    position = Position.of(published)
+    _parked = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+    position
+  end
+
+  defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
+end
