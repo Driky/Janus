@@ -858,6 +858,41 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(out_of_time, @event_id) == {:error, :out_of_time}
   end
 
+  # Each read of a first message can be slow (Nostrum waits out Discord's
+  # rate limits), and a run killed between creating a post and recording
+  # it leaves a post only the next run finds: a read starts only with an
+  # attempt's time left, and a run that ran out of it while looking
+  # creates nothing. The next run for the event looks again.
+  test "stops reading first messages and creates nothing once less than an attempt's time is left" do
+    published = event()
+    title = StatusCard.post_title(published)
+    slow_id = "1578694137836750002"
+    unread_id = "1578694137836750003"
+    slow_read = 600
+
+    short_of_time =
+      ports(%{deadline: System.monotonic_time(:millisecond) + 1000, attempt_time: 500})
+
+    candidates = [post(slow_id, @bot_user_id, title), post(unread_id, @bot_user_id, title)]
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, candidates} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    # Discord slow to answer, as when Nostrum waits out a rate limit.
+    expect(Bot.ForumPostsMock, :fetch_first_message, fn ^slow_id ->
+      Process.sleep(slow_read)
+      {:ok, %{footer: nil}}
+    end)
+
+    expect(Bot.ForumPostsMock, :create_post, 0, fn _forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    assert DrawEventPost.run(short_of_time, @event_id) == {:error, :out_of_time}
+  end
+
   # Retried once only: a failure that lasts ends the run, with its step.
   test "fails with the step and why when the failure lasts past the one retry" do
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:error, :unavailable} end)
