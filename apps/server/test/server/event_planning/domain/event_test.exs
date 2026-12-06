@@ -194,6 +194,14 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.record_forum_post(recorded, other_post_id) == {:error, :another_post_recorded}
   end
 
+  # A draft has no forum channel yet, so no post.
+  test "refuses to record a post for a draft" do
+    post_id = ChannelId.new!("1578694137836732500")
+    {event, _event_drafted} = draft()
+
+    assert Event.record_forum_post(event, post_id) == {:error, :not_published}
+  end
+
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
 end
