@@ -1,5 +1,7 @@
 defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
-  use ExUnit.Case, async: true
+  # Not async: capture_click_log/1 fails on any handler crash it captures,
+  # and a log capture takes every process's lines.
+  use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
   import Bot.Test.Interactions
