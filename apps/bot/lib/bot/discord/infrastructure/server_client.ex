@@ -189,10 +189,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   def reset_stream_checkpoint(consumer, connection) do
     options = stream_options(connection)
 
+    # The generated spec types a 204 as :ok, while the transport returns
+    # {:ok, nil} for its empty body: anything but an error is the 204.
     case Operations.reset_consumer_position(consumer, options) do
-      {:ok, nil} ->
-        :ok
-
       {:error, %Error{reason: reason} = error} ->
         call = %{
           action: "Clearing the domain event stream's checkpoint of consumer #{consumer}",
@@ -201,6 +200,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
         Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
         {:error, reason}
+
+      _no_content ->
+        :ok
     end
   end
 
