@@ -13,6 +13,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
   @checkpoint_path "/api/domain-events/consumers/bot/position"
   @crashes_path "/api/domain-events/consumers/bot/crashes"
+  @parked_path "/api/domain-events/consumers/bot/parked"
 
   # The bodies the local server answers with in the failure cases below.
   @ping_body ~s({"message":"pong"})
@@ -505,6 +506,38 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
                {:ok, %{crashes: 3, parked: true}}
 
       assert_received {:reported, ^expected_body}
+    end
+  end
+
+  describe "report_replay" do
+    for {label, outcome, expected_body} <- [
+          {"handled", :handled, %{"outcome" => "handled"}},
+          {"failed", {:failed, "it is not a DomainEvent envelope"},
+           %{"outcome" => "failed", "error" => "it is not a DomainEvent envelope"}}
+        ] do
+      test "reports a #{label} replay with a PUT to the parked stream message's replay", %{
+        bypass: bypass,
+        base_url: base_url
+      } do
+        position = "742-18"
+        expected_body = unquote(Macro.escape(expected_body))
+        test_process = self()
+
+        Bypass.expect_once(bypass, "PUT", "#{@parked_path}/#{position}/replay", fn conn ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          send(test_process, {:reported, JSON.decode!(body)})
+          Plug.Conn.resp(conn, 204, "")
+        end)
+
+        assert ServerClient.report_replay(
+                 "bot",
+                 position,
+                 unquote(Macro.escape(outcome)),
+                 stream_connection(base_url)
+               ) == :ok
+
+        assert_received {:reported, ^expected_body}
+      end
     end
   end
 
