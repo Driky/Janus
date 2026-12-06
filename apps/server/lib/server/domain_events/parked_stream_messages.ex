@@ -161,8 +161,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   # A position parked before (a restore brought the consumer's checkpoint
   # back before it, or it crashed again once dismissed) keeps its one
   # record, which opens again with the new crash; its history of replays
-  # stays, while a dismissal no longer holds. What the outbox row said is
-  # kept, should the row be gone now.
+  # (their count and the last one's error) stays, while a dismissal no
+  # longer holds, nor does a replay still pending: no stream sends an open
+  # record's replay, and no outcome is expected for it. What the outbox row
+  # said is kept, should the row be gone now.
   defp reopened(row, copied) do
     still_known = for {field, value} <- copied, value != nil, do: {field, value}
 
@@ -174,6 +176,9 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       closed_at: nil,
       dismissed_by: nil,
       dismissal_reason: nil,
+      replay_requested_at: nil,
+      replay_requested_by: nil,
+      replay_sent_at: nil,
       updated_at: row.updated_at
     ] ++ still_known
   end
