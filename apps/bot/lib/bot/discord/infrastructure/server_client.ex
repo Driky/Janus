@@ -25,6 +25,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @behaviour Bot.Discord.Application.Server
   @behaviour Bot.Discord.Infrastructure.StreamCheckpoints
+  @behaviour Bot.Discord.Infrastructure.ParkedStreamMessages
 
   require Logger
 
@@ -39,6 +40,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.ForumChannelResponse
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
+  alias Janus.Client.ReportStreamCrashRequest
+  alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ResolveDiscordPersonRequest
   alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
@@ -210,6 +213,28 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
       _no_content ->
         :ok
+    end
+  end
+
+  @impl Bot.Discord.Infrastructure.ParkedStreamMessages
+  def report_stream_crash(consumer, position, error, connection) do
+    options = stream_options(connection)
+    request = %ReportStreamCrashRequest{position: position, error: error}
+
+    case Operations.report_stream_crash(consumer, request, options) do
+      {:ok, %StreamCrashResponse{crashes: crashes, parked: parked}} ->
+        {:ok, %{crashes: crashes, parked: parked}}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Reporting the crash of the domain event stream of consumer #{consumer} at " <>
+              "position #{position}",
+          response: "StreamCrashResponse"
+        }
+
+        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
     end
   end
 
