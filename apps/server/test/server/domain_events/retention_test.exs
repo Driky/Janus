@@ -68,6 +68,17 @@ defmodule Server.DomainEvents.RetentionTest do
 
       assert {deleted, remaining_sequences()} == {1, [second.sequence, last.sequence]}
     end
+
+    test "emits a telemetry event with how many rows it deleted" do
+      deleted_event = [:server, :domain_events, :retention, :deleted]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [deleted_event])
+      _published = record_notes!(["Bring the tent", "Bring the stove", "Bring the map"])
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      _deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert_received {^deleted_event, ^telemetry_ref, %{count: 2}, _metadata}
+    end
   end
 
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
