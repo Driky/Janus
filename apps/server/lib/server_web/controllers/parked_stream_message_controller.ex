@@ -53,13 +53,18 @@ defmodule ServerWeb.ParkedStreamMessageController do
     ]
 
   def report_replay(%{body_params: request} = conn, _params) do
-    %{consumer: consumer, position: position} = conn.private.open_api_spex.params
-    {:ok, position} = StreamPosition.parse(position)
+    %{consumer: consumer, position: token} = conn.private.open_api_spex.params
 
-    with {:ok, outcome} <- outcome(request),
+    with {:ok, position} <- read_position(token),
+         {:ok, outcome} <- outcome(request),
          :ok <- ParkedStreamMessages.report_replay(consumer, position, outcome) do
       send_resp(conn, :no_content, "")
     else
+      # The spec's pattern lets through what is too large to be a position.
+      :unreadable ->
+        message = ServerWeb.RenderValidationErrors.position_rule()
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/position", message: message}])
+
       :no_error ->
         message = "a failed outcome says why the replay failed"
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/error", message: message}])
@@ -70,10 +75,17 @@ defmodule ServerWeb.ParkedStreamMessageController do
         |> json(%{
           errors: %{
             detail:
-              "no parked stream message of consumer #{consumer} at position " <>
-                "#{StreamPosition.event_id(position)} is replaying"
+              "no parked stream message of consumer #{consumer} at position #{token} is " <>
+                "replaying"
           }
         })
+    end
+  end
+
+  defp read_position(token) do
+    case StreamPosition.parse(token) do
+      {:ok, position} -> {:ok, position}
+      :error -> :unreadable
     end
   end
 
