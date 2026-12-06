@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Domain.SetupCardTest do
   use ExUnit.Case, async: true
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.SetupCard
@@ -41,6 +42,19 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
       assert card.description == expected_description
     end
+  end
+
+  # Every private card has a Refresh button, since it is a snapshot. Its
+  # custom ID carries the event, so it works after a restart; the custom
+  # IDs already posted keep it, so this pins it.
+  test "has a Refresh button tied to the event, refresh_setup_card:<event_id>" do
+    expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
+
+    controls =
+      for control <- SetupCard.card(event()).controls,
+          do: {control.label, ButtonId.encode(control.button_id)}
+
+    assert controls == expected_controls
   end
 
   defp event(changes \\ %{}) do
