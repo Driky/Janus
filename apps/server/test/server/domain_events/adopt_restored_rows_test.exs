@@ -7,6 +7,7 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
+  alias Server.DomainEvents.{ConsumerPositions, Position}
   alias Server.DomainEventsFixture, as: Fixture
 
   describe "adopt_restored_rows/0" do
@@ -31,6 +32,21 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
                {2, Enum.zip([recorded.sequence, restored_sequence], expected_transaction_ids)}
 
       assert log =~ "[warning] moved 2 outbox rows into transaction 0"
+    end
+
+    # The fold reorders the restored history against every position with a
+    # transaction above 0, so a consumer that loaded its checkpoint would
+    # skip the restored rows it had not read yet.
+    test "clears every consumer's checkpoint and names the consumers in its warning, when it moves rows" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      :ok = ConsumerPositions.save(consumer, %Position{transaction_id: 742, sequence: 18})
+      _restored_sequence = insert_restored_row!(notebook)
+
+      {_moved, log} = with_log(&DomainEvents.adopt_restored_rows/0)
+
+      assert ConsumerPositions.fetch(consumer) == :none
+      assert log =~ "cleared the stream checkpoints of #{consumer}"
     end
 
     # It runs at every start of the server, so it must leave an outbox of
