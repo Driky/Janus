@@ -17,10 +17,20 @@ defmodule Bot.Discord.Infrastructure.ButtonHandler do
   event, and the router hands the handler only clicks that agree: an event
   ID when the route says `:event`, none when it says `:no_event`.
 
+  `c:handle/3` gets the resolution of the acting Person
+  (`t:Bot.Discord.Infrastructure.ActingPerson.resolution/0`): the member
+  and their Person, the member alone when the server could not resolve
+  the Person, or `:error` after a crash.
+
   The acknowledgement is the handler's answer: a deferred update (type 6)
-  when it edits the message the button sits on, as Ping again does, or a
-  private message (type 4, flag 64) when that is the whole answer, as the
-  Start here buttons' is. A refused acknowledgement ends the click before
+  when it edits the message the button sits on, as Ping again and Refresh
+  do, a private message (type 4, flag 64) when that is the whole answer,
+  as My to-do list's is, or a form (type 9), which Discord opens only as
+  a click's first answer, as New event's is. An acknowledgement may read
+  what it needs to build itself, such as the time zone that prefills New
+  event's form, with a timeout that keeps it within Discord's 3 seconds;
+  such a read has no side effect and is not the resolution of the acting
+  Person, which the interaction handling still does after it. A refused acknowledgement ends the click before
   `c:handle/3`. A handler that crashes is logged as an error naming the
   interaction and the action, and the click is left as the handler left
   it, so a handler that must always edit its deferred response guards its
