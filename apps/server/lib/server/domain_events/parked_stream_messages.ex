@@ -7,7 +7,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   import Ecto.Query
 
-  alias Server.DomainEvents.{ParkedStreamMessageRow, Position}
+  alias Server.DomainEvents.{OutboxRow, ParkedStreamMessageRow, Position}
   alias Server.Repo
 
   @doc """
@@ -18,9 +18,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @spec park(String.t(), Position.t(), String.t(), pos_integer()) :: ParkedStreamMessageRow.t()
   def park(consumer, %Position{} = position, error, crashes) do
     now = DateTime.utc_now()
+    row = outbox_row(position)
 
     Repo.insert!(%ParkedStreamMessageRow{
       consumer: consumer,
+      type: row.type,
+      envelope_id: row.event_id,
+      event_id: row.payload["event_id"],
       transaction_id: position.transaction_id,
       sequence: position.sequence,
       error: error,
@@ -29,6 +33,16 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       status: "open",
       updated_at: now
     })
+  end
+
+  # Record, don't reconstruct: the outbox row can go once the record is
+  # closed, so what it said is copied now.
+  defp outbox_row(position) do
+    Repo.one!(
+      from row in OutboxRow,
+        where:
+          row.transaction_id == ^position.transaction_id and row.sequence == ^position.sequence
+    )
   end
 
   @doc """
