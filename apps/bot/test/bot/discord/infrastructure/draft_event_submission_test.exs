@@ -175,6 +175,26 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     assert log =~ expected_line
   end
 
+  # Nothing can answer once the edit itself fails: the member sees the bot
+  # thinking until Discord gives up on the interaction.
+  test "logs an edit of the reply that Discord refuses" do
+    expected_line =
+      "[error] Could not edit the reply to the form submission 1300000000000000006: "
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, drafted_event()} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      {:error, %Nostrum.Error.ApiError{status_code: 404, response: %{code: 10_015}}}
+    end)
+
+    log =
+      capture_click_log(fn ->
+        ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
+      end)
+
+    assert log =~ expected_line
+  end
+
   # How each failure comes about; returns what the member typed.
   defp arrange(:person_unresolved) do
     stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
