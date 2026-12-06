@@ -687,6 +687,24 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
+  # The run must end before the stream's handler timeout kills it, which
+  # could stop it between creating a post and recording it. A retry that
+  # could not finish in the time left is not started: the next run for the
+  # event, or a Refresh, draws the post.
+  test "does not run again when too little time is left before its deadline for another attempt" do
+    short_of_time =
+      ports(%{
+        retry_delay: 600,
+        deadline: System.monotonic_time(:millisecond) + 1000,
+        attempt_time: 500
+      })
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
+
+    assert DrawEventPost.run(short_of_time, @event_id) ==
+             {:error, {:no_time_to_retry, {:read_event, :unavailable}}}
+  end
+
   # Retried once only: a failure that lasts ends the run, with its step.
   test "fails with the step and why when the failure lasts past the one retry" do
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:error, :unavailable} end)
