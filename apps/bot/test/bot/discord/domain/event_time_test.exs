@@ -54,4 +54,18 @@ defmodule Bot.Discord.Domain.EventTimeTest do
 
     assert EventTime.start_for_viewer(schedule) == "<t:1797098400:F> (<t:1797098400:R>)"
   end
+
+  for {minutes, expected} <- [
+        {1, "1 minute"},
+        {45, "45 minutes"},
+        {60, "1 hour"},
+        {150, "2 hours 30 minutes"},
+        {1_440, "1 day"},
+        {1_681, "1 day 4 hours 1 minute"},
+        {43_200, "30 days"}
+      ] do
+    test "writes a duration of #{minutes} minutes as #{expected}" do
+      assert EventTime.duration(unquote(minutes)) == unquote(expected)
+    end
+  end
 end
