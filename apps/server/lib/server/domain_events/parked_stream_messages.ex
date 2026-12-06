@@ -17,9 +17,11 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   `:not_parked`, no parked stream message of that consumer at that
   position; `{:closed, status}`, one already closed, `"replayed"` or
   `"dismissed"`; `:no_janus_admin` and `:no_reason`, an action without the
-  Janus admin's name, or a dismissal without a reason.
+  Janus admin's name, or a dismissal without a reason; `:outbox_row_gone`,
+  a replay of a stream message whose outbox row is gone.
   """
-  @type refusal :: :not_parked | {:closed, String.t()} | :no_janus_admin | :no_reason
+  @type refusal ::
+          :not_parked | {:closed, String.t()} | :no_janus_admin | :no_reason | :outbox_row_gone
 
   @closed ["replayed", "dismissed"]
 
@@ -190,17 +192,23 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         {:error, {:closed, status}}
 
       %ParkedStreamMessageRow{} = parked ->
-        parked
-        |> Ecto.Changeset.change(
-          status: "replaying",
-          replay_requested_at: now,
-          replay_requested_by: janus_admin,
-          replay_sent_at: nil,
-          replays: parked.replays + 1,
-          updated_at: now
-        )
-        |> Repo.update()
+        if Repo.exists?(outbox_row(position)),
+          do: mark_replaying(parked, janus_admin, now),
+          else: {:error, :outbox_row_gone}
     end
+  end
+
+  defp mark_replaying(parked, janus_admin, now) do
+    parked
+    |> Ecto.Changeset.change(
+      status: "replaying",
+      replay_requested_at: now,
+      replay_requested_by: janus_admin,
+      replay_sent_at: nil,
+      replays: parked.replays + 1,
+      updated_at: now
+    )
+    |> Repo.update()
   end
 
   @doc """
@@ -248,6 +256,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp why_refused({:closed, status}), do: "it is closed already, #{status}"
   defp why_refused(:no_janus_admin), do: "no Janus admin's name was given"
   defp why_refused(:no_reason), do: "no reason was given"
+  defp why_refused(:outbox_row_gone), do: "its outbox row is gone, so there is nothing to hand on"
 
   defp close_dismissed(consumer, position, janus_admin, reason) do
     now = DateTime.utc_now()
