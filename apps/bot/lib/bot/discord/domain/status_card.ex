@@ -52,6 +52,8 @@ defmodule Bot.Discord.Domain.StatusCard do
   @spec post_marker(String.t()) :: String.t()
   def post_marker(event_id), do: "Event ID " <> event_id
 
+  defp schedule_fields(nil), do: [%{name: "When", value: "No date yet."}]
+
   # The start in the event's zone, and in each viewer's through Discord
   # timestamp markup, as the setup card writes them.
   defp schedule_fields(%EventSchedule{} = schedule) do
