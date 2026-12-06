@@ -6,5 +6,11 @@ defmodule Server.Identity.Application do
 
   use Server.Layer,
     layer: :application,
-    exports: [PersonExists, RememberTimeZone, ResolveDiscordPerson, TimeZoneForDiscordUser]
+    exports: [
+      ActorForPerson,
+      PersonExists,
+      RememberTimeZone,
+      ResolveDiscordPerson,
+      TimeZoneForDiscordUser
+    ]
 end

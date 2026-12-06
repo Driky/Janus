@@ -37,6 +37,7 @@ defmodule Server.Identity do
       Domain.PersonId
     ]
 
+  alias Server.Identity.Application.ActorForPerson
   alias Server.Identity.Application.PersonExists
   alias Server.Identity.Application.RememberTimeZone
   alias Server.Identity.Application.ResolveDiscordPerson
@@ -64,6 +65,15 @@ defmodule Server.Identity do
   """
   @spec server_admin?(Actor.t(), DiscordServerId.t()) :: boolean()
   defdelegate server_admin?(actor, discord_server_id), to: RoleCheck
+
+  @doc """
+  Who acts, and where, for a request naming its acting Person by the
+  PersonId `person_id`, in the Discord server `server` states, if any; see
+  `Server.Identity.Application.ActorForPerson`. The actor is what
+  `server_admin?/2` takes.
+  """
+  @spec actor(String.t(), ActorForPerson.server() | nil) :: {:ok, Actor.t()}
+  def actor(person_id, server), do: ActorForPerson.run(EctoPersonRepository, person_id, server)
 
   @doc "Whether a Person has the PersonId `person_id`, a string."
   @spec person_exists?(String.t()) :: boolean()
