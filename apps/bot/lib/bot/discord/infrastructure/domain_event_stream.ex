@@ -455,11 +455,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # No data: the server moves the position past rows it skipped.
   defp handle_item({:message, nil = _event, position, nil = _data}, state)
        when is_binary(position),
-       do: move_position(state, position)
+       do: tied_to(position, :undecoded, state, fn -> move_position(state, position) end)
+
+  # The server sends an id with every message: one without is handled as
+  # before, and a crash on it is no stream message's to report.
+  defp handle_item({:message, nil = _event, nil = position, data}, state) when is_binary(data),
+    do: deal_with(decode(data), position, state)
 
   defp handle_item({:message, nil = _event, position, data}, state) when is_binary(data) do
+    decoded = tied_to(position, :undecoded, state, fn -> decode(data) end)
+    tied_to(position, decoded, state, fn -> deal_with(decoded, position, state) end)
+  end
+
+  defp deal_with(decoded, position, state) do
     state =
-      case decode(data) do
+      case decoded do
         {:ok, event} ->
           handle_event(event, position, state)
 
@@ -481,6 +491,31 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       end
 
     move_position(state, position)
+  end
+
+  # The handling of one stream message with a position (decode, dedup,
+  # dispatch, and the checkpoint save that follows) runs inside this catch:
+  # a crash there is the stream message's, which the server counts.
+  defp tied_to(position, decoded, state, handle) do
+    handle.()
+  catch
+    kind, reason -> crash_on(position, decoded, state, {kind, reason, __STACKTRACE__})
+  end
+
+  # Reports the crash, then crashes with it as it came, so the supervisor
+  # restarts the process.
+  defp crash_on(position, _decoded, state, {kind, reason, stacktrace}) do
+    error = Crash.format_without_arguments(kind, reason, stacktrace)
+
+    _report =
+      state.parked_stream_messages.report_stream_crash(
+        state.consumer,
+        position,
+        error,
+        connection(state)
+      )
+
+    :erlang.raise(kind, reason, stacktrace)
   end
 
   # The value that did not match can be the whole envelope or its whole
