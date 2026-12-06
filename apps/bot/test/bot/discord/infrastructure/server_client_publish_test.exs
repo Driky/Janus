@@ -129,6 +129,36 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
     end
   end
 
+  describe "record_forum_post gives a coarse reason and logs why the server did not record it" do
+    # A 409 is another post recorded already, or an event still a draft:
+    # the bot reads the event again to learn which.
+    for {label, status, body, expected_reason} <- [
+          {"a conflict", 409, ~s({"errors":{"detail":"Conflict"}}), :conflict},
+          {"no event", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+          {"a failure on the server's side", 502, ~s({"errors":{}}), :unavailable},
+          {"a refusal of the bot's request", 422, ~s({"errors":{"detail":"x"}}), :rejected}
+        ] do
+      test "when the server answers #{label}", %{bypass: bypass, base_url: base_url} do
+        post_id = "1578694137836732500"
+        expected_reason = unquote(expected_reason)
+
+        expected_line =
+          "[warning] Recording forum post #{post_id} of event #{@event_id} at #{base_url} failed: "
+
+        Bypass.expect_once(
+          bypass,
+          "PUT",
+          "/api/events/#{@event_id}/forum-post",
+          &respond(&1, unquote(status), unquote(body))
+        )
+
+        {result, log} = with_log(fn -> ServerClient.record_forum_post(@event_id, post_id) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+  end
+
   defp publish_request do
     %{
       person_id: @person_id,
