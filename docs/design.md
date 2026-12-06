@@ -20,7 +20,7 @@ A Discord bot and a web app let a group of friends plan an event together: find 
 | Commitment | Interested and Going are separate steps, with a commitment deadline. An event can start as a call for interest before anything is organised. |
 | Date choice | The organizers pick by default. Auto-accepting the leading option is a per-poll setting; a tie falls back to the organizers. |
 | Money | One ledger per event. A participant who withdraws or is removed after having been Going keeps their shares and still settles up; the organizers can remove people and change who owes any share. Every expense change is audited. |
-| Payment confirmation | Marking a transfer as sent is enough by default. An event can require the creditor to confirm. |
+| Payment confirmation | Marking a transfer as sent closes it by default. An event can require the creditor to confirm. A creditor can waive a transfer instead. Janus records payments; it does not arbitrate them. |
 | Roles | Organizer plus named co-organizers, Discord server admins, and the bot admin as last resort; the Janus admin operates the installation. |
 | Install permissions | The bot's invite link asks for `292326296592`: View Channel, Send Messages, Embed Links, Manage Threads and Send Messages in Threads, which the bot gives itself on the forum (Discord lets a bot give, in an overwrite, only what it holds in the server), plus Manage Channels and Manage Roles to lock the forum ([finding](spikes/forum-bot-only-posts.md)), and Read Message History to list the forum's closed posts when it looks for its Start here post. The bot does not give itself Read Message History on the forum: a role that lacks it could not grant it, and setup would break. |
 | Discord permission | The bot requests the Server Members permission so it can notice when someone leaves an event post. It is a toggle in the Developer Portal below 10,000 users who can see the app, and needs a Discord review past that, renewed every year ([finding](spikes/server-members-intent-review.md)). The feature can be switched off. |
@@ -56,11 +56,12 @@ An event moves through six phases, from a call for interest to an archived post.
 | Preparation | Participant | Answer | `InfoProvided` | Clear from their list |
 | Preparation | System | Task unclaimed near its due date | `UnclaimedTaskFlagged` | Include in the digest; flag to the organizers |
 | Money | Participant | Add expense: amount, what for, shared by | `ExpenseRecorded` | Recompute balances |
-| Money | Payer, organizer or Discord server admin | Edit or void | `ExpenseAmended`, `ExpenseVoided` | Keep before and after in the audit log; recompute |
+| Money | Payer, organizer or Discord server admin | Edit or void | `ExpenseAmended`, `ExpenseVoided` | Keep before and after in the audit log; recompute; after Settle up, keep the existing transfers as they are and propose new transfers for the difference |
 | Money | Organizer | Change who owes a share, any share, not only a removed person's | `ExpenseSharesReassigned` | Audit; recompute |
-| Money | Organizer | Settle up | `SettlementProposed` | Tell each debtor privately what they owe and to whom |
-| Money | Debtor | I've paid | `TransferMarkedSent` | Notify the creditor; done unless the event requires confirmation |
-| Money | Creditor | Confirm or dispute | `TransferConfirmed`, `TransferDisputed` | When every transfer is closed: `EventSettled` |
+| Money | Organizer | Settle up: propose the fewest transfers that bring every balance to zero | `SettlementProposed` | Tell each debtor privately what they owe and to whom |
+| Money | Debtor | I've paid | `TransferMarkedSent` | Notify the creditor; the transfer is closed unless the event requires payment confirmation |
+| Money | Creditor | Confirm or dispute | `TransferConfirmed`, `TransferDisputed` | Confirmed closes the transfer; Disputed keeps it open until the debtor, the creditor and the organizers agree. When every transfer is closed: `EventSettled` |
+| Money | Creditor | It's on me: waive the transfer | `TransferWaived` | The transfer is closed. When every transfer is closed: `EventSettled` |
 | Closure | System | Event date passes | `EventTookPlace` | Prompt for remaining expenses; suggest settling |
 | Closure | Organizer | Reschedule or cancel | `EventRescheduled`, `EventCancelled` | Ask for confirmations again; on cancel keep the ledger open if expenses exist |
 | Closure | System | Settled, or no money involved | `EventArchived` | Set the Done tag; close and lock the post |
@@ -83,15 +84,15 @@ The model rests on a person who is independent of Discord, an event with its ros
 | Task | Kind (item, booking, chore), quantity, assignee, due date, status, optional linked expense | Only people who are Interested or Going can claim. |
 | Info request | Question, answer type, one answer per person | Answers stay editable until the event takes place. |
 | Ledger | Expenses, transfers, audit log, for one event | Balances are derived, never stored, and always sum to zero. A participant who withdrew or was removed after having been Going keeps their shares and still settles up. The organizers can change who owes which share, any share and not only a removed person's; every change is kept in the audit log. |
-| Expense (in ledger) | Payer, amount, split method (equal, by shares, exact), beneficiaries and their head counts | Shares sum to the amount. Never edited in place: each change is an amendment recording who, when, before and after. |
-| Transfer (in ledger) | From, to, amount, status (Proposed, Sent, Confirmed, Disputed) | Only the debtor marks it sent. Only the creditor confirms or disputes. Confirmation is required only if the event says so. |
+| Expense (in ledger) | Payer, amount, split method (equal, by shares, exact), beneficiaries and their head counts | Shares sum to the amount. Never edited in place: each change is an amendment recording who, when, before and after. An expense changed after Settle up keeps the existing transfers as they are, and Janus proposes new transfers for the difference the change creates; a debtor who disagrees is a matter of moderation for the organizers. |
+| Transfer (in ledger) | From, to, amount, status (Proposed, Sent, Confirmed, Disputed, Waived) | One payment from a debtor to a creditor; Settle up proposes the fewest transfers that bring every balance to zero. Proposed, then Sent when the debtor says they paid, then Confirmed or Disputed by the creditor; Waived when the creditor forgives it (It's on me), so nobody fakes a payment. Only the debtor marks it sent. Only the creditor confirms, disputes or waives it. Confirmation is required only if the event says so. A transfer is closed when Confirmed or Waived, or Sent when the event does not require payment confirmation (the default). A Disputed transfer leaves Disputed only when the debtor, the creditor and the organizers agree, for example the creditor confirms or waives it after all, or the organizers close it as moderation, audited. Janus helps people settle and does not guarantee that everyone paid: it records, it does not arbitrate. The event is settled when every transfer is closed (`EventSettled`). |
 
 ### Roles
 
 | Role | Scope | Can do |
 | --- | --- | --- |
-| Participant | One event | RSVP, vote, claim tasks (only while on the roster), answer questions, add expenses, edit their own expenses, mark and confirm their transfers. While Withdrawn or Removed, no longer vote or claim tasks; one who had been Going keeps their shares and still settles up |
-| Organizer or co-organizer | One event | Everything a participant can, plus: pick the date, set deadlines and settings, assign tasks, remove participants, edit any expense, change who owes any share, settle up, cancel |
+| Participant | One event | RSVP, vote, claim tasks (only while on the roster), answer questions, add expenses, edit their own expenses, mark the transfers they owe as sent, and confirm, dispute or waive the transfers owed to them. While Withdrawn or Removed, no longer vote or claim tasks; one who had been Going keeps their shares and still settles up |
+| Organizer or co-organizer | One event | Everything a participant can, plus: pick the date, set deadlines and settings, assign tasks, remove participants, edit any expense, change who owes any share, settle up, close a Disputed transfer as moderation (audited), cancel |
 | Discord server admin | One Discord server | Configure server settings; act as organizer on any event in the Discord server |
 | Bot admin | Everything | Last line of moderation on any event; not involved in normal operation. Every action is audited like any other. |
 | Janus admin | The Janus installation | Operate it: parked stream messages, frozen events, restores, retention |
@@ -184,7 +185,7 @@ One backend holds all the rules; the bot and the web app are thin clients of it,
 | Overview tab | Private | Date, place, who is going, your status, your pending actions | Change RSVP, plus-ones, Refresh |
 | Dates tab | Private | Options with tallies and your votes | Multi-select dropdown; link to the web grid for "if needed" answers |
 | Tasks tab | Private | Open tasks, who has what | Claim dropdown, Add task form, Mark done form with optional cost |
-| Money tab | Private | Your balance, who you owe, who owes you | Add expense form, I've paid, Confirm received, Dispute; link to the web app for uneven splits |
+| Money tab | Private | Your balance, who you owe, who owes you | Add expense form, I've paid, Confirm received, Dispute, It's on me (waive); link to the web app for uneven splits |
 | Organizer tab | Private, organizers only | People interested but not confirmed, unclaimed tasks, unanswered questions, people who left the post | Pick date, Set deadlines, Ask a question, Co-organizers, Invite link, Remove participants, Settle up, Reschedule, Cancel |
 | Action list | Private | One line per pending action | The matching button on each line |
 
@@ -216,10 +217,10 @@ Private cards are snapshots: they can vanish, and without a new click the bot ca
 3. **Picking a date** (optional): poll open.
 4. **Scheduled:** date fixed; confirmations, commitment deadline, preparation and expenses.
 5. **Took place:** remaining expenses are recorded.
-6. **Settling up** (only if expenses exist): transfers proposed, sent and confirmed.
+6. **Settling up** (only if expenses exist): transfers proposed, then closed: sent, confirmed or waived.
 7. **Done:** post closed and locked.
 
-Cancelled is reachable from any state before Took place. Other state sets: participation is Interested, Going, Declined, Withdrawn or Removed, with re-entry allowed; a task is Open, Claimed or Done; a transfer is Proposed, Sent, then Confirmed or Disputed.
+Cancelled is reachable from any state before Took place. Other state sets: participation is Interested, Going, Declined, Withdrawn or Removed, with re-entry allowed; a task is Open, Claimed or Done; a transfer is Proposed, Sent, then Confirmed or Disputed, or Waived when its creditor forgives it; it is closed when Confirmed or Waived, or Sent when the event does not require payment confirmation.
 
 ### Architecture
 
@@ -389,14 +390,14 @@ Previews deploy only for pull requests labelled `preview`. Coolify's automatic P
 
 ## Hotspots and open questions
 
-The decisions taken so far are in the Overview table; these are the questions still open, most important first.
+The decisions taken so far are in the Overview table; these are the questions still open, most important first. A question decided since keeps its row and number, which other documents refer to.
 
 | # | Question | Suggested default |
 | --- | --- | --- |
 | 1 | Merging two persons who are both in the same event: whose vote, RSVP and shares win? | Keep the Discord identity's RSVP and votes, sum the expense shares, record the merge in the audit log |
 | 2 | Plus-ones in cost splits: does a participant with two plus-ones pay three shares by default? | Yes, split by head, adjustable per expense |
-| 3 | Reassigning a removed person's share: to whom? | Spread evenly over the remaining beneficiaries of that expense |
-| 4 | Disputed transfer: who resolves it? | The organizer, with the decision audited |
+| 3 | Reassigning a removed participant's shares: to whom? | Spread evenly over the remaining beneficiaries of that expense |
+| 4 | Disputed transfer: who resolves it? | Decided: it leaves Disputed only when the debtor, the creditor and the organizers agree (the organizers may close it as moderation, audited); Janus records, it does not arbitrate (see Transfer in Aggregates) |
 | 5 | Currency: one per event, or mixed? | One currency per event in v1 |
 | 6 | Invite links: expiry, maximum uses, and what a web-only Person can see of other participants | Expire at the event date; web-only Persons see display names only |
 | 7 | Private events: every forum post is visible to everyone with access to the channel | Not supported in v1 |
@@ -421,6 +422,6 @@ Each step is usable on its own, and identity comes first because every later ste
 4. **Action list:** `/me`, mentions in the post, daily digest, commitment deadline.
 5. **Preparation:** tasks, claiming, info requests.
 6. **Expenses:** equal split, balance sheet, audit log.
-7. **Settlement:** transfers, mark as sent, optional confirmation, disputes.
+7. **Settlement:** Settle up's fewest transfers, mark as sent, optional confirmation, disputes, waiving (It's on me), and new transfers for an expense changed after Settle up.
 8. **Web-only Persons:** invite links, email sign-in, passkeys, email notifications, identity linking and merging.
 9. **Refinements:** plus-ones, co-organizers, participant removal and share reassignment, uneven splits, leave-the-post detection, chat-channel notice.

@@ -60,7 +60,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
   - **Picking a date** (`picking_a_date`, optional): a date poll is open.
   - **Scheduled** (`scheduled`): the date is fixed; confirmations, commitment deadline, preparation, expenses.
   - **Took place** (`took_place`): the date has passed; remaining expenses are recorded.
-  - **Settling up** (`settling_up`, only if expenses exist): transfers are proposed, sent and confirmed.
+  - **Settling up** (`settling_up`, only if expenses exist): transfers are proposed, then **closed**.
   - **Done** (`done`): the post is closed and locked (`EventArchived`).
   - **Cancelled** (`cancelled`): reachable from any status before Took place.
 - **Event time zone:** the IANA time zone (such as `Europe/Paris`) the organizer stated an Event's start in; part of its **schedule**. Code: `Server.EventPlanning.Domain.TimeZone`, `time_zone`.
@@ -94,24 +94,26 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 
 ## Expenses and Settlement
 
-[Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline)
+A core subdomain, modeled by the Expenses and Settlement bounded context. [Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline)
 
 - **Amendment:** a change to an expense, recorded with who, when, before and after. Expenses are never edited in place. `ExpenseAmended`.
 - **Audit log:** the append-only record of an Event's expense changes, held by its ledger. The audit view shows it with the roster changes.
 - **Balance:** how much a Person is up or down in an Event. Derived from the ledger, never stored; balances always sum to zero.
 - **Beneficiary:** a Person an expense is shared by, with their head count.
-- **Creditor:** the Person a transfer is owed to. Only they confirm or dispute it.
+- **Closed** (transfer): a transfer that is Confirmed or Waived, or Sent when the Event does not **require payment confirmation** (the default). The Event is settled when every transfer is closed (`EventSettled`).
+- **Creditor:** the Person a transfer is owed to. Only they confirm, dispute or **waive** it.
 - **Debtor:** the Person who owes a transfer. Only they mark it sent.
-- **Expense** (in the ledger): what a payer spent for others: payer, amount, split method, beneficiaries and their head counts. Shares sum to the amount. `ExpenseRecorded`.
+- **Expense** (in the ledger): what a payer spent for others: payer, amount, split method, beneficiaries and their head counts. Shares sum to the amount. `ExpenseRecorded`. An expense changed after **Settle up** keeps the existing transfers as they are; Janus proposes new transfers for the difference the change creates, and a debtor who disagrees is a matter of moderation for the organizers.
 - **Ledger** (aggregate): one per Event: expenses, transfers, audit log.
 - **Payer:** the Person who paid an expense.
 - **Reassign shares:** the organizers changing who owes a share, any share and not only a removed Person's, every change kept in the audit log. `ExpenseSharesReassigned`.
-- **Require payment confirmation:** an Event setting: a transfer is done only once the creditor confirms it. Off by default: marking it sent is enough.
-- **Settle up:** the organizer's action that proposes the transfers. `SettlementProposed`. The Event is settled when every transfer is closed (`EventSettled`).
+- **Require payment confirmation:** an Event setting: a Sent transfer is **closed** only once the creditor confirms it (or waives it). Off by default: marking it sent closes it.
+- **Settle up:** an organizer's action that proposes the fewest **transfers**, one payment from a debtor to a creditor each, that bring every **balance** to zero. `SettlementProposed`. The Event is settled when every transfer is **closed** (`EventSettled`).
 - **Share:** the part of an expense a beneficiary owes. A participant who withdrew or was removed after having been Going keeps their shares and still settles up, until the organizers **reassign shares**.
 - **Split method:** how an expense is divided: **equal**, **by shares** or **exact**. Uneven splits are done in the web app.
-- **Transfer** (in the ledger): a payment from a debtor to a creditor, with an amount. Statuses: **Proposed**, **Sent**, then **Confirmed** or **Disputed**. `TransferMarkedSent`, `TransferConfirmed`, `TransferDisputed`.
+- **Transfer** (in the ledger): one payment from a **debtor** to a **creditor**, with an amount, proposed by **Settle up**. Statuses: **Proposed**; **Sent** when the debtor says they paid; then **Confirmed** or **Disputed** by the creditor; **Waived** when the creditor forgives it ("It's on me"), so nobody fakes a payment. A Disputed transfer leaves Disputed only when the debtor, the creditor and the organizers agree (for example the creditor confirms or waives it after all, or the organizers close it as moderation, audited): Janus helps people settle, it is no guarantee that everyone paid, and it records, it does not arbitrate. `TransferMarkedSent`, `TransferConfirmed`, `TransferDisputed`, `TransferWaived`.
 - **Void:** cancelling an expense, kept in the audit log. `ExpenseVoided`.
+- **Waive:** a creditor forgiving a transfer ("It's on me") rather than have the debtor fake a payment; the transfer becomes Waived, which **closes** it. `TransferWaived`.
 
 ## People, identities and roles
 
@@ -128,8 +130,8 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Janus admin** (role, the installation): operates the Janus installation: **parked stream messages**, frozen Events (see [Open](#open)), restores, retention. Runs the Janus admin functions of `Server.Release` with `bin/server eval`. Never called "operator".
 - **Linked identity:** a way a Person signs in or is recognized: a Discord account, an email with sign-in link, or a passkey. A Person has at least one, and none is linked twice. Code: `Server.Identity.Domain.DiscordAccount`.
 - **Merge:** linking a second identity that belongs to another Person, which merges the two Persons into one and keeps both histories. `IdentityLinked`, `PersonsMerged`.
-- **Organizer** (role, one event): runs an Event: picks the date, sets deadlines and settings, assigns tasks, removes participants, edits any expense, reassigns shares, settles up, cancels. An Event has at least one; the first is the Person who drafted it (`organizer_ids`).
-- **Participant** (role, one event): a Person with a **Participation** in an Event, whatever its status: RSVP, vote, claim tasks (only while on the **roster**), answer questions, add and edit their own expenses, mark and confirm their transfers. While Withdrawn or Removed, they no longer vote or claim tasks; one who had been Going keeps their shares and still settles up.
+- **Organizer** (role, one event): runs an Event: picks the date, sets deadlines and settings, assigns tasks, removes participants, edits any expense, reassigns shares, settles up, closes a Disputed transfer as moderation (audited), cancels. An Event has at least one; the first is the Person who drafted it (`organizer_ids`).
+- **Participant** (role, one event): a Person with a **Participation** in an Event, whatever its status: RSVP, vote, claim tasks (only while on the **roster**), answer questions, add and edit their own expenses, mark the transfers they owe as sent, and confirm, dispute or waive those owed to them. While Withdrawn or Removed, they no longer vote or claim tasks; one who had been Going keeps their shares and still settles up.
 - **Person** (aggregate): someone using the app, independent of Discord: internal ID, display name, linked identities, notification preferences. Registered on a Discord member's first interaction with the bot. Code: `Server.Identity.Domain.Person`, table `identity.persons`.
 - **Person's time zone:** the IANA time zone a Person lives in, a preference, none until given. Each Event they draft remembers its zone as theirs (a retried draft only when they have none yet), and it prefills their next form. Not an Event's **event time zone**. Code: `Server.Identity.Domain.TimeZone`, `identity.persons.time_zone`.
 - **Role check:** Identity and Access answering which roles an actor holds; every other context asks it. Code: `Server.Identity.Domain.RoleCheck`.
@@ -144,7 +146,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Core context:** one that holds the rules: Event Planning, Preparation, Expenses and Settlement. The other three are supporting.
 - **Discord Integration** (supporting, anti-corruption layer): forum posts, tags, status card rendering, buttons and forms, button-ID routing, server settings, post-membership sync. Turns interactions into domain commands and domain events into Discord messages. Code: `Bot.Discord` in the bot; `Server.DiscordIntegration` in the server, schema `discord_integration`.
 - **Event Planning** (core): Event, date poll, participation, plus-ones, invite links. Code: `Server.EventPlanning`, schema `event_planning`; so far it drafts, publishes and reads events, and records their posts.
-- **Expenses and Settlement** (core): ledger, expenses, transfers, audit log. No module yet.
+- **Expenses and Settlement** (core): the bounded context that models the Expenses and Settlement core subdomain: ledger, expenses, transfers, audit log. No module yet.
 - **Identity and Access** (supporting): Persons, sign-in, identity linking and merging, role checks. Code: `Server.Identity`, schema `identity`.
 - **Layers:** each context's `Domain`, `Application` and `Infrastructure` boundaries, checked by the `boundary` library.
 - **Preparation** (core): tasks, info requests. No module yet.
