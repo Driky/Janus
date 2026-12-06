@@ -183,7 +183,7 @@ defmodule Janus.Client.ClientTest do
     end
   end
 
-  # getEvent names the acting Person in a required query parameter, which
+  # getEvent names the acting Person in an optional query parameter, which
   # the generated operation takes from its options.
   test "sends an operation's query parameters in the URL", %{bypass: bypass, base_url: base_url} do
     event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
