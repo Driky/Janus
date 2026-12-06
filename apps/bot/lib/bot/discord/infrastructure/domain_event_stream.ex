@@ -155,6 +155,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - `:consumer`: the name the server keeps the stream's checkpoint under,
     the bot's API client name, `"bot"`.
   - `:checkpoints`: the `StreamCheckpoints` the checkpoint is kept in.
+  - `:checkpoint_retry`: how long after a failed save the stream saves its
+    position again, should no message have saved a newer one, in ms.
   """
   @type option ::
           {:base_url, String.t()}
@@ -170,6 +172,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           | {:max_pending_bytes, pos_integer()}
           | {:consumer, String.t()}
           | {:checkpoints, module()}
+          | {:checkpoint_retry, pos_integer()}
 
   # A crash report prints the state: the API token stays out of it.
   @derive {Inspect, except: [:api_token]}
@@ -178,6 +181,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :api_token,
     :consumer,
     :checkpoints,
+    :checkpoint_retry,
+    :checkpoint_timer,
     :dispatch_options,
     :retry,
     :min_delay,
@@ -190,6 +195,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :position,
     :handled,
     failures: 0,
+    unsaved?: false,
     connected?: false,
     healthy?: false
   ]
@@ -207,6 +213,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       api_token: Keyword.fetch!(options, :api_token),
       consumer: Keyword.fetch!(options, :consumer),
       checkpoints: Keyword.fetch!(options, :checkpoints),
+      checkpoint_retry: Keyword.fetch!(options, :checkpoint_retry),
       dispatch_options: [
         handlers: Keyword.fetch!(options, :handlers),
         task_supervisor: Keyword.fetch!(options, :task_supervisor),
@@ -310,6 +317,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   def handle_info(:load, state), do: {:noreply, state, {:continue, :load}}
 
+  # No message saved a newer position since a save failed.
+  def handle_info({:save_checkpoint, token}, %{checkpoint_timer: {token, _timer}} = state),
+    do: {:noreply, save_checkpoint(%{state | checkpoint_timer: nil})}
+
+  # A retry cancelled since its timer fired.
+  def handle_info({:save_checkpoint, _token}, state), do: {:noreply, state}
+
   # Nothing sends anything else today. A crash would restart the process,
   # which then replays the whole outbox, so a stray message is only noted.
   def handle_info(message, state) do
@@ -402,11 +416,39 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # the checkpoint before the next message is handled.
   defp move_position(state, nil = _position), do: state
 
-  defp move_position(state, position) do
-    # The port logged a failed save. The position stays in memory, and the
-    # next message's save carries a newer one.
-    _saved = state.checkpoints.save_stream_checkpoint(state.consumer, position, connection(state))
-    %{state | position: position}
+  defp move_position(state, position), do: save_checkpoint(%{state | position: position})
+
+  # Saves the position as the checkpoint, synchronously, so a restart
+  # resumes after it. The port logged a failed save: the position stays in
+  # memory, the next message's save carries a newer one, and should none
+  # come, the stream saves it again after `:checkpoint_retry`, with one
+  # timer at most.
+  defp save_checkpoint(state) do
+    case state.checkpoints.save_stream_checkpoint(
+           state.consumer,
+           state.position,
+           connection(state)
+         ) do
+      :ok -> %{cancel_checkpoint_retry(state) | unsaved?: false}
+      {:error, _reason} -> arm_checkpoint_retry(%{state | unsaved?: true})
+    end
+  end
+
+  defp arm_checkpoint_retry(%{checkpoint_timer: nil} = state) do
+    token = make_ref()
+    timer = Process.send_after(self(), {:save_checkpoint, token}, state.checkpoint_retry)
+    %{state | checkpoint_timer: {token, timer}}
+  end
+
+  defp arm_checkpoint_retry(state), do: state
+
+  # The token tells a timer that fired before it was cancelled, its message
+  # already queued, from the current one.
+  defp cancel_checkpoint_retry(%{checkpoint_timer: nil} = state), do: state
+
+  defp cancel_checkpoint_retry(%{checkpoint_timer: {_token, timer}} = state) do
+    _remaining = Process.cancel_timer(timer)
+    %{state | checkpoint_timer: nil}
   end
 
   defp decode(data) do
