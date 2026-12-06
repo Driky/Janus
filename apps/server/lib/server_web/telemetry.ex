@@ -91,6 +91,9 @@ defmodule ServerWeb.Telemetry do
         description:
           "Event streams held back by the visibility horizon past their warning threshold, once per stall"
       ),
+      sum("server.domain_events.retention.deleted.count",
+        description: "Outbox rows the retention deleted, past the window and every checkpoint"
+      ),
 
       # VM Metrics
       summary("vm.memory.total", unit: {:byte, :kilobyte}),

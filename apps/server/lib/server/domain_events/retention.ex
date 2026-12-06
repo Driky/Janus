@@ -5,6 +5,9 @@ defmodule Server.DomainEvents.Retention do
 
   alias Server.Repo
 
+  # Emitted once per run that deleted rows; ServerWeb.Telemetry sums it.
+  @deleted_event [:server, :domain_events, :retention, :deleted]
+
   @prune """
   WITH bound AS (
     SELECT transaction_id, sequence FROM (
@@ -35,7 +38,9 @@ defmodule Server.DomainEvents.Retention do
     now = Keyword.fetch!(options, :now)
     cutoff = DateTime.add(now, -window, :millisecond)
 
-    delete_batches(cutoff, batch_size, 0)
+    deleted = delete_batches(cutoff, batch_size, 0)
+    if deleted > 0, do: :telemetry.execute(@deleted_event, %{count: deleted}, %{})
+    deleted
   end
 
   # Each batch is a statement of its own, which computes its bound afresh.
