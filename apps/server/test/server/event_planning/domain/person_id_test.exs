@@ -10,6 +10,23 @@ defmodule Server.EventPlanning.Domain.PersonIdTest do
     end
   end
 
+  property "rejects a UUID of another version or variant, and anything that is not a UUID" do
+    invalid =
+      one_of([
+        bind(member_of(Enum.to_list(0..15) -- [7]), &uuid(version: &1, variant: 0b10)),
+        bind(member_of([0b00, 0b01, 0b11]), &uuid(version: 7, variant: &1)),
+        # A UUIDv7 without its hyphens, or with a character that is not hex.
+        map(uuid(version: 7, variant: 0b10), &String.replace(&1, "-", "")),
+        map(uuid(version: 7, variant: 0b10), &String.replace(&1, ~r/^./, "g")),
+        string(:printable),
+        constant(nil)
+      ])
+
+    check all value <- invalid do
+      assert {:error, {:invalid, _message}} = PersonId.new(value)
+    end
+  end
+
   # A UUID with the bits of `opts` and random bits elsewhere, in the
   # canonical hyphenated lowercase form.
   defp uuid(opts) do
