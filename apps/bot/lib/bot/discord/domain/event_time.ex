@@ -33,7 +33,7 @@ defmodule Bot.Discord.Domain.EventTime do
   @doc """
   The start as Discord timestamp markup, which each viewer's Discord
   writes in their own zone and language: the full date and time, then how
-  long from now, such as `<t:1765562400:F> (<t:1765562400:R>)`. Discord
+  long from now, such as `<t:1797098400:F> (<t:1797098400:R>)`. Discord
   renders it in a message's content, an embed's description and its
   fields' values, not in titles, labels or form fields.
   """

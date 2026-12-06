@@ -52,6 +52,6 @@ defmodule Bot.Discord.Domain.EventTimeTest do
       duration_minutes: 180
     }
 
-    assert EventTime.start_for_viewer(schedule) == "<t:1765562400:F> (<t:1765562400:R>)"
+    assert EventTime.start_for_viewer(schedule) == "<t:1797098400:F> (<t:1797098400:R>)"
   end
 end
