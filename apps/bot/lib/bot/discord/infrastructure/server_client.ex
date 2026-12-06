@@ -140,10 +140,21 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @impl Bot.Discord.Infrastructure.StreamCheckpoints
   def load_stream_checkpoint(consumer, connection) do
-    {:ok, %ConsumerPositionResponse{position: position}} =
-      Operations.get_consumer_position(consumer, stream_options(connection))
+    options = stream_options(connection)
 
-    {:ok, position}
+    case Operations.get_consumer_position(consumer, options) do
+      {:ok, %ConsumerPositionResponse{position: position}} ->
+        {:ok, position}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Loading the domain event stream's checkpoint of consumer #{consumer}",
+          response: "ConsumerPositionResponse"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
+    end
   end
 
   # The options of a call the domain event stream makes: its own base URL
@@ -217,6 +228,17 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp cause(_call, %Error{reason: :timeout}, timeout_ms),
     do: "it did not answer within #{timeout_ms} ms"
+
+  # A server that serves no checkpoints answers their path with 404: one
+  # older than the bot, or not the Janus server at all.
+  defp cause(
+         %{response: "ConsumerPositionResponse"},
+         %Error{reason: {:unexpected_status, 404}},
+         _timeout_ms
+       ) do
+    "it answered with status 404: the server serves no stream checkpoints, so it is older " <>
+      "than the bot, or SERVER_BASE_URL is not the Janus server"
+  end
 
   defp cause(_call, %Error{reason: {:unexpected_status, status}}, _timeout_ms),
     do: "it answered with status #{status}"
