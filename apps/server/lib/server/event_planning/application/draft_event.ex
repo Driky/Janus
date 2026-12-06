@@ -51,12 +51,20 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   """
   @type error :: {:invalid, field_path :: [atom(), ...], message :: String.t()}
 
+  @typedoc """
+  Whether the request drafted its event (`:drafted`) or retried one that
+  did, answered with the event it drafted (`:replayed`): only a draft
+  changes anything.
+  """
+  @type outcome :: :drafted | :replayed
+
   @doc """
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`, at `now`, the current
   instant, which a start may not be before.
   """
-  @spec run(module(), input(), DateTime.t()) :: {:ok, Event.t()} | {:error, error()}
+  @spec run(module(), input(), DateTime.t()) ::
+          {:ok, Event.t(), outcome()} | {:error, error()}
   def run(events, input, now) do
     with {:ok, acting_person_id} <-
            valid([:acting_person_id], PersonId.new(input.acting_person_id)),
@@ -82,7 +90,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   defp replay(events, %DraftRequest{event_id: event_id} = drafted, input) do
     if DraftRequest.same_request?(drafted, asked(drafted, input)) do
       {:ok, event} = events.fetch(event_id)
-      {:ok, event}
+      {:ok, event, :replayed}
     else
       {:error,
        {:invalid, [:idempotency_key],
@@ -183,7 +191,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
 
     case events.add_draft(event, request, [event_drafted]) do
       :ok ->
-        {:ok, event}
+        {:ok, event, :drafted}
 
       # Another request with the key committed after this one looked: it
       # won, and this one answers as its retry. The winner cannot be gone

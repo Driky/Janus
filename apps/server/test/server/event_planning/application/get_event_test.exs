@@ -48,7 +48,7 @@ defmodule Server.EventPlanning.Application.GetEventTest do
   end
 
   defp draft! do
-    {:ok, event} =
+    {:ok, event, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
         %{

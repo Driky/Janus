@@ -23,7 +23,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       organizer_ids: [PersonId.new!(@acting_person_id)]
     }
 
-    {:ok, event} =
+    {:ok, event, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
         request(%{title: "  Picnic by the lake ", description: "  Bring something to share.  "}),
@@ -49,10 +49,11 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   test "answers a retried request with the event the first one drafted, drafting nothing more" do
     expected_event_count = 1
 
-    {:ok, first} = DraftEvent.run(EctoEventRepository, request(), @now)
+    {:ok, first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
     retried = DraftEvent.run(EctoEventRepository, request(), @now)
 
-    assert {retried, Repo.aggregate(EventRecord, :count)} == {{:ok, first}, expected_event_count}
+    assert {retried, Repo.aggregate(EventRecord, :count)} ==
+             {{:ok, first, :replayed}, expected_event_count}
   end
 
   # The rules held when the first request drafted the event; a retry that
@@ -60,9 +61,9 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   test "answers a retry that comes after the start passed with the event the first one drafted" do
     later = ~U[2027-06-13 12:00:00Z]
 
-    {:ok, first} = DraftEvent.run(EctoEventRepository, request(), @now)
+    {:ok, first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
 
-    assert DraftEvent.run(EctoEventRepository, request(), later) == {:ok, first}
+    assert DraftEvent.run(EctoEventRepository, request(), later) == {:ok, first, :replayed}
   end
 
   # Keys are unique per acting Person: two Persons' clients may happen on
@@ -71,9 +72,9 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
     expected_event_count = 2
 
-    {:ok, _first} = DraftEvent.run(EctoEventRepository, request(), @now)
+    {:ok, _first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
 
-    {:ok, _second} =
+    {:ok, _second, :drafted} =
       DraftEvent.run(EctoEventRepository, request(%{acting_person_id: other_person_id}), @now)
 
     assert Repo.aggregate(EventRecord, :count) == expected_event_count
@@ -85,10 +86,11 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   test "answers the loser of a race between two requests with one key as a retry" do
     expected_event_count = 1
 
-    {:ok, winner} = DraftEvent.run(EctoEventRepository, request(), @now)
+    {:ok, winner, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
     loser = DraftEvent.run(LateEventRepository, request(), @now)
 
-    assert {loser, Repo.aggregate(EventRecord, :count)} == {{:ok, winner}, expected_event_count}
+    assert {loser, Repo.aggregate(EventRecord, :count)} ==
+             {{:ok, winner, :replayed}, expected_event_count}
   end
 
   # A key names one draft: reusing it for another request is a client's
@@ -104,7 +106,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     test "refuses a request with #{label} under a key the acting Person already used" do
       expected_field_path = [:idempotency_key]
       expected_event_count = 1
-      {:ok, _first} = DraftEvent.run(EctoEventRepository, request(), @now)
+      {:ok, _first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
 
       result = DraftEvent.run(EctoEventRepository, request(unquote(Macro.escape(changes))), @now)
 

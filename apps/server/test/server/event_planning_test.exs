@@ -22,7 +22,7 @@ defmodule Server.EventPlanningTest do
       }
     }
 
-    {:ok, drafted} = EventPlanning.draft_event(input)
+    {:ok, drafted, :drafted} = EventPlanning.draft_event(input)
 
     read =
       EventPlanning.get_event(%{event_id: drafted.id.value, acting_person_id: @acting_person_id})
@@ -37,10 +37,10 @@ defmodule Server.EventPlanningTest do
 
   test "knows the time zone of the event drafted last in a Discord server" do
     discord_server_id = "1100000000000000001"
-    {:ok, _first} = EventPlanning.draft_event(draft_input("first", "Europe/Paris"))
-    {:ok, _last} = EventPlanning.draft_event(draft_input("last", "America/New_York"))
+    {:ok, _first, :drafted} = EventPlanning.draft_event(draft_input("first", "Europe/Paris"))
+    {:ok, _last, :drafted} = EventPlanning.draft_event(draft_input("last", "America/New_York"))
 
-    {:ok, _elsewhere} =
+    {:ok, _elsewhere, :drafted} =
       EventPlanning.draft_event(%{
         draft_input("elsewhere", "Asia/Tokyo")
         | discord_server_id: "1100000000000000002"

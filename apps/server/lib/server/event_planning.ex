@@ -26,11 +26,12 @@ defmodule Server.EventPlanning do
   @doc """
   Drafts an event, private to its organizers until it is published, and
   records `EventDrafted`, at `now` (the current instant by default), which
-  its start may not be before; see
+  its start may not be before, and says whether it drafted the event or
+  answered a retry with the event its first request drafted; see
   `Server.EventPlanning.Application.DraftEvent`.
   """
   @spec draft_event(DraftEvent.input(), DateTime.t()) ::
-          {:ok, Event.t()} | {:error, DraftEvent.error()}
+          {:ok, Event.t(), DraftEvent.outcome()} | {:error, DraftEvent.error()}
   def draft_event(input, now \\ DateTime.utc_now()),
     do: DraftEvent.run(EctoEventRepository, input, now)
 

@@ -65,8 +65,8 @@ defmodule ServerWeb.EventController do
   # the other.
   def draft(%{body_params: request} = conn, _params) do
     with :ok <- acting_person_exists(request.acting_person_id),
-         {:ok, event} <- Server.EventPlanning.draft_event(draft_input(request)) do
-      remember_time_zone(request.acting_person_id, event)
+         {:ok, event, outcome} <- Server.EventPlanning.draft_event(draft_input(request)) do
+      if outcome == :drafted, do: remember_time_zone(request.acting_person_id, event)
 
       conn
       |> put_status(:created)
@@ -81,9 +81,10 @@ defmodule ServerWeb.EventController do
 
   # The draft's zone becomes its organizer's, to prefill their next form.
   # It is only a prefill, so a failure is logged and never fails the draft,
-  # which has committed; a retried draft remembers it again, which is
-  # harmless. Identity remembers it, through its public API: Event Planning
-  # never reaches into another context.
+  # which has committed. A retried draft remembers nothing: a late retry of
+  # an older draft would put back the zone a newer one remembered. Identity
+  # remembers it, through its public API: Event Planning never reaches into
+  # another context.
   defp remember_time_zone(acting_person_id, event) do
     time_zone = event.schedule.time_zone.name
 

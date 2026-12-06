@@ -29,7 +29,7 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
   test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers the zone of the Discord server's last event when the member's Person remembers none",
        %{conn: conn} do
     time_zone = "Asia/Tokyo"
-    {:ok, _event} = Server.EventPlanning.draft_event(draft_input(time_zone))
+    {:ok, _event, :drafted} = Server.EventPlanning.draft_event(draft_input(time_zone))
     expected_body = %{"time_zone" => time_zone}
 
     conn = get(conn, defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
