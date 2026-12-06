@@ -43,6 +43,17 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     assert EctoEventRepository.fetch(event.id) == {:ok, event}
   end
 
+  # A client that got no answer, as after a timeout once the first request
+  # committed, sends the same request again with the same key.
+  test "answers a retried request with the event the first one drafted, drafting nothing more" do
+    expected_event_count = 1
+
+    {:ok, first} = DraftEvent.run(EctoEventRepository, request(), @now)
+    retried = DraftEvent.run(EctoEventRepository, request(), @now)
+
+    assert {retried, Repo.aggregate(EventRecord, :count)} == {{:ok, first}, expected_event_count}
+  end
+
   # Each rule the domain holds, named by the path to the field that broke
   # it, as the web layer turns it into a 422's JSON pointer. Paris moves
   # its clocks forward at 02:00 on March 28, 2027.
