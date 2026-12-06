@@ -2,6 +2,8 @@
 
 Dec 3, 2026 · @Driky
 
+The project's vocabulary, term by term, is in [Ubiquitous language](ubiquitous-language.md).
+
 ## Overview
 
 A Discord bot and a web app let a group of friends plan an event together: find a date, see who is coming, split the preparation, and settle who owes whom. Each event is a post in a dedicated forum channel, and almost everything is done with buttons and private replies.
