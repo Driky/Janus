@@ -36,10 +36,10 @@ defmodule Server.DiscordIntegration do
 
   @doc """
   The forum channel of the Discord server `discord_server_id`, both
-  snowflakes as decimal strings; see
+  snowflakes as decimal strings, or `:none` when none was set; see
   `Server.DiscordIntegration.Application.ForumChannel`.
   """
-  @spec forum_channel(String.t()) :: {:ok, String.t()}
+  @spec forum_channel(String.t()) :: {:ok, String.t()} | :none
   def forum_channel(discord_server_id),
     do: ForumChannel.run(EctoServerSettingsRepository, discord_server_id)
 end
