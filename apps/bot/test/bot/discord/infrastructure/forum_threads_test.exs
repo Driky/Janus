@@ -362,6 +362,22 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.fetch_post(@post_id) == {:ok, expected}
   end
 
+  # A post's first message has the post's own ID. The bot reads the footer
+  # of its embed, where a status card carries its post marker.
+  test "fetch_first_message reads the footer of the embed of the message with the post's ID" do
+    footer_text = "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef"
+
+    message = %Nostrum.Struct.Message{
+      embeds: [%Nostrum.Struct.Embed{footer: %Nostrum.Struct.Embed.Footer{text: footer_text}}]
+    }
+
+    expect(Bot.DiscordApiMock, :fetch_message, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_001 -> {:ok, message}
+    end)
+
+    assert ForumThreads.fetch_first_message(@post_id) == {:ok, %{footer: footer_text}}
+  end
+
   # An open post of the channel `parent_id`, with no flags and no tags.
   defp open_thread(id, parent_id) do
     %{
