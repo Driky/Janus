@@ -30,6 +30,14 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert rows == expected_rows
   end
 
+  test "fetches a drafted event equal to the one it added" do
+    {event, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+    assert EctoEventRepository.fetch(event.id) == {:ok, event}
+  end
+
   defp draft(event_id) do
     schedule = %Schedule{
       starts_at: ~U[2027-06-12 16:00:00Z],
