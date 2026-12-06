@@ -770,6 +770,32 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       end
     end
 
+    # A report that raises is a bug in the bot's own reporting, which
+    # raises again at every restart: the server never counts the crash.
+    @tag :capture_log
+    test "crashes without the crash restart delay when the report itself raises", context do
+      crashing_position = "7421-1"
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^crashing_position, _c ->
+        raise "the checkpoint could not be saved"
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _position, _e, _c ->
+        raise ArgumentError, "the report crashed"
+      end)
+
+      serve_script(context, [
+        {:last,
+         [message(crashing_position, roster_changed_json("0193f1a2-0000-7000-8000-000000003421"))]}
+      ])
+
+      stream = start_temporary_stream(context, crash_restart_delay: @never)
+      monitor = Process.monitor(stream)
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                     @network_wait
+    end
+
     @tag :capture_log
     test "emits a telemetry event saying whether the server parked the stream message", context do
       crash_event = [:bot, :domain_event_stream, :crash]
