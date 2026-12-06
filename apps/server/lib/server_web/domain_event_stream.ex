@@ -130,7 +130,7 @@ defmodule ServerWeb.DomainEventStream do
 
   require Logger
 
-  alias Server.DomainEvents.{Feed, Position, StoredEvent}
+  alias Server.DomainEvents.{Feed, ParkedStreamMessages, Position, StoredEvent}
   alias ServerWeb.Schemas.DomainEvent
   alias ServerWeb.StreamPosition
 
@@ -148,6 +148,7 @@ defmodule ServerWeb.DomainEventStream do
   @typep state :: %{
            conn: Plug.Conn.t(),
            parent: pid() | :undefined,
+           consumer: String.t() | nil,
            wire_types: MapSet.t(String.t()),
            after_position: Position.t(),
            client_position: Position.t(),
@@ -200,6 +201,7 @@ defmodule ServerWeb.DomainEventStream do
     state = %{
       conn: conn,
       parent: parent(),
+      consumer: Keyword.get(opts, :consumer),
       # Once per stream, not once per event sent.
       wire_types: MapSet.new(DomainEvent.types()),
       after_position: after_position,
@@ -322,9 +324,15 @@ defmodule ServerWeb.DomainEventStream do
          do: {:ok, %{state | next_poll_at: now() + (state.retry_after || state.poll_interval)}}
   end
 
-  # A batch at a time, until a batch comes back short or a read fails.
+  # A batch at a time, until a batch comes back short or a read fails. The
+  # replays asked for the consumer go out before each batch, so a long
+  # catch-up does not hold them back.
   @spec catch_up(state()) :: step()
   defp catch_up(state) do
+    with {:ok, state} <- send_replays(state), do: catch_up_batch(state)
+  end
+
+  defp catch_up_batch(state) do
     case list_after(state) do
       {:ok, {events, horizon}} -> send_batch(state, events, horizon)
       # The database is away: reading again soon would only fail again.
@@ -509,14 +517,44 @@ defmodule ServerWeb.DomainEventStream do
   end
 
   defp message(%StoredEvent{} = event) do
-    envelope = %{
+    ["id: ", event_id(Position.of(event)), "\ndata: ", JSON.encode!(envelope(event)), "\n\n"]
+  end
+
+  defp envelope(%StoredEvent{} = event) do
+    %{
       type: event.type,
       id: event.event_id,
       occurred_at: DateTime.to_iso8601(event.occurred_at),
       data: event.payload
     }
+  end
 
-    ["id: ", event_id(Position.of(event)), "\ndata: ", JSON.encode!(envelope), "\n\n"]
+  # The replays a Janus admin asked for the stream's consumer, each claimed
+  # in one statement so that two streams of one consumer (the old and the
+  # new bot of a deploy) never both send it. A replay goes out with no id,
+  # so no client's position moves: it is out of the stream's order.
+  @spec send_replays(state()) :: step()
+  defp send_replays(%{consumer: nil} = state), do: {:ok, state}
+
+  defp send_replays(state) do
+    case read_outbox(state, fn -> ParkedStreamMessages.claim_replays(state.consumer) end) do
+      {:ok, replays} -> write_replays(state, replays)
+      :error -> {:ok, state}
+    end
+  end
+
+  defp write_replays(state, replays) do
+    Enum.reduce_while(replays, {:ok, state}, fn replay, {:ok, state} ->
+      case write(state, replay_message(replay)) do
+        {:ok, state} -> {:cont, {:ok, state}}
+        {:closed, conn} -> {:halt, {:closed, conn}}
+      end
+    end)
+  end
+
+  defp replay_message(%StoredEvent{} = event) do
+    data = %{position: event_id(Position.of(event)), domain_event: envelope(event)}
+    ["event: replay\ndata: ", JSON.encode!(data), "\n\n"]
   end
 
   defp event_id(position), do: StreamPosition.event_id(position)

@@ -423,6 +423,15 @@ export interface components {
       forum_channel_id: string;
     };
     /**
+     * ParkedStreamMessageReplay
+     * @description The data of an `event: replay` message of the domain event stream (`streamDomainEvents`): a parked stream message a Janus admin asked to replay, sent to its consumer once, out of the stream's order. The message has no `id`, so it moves no `Last-Event-ID`; the consumer keeps its position, dispatches the domain event (even one it handled before) and reports the outcome with `reportParkedStreamMessageReplay`.
+     */
+    ParkedStreamMessageReplay: {
+      domain_event: components["schemas"]["DomainEvent"];
+      /** @description The opaque position token of the parked stream message, to report the replay's outcome with. It is not a position to resume from. */
+      position: string;
+    };
+    /**
      * PingResponse
      * @description The server's answer to a ping.
      */
@@ -669,7 +678,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first. */
+      /** @description A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; these messages have no `event` field, so the envelope's `type` tells them apart. The one other kind of message is a replay, which a client that never reports crashes never gets: `event: replay`, no `id` (so it moves no `Last-Event-ID`), and data a `ParkedStreamMessageReplay` (see the components), a parked stream message of the requesting client a Janus admin asked to replay, sent once, out of the stream's order; the client dispatches its domain event and reports the outcome with `reportParkedStreamMessageReplay`. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first. */
       200: {
         headers: {
           [name: string]: unknown;
