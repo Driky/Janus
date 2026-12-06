@@ -29,4 +29,23 @@ defmodule Bot.Discord.Infrastructure.StreamCheckpoints do
   @doc "Clears the checkpoint of `consumer`, so that it reads the stream from the start."
   @callback reset_stream_checkpoint(consumer :: String.t(), connection()) ::
               :ok | {:error, Error.reason()}
+
+  @doc """
+  Whether the server refused the call for good, so that sending it again
+  unchanged would be refused again: a `4xx` other than `408` (it timed the
+  request out) and `429` (it limits the rate), which ask to try later.
+
+  The client returns a status the operation lists as `{:error_response,
+  status}` and any other, such as the `404` of a server too old to serve
+  checkpoints, as `{:unexpected_status, status}`: both count. The
+  operations list neither `408` nor `429`.
+  """
+  @spec refused?(Error.reason()) :: boolean()
+  def refused?({:error_response, status}) when status in 400..499, do: true
+
+  def refused?({:unexpected_status, status})
+      when status in 400..499 and status not in [408, 429],
+      do: true
+
+  def refused?(_reason), do: false
 end

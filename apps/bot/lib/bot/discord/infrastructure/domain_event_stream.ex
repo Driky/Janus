@@ -189,6 +189,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.RecentEventIds
   alias Bot.Discord.Infrastructure.ServerSentEvents
+  alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.DomainEvents
   alias Janus.Client.Error
 
@@ -508,16 +509,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     end
   end
 
-  # A 4xx the server answered refuses this position (another database's,
-  # a consumer not the bot's, a malformed one), and it would refuse it
-  # again: a retry would only log the same error every retry delay. A 408
-  # or a 429 asks to try later, and the server away (unreachable, a
-  # timeout, a 5xx) may be back by then.
-  defp after_failed_save(state, {:error_response, status})
-       when status in 400..499 and status not in [408, 429],
-       do: state
-
-  defp after_failed_save(state, _reason), do: arm_checkpoint_retry(state)
+  # A refused save (another database's position, a consumer not the
+  # bot's, a malformed position, a server that serves no checkpoints)
+  # would be refused again: a retry would only log the same error every
+  # retry delay. A 408 or a 429 asks to try later, and the server away
+  # (unreachable, a timeout, a 5xx) may be back by then.
+  defp after_failed_save(state, reason) do
+    if StreamCheckpoints.refused?(reason), do: state, else: arm_checkpoint_retry(state)
+  end
 
   defp arm_checkpoint_retry(%{checkpoint_timer: nil} = state) do
     token = make_ref()
