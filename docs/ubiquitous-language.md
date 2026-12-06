@@ -26,6 +26,7 @@ The words the project uses for its domain, one meaning each. Source of truth for
 | identity | A linked identity of a Person; the Identity and Access context | "Identity" alone is a **linked identity** (Discord account, email, passkey). The context is always "Identity and Access". |
 | setup | The setup card of an event; the forum setup | The **setup card** is the private card after drafting an event. Forum setup is `/setup` (code `ForumSetup`). |
 | closed, archived | A closed Discord thread; the archived Event | A forum post is "closed" (Discord's API calls it archived, `ForumPost.archived?`). `EventArchived` is the domain event that makes the Event Done. |
+| time zone | The zone an Event's start is stated in; the zone a Person lives in; the zone a viewer's Discord shows times in | An Event's is its **event time zone**, part of its schedule. A Person's is the **Person's time zone**, a preference that prefills their next form. The viewer's zone is never known to the bot: Discord timestamp markup shows a time in it. |
 
 ## Shared kernel
 
@@ -47,7 +48,9 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Date option:** one candidate date of a date poll. The chosen date is always one of them.
 - **Date poll** (aggregate): options, deadline, auto-accept flag, one ballot per Person. Votes count only while it is open. Domain events `DatePollOpened`, `DatePollClosed`, `DateChosen`.
 - **Draft:** an Event before it is published, private to its organizers. `EventDrafted`. Also the first lifecycle status.
-- **Event** (aggregate): the gathering people plan together, identified by its **EventId**. Holds organizers, title, description, schedule, place, status, commitment deadline, settings (auto-accept, require payment confirmation), invite links and its forum post reference; it belongs to the Discord server whose forum it is posted in. In prose, "event" alone always means this. Code: the `Event` API schema; no Event Planning module exists yet.
+- **Draft request:** the request that drafted an Event, kept for good under its **idempotency key**, with what it asked as asked, so a retry gets that Event and another request under the key is refused. Code: `Server.EventPlanning.Domain.DraftRequest`, table `event_planning.draft_requests`.
+- **Duration:** how long an Event lasts once it starts, in minutes, from 1 minute to 30 days; part of its **schedule**. Code: `Server.EventPlanning.Domain.EventDuration`, `duration_minutes`.
+- **Event** (aggregate): the gathering people plan together, identified by its **EventId**. Holds organizers, title, description, schedule, place, status, commitment deadline, settings (auto-accept, require payment confirmation), invite links and its forum post reference; it belongs to the Discord server whose forum it is posted in. In prose, "event" alone always means this. Code: `Server.EventPlanning.Domain.Event`, table `event_planning.events`; the `Event` API schema; in the bot `Bot.Discord.Domain.Event`.
 - **Event lifecycle statuses:** where an Event is. API values in brackets.
   - **Draft** (`draft`): private to its organizers until published.
   - **Gauging interest** (`gauging_interest`, optional): a call for interest, no date yet.
@@ -57,8 +60,10 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
   - **Settling up** (`settling_up`, only if expenses exist): transfers are proposed, sent and confirmed.
   - **Done** (`done`): the post is closed and locked (`EventArchived`).
   - **Cancelled** (`cancelled`): reachable from any status before Took place.
+- **Event time zone:** the IANA time zone (such as `Europe/Paris`) the organizer stated an Event's start in; part of its **schedule**. Code: `Server.EventPlanning.Domain.TimeZone`, `time_zone`.
 - **Headcount:** the people counted for an Event: those Going and their plus-ones.
 - **Host participant:** the participant a plus-one is attached to; the plus-one's shares fall on them.
+- **Idempotency key:** the key a client gives each draft it sends, unique per acting Person, so a request it retries drafts once. The bot sends `discord-interaction:` and the form submission's interaction ID. Code: `Server.EventPlanning.Domain.IdempotencyKey`, `idempotency_key`.
 - **Invite link:** a link an organizer creates so a web-only guest can join; it can be revoked. `InviteLinkCreated`. Expiry and limits are an open question.
 - **Mode:** how an Event starts, chosen in the creation form: call for interest, fixed date, or poll.
 - **Participation** (aggregate): one Person's part in one Event: status, number of plus-ones with optional names. Re-entry is allowed. Statuses:
@@ -71,6 +76,8 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Publish:** making a draft visible: it creates the event post with its status card and a tag. `EventPublished`.
 - **Roster:** the people taking part in an Event. It starts when someone clicks Interested; there is no invited list. Event Planning publishes it to the other core contexts. Domain event `RosterChanged`.
 - **RSVP:** a participant's answer about attending: Interested, Going, or Can't make it.
+- **Schedule:** when an Event takes place: its **start**, its **duration** and its **event time zone**, or none while it has no start yet (a call for interest, a date poll). Code: `Server.EventPlanning.Domain.Schedule`; the `EventSchedule` API schema; in the bot `Bot.Discord.Domain.EventSchedule`.
+- **Start:** when an Event begins: stated on the wall clock of its **event time zone**, kept as a UTC instant. A start the zone's clocks skip, or one in the past, is refused. Code: `starts_at` (the instant), `starts_at_local` (as stated).
 
 ## Preparation
 
@@ -119,6 +126,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Organizer** (role, one event): runs an Event: picks the date, sets deadlines and settings, assigns tasks, removes participants, edits any expense, reassigns shares, settles up, cancels. An Event has at least one; the first is the Person who drafted it (`organizer_ids`).
 - **Participant** (role, one event): a Person taking part in an Event: RSVP, vote, claim tasks, answer questions, add and edit their own expenses, mark and confirm their transfers.
 - **Person** (aggregate): someone using the app, independent of Discord: internal ID, display name, linked identities, notification preferences. Registered on a Discord member's first interaction with the bot. Code: `Server.Identity.Domain.Person`, table `identity.persons`.
+- **Person's time zone:** the IANA time zone a Person lives in, a preference, none until given. Each Event they draft remembers its zone as theirs (a retried draft does not), and it prefills their next form. Not an Event's **event time zone**. Code: `Server.Identity.Domain.TimeZone`, `identity.persons.time_zone`.
 - **Role check:** Identity and Access answering which roles an actor holds; every other context asks it. Code: `Server.Identity.Domain.RoleCheck`.
 - **Server admin** (role, one Discord server): a Discord member with admin rights there. Configures server settings and acts as organizer on any Event in that Discord server. Outside any Discord server, as in a direct message, nobody is server admin.
 - **Web-only user:** a Person with no Discord identity, who joined by invite link and email sign-in. The design calls them a **web-only guest** when they arrive by invite link (`GuestJoined`).
@@ -131,7 +139,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Bounded context:** one of the six contexts below; each is one module of the server, with one Postgres schema named after it.
 - **Core context:** one that holds the rules: Event Planning, Preparation, Expenses and Settlement. The other three are supporting.
 - **Discord Integration** (supporting, anti-corruption layer): forum posts, tags, status card rendering, buttons and forms, button-ID routing, server settings, post-membership sync. Turns interactions into domain commands and domain events into Discord messages. Code: `Bot.Discord` in the bot; `Server.DiscordIntegration` in the server, schema `discord_integration`.
-- **Event Planning** (core): Event, date poll, participation, plus-ones, invite links. No module yet.
+- **Event Planning** (core): Event, date poll, participation, plus-ones, invite links. Code: `Server.EventPlanning`, schema `event_planning`; so far it drafts and reads events.
 - **Expenses and Settlement** (core): ledger, expenses, transfers, audit log. No module yet.
 - **Identity and Access** (supporting): Persons, sign-in, identity linking and merging, role checks. Code: `Server.Identity`, schema `identity`.
 - **Layers:** each context's `Domain`, `Application` and `Infrastructure` boundaries, checked by the `boundary` library.
@@ -153,23 +161,25 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 
 [Design: Forum layout](design.md#forum-layout), [Commands](design.md#commands), [Cards and controls](design.md#cards-and-controls), [Architecture](design.md#architecture) (Button IDs, Interactions)
 
-- **Action** (of a button): the lowercase snake case name a button carries, such as `new_event`. Once posted, never renamed, removed or given another meaning.
+- **Action** (of a button or a form): the lowercase snake case name a button or a form carries, such as `new_event` or `draft_event`. Once posted, never renamed, removed or given another meaning.
 - **Button ID:** what a button stands for, encoded in its Discord custom ID: `<action>`, or `<action>:<event_id>` for a button tied to an Event. Code: `Bot.Discord.Domain.ButtonId`.
 - **Chat-channel notice:** the optional one-line "new event" message with a link, posted in the **notice channel** a server admin chooses.
 - **Discord server:** a Discord guild where the bot is installed. Code: `DiscordServerId`, `discord_server_id`; `guild_id` in Nostrum's terms; `server_id` on `DiscordMember`.
 - **Discord server context:** the Discord server a member acts in and their admin rights, as the bot states them with a request. Code: the `DiscordServerContext` schema, the `server` request field.
 - **Event post:** the forum post of one Event. Title is the event's title; first message is the status card; replies are milestones, digests, mentions and chat.
 - **Following:** a Person following a forum post, so mentions reach them. Clicking Interested or Going makes them follow it.
+- **Form:** a pop-up form (Discord's modal) of at most five fields, which a click opens as its first answer; its submission is an **interaction**. It carries an **action** in its custom ID, as a button does, under the same rules: the New event form's is `draft_event`. Code: `Bot.Discord.Domain.DraftEventForm`, `Bot.Discord.Infrastructure.ModalHandler`, `ModalRouter`. Say "form" in prose; "modal" only when quoting Discord's API or Nostrum.
 - **Forum channel:** the Discord forum channel the bot posts events in, one per Discord server, set with `/setup` and locked so only the bot creates posts and sets tags. Code: `ServerSettings.forum_channel`, `ChannelId`, `Bot.Discord.Domain.Forum`; the lock is `ForumLock`.
 - **Forum post:** a post of the forum channel, which Discord's API calls a thread. It has a title, tags and messages, and can be closed or locked. Code: `Bot.Discord.Domain.ForumPost`.
-- **Interaction:** a click or a slash command the bot handles: acknowledged first, then the acting Person is resolved, then the work is done. The **interaction runner** calls those steps in that order.
+- **Interaction:** a click, a form's submission or a slash command the bot handles: acknowledged first, then the acting Person is resolved, then the work is done. The **interaction runner** calls those steps in that order.
 - **Mention:** naming a Person in the event post, which notifies them and makes them follow it.
 - **Message:** one Discord message, in a channel or a forum post.
+- **New event defaults:** what the server suggests to prefill a member's New event form: so far the time zone, the **Person's time zone**, else that of the Event drafted last in the Discord server, else none. Code: `getNewEventDefaults`, the `NewEventDefaults` API schema.
 - **Personal event view:** see [Notifications and read models](#notifications-and-read-models).
-- **Private card:** a card in a private reply. A snapshot: it can vanish, the bot can edit it for about 15 minutes, and it has a Refresh button.
+- **Private card:** a card in a private reply. A snapshot: it can vanish, without a new click the bot can edit it only for 15 minutes, and it has a Refresh button.
 - **Private reply:** a reply visible only to the Person who clicked or ran the command.
 - **Server settings** (aggregate): how one Discord server is set up for the bot: forum channel, optional notice channel, defaults for new events (so far the forum channel only). One per Discord server, owned by Discord Integration and stored by the server. Code: `Server.DiscordIntegration.Domain.ServerSettings`, table `discord_integration.server_settings`.
-- **Setup card:** the private card the organizer gets after drafting an Event (`EventDrafted`), from which they publish it. The design does not detail its contents.
+- **Setup card:** the private card the organizer gets after drafting an Event (`EventDrafted`), from which they publish it. It shows the event's title, description, schedule and duration, and that it is a draft only its organizers see (its status once it is past the draft), with a Refresh button. Code: `Bot.Discord.Domain.SetupCard`.
 - **Slash command:** a Discord command: `/event new`, `/event view`, `/events`, `/me`, `/setup`.
 - **Snowflake:** Discord's 64-bit ID, carried as its decimal string with no leading zero.
 - **Start here post:** the forum post the bot pins in the forum channel, tagged Start here, with the New event and My to-do list buttons. A rerun of `/setup` leaves one per forum. Code: `Bot.Discord.Domain.StartHere`. Also called the pinned post.
