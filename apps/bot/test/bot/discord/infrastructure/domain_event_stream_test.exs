@@ -1481,11 +1481,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     server = start_supervised!({Agent, fn -> %{checkpoint: nil, events: events} end})
 
     Bypass.stub(context.bypass, "GET", "/api/domain-events/consumers/bot/position", fn conn ->
-      body =
-        case Agent.get(server, & &1.checkpoint) do
-          nil -> %{"consumer" => "bot"}
-          position -> %{"consumer" => "bot", "position" => position}
-        end
+      body = checkpoint_body(Agent.get(server, & &1.checkpoint))
 
       conn
       |> Plug.Conn.put_resp_content_type("application/json")
@@ -1504,20 +1500,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end)
 
     Bypass.stub(context.bypass, "GET", @stream_path, fn conn ->
-      last_event_id =
-        case Plug.Conn.get_req_header(conn, "last-event-id") do
-          [position] -> position
-          [] -> nil
-        end
-
+      last_event_id = List.first(Plug.Conn.get_req_header(conn, "last-event-id"))
       send(test_process, {:stream_requested, last_event_id})
-      events = Agent.get(server, & &1.events)
-
-      past =
-        case Enum.find_index(events, fn {position, _event} -> position == last_event_id end) do
-          nil -> events
-          index -> Enum.drop(events, index + 1)
-        end
+      past = events_past(Agent.get(server, & &1.events), last_event_id)
 
       chunks =
         for {position, event} <- past, do: message(position, roster_changed_json(event.id))
@@ -1526,6 +1511,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end)
 
     server
+  end
+
+  defp checkpoint_body(nil = _checkpoint), do: %{"consumer" => "bot"}
+  defp checkpoint_body(checkpoint), do: %{"consumer" => "bot", "position" => checkpoint}
+
+  # The events after the one at `last_event_id`, or all of them without it.
+  defp events_past(events, last_event_id) do
+    case Enum.find_index(events, fn {position, _event} -> position == last_event_id end) do
+      nil -> events
+      index -> Enum.drop(events, index + 1)
+    end
   end
 
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
