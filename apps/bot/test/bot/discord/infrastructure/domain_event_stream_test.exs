@@ -651,6 +651,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "a message of the default event" do
+    # Under SSE an empty event field, or the event message, names the
+    # default message: a stream message like any other.
+    for {label, event_line} <- [
+          {"an empty event field", "event:\n"},
+          {"the event message", "event: message\n"}
+        ] do
+      test "hands a stream message with #{label} to the handlers and moves its position",
+           context do
+        event = roster_changed("0193f1a2-0000-7000-8000-000000003911")
+        position = "7421-1"
+        test_process = self()
+        stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+        serve_script(context, [
+          {:last, [unquote(event_line) <> message(position, roster_changed_json(event.id))]}
+        ])
+
+        stream = start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+        assert_receive {:handled, ^event}, @network_wait
+        finish(context)
+        assert :sys.get_state(stream).position == position
+      end
+    end
+  end
+
   describe "a replay the bot cannot decode" do
     # Not handled: the record opens again, with why, for a Janus admin to
     # replay once the bot knows the type, or to dismiss.
