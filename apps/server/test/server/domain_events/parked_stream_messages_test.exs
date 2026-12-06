@@ -273,6 +273,21 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       assert {refusal, hd(ParkedStreamMessages.list(consumer: consumer)).status} ==
                {{:error, :outbox_row_gone}, "open"}
     end
+
+    # The stream never sends a row whose type has no DomainEvent variant: it
+    # sends an id with no data past it, and a crash while saving that id is
+    # parked at that row's position. Its payload is no consumer's to read.
+    test "refuses a parked stream message whose outbox row is no domain event the stream sends, leaving it open" do
+      consumer = unique_consumer()
+      internal = record!(WireEvent.new("ForumChannelSet", %{"forum_channel_id" => "1234"}))
+      position = Position.of(internal)
+      {_parked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+
+      refusal = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      assert {refusal, hd(ParkedStreamMessages.list(consumer: consumer)).status} ==
+               {{:error, :not_a_domain_event}, "open"}
+    end
   end
 
   describe "replay/4, waking the stream" do
