@@ -582,6 +582,35 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "a message of an event it does not know" do
+    # A later server may send another kind of message: the bot skips it,
+    # as it skips a domain event type it does not know, and goes on.
+    test "skips it with a warning and handles the next stream message", context do
+      next = roster_changed("0193f1a2-0000-7000-8000-000000003901")
+      test_process = self()
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      serve_script(context, [
+        {:last,
+         [
+           "event: rehearsal\ndata: {}\n\n",
+           message("7421-1", roster_changed_json(next.id))
+         ]}
+      ])
+
+      log =
+        capture_log(fn ->
+          start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+          assert_receive {:handled, ^next}, @network_wait
+          finish(context)
+        end)
+
+      assert log =~
+               "[warning] Skipped a message of the domain event stream whose event is " <>
+                 "rehearsal, which this bot does not know."
+    end
+  end
+
   describe "a replay the bot cannot decode" do
     # Not handled: the record opens again, with why, for a Janus admin to
     # replay once the bot knows the type, or to dismiss.
