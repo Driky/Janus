@@ -407,6 +407,63 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert received_in_order(2) == [{:redrawn, winner_id}, {:deleted, found_id}]
   end
 
+  # The loser of the record could not delete its post (a permission
+  # missing for a while, or Discord failing): the run still redraws the
+  # winner and says what it left; the next run for the event sweeps again
+  # and removes it.
+  test "reports a duplicate it could not delete, and a later run deletes it" do
+    published = event()
+    winner_id = "1578694137836750009"
+    won = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: winner_id}})
+    winner = post(winner_id, @bot_user_id, published.title)
+
+    {:ok, discord} =
+      Agent.start_link(fn -> %{posts: [winner], recorded: winner_id, deletes_refused: 1} end)
+
+    read = fn -> if Process.put(:read_once?, true), do: {:ok, won}, else: {:ok, published} end
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> read.() end)
+    stub(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:error, :conflict} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id ->
+      if Process.put(:listed_once?, true),
+        do: {:ok, Agent.get(discord, & &1.posts)},
+        else: {:ok, []}
+    end)
+
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn _post_id ->
+      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
+
+    stub(Bot.ForumPostsMock, :create_post, fn _forum_id, title, _tag_ids, _message ->
+      Agent.update(discord, &%{&1 | posts: &1.posts ++ [post(@post_id, @bot_user_id, title)]})
+      {:ok, @post_id}
+    end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn ^winner_id -> {:ok, winner} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn ^winner_id, _message -> :ok end)
+
+    stub(Bot.ForumPostsMock, :delete_post, fn post_id ->
+      Agent.get_and_update(discord, fn
+        %{deletes_refused: 1} = state ->
+          {{:error, :missing_permissions}, %{state | deletes_refused: 0}}
+
+        state ->
+          {:ok, %{state | posts: Enum.reject(state.posts, &(&1.id == post_id))}}
+      end)
+    end)
+
+    first = DrawEventPost.run(@ports, @event_id)
+    later = DrawEventPost.run(@ports, @event_id)
+
+    assert {first, later, Enum.map(Agent.get(discord, & &1.posts), & &1.id)} ==
+             {{:ok, {:duplicates_left, [{@post_id, :missing_permissions}]}}, {:ok, :drawn},
+              [winner_id]}
+  end
+
   # Two bots during an overlapping deploy handle the same EventPublished at
   # once: both look in the forum before either creates, so both create a
   # post; the server records the first, and the other run deletes its own
