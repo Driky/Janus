@@ -65,6 +65,31 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     assert_received {:edited, %{embeds: [%{footer: ^expected_footer}]}}
   end
 
+  # A second click, or two clicks racing: the event is published already,
+  # so the card is read again and shows it as it is.
+  test "reads the event again and redraws the card when it is no longer a draft" do
+    interaction = button_interaction(@custom_id)
+
+    recorded = %{
+      published()
+      | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: "1578694137836750001"}
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, recorded} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, %{embeds: [%{footer: %{text: "Status: scheduled."}}]}}
+  end
+
   defp published do
     %Event{
       event_id: @event_id,
