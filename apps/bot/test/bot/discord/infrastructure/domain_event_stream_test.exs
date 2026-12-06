@@ -19,6 +19,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   @api_token "test-bot-api-token-0123456789abcdef"
   @stream_path "/api/domain-events"
+  @checkpoint_path "/api/domain-events/consumers/bot/position"
 
   # Long enough that no test waits for it, unless it asks for less.
   @never 60_000
@@ -28,8 +29,26 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # fail a test that only waits.
   @network_wait 2_000
 
+  # The server keeps the stream's checkpoint: unless a test says otherwise,
+  # it has none, and takes every save and reset.
   setup do
-    {:ok, bypass: Bypass.open(), task_supervisor: start_supervised!(Task.Supervisor)}
+    bypass = Bypass.open()
+    stub_checkpoint(bypass)
+    {:ok, bypass: bypass, task_supervisor: start_supervised!(Task.Supervisor)}
+  end
+
+  describe "its checkpoint" do
+    test "resumes after the checkpoint it loads before its first connect", context do
+      checkpoint = "742-18"
+      serve_checkpoint(context, checkpoint)
+      serve_script(context, [])
+
+      start_stream(context, [])
+
+      assert_receive {:request, headers}, @network_wait
+      assert {"last-event-id", checkpoint} in headers
+      finish(context)
+    end
   end
 
   test "asks the server for its event stream with the API token and no position on first connect",
@@ -1119,6 +1138,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end)
   end
 
+  # The server's answers to the checkpoint's requests when it has none:
+  # no position, and every save and reset taken.
+  defp stub_checkpoint(bypass) do
+    Bypass.stub(bypass, "GET", @checkpoint_path, &json_resp(&1, 200, %{"consumer" => "bot"}))
+
+    Bypass.stub(bypass, "PUT", @checkpoint_path, fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      %{"position" => position} = JSON.decode!(body)
+      json_resp(conn, 200, %{"consumer" => "bot", "position" => position})
+    end)
+
+    Bypass.stub(bypass, "DELETE", @checkpoint_path, &Plug.Conn.send_resp(&1, 204, ""))
+  end
+
+  # The server answers the checkpoint's load with `position`.
+  defp serve_checkpoint(context, position) do
+    Bypass.stub(context.bypass, "GET", @checkpoint_path, fn conn ->
+      json_resp(conn, 200, %{"consumer" => "bot", "position" => position})
+    end)
+  end
+
+  defp json_resp(conn, status, body) do
+    conn
+    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.send_resp(status, JSON.encode!(body))
+  end
+
   defp next_response([response | rest]), do: {response, rest}
   defp next_response([]), do: {{:last, []}, []}
 
@@ -1240,7 +1286,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       max_backoff: @never,
       stall_timeout: @never,
       recent_event_ids: 100,
-      max_pending_bytes: 1_048_576
+      max_pending_bytes: 1_048_576,
+      consumer: "bot",
+      checkpoint_retry: @never
     ]
 
     start_supervised!({DomainEventStream, Keyword.merge(defaults, options)})
