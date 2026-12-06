@@ -44,6 +44,16 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     end
   end
 
+  # A call for interest or a date poll has no start yet, so nothing to
+  # write in either zone, nor a duration.
+  test "says an event with no schedule has no start yet" do
+    expected_fields = [%{name: "When", value: "No start yet."}]
+
+    card = SetupCard.card(event(%{schedule: nil}))
+
+    assert card.fields == expected_fields
+  end
+
   # Every private card has a Refresh button, since it is a snapshot. Its
   # custom ID carries the event, so it works after a restart; the custom
   # IDs already posted keep it, so this pins it.
