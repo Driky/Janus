@@ -804,6 +804,31 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
+  # The first attempt created the post and the server failed for a moment
+  # when asked to record it. The retry does not look in the forum again:
+  # the run knows what it found there and the post it created, and records
+  # that post. The forum is listed twice in the run, once to look and once
+  # to sweep.
+  test "records on its retry the post it created, without looking in the forum again" do
+    published = event()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, 2, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, 2, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn _forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, 2, fn @event_id, @post_id ->
+      if Process.put(:recorded_once?, true), do: {:ok, published}, else: {:error, :unavailable}
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+  end
+
   # The run must end before the stream's handler timeout kills it, which
   # could stop it between creating a post and recording it. A retry that
   # could not finish in the time left is not started: the next run for the
