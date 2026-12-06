@@ -260,6 +260,34 @@ defmodule Server.ReleaseTest do
     assert output == expected_output
   end
 
+  test "dismiss_parked_stream_message dismisses it, recording who and why, and prints so" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    position = Position.of(record!(WireEvent.roster_changed()))
+    token = Position.to_string(position)
+    reason = "the decode bug is fixed, and the roster is right already"
+    _parked = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+
+    expected_output = """
+    Dismissed the parked stream message at position #{token} of consumer bot: the consumer \
+    never gets it again, and its record stays, closed, for the audit trail.
+    """
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn ->
+          Release.dismiss_parked_stream_message(consumer, token, "ada", reason)
+        end)
+      end)
+
+    [record] = ParkedStreamMessages.list(consumer: consumer, include_closed: true)
+
+    assert {output, record.status, record.dismissed_by, record.dismissal_reason} ==
+             {expected_output, "dismissed", "ada", reason}
+  end
+
   defp record!(event) do
     {:ok, [published]} = Server.Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     published
