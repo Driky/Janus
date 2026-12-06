@@ -153,6 +153,80 @@ defmodule Server.DomainEvents.RetentionTest do
     end
   end
 
+  describe "prune/1 across transactions" do
+    # The rows a test records otherwise share its sandbox transaction: these
+    # set each row's transaction ID, so the reading order and the sequence
+    # order differ. A row of a lower transaction comes first, whatever its
+    # sequence: here the row deleted has a higher sequence than the
+    # checkpoint, and the rows kept below it in sequence are past it.
+    @tag :capture_log
+    test "deletes the rows of the transactions before the checkpoint's, whatever their sequence" do
+      empty_outbox!()
+      checkpoint = insert_row!(200)
+      _before_checkpoint = insert_row!(100)
+      past_checkpoint = insert_row!(200)
+      last = insert_row!(300)
+      :ok = ConsumerPositions.save(unique_consumer(), checkpoint)
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} ==
+               {1, [checkpoint.sequence, past_checkpoint.sequence, last.sequence]}
+    end
+
+    # Rows folded after a restore, or recorded before transaction IDs were
+    # stored, sit in transaction 0, before every row of a later one.
+    @tag :capture_log
+    test "deletes the rows of transaction 0 before a checkpoint in a later transaction" do
+      empty_outbox!()
+      checkpoint = insert_row!(500)
+      _first_legacy = insert_row!(0)
+      _second_legacy = insert_row!(0)
+      last = insert_row!(600)
+      :ok = ConsumerPositions.save(unique_consumer(), checkpoint)
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} == {2, [checkpoint.sequence, last.sequence]}
+    end
+
+    # A checkpoint handed out after a fold, or a legacy bare position, is in
+    # transaction 0: only the rows of transaction 0 before it go, and every
+    # row of a later transaction stays, a lower sequence included.
+    @tag :capture_log
+    test "deletes only the rows of transaction 0 before a checkpoint in transaction 0" do
+      empty_outbox!()
+      later_transaction = insert_row!(700)
+      _before_checkpoint = insert_row!(0)
+      checkpoint = insert_row!(0)
+      last = insert_row!(700)
+      :ok = ConsumerPositions.save(unique_consumer(), checkpoint)
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} ==
+               {1, [later_transaction.sequence, checkpoint.sequence, last.sequence]}
+    end
+
+    # With no row there is no last row to bound the run: it deletes
+    # nothing, whatever the checkpoints hold.
+    test "deletes nothing from an empty outbox, a checkpoint saved or not" do
+      empty_outbox!()
+
+      :ok =
+        ConsumerPositions.save(unique_consumer(), %Position{transaction_id: 742, sequence: 18})
+
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} == {0, []}
+    end
+  end
+
   describe "prune/1 and the readers of the outbox" do
     # What retention deletes is below every checkpoint, so a consumer that
     # resumes from its checkpoint reads what it would have read anyway.
@@ -324,6 +398,24 @@ defmodule Server.DomainEvents.RetentionTest do
     notebook = Fixture.create_notebook!()
     {:ok, _note_ids, published} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
     published
+  end
+
+  defp empty_outbox! do
+    _deleted = Repo.query!("DELETE FROM domain_events.outbox")
+    :ok
+  end
+
+  # A row under the given transaction ID, as a fold or a restore leaves
+  # one, rather than the test's own. Returns its position.
+  defp insert_row!(transaction_id) do
+    %{rows: [[sequence]]} =
+      Repo.query!(
+        "INSERT INTO domain_events.outbox (transaction_id, type, payload) " <>
+          "VALUES ($1::xid8, 'NoteWritten', $2) RETURNING sequence",
+        [transaction_id, %{notebook: "retention", note_id: 0, body: "Bring the tent"}]
+      )
+
+    %Position{transaction_id: transaction_id, sequence: sequence}
   end
 
   defp backdate!(published, occurred_at) do
