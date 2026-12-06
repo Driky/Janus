@@ -133,6 +133,13 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
             ) ::
               {:ok, Message.t()} | api_error()
 
+  @doc """
+  One message of a channel (`GET /channels/{channel id}/messages/{message
+  id}`), such as a forum post's first message, which has the post's ID.
+  """
+  @callback fetch_message(channel_id :: pos_integer(), message_id :: pos_integer()) ::
+              {:ok, Message.t()} | api_error()
+
   @doc "Deletes a channel, such as a forum post (`DELETE /channels/{id}`)."
   @callback delete_channel(channel_id :: pos_integer()) ::
               {:ok, Nostrum.Struct.Channel.t()} | api_error()

@@ -19,6 +19,17 @@ defmodule Bot.Discord.Application.ForumPosts do
   @callback fetch_post(post_id :: String.t()) ::
               {:ok, ForumPost.t()} | {:error, ForumSetup.refusal()}
 
+  @typedoc """
+  What the bot reads of a post's first message: the footer text of its
+  embed, where a status card carries its post marker, or nil for a
+  message with none.
+  """
+  @type first_message :: %{footer: String.t() | nil}
+
+  @doc "The first message of the post, which has the post's ID."
+  @callback fetch_first_message(post_id :: String.t()) ::
+              {:ok, first_message()} | {:error, ForumSetup.refusal()}
+
   @doc "Every one of the forum's closed (archived) posts."
   @callback list_closed_posts(forum_id :: String.t()) ::
               {:ok, [ForumPost.t()]} | {:error, ForumSetup.refusal()}

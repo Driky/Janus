@@ -12,6 +12,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Infrastructure.DiscordRefusal
+  alias Nostrum.Struct.Embed
+  alias Nostrum.Struct.Message
 
   require Logger
 
@@ -73,6 +75,25 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     case discord_api().fetch_channel(String.to_integer(post_id)) do
       {:ok, thread} -> {:ok, to_post(thread)}
       {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  # A post's first message has the post's ID. Only the footer of its first
+  # embed is read, where a status card carries its post marker; a message
+  # with no embed, such as the Start here message, has none.
+  @impl true
+  def fetch_first_message(post_id) do
+    id = String.to_integer(post_id)
+
+    case discord_api().fetch_message(id, id) do
+      {:ok, %Message{embeds: [%Embed{footer: %Embed.Footer{text: text}} | _more]}} ->
+        {:ok, %{footer: text}}
+
+      {:ok, %Message{}} ->
+        {:ok, %{footer: nil}}
+
+      {:error, error} ->
+        {:error, DiscordRefusal.from_error(error)}
     end
   end
 
