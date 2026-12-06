@@ -96,6 +96,16 @@ defmodule ServerWeb.Telemetry do
         description:
           "Consumers whose checkpoint keeps outbox rows past the retention window, once per run"
       ),
+      counter("server.domain_events.retention.parked_held_back.count",
+        tags: [:consumer],
+        description:
+          "Open or replaying parked stream messages that keep outbox rows past the retention window, once per run"
+      ),
+      counter("server.domain_events.stream_message.parked.count",
+        tags: [:consumer],
+        description:
+          "Stream messages parked after crashing their consumer's stream too many times in a row: the one to alert on"
+      ),
       sum("server.domain_events.retention.deleted.count",
         description: "Outbox rows the retention deleted, past the window and every checkpoint"
       ),

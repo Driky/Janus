@@ -61,6 +61,9 @@ defmodule Server.DomainEvents.Retention do
   # Emitted once per run for each consumer whose checkpoint holds back
   # rows past the window; ServerWeb.Telemetry counts it.
   @held_back_event [:server, :domain_events, :retention, :held_back]
+  # Emitted once per run for each open or replaying parked stream message
+  # that holds back rows past the window; ServerWeb.Telemetry counts it.
+  @parked_held_back_event [:server, :domain_events, :retention, :parked_held_back]
 
   # One statement computes the bound and deletes, so the bound and the rows
   # agree: the lowest of every checkpoint, the lowest open or replaying
@@ -229,6 +232,11 @@ defmodule Server.DomainEvents.Retention do
           ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
           ~s|"<Janus admin>", "<reason>")'|
       )
+
+      :telemetry.execute(@parked_held_back_event, %{count: 1}, %{
+        consumer: consumer,
+        position: token
+      })
     end
 
     :ok
