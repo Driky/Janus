@@ -21,7 +21,7 @@ defmodule Janus.Client.Event do
 
   def __fields__(:t) do
     [
-      date: {:string, "date"},
+      date: {:union, [{:string, "date"}, :null]},
       description: :string,
       discord_server_id: :string,
       event_id: {:string, "uuid"},
