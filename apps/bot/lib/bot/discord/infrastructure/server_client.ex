@@ -182,8 +182,21 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @impl Bot.Discord.Infrastructure.StreamCheckpoints
   def reset_stream_checkpoint(consumer, connection) do
-    {:ok, nil} = Operations.reset_consumer_position(consumer, stream_options(connection))
-    :ok
+    options = stream_options(connection)
+
+    case Operations.reset_consumer_position(consumer, options) do
+      {:ok, nil} ->
+        :ok
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Clearing the domain event stream's checkpoint of consumer #{consumer}",
+          response: "empty answer"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
+    end
   end
 
   # The server refused the position as one of another database: saving it
