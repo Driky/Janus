@@ -56,12 +56,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
     {:ok, bot_user_id} = ports.forums.bot_user_id()
 
     case find_post(ports, event, bot_user_id) do
-      {:ok, post_id} ->
-        {:ok, _recorded} = ports.server.record_forum_post(event.event_id, post_id)
-        {:ok, :drawn}
-
-      :none ->
-        create_post(ports, event)
+      {:ok, post_id} -> record(ports, event, post_id, :found)
+      :none -> create_post(ports, event)
     end
   end
 
@@ -147,8 +143,26 @@ defmodule Bot.Discord.Application.DrawEventPost do
         %{embed: StatusCard.card(event)}
       )
 
-    {:ok, _recorded} = ports.server.record_forum_post(event.event_id, post_id)
-    {:ok, :drawn}
+    record(ports, event, post_id, :created)
+  end
+
+  # The server keeps the first post recorded. When another won, as when two
+  # bots of an overlapping deploy each created one, the event read again
+  # names the winner: the post this run created is deleted, never one it
+  # found, and the winner is redrawn, so the forum ends with one post.
+  defp record(ports, %Event{event_id: event_id}, post_id, how) do
+    case ports.server.record_forum_post(event_id, post_id) do
+      {:ok, _recorded} -> {:ok, :drawn}
+      {:error, :conflict} -> another_post_won(ports, event_id, post_id, how)
+    end
+  end
+
+  defp another_post_won(ports, event_id, post_id, how) do
+    {:ok, %Event{forum_post: %EventForumPost{post_id: winner_id}} = current} =
+      ports.server.get_event(event_id, nil)
+
+    if how == :created and winner_id != post_id, do: :ok = ports.posts.delete_post(post_id)
+    ensure_post(ports, current)
   end
 
   # The forum's tag of the event's status, found by the name the lock
