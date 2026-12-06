@@ -30,6 +30,23 @@ defmodule Server.EventPlanningTest do
     assert read == {:ok, drafted}
   end
 
+  # How the web layer publishes a draft, then the bot records its post.
+  test "publishes a draft and records its forum post" do
+    {:ok, drafted, :drafted} = EventPlanning.draft_event(draft_input("picnic", "Europe/Paris"))
+    post_id = "1578694137836732500"
+
+    {:ok, published} =
+      EventPlanning.publish_event(
+        %{event_id: drafted.id.value, acting_person_id: @acting_person_id, server_admin_of: nil},
+        Server.EventPlanning.ForumChannelsStubs.WithForum
+      )
+
+    {:ok, recorded} =
+      EventPlanning.record_forum_post(%{event_id: published.id.value, post_id: post_id})
+
+    assert {recorded.status, recorded.forum_post.post_id.value} == {:scheduled, post_id}
+  end
+
   # The zone that prefills a new event's form when its organizer has none.
   test "knows no time zone of a Discord server where no event was drafted" do
     assert EventPlanning.latest_time_zone("1100000000000000001") == {:ok, nil}
