@@ -1,5 +1,5 @@
-defmodule Server.EventPlanning.ConcurrentPublishesTest do
-  # Each publish must commit on a connection of its own, as in production,
+defmodule Server.EventPlanning.ConcurrentWritesTest do
+  # Each publish or record must commit on a connection of its own, as in production,
   # so this test runs outside the SQL sandbox, against real Postgres, and
   # deletes what it stored. Not async: the sandbox mode is global while it
   # runs, and ExUnit runs sync tests after async ones.
@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.ConcurrentPublishesTest do
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
@@ -60,6 +61,37 @@ defmodule Server.EventPlanning.ConcurrentPublishesTest do
       )
 
     assert {tally, published} == {expected_results, expected_published}
+  end
+
+  # Two bots that each created a post during an overlapping deploy record
+  # theirs at once: the first stored wins, and every other is told so,
+  # never answered as if its post had won.
+  test "records of different posts at once keep one post and tell every other that another won" do
+    posts = for n <- 1..10, do: Integer.to_string(1_578_694_137_836_732_500 + n)
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+    input = %{event_id: event_id, acting_person_id: @organizer_id, server_admin_of: nil}
+    {:ok, _published} = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input)
+
+    results =
+      posts
+      |> Enum.map(fn post_id ->
+        Task.async(fn ->
+          {post_id,
+           RecordForumPost.run(EctoEventRepository, %{event_id: event_id, post_id: post_id})}
+        end)
+      end)
+      |> Task.await_many()
+
+    winners = for {post_id, {:ok, _event}} <- results, do: post_id
+    losers = for {_post_id, {:error, :another_post_recorded}} <- results, do: :lost
+
+    stored_post_id =
+      Repo.one(
+        from event in EventRecord, where: event.id == ^event_id, select: event.forum_post_id
+      )
+
+    assert {winners, length(losers)} == {[stored_post_id], length(posts) - 1}
   end
 
   defp draft! do
