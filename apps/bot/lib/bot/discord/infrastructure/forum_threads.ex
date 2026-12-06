@@ -140,6 +140,11 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   @impl true
   def reopen_post(post_id), do: modify(post_id, %{archived: false, locked: false})
 
+  # The bot reopens a locked post too, through Manage Threads, and the lock
+  # stays.
+  @impl true
+  def reopen_closed_post(post_id), do: modify(post_id, %{archived: false})
+
   @impl true
   def set_post_flags(post_id, flags), do: modify(post_id, %{flags: flags})
 

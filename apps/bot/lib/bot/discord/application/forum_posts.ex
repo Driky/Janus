@@ -65,6 +65,12 @@ defmodule Bot.Discord.Application.ForumPosts do
   @doc "Reopens a closed or locked post."
   @callback reopen_post(post_id :: String.t()) :: :ok | {:error, ForumSetup.refusal()}
 
+  @doc """
+  Reopens a closed post and leaves its lock as it is, so a lock a
+  moderator put on it stays.
+  """
+  @callback reopen_closed_post(post_id :: String.t()) :: :ok | {:error, ForumSetup.refusal()}
+
   @doc "Replaces the post's title and tags."
   @callback edit_post(post_id :: String.t(), title :: String.t(), tag_ids :: [String.t()]) ::
               :ok | {:error, ForumSetup.refusal()}
