@@ -81,21 +81,38 @@ defmodule Bot.Discord.Domain.StatusCard do
   The title of the event's post: the event's title, cut to the 100
   characters (Unicode code points) Discord takes in a post's name. The
   server caps a title at 100 graphemes, which can be more characters; the
-  cut keeps whole graphemes only. The bot both creates the post with it
-  and recognises its post by it, so one function writes it.
+  cut keeps whole graphemes, then drops the whitespace it may leave at the
+  end, which Discord would trim from the name it stores. When not even
+  the first grapheme fits (a letter with over 100 combining marks), the
+  title is cut at 100 characters instead, splitting that grapheme, since
+  Discord refuses an empty name; the server trims a title, so its first
+  character is never whitespace and that cut is never empty. The bot both
+  creates the post with it and recognises its post by it, so one function
+  writes it.
   """
   @spec post_title(Event.t()) :: String.t()
   def post_title(%Event{title: title}) do
-    title
+    case title |> whole_graphemes(@max_post_title) |> String.trim_trailing() do
+      "" -> title |> code_points(@max_post_title) |> String.trim_trailing()
+      cut -> cut
+    end
+  end
+
+  # The longest start of `text` of whole graphemes within `max` code points.
+  defp whole_graphemes(text, max) do
+    text
     |> String.graphemes()
     |> Enum.reduce_while({"", 0}, fn grapheme, {kept, length} ->
       length = length + length(String.to_charlist(grapheme))
 
-      if length <= @max_post_title,
+      if length <= max,
         do: {:cont, {kept <> grapheme, length}},
         else: {:halt, {kept, length}}
     end)
     |> elem(0)
-    |> String.trim_trailing()
   end
+
+  # The first `max` code points of `text`.
+  defp code_points(text, max),
+    do: text |> String.to_charlist() |> Enum.take(max) |> List.to_string()
 end
