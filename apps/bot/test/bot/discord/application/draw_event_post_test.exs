@@ -357,8 +357,15 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       {:ok, %{footer: StatusCard.post_marker(@event_id)}}
     end)
 
-    # Each run waits, once it has created its post, until both have.
+    # Each run, once it asks to create its post, waits until both have, so
+    # neither post shows in the forum before both runs looked.
     stub(Bot.ForumPostsMock, :create_post, fn _forum_id, title, _tag_ids, _message ->
+      send(test_pid, {:created, self()})
+
+      receive do
+        :go -> :ok
+      end
+
       post_id =
         Agent.get_and_update(discord, fn state ->
           post_id = Integer.to_string(1_578_694_137_836_750_100 + state.next)
@@ -366,11 +373,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
           {post_id, %{state | posts: [post | state.posts], next: state.next + 1}}
         end)
 
-      send(test_pid, {:created, self()})
-
-      receive do
-        :go -> {:ok, post_id}
-      end
+      {:ok, post_id}
     end)
 
     stub(Bot.ForumPostsMock, :delete_post, fn post_id ->
