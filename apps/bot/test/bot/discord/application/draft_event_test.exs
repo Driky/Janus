@@ -61,6 +61,13 @@ defmodule Bot.Discord.Application.DraftEventTest do
     end
   end
 
+  # The server client logged why; the member is told to try again.
+  test "drafts nothing when the acting Person could not be resolved, asking the server nothing" do
+    expected_failure = :person_unresolved
+
+    assert DraftEvent.run(Bot.ServerMock, input(%{person: nil})) == {:error, expected_failure}
+  end
+
   defp input(changes \\ %{}) do
     Map.merge(
       %{
