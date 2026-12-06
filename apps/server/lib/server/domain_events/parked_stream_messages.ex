@@ -343,15 +343,16 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   # Whether the stream sends outbox rows of type, those with a DomainEvent
   # variant: the module configured as :stream_types lists them with its
-  # types/0 (see config/config.exs).
-  defp sent?(type) do
-    stream_types =
-      :janus_server
-      |> Application.fetch_env!(__MODULE__)
-      |> Keyword.fetch!(:stream_types)
+  # types/0 (see config/config.exs). Read at compile time, so a missing key
+  # fails the build rather than a Janus admin's replay. It holds a module
+  # name only, so it adds no compile-time dependency on that module, and
+  # it is called through stream_types/0, at runtime, so the boundary of the
+  # domain events platform keeps its one dependency on ServerWeb in config.
+  @stream_types Application.compile_env!(:janus_server, [__MODULE__, :stream_types])
 
-    type in stream_types.types()
-  end
+  defp sent?(type), do: type in stream_types().types()
+
+  defp stream_types, do: @stream_types
 
   # A record replaying whose replay was sent got no outcome yet: the
   # consumer may still be handling it, so the result says when it was sent.
