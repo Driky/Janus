@@ -79,6 +79,20 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     end
   end
 
+  # The server caps a description at 4000 graphemes, which can be more
+  # than the 4096 characters (code points) Discord takes in an embed's
+  # description; over it, Discord refuses the post and the event never
+  # gets one. The cut keeps whole graphemes and ends with an ellipsis.
+  test "cuts a description longer than Discord takes to 4096 characters, ending it with an ellipsis" do
+    accented = "e\u0301"
+    description = String.duplicate(accented, 4000)
+    expected_description = String.duplicate(accented, 2047) <> "\u2026"
+
+    card = StatusCard.card(event(%{description: description}))
+
+    assert card.description == expected_description
+  end
+
   # A call for interest has no date yet, so no duration either.
   test "says an event with no schedule has no date yet" do
     expected_fields = [
