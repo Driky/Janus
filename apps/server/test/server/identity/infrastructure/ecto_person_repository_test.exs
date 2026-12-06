@@ -19,6 +19,33 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepositoryTest do
     assert EctoPersonRepository.find_by_discord_user_id(discord_user_id) == {:ok, person}
   end
 
+  # An event's organizers are read in one query, whatever their number. A
+  # PersonId may name no Person: a merge of two Persons (PersonsMerged)
+  # will leave one of them gone while events still name it.
+  test "fetches the Persons with the IDs given in one go, leaving out an ID no Person has" do
+    ada =
+      person(
+        "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f",
+        "Ada",
+        DiscordUserId.new!("80351110224678912")
+      )
+
+    grace =
+      person(
+        "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+        "Grace",
+        DiscordUserId.new!("80351110224678913")
+      )
+
+    nobody_id = PersonId.new!("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e11")
+    :ok = EctoPersonRepository.add(ada)
+    :ok = EctoPersonRepository.add(grace)
+
+    persons = EctoPersonRepository.fetch_all([grace.id, nobody_id, ada.id])
+
+    assert Enum.sort_by(persons, & &1.id.value) == [ada, grace]
+  end
+
   # The second of two first interactions that raced: its Person must not
   # stay behind without an identity.
   test "refuses a Person whose Discord account is already linked, storing nothing of them" do
