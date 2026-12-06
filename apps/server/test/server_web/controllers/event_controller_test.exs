@@ -804,6 +804,34 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @record_post_operation_id)
   end
 
+  # The bot retries a record whose answer it did not get.
+  test "PUT /api/events/:event_id/forum-post answers a retry of the post recorded with the event as it is",
+       %{conn: conn} do
+    published = publish!(conn)
+    path = ~p"/api/events/#{published["event_id"]}/forum-post"
+    recorded = conn |> put_json(path, %{"post_id" => @post_id}) |> json_response(200)
+
+    conn = put_json(conn, path, %{"post_id" => @post_id})
+
+    assert json_response(conn, 200) == recorded
+    assert_operation_response(conn, @record_post_operation_id)
+  end
+
+  test "PUT /api/events/:event_id/forum-post answers a malformed JSON body with the 400 the API spec describes",
+       %{conn: conn} do
+    malformed_json = ~s({"post_id": )
+    expected_status = 400
+
+    {_status, _headers, body} =
+      assert_error_sent(expected_status, fn ->
+        conn
+        |> put_req_header("content-type", "application/json")
+        |> put(~p"/api/events/#{@event_id}/forum-post", malformed_json)
+      end)
+
+    assert_error_body_described(body, :put, "/api/events/{event_id}/forum-post", expected_status)
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
@@ -845,6 +873,15 @@ defmodule ServerWeb.EventControllerTest do
            {403, "ErrorResponse"},
            {404, "ErrorResponse"},
            {409, "PublishEventConflict"},
+           {422, "ValidationErrorResponse"}
+         ]},
+        {"recordEventForumPost", :put, "/api/events/{event_id}/forum-post",
+         [
+           {200, "Event"},
+           {400, "ErrorResponse"},
+           {403, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "ErrorResponse"},
            {422, "ValidationErrorResponse"}
          ]}
       ] do
