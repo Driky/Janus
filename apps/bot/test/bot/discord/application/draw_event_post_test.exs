@@ -705,6 +705,17 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
              {:error, {:no_time_to_retry, {:read_event, :unavailable}}}
   end
 
+  # A run that starts with less than an attempt's time left (a Refresh
+  # repair or a handler that waited long on the server first) touches
+  # nothing it could leave half done.
+  test "starts no attempt when less than an attempt's time is left before its deadline" do
+    out_of_time = ports(%{deadline: System.monotonic_time(:millisecond), attempt_time: 500})
+
+    expect(Bot.ServerMock, :get_event, 0, fn @event_id, nil -> {:error, :unavailable} end)
+
+    assert DrawEventPost.run(out_of_time, @event_id) == {:error, :out_of_time}
+  end
+
   # Retried once only: a failure that lasts ends the run, with its step.
   test "fails with the step and why when the failure lasts past the one retry" do
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:error, :unavailable} end)
