@@ -23,6 +23,22 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
     end
   end
 
+  describe "GET /api/domain-events/consumers/:consumer/position, once saved" do
+    test "answers 200 with the position the consumer saved, as the stream writes it", %{
+      conn: conn
+    } do
+      consumer = "bot"
+      expected_status = 200
+      expected_body = %{"consumer" => consumer, "position" => "742-18"}
+      :ok = ConsumerPositions.save(consumer, %Position{transaction_id: 742, sequence: 18})
+
+      conn = get(conn, ~p"/api/domain-events/consumers/#{consumer}/position")
+
+      assert json_response(conn, expected_status) == expected_body
+      assert_operation_response(conn, "getConsumerPosition")
+    end
+  end
+
   describe "PUT /api/domain-events/consumers/:consumer/position" do
     test "saves the position and answers 200 with it, as the API spec describes", %{conn: conn} do
       consumer = "bot"
@@ -119,7 +135,9 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
     for {label, client, consumer, method, operation_id} <- [
           {"the web app reading the bot's checkpoint", :web, "bot", :get, "getConsumerPosition"},
           {"the web app saving the bot's checkpoint", :web, "bot", :put, "saveConsumerPosition"},
-          {"the bot saving under another name", :bot, "bots", :put, "saveConsumerPosition"}
+          {"the bot saving under another name", :bot, "bots", :put, "saveConsumerPosition"},
+          {"the web app clearing the bot's checkpoint", :web, "bot", :delete,
+           "resetConsumerPosition"}
         ] do
       test "answers the 403 the API spec describes to #{label}, saving nothing", %{conn: conn} do
         consumer = unquote(consumer)
@@ -140,6 +158,9 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
 
   defp request(conn, :get, consumer),
     do: get(conn, ~p"/api/domain-events/consumers/#{consumer}/position")
+
+  defp request(conn, :delete, consumer),
+    do: delete(conn, ~p"/api/domain-events/consumers/#{consumer}/position")
 
   defp request(conn, :put, consumer), do: put_position(conn, consumer, %{"position" => "742-18"})
 
