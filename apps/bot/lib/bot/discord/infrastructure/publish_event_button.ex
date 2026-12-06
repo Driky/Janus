@@ -28,8 +28,8 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
       {:ok, event} ->
         edit_card(interaction, event |> SetupCard.card() |> SetupCardMessage.edit())
 
-      {:error, :no_forum_channel} ->
-        say_not_published(interaction, :no_forum_channel)
+      {:error, reason} when reason in [:no_forum_channel, :unavailable, :rejected] ->
+        say_not_published(interaction, reason)
 
       # No event the Person may see: the card says so, with nothing left
       # to click.
@@ -41,6 +41,14 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
         })
     end
   end
+
+  # Without the Person, the event cannot be published for them; the
+  # server client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: say_not_published(interaction, :unavailable)
+
+  def handle(interaction, _button_id, :error), do: say_not_published(interaction, :crashed)
 
   # The event as published, or, when it is no longer a draft (a second
   # click, or two clicks racing), as it is now, read for the Person.
