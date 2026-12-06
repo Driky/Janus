@@ -77,8 +77,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
   acting for no Person does not see the event (a draft, or gone); or the
   post recorded is gone from Discord (a moderator deleted it, or its
   first message), which the caller logs, since no other post can be
-  recorded; or the post drawn, but the sweep stopped, out of time, which
-  the caller logs and the next run sweeps again.
+  recorded; or the post drawn, but the sweep stopped, out of time or
+  refused by Discord, with why, which the caller logs and the next run
+  sweeps again.
   """
   @type outcome ::
           :drawn
@@ -265,12 +266,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
           [_ | _] -> {{:ok, {:duplicates_left, left}}, scan}
         end
 
-      # The post is drawn: the next run sweeps again.
-      {{:error, :out_of_time}, scan} ->
-        {{:ok, {:sweep_stopped, :out_of_time}}, scan}
-
-      failed ->
-        failed
+      # The post is drawn whatever stopped the sweep (out of time, Discord
+      # refusing to list or read): the next run sweeps again.
+      {{:error, failure}, scan} ->
+        {{:ok, {:sweep_stopped, failure}}, scan}
     end
   end
 
