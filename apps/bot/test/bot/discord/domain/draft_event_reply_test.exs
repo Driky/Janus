@@ -38,6 +38,16 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
     end
   end
 
+  # The server drafted the event and only drawing its card failed, so the
+  # member is told it exists and warned off drafting it a second time.
+  test "says the event was drafted though its setup card could not be shown" do
+    expected =
+      "Your event was drafted, but something went wrong in the bot while showing its " <>
+        "setup card. Do not draft it again: ask whoever runs the bot, whose log names the event."
+
+    assert DraftEventReply.card_not_shown() == expected
+  end
+
   # Discord cannot open a form in answer to a form: the button opens it
   # again, through the New event button's own action.
   test "offers a Try again button that opens the form again, new_event" do
