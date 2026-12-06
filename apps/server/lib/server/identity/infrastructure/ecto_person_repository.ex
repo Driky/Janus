@@ -86,6 +86,11 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
     end
   end
 
+  @impl true
+  @spec exists?(PersonId.t()) :: boolean()
+  def exists?(%PersonId{value: person_id}),
+    do: Repo.exists?(from person in PersonRecord, where: person.id == ^person_id)
+
   # Stored values passed the domain's rules when they were written, so they
   # are trusted here.
   defp to_domain(%PersonRecord{} = record) do

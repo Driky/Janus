@@ -37,6 +37,7 @@ defmodule Server.Identity do
       Domain.PersonId
     ]
 
+  alias Server.Identity.Application.PersonExists
   alias Server.Identity.Application.ResolveDiscordPerson
   alias Server.Identity.Domain.Actor
   alias Server.Identity.Domain.DiscordServerId
@@ -64,5 +65,5 @@ defmodule Server.Identity do
 
   @doc "Whether a Person has the PersonId `person_id`, a string."
   @spec person_exists?(String.t()) :: boolean()
-  def person_exists?(_person_id), do: true
+  def person_exists?(person_id), do: PersonExists.run(EctoPersonRepository, person_id)
 end

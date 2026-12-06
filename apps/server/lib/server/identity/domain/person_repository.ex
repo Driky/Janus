@@ -21,4 +21,7 @@ defmodule Server.Identity.Domain.PersonRepository do
   then.
   """
   @callback add(Person.t()) :: :ok | {:error, :discord_account_taken}
+
+  @doc "Whether a Person has the ID."
+  @callback exists?(PersonId.t()) :: boolean()
 end
