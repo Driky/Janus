@@ -35,20 +35,23 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   # Resolving crashed, which ActingPerson logged: there is no member to
   # draft for, and the member is told to try again.
   def handle(interaction, _modal_id, :error),
-    do: edit_reply(interaction, {:error, :person_unresolved})
+    do: edit_reply(interaction, reply({:error, :person_unresolved}))
 
   defp draft(interaction, member, person),
     do: edit_reply(interaction, drafted(interaction, member, person))
 
   # Once the reply is deferred, Discord shows the bot thinking until it is
-  # edited, so a crash of the drafting still ends in a reply.
+  # edited, so a crash of the drafting, or of drawing the card of the
+  # drafted event, still ends in a reply.
   defp drafted(interaction, member, person) do
-    DraftEvent.run(server(), %{
+    server()
+    |> DraftEvent.run(%{
       member: member,
       person: person,
       submitted: submitted(interaction),
       idempotency_key: "discord-interaction:#{interaction.id}"
     })
+    |> reply()
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
@@ -57,11 +60,11 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
         "Drafting the event of the form submission #{interaction.id} crashed: #{crash}"
       )
 
-      {:error, :crashed}
+      reply({:error, :crashed})
   end
 
-  defp edit_reply(interaction, outcome) do
-    case discord_api().edit_interaction_response(interaction, reply(outcome)) do
+  defp edit_reply(interaction, edit) do
+    case discord_api().edit_interaction_response(interaction, edit) do
       {:ok, _message} ->
         :ok
 
