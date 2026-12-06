@@ -69,7 +69,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Idempotency key:** the key a client gives each draft it sends, unique per acting Person, so a request it retries drafts once. The bot sends `discord-interaction:` and the form submission's interaction ID. Code: `Server.EventPlanning.Domain.IdempotencyKey`, `idempotency_key`.
 - **Invite link:** a link an organizer creates so a **web-only Person** can join (`JoinedByInviteLink`); it can be revoked. `InviteLinkCreated`. Expiry and limits are an open question.
 - **Mode:** how an Event starts, chosen in the creation form: call for interest, fixed date, or poll.
-- **Participation** (aggregate): one Person's part in one Event: status, number of plus-ones with optional names. Having one, whatever its status, makes the Person a **participant**. Re-entry is allowed (see [Open](#open) for a Removed participant). While Withdrawn or Removed, a participant no longer votes or claims tasks; one who withdrew or was removed after having been Going keeps their **shares** and still settles up. Statuses:
+- **Participation** (aggregate): one Person's part in one Event: status, number of plus-ones with optional names. Having one, whatever its status, makes the Person a **participant**. Re-entry is allowed (see [Open](#open)). A participant who withdrew or was removed after having been Going keeps their **shares** and still settles up, but no longer RSVPs, votes or claims tasks. Statuses:
   - **Interested:** on the roster, not yet committed (`InterestDeclared`).
   - **Going:** committed, counted in headcount and cost splits; possible only once the Event is Scheduled (`AttendanceConfirmed`).
   - **Declined:** answered Can't make it (`ParticipationDeclined`).
@@ -131,7 +131,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 - **Linked identity:** a way a Person signs in or is recognized: a Discord account, an email with sign-in link, or a passkey. A Person has at least one, and none is linked twice. Code: `Server.Identity.Domain.DiscordAccount`.
 - **Merge:** linking a second identity that belongs to another Person, which merges the two Persons into one and keeps both histories. `IdentityLinked`, `PersonsMerged`.
 - **Organizer** (role, one event): runs an Event: picks the date, sets deadlines and settings, assigns tasks, removes participants, edits any expense, reassigns shares, settles up, closes a Disputed transfer as moderation (audited), cancels. An Event has at least one; the first is the Person who drafted it (`organizer_ids`).
-- **Participant** (role, one event): a Person with a **Participation** in an Event, whatever its status: RSVP, vote, claim tasks (only while on the **roster**), answer questions, add and edit their own expenses, mark the transfers they owe as sent, and confirm, dispute or waive those owed to them. While Withdrawn or Removed, they no longer vote or claim tasks; one who had been Going keeps their shares and still settles up.
+- **Participant** (role, one event): a Person with a **Participation** in an Event, whatever its status: RSVP, vote, claim tasks (only while on the **roster**), answer questions, add and edit their own expenses, mark the transfers they owe as sent, and confirm, dispute or waive those owed to them. One who withdrew or was removed after having been Going keeps their shares and still settles up, but no longer RSVPs, votes or claims tasks.
 - **Person** (aggregate): someone using the app, independent of Discord: internal ID, display name, linked identities, notification preferences. Registered on a Discord member's first interaction with the bot. Code: `Server.Identity.Domain.Person`, table `identity.persons`.
 - **Person's time zone:** the IANA time zone a Person lives in, a preference, none until given. Each Event they draft remembers its zone as theirs (a retried draft only when they have none yet), and it prefills their next form. Not an Event's **event time zone**. Code: `Server.Identity.Domain.TimeZone`, `identity.persons.time_zone`.
 - **Role check:** Identity and Access answering which roles an actor holds; every other context asks it. Code: `Server.Identity.Domain.RoleCheck`.
@@ -243,6 +243,6 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 Points the design leaves unclear. Ask before settling one.
 
 - **Auto-accept's owner:** it is listed both in the Event's settings and as the Date poll's flag, and called a per-poll setting.
-- **A Removed participant's re-entry:** re-entry is allowed, but whether a participant an organizer removed may re-enter by RSVP is not stated.
 - **Frozen Event:** the Janus admin's duties include frozen Events, but the design does not define a frozen Event.
+- **Re-entry after withdrawal or removal:** the design allows re-entry, while a participant who withdrew or was removed after having been Going no longer RSVPs; whether such a participant may re-enter is not stated.
 - **Tag while Took place:** there is a tag for every lifecycle status but Draft (which has no post) and Took place; which tag the post carries while the Event is Took place is not stated.
