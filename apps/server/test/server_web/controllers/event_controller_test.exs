@@ -787,6 +787,23 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # The spec's pattern lets an ID with a final newline through; the domain
+  # refuses it.
+  test "PUT /api/events/:event_id/forum-post answers the 422 the API spec describes to a post ID the domain refuses",
+       %{conn: conn} do
+    published = publish!(conn)
+    expected_pointers = ["/post_id"]
+
+    conn =
+      put_json(conn, ~p"/api/events/#{published["event_id"]}/forum-post", %{
+        "post_id" => @post_id <> "\n"
+      })
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @record_post_operation_id)
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
