@@ -78,7 +78,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
           {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
           {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
           {"a conflict it does not describe", 409, ~s({"errors":{"detail":"Conflict"}}),
-           :rejected}
+           :rejected},
+          # A reason a newer server adds is outside the enum the client
+          # decodes, so the body is kept raw, as for any refusal.
+          {"a conflict reason it does not know", 409,
+           ~s({"errors":{"detail":"Archived.","reason":"archived"}}), :rejected}
         ] do
       test "when the server answers #{label}", %{bypass: bypass, base_url: base_url} do
         expected_reason = unquote(expected_reason)
