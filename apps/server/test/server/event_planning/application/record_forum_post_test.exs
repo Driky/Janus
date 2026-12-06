@@ -23,6 +23,20 @@ defmodule Server.EventPlanning.Application.RecordForumPostTest do
              {expected_post_id, {:ok, recorded}}
   end
 
+  # The bot that created the other post reads the event to learn which
+  # post won, and deletes its own.
+  test "refuses another post once one is recorded, keeping the first" do
+    published = published!()
+    other_post_id = "1578694137836732501"
+    input = %{event_id: published.id.value, post_id: @post_id}
+    {:ok, recorded} = RecordForumPost.run(EctoEventRepository, input)
+
+    result = RecordForumPost.run(EctoEventRepository, %{input | post_id: other_post_id})
+
+    assert {result, EctoEventRepository.fetch(published.id)} ==
+             {{:error, :another_post_recorded}, {:ok, recorded}}
+  end
+
   defp published! do
     draft = draft!()
 
