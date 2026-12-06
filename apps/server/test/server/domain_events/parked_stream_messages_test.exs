@@ -154,6 +154,21 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "list/1" do
+    # What a Janus admin still has to act on.
+    test "lists the open parked stream messages of the consumer, not the closed ones, in position order" do
+      consumer = unique_consumer()
+      first = park!(consumer)
+      dismissed = park!(consumer)
+      last = park!(consumer)
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, dismissed, @janus_admin, @reason)
+
+      listed = ParkedStreamMessages.list(consumer: consumer)
+
+      assert Enum.map(listed, &Position.of/1) == [first, last]
+    end
+  end
+
   # Parks a stream message recorded in the outbox and returns its position.
   defp park!(consumer) do
     position = Position.of(record!(WireEvent.roster_changed()))
