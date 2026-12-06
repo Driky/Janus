@@ -6,14 +6,20 @@ defmodule Server.DomainEvents.Retention do
   alias Server.Repo
 
   @prune """
-  WITH last_row AS (
-    SELECT transaction_id, sequence FROM domain_events.outbox
-    ORDER BY transaction_id DESC, sequence DESC
+  WITH bound AS (
+    SELECT transaction_id, sequence FROM (
+      (SELECT transaction_id, sequence FROM domain_events.outbox
+       ORDER BY transaction_id DESC, sequence DESC
+       LIMIT 1)
+      UNION ALL
+      SELECT transaction_id, sequence FROM domain_events.consumer_positions
+    ) AS candidates
+    ORDER BY transaction_id, sequence
     LIMIT 1
   ),
   doomed AS (
-    SELECT outbox.sequence FROM domain_events.outbox, last_row
-    WHERE (outbox.transaction_id, outbox.sequence) < (last_row.transaction_id, last_row.sequence)
+    SELECT outbox.sequence FROM domain_events.outbox, bound
+    WHERE (outbox.transaction_id, outbox.sequence) < (bound.transaction_id, bound.sequence)
       AND outbox.occurred_at < $1
     ORDER BY outbox.transaction_id, outbox.sequence
     LIMIT $2
