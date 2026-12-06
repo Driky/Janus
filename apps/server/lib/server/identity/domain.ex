@@ -15,6 +15,7 @@ defmodule Server.Identity.Domain do
       Person,
       PersonId,
       PersonRepository,
-      RoleCheck
+      RoleCheck,
+      TimeZone
     ]
 end
