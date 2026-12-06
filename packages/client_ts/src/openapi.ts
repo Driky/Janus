@@ -41,6 +41,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/domain-events/consumers/{consumer}/crashes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Report a crash of a consumer's stream process on one stream message
+     * @description The server counts the consumer's crashes in a row at one position (a crash at another position starts the count over, and a checkpoint saved at or past it clears it). The crash that reaches the server's threshold (3 by default) parks the stream message: the server saves the consumer's checkpoint at its position, so the consumer resumes after it on its restart, and an operator lists, replays or dismisses it.
+     */
+    post: operations["reportStreamCrash"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/domain-events/consumers/{consumer}/position": {
     parameters: {
       query?: never;
@@ -406,6 +426,16 @@ export interface components {
       server?: components["schemas"]["DiscordServerContext"];
     };
     /**
+     * ReportStreamCrashRequest
+     * @description A crash of a consumer's stream process while it handled the stream message at a position.
+     */
+    ReportStreamCrashRequest: {
+      /** @description The crash, formatted by the consumer without the arguments of its stack frames. */
+      error: string;
+      /** @description The opaque position token of the stream message the consumer crashed on, as the stream sent it as the message's id, read as the stream reads Last-Event-ID. */
+      position: string;
+    };
+    /**
      * ResolveDiscordPersonRequest
      * @description The Discord account of a member who interacts with the bot, and the Discord server they act in (server), which is absent when they act outside any server, as in a direct message.
      */
@@ -469,6 +499,20 @@ export interface components {
       /** @description The forum channel's Discord channel ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
       forum_channel_id: string;
       server: components["schemas"]["DiscordServerContext"];
+    };
+    /**
+     * StreamCrashResponse
+     * @description What the server made of a crash a consumer reported: how many crashes in a row it counted at that position, and whether that parked the stream message there.
+     */
+    StreamCrashResponse: {
+      /** @description The consumer, named after its API client, such as bot. */
+      consumer: string;
+      /** @description How many times in a row the consumer crashed at that position. */
+      crashes: number;
+      /** @description Whether this crash parked the stream message: the server then saved the consumer's checkpoint at its position, so the consumer resumes after it, and an operator lists, replays or dismisses it. */
+      parked: boolean;
+      /** @description The opaque position token of the stream message the consumer crashed on. */
+      position: string;
     };
     /**
      * ValidationErrorResponse
@@ -623,6 +667,99 @@ export interface operations {
       };
       /** @description The request's Accept header takes none of the formats this operation answers in: `text/event-stream` */
       406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  reportStreamCrash: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The consumer, named after the API client that reads the stream, such as bot. */
+        consumer: string;
+      };
+      cookie?: never;
+    };
+    /** @description The position of the stream message the consumer crashed on, and the crash */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReportStreamCrashRequest"];
+      };
+    };
+    responses: {
+      /** @description The crash is counted */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StreamCrashResponse"];
+        };
+      };
+      /** @description Nothing is counted: the body is not valid JSON, or its position is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster), which the stream would refuse as Last-Event-ID. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is counted: the consumer is not the requesting client, which may report its own crashes only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is counted: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description Nothing is counted: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer may report the crash again. */
+      503: {
         headers: {
           [name: string]: unknown;
         };

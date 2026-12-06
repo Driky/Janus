@@ -21,7 +21,10 @@ defmodule Server do
       {Identity, :all},
       DomainEvents.ConsumerPositions,
       DomainEvents.Feed,
+      DomainEvents.ParkedStreamMessageRow,
+      DomainEvents.ParkedStreamMessages,
       DomainEvents.Position,
-      DomainEvents.StoredEvent
+      DomainEvents.StoredEvent,
+      DomainEvents.StreamCrashes
     ]
 end

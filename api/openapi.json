@@ -434,6 +434,27 @@
         "title": "PublishEventRequest",
         "type": "object"
       },
+      "ReportStreamCrashRequest": {
+        "additionalProperties": false,
+        "description": "A crash of a consumer's stream process while it handled the stream message at a position.",
+        "properties": {
+          "error": {
+            "description": "The crash, formatted by the consumer without the arguments of its stack frames.",
+            "type": "string"
+          },
+          "position": {
+            "description": "The opaque position token of the stream message the consumer crashed on, as the stream sent it as the message's id, read as the stream reads Last-Event-ID.",
+            "pattern": "^[0-9]{1,20}(-[0-9]{1,19})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "error"
+        ],
+        "title": "ReportStreamCrashRequest",
+        "type": "object"
+      },
       "ResolveDiscordPersonRequest": {
         "additionalProperties": false,
         "description": "The Discord account of a member who interacts with the bot, and the Discord server they act in (server), which is absent when they act outside any server, as in a direct message.",
@@ -557,6 +578,37 @@
           "server"
         ],
         "title": "SetForumChannelRequest",
+        "type": "object"
+      },
+      "StreamCrashResponse": {
+        "additionalProperties": false,
+        "description": "What the server made of a crash a consumer reported: how many crashes in a row it counted at that position, and whether that parked the stream message there.",
+        "properties": {
+          "consumer": {
+            "description": "The consumer, named after its API client, such as bot.",
+            "type": "string"
+          },
+          "crashes": {
+            "description": "How many times in a row the consumer crashed at that position.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "parked": {
+            "description": "Whether this crash parked the stream message: the server then saved the consumer's checkpoint at its position, so the consumer resumes after it, and an operator lists, replays or dismisses it.",
+            "type": "boolean"
+          },
+          "position": {
+            "description": "The opaque position token of the stream message the consumer crashed on.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consumer",
+          "position",
+          "crashes",
+          "parked"
+        ],
+        "title": "StreamCrashResponse",
         "type": "object"
       },
       "ValidationErrorResponse": {
@@ -802,6 +854,128 @@
           }
         },
         "summary": "Stream the domain events the server publishes, as server-sent events",
+        "tags": []
+      }
+    },
+    "/api/domain-events/consumers/{consumer}/crashes": {
+      "post": {
+        "callbacks": {},
+        "description": "The server counts the consumer's crashes in a row at one position (a crash at another position starts the count over, and a checkpoint saved at or past it clears it). The crash that reaches the server's threshold (3 by default) parks the stream message: the server saves the consumer's checkpoint at its position, so the consumer resumes after it on its restart, and an operator lists, replays or dismisses it.",
+        "operationId": "reportStreamCrash",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportStreamCrashRequest"
+              }
+            }
+          },
+          "description": "The position of the stream message the consumer crashed on, and the crash",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamCrashResponse"
+                }
+              }
+            },
+            "description": "The crash is counted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is counted: the body is not valid JSON, or its position is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster), which the stream would refuse as Last-Event-ID."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is counted: the consumer is not the requesting client, which may report its own crashes only"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is counted: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is counted: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer may report the crash again."
+          }
+        },
+        "summary": "Report a crash of a consumer's stream process on one stream message",
         "tags": []
       }
     },
