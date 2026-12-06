@@ -23,6 +23,26 @@ defmodule Server.EventPlanning.Application.RecordForumPostTest do
              {expected_post_id, {:ok, recorded}}
   end
 
+  # The bot retries a record whose answer it did not get.
+  test "answers a retry of the post recorded with the event as it is" do
+    published = published!()
+    input = %{event_id: published.id.value, post_id: @post_id}
+    {:ok, recorded} = RecordForumPost.run(EctoEventRepository, input)
+
+    assert RecordForumPost.run(EctoEventRepository, input) == {:ok, recorded}
+  end
+
+  # A draft has no forum channel yet, so no post.
+  test "refuses a post for a draft, recording nothing" do
+    draft = draft!()
+
+    result =
+      RecordForumPost.run(EctoEventRepository, %{event_id: draft.id.value, post_id: @post_id})
+
+    assert {result, EctoEventRepository.fetch(draft.id)} ==
+             {{:error, :not_published}, {:ok, draft}}
+  end
+
   # The bot that created the other post reads the event to learn which
   # post won, and deletes its own.
   test "refuses another post once one is recorded, keeping the first" do
