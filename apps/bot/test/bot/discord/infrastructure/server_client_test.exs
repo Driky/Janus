@@ -579,6 +579,36 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "report_replay logs why it failed" do
+    # A Janus admin dismissed the parked stream message meanwhile.
+    test "when the server finds nothing replaying there", %{bypass: bypass, base_url: base_url} do
+      position = "742-18"
+
+      expected_line =
+        "[error] Reporting the outcome of the replay of the parked stream message of consumer " <>
+          "bot at position 742-18 at #{base_url} failed: it answered with status 404"
+
+      Bypass.expect_once(bypass, "PUT", "#{@parked_path}/#{position}/replay", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(404, ~s({"errors":{"detail":"Not Found"}}))
+      end)
+
+      log =
+        capture_log(fn ->
+          assert {:error, _reason} =
+                   ServerClient.report_replay(
+                     "bot",
+                     position,
+                     :handled,
+                     stream_connection(base_url)
+                   )
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "reset_stream_checkpoint" do
     test "clears the consumer's checkpoint with a DELETE", %{bypass: bypass, base_url: base_url} do
       Bypass.expect_once(bypass, "DELETE", @checkpoint_path, &Plug.Conn.resp(&1, 204, ""))
