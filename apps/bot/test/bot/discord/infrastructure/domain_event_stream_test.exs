@@ -80,6 +80,43 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       refute_received {:DOWN, ^monitor, :process, ^stream, _reason}
     end
 
+    # A restart then resumes after the last message the stream dealt with,
+    # whatever happens after: a crash between a handler's effect and its
+    # save replays that one event only.
+    test "saves its position after each event, before it handles the next", context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000001501")
+      second = roster_changed("0193f1a2-0000-7000-8000-000000001502")
+      test_process = self()
+
+      expected_order = [
+        {:handled, first},
+        {:saved, "7421-1"},
+        {:handled, second},
+        {:saved, "7421-2"}
+      ]
+
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _connection ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7421-1", roster_changed_json(first.id)),
+           message("7421-2", roster_changed_json(second.id))
+         ]}
+      ])
+
+      start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      finish(context)
+      assert_receive {:saved, "7421-2"}, @network_wait
+      assert checkpoint_order() == expected_order
+    end
+
     # The position in memory is newer than the checkpoint whenever a save
     # failed: a reconnect resumes from memory, as it always did.
     test "loads its checkpoint once, not on every reconnect", context do
@@ -1150,6 +1187,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   defp report_handled(event, test_process) do
     send(test_process, {:handled, event})
     :ok
+  end
+
+  # The events handled and positions saved so far, in the order they came.
+  defp checkpoint_order do
+    receive do
+      {:handled, _event} = handled -> [handled | checkpoint_order()]
+      {:saved, _position} = saved -> [saved | checkpoint_order()]
+    after
+      0 -> []
+    end
   end
 
   # The events handled so far, in the order they were handled.
