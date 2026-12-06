@@ -108,4 +108,13 @@ defmodule Server.IdentityTest do
 
     assert Identity.actor(person.id.value, nil) == {:ok, expected_actor}
   end
+
+  for {label, person_id} <- [
+        {"a PersonId no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"},
+        {"a UUID that is no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5b"}
+      ] do
+    test "says nobody acts under #{label}" do
+      assert Identity.actor(unquote(person_id), nil) == {:error, :person_not_found}
+    end
+  end
 end
