@@ -15,6 +15,18 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert StatusCard.post_title(event()) == expected_title
   end
 
+  # The server caps a title at 100 graphemes, which can be more characters
+  # than the 100 Discord takes in a post's name: an accented letter written
+  # as a letter and a combining accent is one grapheme and two characters.
+  # The cut never splits a grapheme.
+  test "cuts a title Discord would refuse as a post name to its first 100 characters, whole graphemes only" do
+    accented = "e\u0301"
+    title = String.duplicate(accented, 100)
+    expected_title = String.duplicate(accented, 50)
+
+    assert StatusCard.post_title(event(%{title: title})) == expected_title
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
