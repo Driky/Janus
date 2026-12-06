@@ -351,11 +351,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           response: "Event"
         }
 
-        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        level = if reason == {:error_response, 409}, do: :info, else: :warning
+        Logger.log(level, failure_line(call, options[:base_url], error, timeout_ms))
         {:error, record_failure(reason)}
     end
   end
 
+  # Another post recorded first is the race DrawEventPost settles, so its
+  # 409 above is logged as information, every other failure as a warning.
   defp record_failure({:error_response, 409}), do: :conflict
   defp record_failure(reason), do: read_failure(reason)
 
