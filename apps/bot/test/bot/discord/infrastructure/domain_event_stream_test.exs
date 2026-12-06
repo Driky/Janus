@@ -730,6 +730,46 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert_receive {:DOWN, ^monitor, :process, ^stream, _reason}, @network_wait
     end
 
+    # A server that refuses the report would refuse it again at every
+    # restart, so it never parks the stream message: the restarts come at
+    # once, and the stream supervisor gives up and stops the bot rather
+    # than run without the server's events.
+    for {label, refusal} <- [
+          {"answers 404, being older than the bot", {:unexpected_status, 404}},
+          {"refuses the report with 422", {:error_response, 422}}
+        ] do
+      @tag :capture_log
+      test "crashes without the crash restart delay when the server #{label}", context do
+        crashing_position = "7421-1"
+
+        stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot",
+                                                                    ^crashing_position,
+                                                                    _c ->
+          raise "the checkpoint could not be saved"
+        end)
+
+        stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+          {:error, unquote(Macro.escape(refusal))}
+        end)
+
+        serve_script(context, [
+          {:last,
+           [
+             message(
+               crashing_position,
+               roster_changed_json("0193f1a2-0000-7000-8000-000000003411")
+             )
+           ]}
+        ])
+
+        stream = start_temporary_stream(context, crash_restart_delay: @never)
+        monitor = Process.monitor(stream)
+
+        assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                       @network_wait
+      end
+    end
+
     @tag :capture_log
     test "emits a telemetry event saying whether the server parked the stream message", context do
       crash_event = [:bot, :domain_event_stream, :crash]
