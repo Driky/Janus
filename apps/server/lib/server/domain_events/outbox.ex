@@ -81,8 +81,38 @@ defmodule Server.DomainEvents.Outbox do
         )
       """)
 
-    cleared = if moved > 0, do: ConsumerPositions.reset_all(), else: []
+    cleared =
+      if moved > 0 do
+        _moved_parked = move_parked_positions()
+        ConsumerPositions.reset_all()
+      else
+        []
+      end
+
     {:ok, {moved, cleared}}
+  end
+
+  # The parked stream messages point at their rows by position: they move
+  # into transaction 0 with them, keeping their sequence, so a replay and
+  # retention still find their rows. The outbox's sequences are unique, so
+  # two parked records of one consumer cannot meet at one sequence, but for
+  # a record parked at a position no row held (one a consumer reported
+  # without being sent it): such a record, which points at nothing either
+  # way, stays where it is rather than break the fold, and so the start.
+  defp move_parked_positions do
+    %{num_rows: moved} =
+      Repo.query!("""
+      UPDATE domain_events.parked_stream_messages AS parked SET transaction_id = '0'
+      WHERE transaction_id <> '0'
+        AND NOT EXISTS (
+          SELECT FROM domain_events.parked_stream_messages AS other
+          WHERE other.consumer = parked.consumer
+            AND other.transaction_id = '0'
+            AND other.sequence = parked.sequence
+        )
+      """)
+
+    moved
   end
 
   defp cleared_text([]), do: "no consumer had a stream checkpoint to clear"
