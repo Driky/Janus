@@ -554,6 +554,8 @@ export interface operations {
       /** @description The event is drafted, private to its organizers, with its first organizer the acting Person */
       201: {
         headers: {
+          /** @description The drafted event's URL, /api/events/{event_id}. */
+          Location?: string;
           [name: string]: unknown;
         };
         content: {

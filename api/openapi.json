@@ -776,7 +776,16 @@
                 }
               }
             },
-            "description": "The event is drafted, private to its organizers, with its first organizer the acting Person"
+            "description": "The event is drafted, private to its organizers, with its first organizer the acting Person",
+            "headers": {
+              "Location": {
+                "description": "The drafted event's URL, /api/events/{event_id}.",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
           },
           "400": {
             "content": {

@@ -2,6 +2,8 @@ defmodule ServerWeb.EventController do
   use ServerWeb, :controller
   use OpenApiSpex.ControllerSpecs
 
+  alias OpenApiSpex.Header
+  alias OpenApiSpex.Schema
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.Event
@@ -23,7 +25,13 @@ defmodule ServerWeb.EventController do
     responses: [
       created:
         {"The event is drafted, private to its organizers, with its first organizer the acting Person",
-         "application/json", Event},
+         "application/json", Event,
+         headers: %{
+           "Location" => %Header{
+             description: "The drafted event's URL, /api/events/{event_id}.",
+             schema: %Schema{type: :string}
+           }
+         }},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden:
         {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
