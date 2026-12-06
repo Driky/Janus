@@ -924,6 +924,48 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(short_of_time, @event_id) == {:error, :out_of_time}
   end
 
+  # A sweep that runs out of time stops reading: the post is drawn, and
+  # the next run for the event sweeps again.
+  test "stops sweeping once less than an attempt's time is left, the post drawn" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    slow_id = "1578694137836750002"
+    unread_id = "1578694137836750003"
+    slow_read = 600
+
+    short_of_time =
+      ports(%{deadline: System.monotonic_time(:millisecond) + 1000, attempt_time: 500})
+
+    candidates = [
+      post(slow_id, @bot_user_id, published.title),
+      post(unread_id, @bot_user_id, published.title)
+    ]
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, published.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, candidates} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    # Discord slow to answer, as when Nostrum waits out a rate limit.
+    expect(Bot.ForumPostsMock, :fetch_first_message, fn ^slow_id ->
+      Process.sleep(slow_read)
+      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
+
+    expect(Bot.ForumPostsMock, :delete_post, 0, fn _post_id -> :ok end)
+
+    assert DrawEventPost.run(short_of_time, @event_id) ==
+             {:ok, {:sweep_stopped, :out_of_time}}
+  end
+
   # Retried once only: a failure that lasts ends the run, with its step.
   test "fails with the step and why when the failure lasts past the one retry" do
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:error, :unavailable} end)
