@@ -89,7 +89,9 @@ defmodule Server.DomainEvents.Outbox do
   # and so the fold and the start. Of the records of one consumer at one
   # sequence, one moves at most, and none when that consumer has one in
   # transaction 0 at that sequence already: the one parked where the row
-  # is, the stream message that crashed, then the first parked.
+  # is, the stream message that crashed, then one open or replaying, which
+  # a Janus admin still has to deal with, over a closed one, then the first
+  # parked.
   @fold """
   WITH restored AS (
     SELECT EXISTS (
@@ -115,6 +117,7 @@ defmodule Server.DomainEvents.Outbox do
         WHERE (outbox.transaction_id, outbox.sequence) =
           (candidate.transaction_id, candidate.sequence)
       ) DESC,
+      candidate.status IN ('open', 'replaying') DESC,
       candidate.id
   ),
   parked_moved AS (
