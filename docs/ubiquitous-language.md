@@ -177,7 +177,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Message:** one Discord message, in a channel or a forum post.
 - **New event defaults:** what the server suggests to prefill a member's New event form: so far the time zone, the **Person's time zone**, else that of the Event drafted last in the Discord server, else none. Code: `getNewEventDefaults`, the `NewEventDefaults` API schema.
 - **Personal event view:** see [Notifications and read models](#notifications-and-read-models).
-- **Post marker:** the footer of an event post's status card, `Event ID <event_id>`, by which the bot, which holds no state, recognises the post of an Event it created but could not record. Code: `StatusCard.post_marker/1`.
+- **Post marker:** the footer of an event post's status card, `Event ID <event_id>`, by which the bot, which holds no state, recognises the post of an Event it created but could not record, and the duplicates of the recorded post it deletes (its own posts titled as the Event that carry the marker). Code: `StatusCard.post_marker/1`.
 - **Private card:** a card in a private reply. A snapshot: it can vanish, without a new click the bot can edit it only for 15 minutes, and it has a Refresh button.
 - **Private reply:** a reply visible only to the Person who clicked or ran the command.
 - **Server settings** (aggregate): how one Discord server is set up for the bot: forum channel, optional notice channel, defaults for new events (so far the forum channel only). One per Discord server, owned by Discord Integration and stored by the server. Code: `Server.DiscordIntegration.Domain.ServerSettings`, table `discord_integration.server_settings`.

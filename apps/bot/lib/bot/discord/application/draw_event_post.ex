@@ -3,32 +3,48 @@ defmodule Bot.Discord.Application.DrawEventPost do
   Draws the forum post of an event: makes sure it exists, then redraws it
   from the event as the server says it now. Every handler for an event
   runs it, so the post converges on the event's current state whichever
-  ran last, and two runs at once for one event end with one post.
+  ran last, and runs at once for one event end with one post.
 
   1. It reads the event as a reader acting for no Person. One it does not
      see (a draft, or gone) has no post: nothing to do.
-  2. With a post recorded, it redraws it: the status card edited in place,
-     the title and tag changed only when they differ (Discord allows two
-     renames in 10 minutes). A post or status card a moderator deleted is
-     left as it is and reported: the reference is first writer wins, so
-     no other post can be recorded (replacing a deleted event post is a
-     later decision).
+  2. With a post recorded, it redraws it: reopened first when Discord
+     closed it (its lock, a moderator's, stays; no status wants its post
+     closed yet, and Done and Cancelled will change this), the status
+     card edited in place, the title and tag changed only when they
+     differ (Discord allows two renames in 10 minutes). A post or status
+     card a moderator deleted is left as it is and reported: the
+     reference is first writer wins, so no other post can be recorded
+     (replacing a deleted event post is a later decision).
   3. With none recorded, it looks in Discord first: the bot's posts titled
      as the event, open or among the most recently closed (one page,
      newest first; a post closed long ago is not looked for), whose status
      card carries the event's post marker. A run that created the post and
-     stopped before recording it left it there. Found, it is recorded;
-     else the post is created in the forum fixed at publish, with the
-     status's tag and the status card as its first message, and recorded.
+     stopped before recording it left it there. Found, it is recorded,
+     then redrawn as in 2, since an earlier run drew it; else the post is
+     created in the forum fixed at publish, with the status's tag and the
+     status card as its first message, and recorded.
   4. When the server recorded another post first, as when two bots of an
-     overlapping deploy each created one, the event read again names it:
-     the post this run created is deleted (never one it found, never one
-     it does not own) and the winner is redrawn.
+     overlapping deploy each created one, the event read again names it,
+     and it is redrawn as in 2.
+  5. Every run that reaches the recorded post (recorded before, by this
+     run, or by the run that won the record) then sweeps the forum: of
+     the posts it would look in for an unrecorded one, those the bot owns,
+     titled as the event and carrying its marker, other than the recorded
+     one, are duplicates, and it deletes them. The recorded post is never
+     deleted, nor one the bot does not own. A delete Discord refuses does
+     not undo the redraw: the run says which duplicates it left, and the
+     next run sweeps again. The sweep costs every run two list calls (the
+     open posts and a page of the closed ones) and one read of the first
+     message of each of the bot's posts titled as the event.
 
   A run stopped by a failure that may pass (the server away, timing out,
   failing or limiting the bot's rate; Discord failing for a moment) is run
   again once, whole, after `retry_delay`: every step is idempotent. Any
-  other failure ends the run with the step it stopped at.
+  other failure ends the run with the step it stopped at. A run has a
+  deadline, the handler timeout of the stream that kills it: an attempt,
+  the first or the retry, starts only with `attempt_time` left before it,
+  since a kill between creating a post and recording it leaves a post
+  only the next run finds.
   """
 
   alias Bot.Discord.Domain.Event
