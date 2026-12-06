@@ -113,6 +113,28 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
   end
 
+  # The post recorded is redrawn in place: its status card edited, its
+  # title and tags left as they are when they are right, since Discord
+  # allows two renames in 10 minutes.
+  test "redraws the status card of the post recorded, leaving a title and tag that are right" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    expected_message = %{embed: StatusCard.card(published)}
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, published.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, ^expected_message -> :ok end)
+    expect(Bot.ForumPostsMock, :edit_post, 0, fn _post_id, _title, _tag_ids -> :ok end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
