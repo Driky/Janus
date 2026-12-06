@@ -59,6 +59,16 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     end
   end
 
+  # A call for interest has no date yet, so no duration either.
+  test "says an event with no schedule has no date yet" do
+    expected_fields = [
+      %{name: "When", value: "No date yet."},
+      %{name: "Organizers", value: "<@80351110224678912>"}
+    ]
+
+    assert StatusCard.card(event(%{schedule: nil})).fields == expected_fields
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
