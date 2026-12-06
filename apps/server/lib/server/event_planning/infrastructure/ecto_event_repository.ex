@@ -96,12 +96,18 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # First writer wins in the statement itself: a row that has a post keeps
+  # it, so of two records racing with different posts, the second waits
+  # for the first one's row lock, finds a post and updates nothing. The
+  # use case reads the event back to learn which post won.
   @impl true
   @spec record_forum_post(EventId.t(), ChannelId.t()) :: :ok
   def record_forum_post(%EventId{value: event_id}, %ChannelId{value: post_id}) do
     query =
       from record in EventRecord,
-        where: record.id == ^event_id and not is_nil(record.forum_channel_id)
+        where:
+          record.id == ^event_id and not is_nil(record.forum_channel_id) and
+            is_nil(record.forum_post_id)
 
     {_count, nil} =
       Repo.update_all(query, set: [forum_post_id: post_id, updated_at: DateTime.utc_now()])

@@ -36,7 +36,10 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   @callback publish(Event.t(), [EventPublished.t()]) :: :ok | {:error, :not_a_draft}
 
   @doc """
-  Stores `post_id` as the forum post of the published event with the ID.
+  Stores `post_id` as the forum post of the published event with the ID,
+  unless it has one already, which it keeps: the first post stored wins,
+  even against a record racing with it. Nothing tells which happened; the
+  caller reads the event back.
   """
   @callback record_forum_post(EventId.t(), ChannelId.t()) :: :ok
 
