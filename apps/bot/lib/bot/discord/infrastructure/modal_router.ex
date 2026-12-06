@@ -10,14 +10,18 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   compiled, and the router runs the submission through
   `Bot.Discord.Infrastructure.InteractionHandling`, which acknowledges it,
   resolves the acting Person and then calls the handler.
+
+  A submission it cannot route, as `Bot.Discord.Infrastructure.CustomIdRouting`
+  decides it, is answered privately that the form no longer works, and
+  logged as a warning.
   """
 
-  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Nostrum.Struct.Interaction
 
   @typedoc "Which `ModalHandler` answers the submissions of each action, and its tie to an event."
-  @type routes :: %{String.t() => {module(), :event | :no_event}}
+  @type routes :: CustomIdRouting.routes()
 
   @routes %{}
 
@@ -28,8 +32,10 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   @doc "Hands the submission `interaction` to the handler of its action in `routes`."
   @spec route(Interaction.t(), routes()) :: :ok
   def route(interaction, routes \\ @routes) do
-    {:ok, modal_id} = ButtonId.decode(interaction.data.custom_id)
-    {handler, _event_tie} = Map.fetch!(routes, ButtonId.action(modal_id))
-    InteractionHandling.run_modal(handler, interaction, modal_id)
+    CustomIdRouting.route(interaction, routes, %{
+      subject: "form submission",
+      noun: "form",
+      run: &InteractionHandling.run_modal/3
+    })
   end
 end

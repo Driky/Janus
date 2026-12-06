@@ -24,6 +24,7 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   alias Bot.Discord.Infrastructure.ActingPerson
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.NostrumApi
 
@@ -60,13 +61,14 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
     assert callers(calls, &match?({_module, :resolve_person, _arity}, &1)) == expected_callers
   end
 
-  # The interaction handling sends every handler's acknowledgement, and
-  # the button router answers a click it cannot route that the button no
-  # longer works. Nostrum's own call is made by the adapter the Discord
-  # API is wired to in production, and by nothing else.
-  test "only the interaction handling and the button router send an interaction response",
+  # The interaction handling sends every handler's acknowledgement, and the
+  # routing the button and form routers share answers a click or a
+  # submission it cannot route that the button or form no longer works.
+  # Nostrum's own call is made by the adapter the Discord API is wired to
+  # in production, and by nothing else.
+  test "only the interaction handling and the custom ID routing send an interaction response",
        %{calls: calls} do
-    expected_callers = [ButtonRouter, InteractionHandling, NostrumApi]
+    expected_callers = [CustomIdRouting, InteractionHandling, NostrumApi]
 
     assert callers(calls, &interaction_response?/1) == expected_callers
   end
