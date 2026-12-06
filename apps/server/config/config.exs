@@ -66,6 +66,13 @@ config :janus_server, Server.DomainEvents.Retention,
 # moves past it, and a Janus admin lists, replays or dismisses it.
 config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 
+# Where Server.DomainEvents.ParkedStreamMessages learns which domain event
+# types the stream sends, so that it never replays any other: a module
+# whose types/0 lists them, the DomainEvent schema of the API. Wired here,
+# since the domain events platform cannot depend on ServerWeb.
+config :janus_server, Server.DomainEvents.ParkedStreamMessages,
+  stream_types: ServerWeb.Schemas.DomainEvent
+
 # Configure the endpoint
 config :janus_server, ServerWeb.Endpoint,
   url: [host: "localhost"],

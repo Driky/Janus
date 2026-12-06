@@ -51,10 +51,18 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   position; `{:closed, status}`, one already closed, `"replayed"` or
   `"dismissed"`; `:no_janus_admin` and `:no_reason`, an action without the
   Janus admin's name, or a dismissal without a reason; `:outbox_row_gone`,
-  a replay of a stream message whose outbox row is gone.
+  a replay of a stream message whose outbox row is gone;
+  `:not_a_domain_event`, a replay of a stream message whose outbox row is
+  no domain event the stream sends (an internal row, at the position of a
+  message with an `id` and no data).
   """
   @type refusal ::
-          :not_parked | {:closed, String.t()} | :no_janus_admin | :no_reason | :outbox_row_gone
+          :not_parked
+          | {:closed, String.t()}
+          | :no_janus_admin
+          | :no_reason
+          | :outbox_row_gone
+          | :not_a_domain_event
 
   @typedoc "How a consumer's replay went: handled, or failed with an error."
   @type replay_outcome :: :handled | {:failed, String.t()}
@@ -316,10 +324,28 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         {:error, {:closed, status}}
 
       %ParkedStreamMessageRow{} = parked ->
-        if Repo.exists?(outbox_row(position)),
-          do: mark_replaying(parked, janus_admin, now),
-          else: {:error, :outbox_row_gone}
+        case Repo.one(select(outbox_row(position), [row], row.type)) do
+          nil ->
+            {:error, :outbox_row_gone}
+
+          type ->
+            if sent?(type),
+              do: mark_replaying(parked, janus_admin, now),
+              else: {:error, :not_a_domain_event}
+        end
     end
+  end
+
+  # Whether the stream sends outbox rows of type, those with a DomainEvent
+  # variant: the module configured as :stream_types lists them with its
+  # types/0 (see config/config.exs).
+  defp sent?(type) do
+    stream_types =
+      :janus_server
+      |> Application.fetch_env!(__MODULE__)
+      |> Keyword.fetch!(:stream_types)
+
+    type in stream_types.types()
   end
 
   # A record replaying whose replay was sent got no outcome yet: the
@@ -503,6 +529,9 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   def why_refused(:no_janus_admin), do: "no Janus admin's name was given"
   def why_refused(:no_reason), do: "no reason was given"
   def why_refused(:outbox_row_gone), do: "its outbox row is gone, so there is nothing to hand on"
+
+  def why_refused(:not_a_domain_event),
+    do: "its outbox row is no domain event the stream sends, so there is nothing to hand on"
 
   defp close_dismissed(consumer, position, janus_admin, reason) do
     now = DateTime.utc_now()

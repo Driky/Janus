@@ -188,7 +188,7 @@ defmodule Server.ReleaseTest do
     gathering_id = Ecto.UUID.generate()
     error = "** (RuntimeError) the stream could not get past it\n    (bot) lib/stream.ex:1: f/1"
     open = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
-    replaying = record!(WireEvent.new("ForumChannelSet", %{}))
+    replaying = record!(WireEvent.new("EventPublished", %{}))
     {parked_open, _notices} = ParkedStreamMessages.park(consumer, Position.of(open), error, 3)
     _parked = ParkedStreamMessages.park(consumer, Position.of(replaying), error, 3)
     {:ok, asked} = ParkedStreamMessages.replay(consumer, Position.of(replaying), "ada")
@@ -198,7 +198,7 @@ defmodule Server.ReleaseTest do
     - bot #{Position.to_string(Position.of(open))}: RosterChanged, envelope ID #{open.event_id}, \
     about Event #{gathering_id}; open, parked at #{DateTime.to_iso8601(parked_open.parked_at)} \
     after 3 crashes, 0 replays; error: ** (RuntimeError) the stream could not get past it
-    - bot #{Position.to_string(Position.of(replaying))}: ForumChannelSet, envelope ID \
+    - bot #{Position.to_string(Position.of(replaying))}: EventPublished, envelope ID \
     #{replaying.event_id}, about no Event; replaying, asked for by ada at \
     #{DateTime.to_iso8601(asked.replay_requested_at)}, not sent yet, parked at \
     #{DateTime.to_iso8601(asked.parked_at)} after 3 crashes, 1 replays; error: \
