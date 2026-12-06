@@ -78,6 +78,48 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
     end
   end
 
+  describe "PUT /api/domain-events/consumers/:consumer/parked/:position/replay, failed" do
+    @tag :capture_log
+    test "opens a failed replay again with its error and answers 204", %{conn: conn} do
+      consumer = "bot"
+      position = replaying!(consumer)
+      replay_error = "the replay is not a DomainEvent envelope: unknown_event_type"
+      expected_status = 204
+
+      conn =
+        report_replay(conn, consumer, Position.to_string(position), %{
+          "outcome" => "failed",
+          "error" => replay_error
+        })
+
+      assert response(conn, expected_status) == ""
+      assert_operation_response(conn, "reportParkedStreamMessageReplay")
+
+      assert [%{status: "open", last_replay_error: ^replay_error}] =
+               ParkedStreamMessages.list(consumer: consumer)
+    end
+  end
+
+  # The same rule as the checkpoint's: a client reports its own replays only.
+  describe "PUT /api/domain-events/consumers/:consumer/parked/:position/replay for a consumer that is not the requesting client" do
+    test "answers the 403 the API spec describes to the web app reporting the bot's replay, recording nothing",
+         %{conn: conn} do
+      consumer = "bot"
+      position = replaying!(consumer)
+      expected_status = 403
+      expected_body = %{"errors" => %{"detail" => "Forbidden"}}
+
+      conn =
+        conn
+        |> put_api_token(:web)
+        |> report_replay(consumer, Position.to_string(position), %{"outcome" => "handled"})
+
+      assert json_response(conn, expected_status) == expected_body
+      assert_operation_response(conn, "reportParkedStreamMessageReplay")
+      assert [%{status: "replaying"}] = ParkedStreamMessages.list(consumer: consumer)
+    end
+  end
+
   # Parks a stream message for the consumer, asks for its replay and
   # returns its position.
   defp replaying!(consumer) do
