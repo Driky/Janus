@@ -4,7 +4,8 @@ defmodule Server.EventPlanning.Application.GetEvent do
   acting for no Person, such as the bot's domain event handlers.
 
   Whether the acting Person exists is not checked here: the web layer asks
-  the Identity and Access context before it calls this use case.
+  the Identity and Access context before it calls this use case, so the
+  acting Person's ID is trusted to be a PersonId.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -21,10 +22,19 @@ defmodule Server.EventPlanning.Application.GetEvent do
   def run(events, %{event_id: event_id, acting_person_id: acting_person_id}) do
     reader = if acting_person_id, do: PersonId.new!(acting_person_id)
 
-    with {:ok, event} <- events.fetch(EventId.new!(event_id)) do
+    with {:ok, event_id} <- event_id(event_id),
+         {:ok, event} <- events.fetch(event_id) do
       # A draft the reader may not see answers as a missing event would:
       # telling them apart would reveal it.
       if Event.visible_to?(event, reader), do: {:ok, event}, else: {:error, :not_found}
+    end
+  end
+
+  # No event has an ID that is no EventId.
+  defp event_id(event_id) do
+    case EventId.new(event_id) do
+      {:ok, event_id} -> {:ok, event_id}
+      {:error, {:invalid, _message}} -> {:error, :not_found}
     end
   end
 end
