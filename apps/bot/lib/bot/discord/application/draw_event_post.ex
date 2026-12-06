@@ -162,7 +162,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # No post recorded: Discord is looked in first, else the post is
   # created; either is then recorded.
   defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: nil}} = event, scan) do
-    case marked_posts(ports, event, scan) do
+    case marked_posts(ports, event, nil, scan) do
       {{:ok, [post_id | _more]}, scan} -> record(ports, event, post_id, :found, scan)
       {{:ok, []}, scan} -> create_post(ports, event, scan)
       failed -> failed
@@ -242,11 +242,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # the redraw: the run says which duplicates it left, and the next run
   # tries them again.
   defp sweep(ports, %Event{forum_post: %EventForumPost{post_id: recorded_id}} = event, scan) do
-    case marked_posts(ports, event, scan) do
+    case marked_posts(ports, event, recorded_id, scan) do
       {{:ok, marked}, scan} ->
         left =
           for post_id <- marked,
-              post_id != recorded_id,
               {:error, reason} <- [ports.posts.delete_post(post_id)],
               do: {post_id, reason}
 
@@ -267,9 +266,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   # The IDs of the bot's posts titled as the event, open or recently closed
   # (one page of the closed ones, newest first: a post closed long ago is
-  # not looked for), created since the event was, whose first message
-  # carries the event's post marker, in the order listed.
-  defp marked_posts(ports, %Event{forum_post: forum_post} = event, scan) do
+  # not looked for), created since the event was, other than the post
+  # `recorded_id` (nil while none is), whose first message carries the
+  # event's post marker, in the order listed.
+  defp marked_posts(ports, %Event{forum_post: forum_post} = event, recorded_id, scan) do
     forum_id = forum_post.forum_channel_id
 
     with {:ok, bot_user_id} <- step(:bot_user, ports.forums.bot_user_id()),
@@ -282,7 +282,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
       (open_posts ++ closed_posts)
       |> Enum.filter(
-        &(&1.owner_id == bot_user_id and &1.name == title and
+        &(&1.owner_id == bot_user_id and &1.name == title and &1.id != recorded_id and
             ForumPost.created_at(&1) >= created_since)
       )
       |> Enum.uniq_by(& &1.id)
