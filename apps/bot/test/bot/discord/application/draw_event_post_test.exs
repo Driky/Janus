@@ -222,6 +222,25 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:error, {:tag_missing, "Scheduled"}}
   end
 
+  test "fails, naming the tag, when the forum has no tag of the event's status for the post recorded" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    untagged_forum = %{forum() | available_tags: []}
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, published.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    expect(Bot.ForumPostsMock, :edit_post, 0, fn _post_id, _title, _tag_ids -> :ok end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:error, {:tag_missing, "Scheduled"}}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
