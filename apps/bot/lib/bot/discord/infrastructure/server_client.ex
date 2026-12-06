@@ -16,12 +16,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   """
 
   @behaviour Bot.Discord.Application.Server
+  @behaviour Bot.Discord.Infrastructure.StreamCheckpoints
 
   require Logger
 
   alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.ForumSetup
+  alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
   alias Janus.Client.Error
@@ -134,6 +136,24 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
         {:error, save_failure(reason)}
     end
+  end
+
+  @impl Bot.Discord.Infrastructure.StreamCheckpoints
+  def load_stream_checkpoint(consumer, connection) do
+    {:ok, %ConsumerPositionResponse{position: position}} =
+      Operations.get_consumer_position(consumer, stream_options(connection))
+
+    {:ok, position}
+  end
+
+  # The options of a call the domain event stream makes: its own base URL
+  # and API token, which it got when it started, and the timeout.
+  defp stream_options(connection) do
+    [
+      base_url: Keyword.fetch!(connection, :base_url),
+      api_token: Keyword.fetch!(connection, :api_token),
+      timeout: @timeout_ms
+    ]
   end
 
   # What a rerun of /setup can fix, the server not answering, failing on

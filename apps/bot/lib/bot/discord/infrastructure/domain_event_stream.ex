@@ -152,6 +152,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - `:recent_event_ids`: how many handled envelope IDs to remember.
   - `:max_pending_bytes`: how much of a line or message not yet ended a
     connection may send, in bytes.
+  - `:consumer`: the name the server keeps the stream's checkpoint under,
+    the bot's API client name, `"bot"`.
+  - `:checkpoints`: the `StreamCheckpoints` the checkpoint is kept in.
   """
   @type option ::
           {:base_url, String.t()}
@@ -165,12 +168,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           | {:stall_timeout, pos_integer()}
           | {:recent_event_ids, pos_integer()}
           | {:max_pending_bytes, pos_integer()}
+          | {:consumer, String.t()}
+          | {:checkpoints, module()}
 
   # A crash report prints the state: the API token stays out of it.
   @derive {Inspect, except: [:api_token]}
   defstruct [
     :base_url,
     :api_token,
+    :consumer,
+    :checkpoints,
     :dispatch_options,
     :retry,
     :min_delay,
@@ -198,6 +205,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     state = %__MODULE__{
       base_url: Keyword.fetch!(options, :base_url),
       api_token: Keyword.fetch!(options, :api_token),
+      consumer: Keyword.fetch!(options, :consumer),
+      checkpoints: Keyword.fetch!(options, :checkpoints),
       dispatch_options: [
         handlers: Keyword.fetch!(options, :handlers),
         task_supervisor: Keyword.fetch!(options, :task_supervisor),
@@ -211,10 +220,20 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       handled: RecentEventIds.new(Keyword.fetch!(options, :recent_event_ids))
     }
 
-    {:ok, state, {:continue, :connect}}
+    {:ok, state, {:continue, :load}}
   end
 
   @impl GenServer
+  def handle_continue(:load, state) do
+    {:ok, position} =
+      state.checkpoints.load_stream_checkpoint(state.consumer,
+        base_url: state.base_url,
+        api_token: state.api_token
+      )
+
+    {:noreply, %{state | position: position}, {:continue, :connect}}
+  end
+
   def handle_continue(:connect, state) do
     request = request(state, self())
     connection = spawn_link(fn -> read(request) end)
