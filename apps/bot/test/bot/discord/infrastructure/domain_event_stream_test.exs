@@ -120,6 +120,66 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       finish(context)
     end
 
+    # Whatever happened to a message, once it is dealt with its position
+    # moves, and so does the checkpoint: a restart does not read it again.
+    for {label, chunks} <- [
+          {"a message with an id and no data", ["id: 7421-21\n\n"]},
+          {"an event of a type it does not know",
+           [
+             "id: 7421-21\ndata: " <>
+               ~s({"type":"EventRescheduled","id":"0193f1a2-0000-7000-8000-000000001701",) <>
+               ~s("occurred_at":"2026-12-01T18:30:00Z","data":{}}\n\n)
+           ]},
+          {"a message whose data is not an envelope", ["id: 7421-21\ndata: {not json\n\n"]},
+          {"an event it skips as already handled",
+           [
+             "id: 7421-20\ndata: " <>
+               roster_changed_json("0193f1a2-0000-7000-8000-000000001702") <> "\n\n",
+             "id: 7421-21\ndata: " <>
+               roster_changed_json("0193f1a2-0000-7000-8000-000000001702") <> "\n\n"
+           ]}
+        ] do
+      @tag :capture_log
+      test "saves its position after #{label}", context do
+        expected_position = "7421-21"
+        test_process = self()
+
+        stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+          send(test_process, {:saved, position})
+          :ok
+        end)
+
+        serve_script(context, [{:last, unquote(chunks)}])
+
+        start_stream(context, [])
+
+        assert_receive {:saved, ^expected_position}, @network_wait
+        finish(context)
+      end
+    end
+
+    # SSE keeps the last ID for a message without one: the position does
+    # not move, so there is nothing to save.
+    test "saves nothing after an event without an id", context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000001801")
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      expect_handled(Bot.DomainEventHandlerMock)
+      serve_script(context, [{:last, ["data: #{roster_changed_json(event.id)}\n\n"]}])
+
+      stream = start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {:handled, Bot.DomainEventHandlerMock, ^event}, @network_wait
+      finish(context)
+      _state = :sys.get_state(stream)
+      refute_received {:saved, _position}
+    end
+
     # The position in memory is newer than the checkpoint whenever a save
     # failed: a reconnect resumes from memory, as it always did.
     test "loads its checkpoint once, not on every reconnect", context do
