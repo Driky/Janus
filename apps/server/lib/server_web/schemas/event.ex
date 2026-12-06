@@ -54,6 +54,13 @@ defmodule ServerWeb.Schemas.Event do
           items: %Schema{type: :string, format: :uuid},
           description:
             "The internal IDs (PersonId) of the Persons who organize the event, the one who drafted it first."
+        },
+        organizers: %Schema{
+          type: :array,
+          minItems: 1,
+          items: ServerWeb.Schemas.EventOrganizer,
+          description:
+            "The Persons who organize the event, in the order of organizer_ids, with what a client writes them with."
         }
       },
       required: [
@@ -63,7 +70,8 @@ defmodule ServerWeb.Schemas.Event do
         :title,
         :description,
         :schedule,
-        :organizer_ids
+        :organizer_ids,
+        :organizers
       ],
       additionalProperties: false
     },

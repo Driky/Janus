@@ -141,9 +141,26 @@ defmodule ServerWeb.EventController do
       title: event.title.value,
       description: event.description.value,
       schedule: schedule_body(event.schedule),
-      organizer_ids: Enum.map(event.organizer_ids, & &1.value)
+      organizer_ids: Enum.map(event.organizer_ids, & &1.value),
+      organizers: organizers(event.organizer_ids)
     }
   end
+
+  # Event Planning knows organizers by PersonId only: Identity says who
+  # they are, in the same order. A Person has one Discord account at most
+  # so far; a web-only user has none.
+  defp organizers(organizer_ids) do
+    for person <- Server.Identity.persons(Enum.map(organizer_ids, & &1.value)) do
+      %{
+        person_id: person.id.value,
+        display_name: person.display_name.value,
+        discord_user_id: discord_user_id(person.identities)
+      }
+    end
+  end
+
+  defp discord_user_id([%{user_id: user_id} | _more]), do: user_id.value
+  defp discord_user_id([]), do: nil
 
   defp schedule_body(nil), do: nil
 

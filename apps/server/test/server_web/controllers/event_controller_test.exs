@@ -27,7 +27,14 @@ defmodule ServerWeb.EventControllerTest do
         "time_zone" => "Europe/Paris",
         "duration_minutes" => 180
       },
-      "organizer_ids" => [acting_person_id]
+      "organizer_ids" => [acting_person_id],
+      "organizers" => [
+        %{
+          "person_id" => acting_person_id,
+          "display_name" => "Ada",
+          "discord_user_id" => "80351110224678912"
+        }
+      ]
     }
 
     conn = post_json(conn, ~p"/api/events", draft_request(acting_person_id))
