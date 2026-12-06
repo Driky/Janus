@@ -3,11 +3,13 @@ defmodule Server.ReleaseTest do
   # Server.ReleaseTestRepo.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureIO
   import ExUnit.CaptureLog
 
   alias Ecto.Adapters.Postgres
   alias Ecto.Adapters.SQL.Sandbox
-  alias Server.DomainEvents.{ConsumerPositions, Position}
+  alias Server.DomainEvents.{ConsumerPositions, Outbox, ParkedStreamMessages, Position}
+  alias Server.DomainEventsFixture.WireEvent
   alias Server.Release
   alias Server.ReleaseTestRepo
 
@@ -174,6 +176,43 @@ defmodule Server.ReleaseTest do
 
     assert {cleared, ConsumerPositions.fetch("bot"), ConsumerPositions.fetch("web")} ==
              {["web"], {:ok, position}, :none}
+  end
+
+  # bin/server eval prints nothing of a return value: the Janus admin reads
+  # what it prints.
+  test "parked_stream_messages prints each open or replaying parked stream message of the consumer" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    gathering_id = Ecto.UUID.generate()
+    error = "** (RuntimeError) the stream could not get past it\n    (bot) lib/stream.ex:1: f/1"
+    open = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+    replaying = record!(WireEvent.new("ForumChannelSet", %{}))
+    parked_open = ParkedStreamMessages.park(consumer, Position.of(open), error, 3)
+    _parked = ParkedStreamMessages.park(consumer, Position.of(replaying), error, 3)
+    {:ok, asked} = ParkedStreamMessages.replay(consumer, Position.of(replaying), "ada")
+
+    expected_output = """
+    2 parked stream messages of consumer bot, open or replaying:
+    - bot #{Position.to_string(Position.of(open))}: RosterChanged, envelope ID #{open.event_id}, \
+    about Event #{gathering_id}; open, parked at #{DateTime.to_iso8601(parked_open.parked_at)} \
+    after 3 crashes, 0 replays; error: ** (RuntimeError) the stream could not get past it
+    - bot #{Position.to_string(Position.of(replaying))}: ForumChannelSet, envelope ID \
+    #{replaying.event_id}, about no Event; replaying, asked for by ada at \
+    #{DateTime.to_iso8601(asked.replay_requested_at)}, not sent yet, parked at \
+    #{DateTime.to_iso8601(asked.parked_at)} after 3 crashes, 1 replays; error: \
+    ** (RuntimeError) the stream could not get past it
+    """
+
+    output = capture_io(fn -> Release.parked_stream_messages(consumer) end)
+
+    assert output == expected_output
+  end
+
+  defp record!(event) do
+    {:ok, [published]} = Server.Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    published
   end
 
   defp migrated_versions do
