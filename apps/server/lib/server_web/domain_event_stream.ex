@@ -102,13 +102,19 @@ defmodule ServerWeb.DomainEventStream do
   (`Server.DomainEvents.ParkedStreamMessages.replay/4`): on every read, at
   its start, on a wake-up and at each poll, and before each batch, it
   claims them in one statement that marks them sent
-  (`ParkedStreamMessages.claim_replays/1`), so two streams of one consumer
+  (`ParkedStreamMessages.claim_replays/2`), so two streams of one consumer
   never both send one, and sends each as `event: replay`, with no `id`, so
   no client's position moves, and data
   `{"position": ..., "domain_event": <envelope>}`
   (`ServerWeb.Schemas.ParkedStreamMessageReplay`). A claim that fails
   because the database is away is logged as a read is, and tried again at
-  the next read.
+  the next read. Once the client has gone, the replays claimed and not
+  written yet go back unsent (`ParkedStreamMessages.give_back_replays/3`),
+  so the consumer's next stream sends them. A claimed replay of a row
+  with no `DomainEvent` variant, which `replay/4` refuses, so one asked
+  for before it did, stays off the wire as such a row always does: its
+  record opens again with why
+  (`ParkedStreamMessages.reopen_unsendable_replay/3`).
 
   ## Keep-alive and the end of the stream
 

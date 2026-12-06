@@ -23,9 +23,14 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     again, out of the stream's order and moving no checkpoint (sending the
     consumer back before it would hand on every later one again): the
     record turns `"replaying"`, the consumer's stream claims it once
-    (`claim_replays/1`) and sends it as `event: replay`, and the consumer
+    (`claim_replays/2`) and sends it as `event: replay`, giving back what it
+    claimed and could not write (`give_back_replays/3`), and the consumer
     reports the outcome (`report_replay/3`): `"replayed"`, closed, or
-    `"open"` again with the error.
+    `"open"` again with the error. A replay of a row the stream never
+    sends is refused (`:not_a_domain_event`). Asked for again while the
+    replay sent before has no outcome, it warns that the consumer may
+    handle the stream message twice. Parking a record replaying again drops
+    its pending replay, with a warning.
   - **Dismiss** (`dismiss/4`): closes the record as `"dismissed"`, with the
     Janus admin's name and reason. Nothing is deleted: the record stays for
     the audit trail, and the outbox row goes by normal retention.
