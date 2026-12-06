@@ -3,6 +3,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
   # environment, which the client reads.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
@@ -80,6 +82,65 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     end
   end
 
+  # The reply tells the member what to do from the reason, so a refusal of
+  # each rule the member can put right has its own; the server's words on
+  # a refused start say whether it is past or skipped by the zone's clocks.
+  describe "draft_event gives a coarse reason and logs why the server refused" do
+    for {label, pointer, message, expected_reason} <- [
+          {"a title that is only spaces", "/title", "a title cannot be only whitespace",
+           :blank_title},
+          {"a time zone it does not know", "/schedule/time_zone",
+           "a time zone is an IANA time zone name, such as Europe/Paris", :unknown_time_zone},
+          {"a start in the past", "/schedule/starts_at_local", "the start is in the past",
+           {:refused_start, "the start is in the past"}},
+          {"a reused idempotency key", "/idempotency_key",
+           "this idempotency key was used for another draft", :rejected}
+        ] do
+      test "when it refuses #{label} with a 422", %{bypass: bypass, base_url: base_url} do
+        expected_reason = unquote(Macro.escape(expected_reason))
+        body = validation_body(unquote(pointer), unquote(message))
+
+        expected_line =
+          "[warning] Drafting an event for Person #{@person_id} at #{base_url} failed: " <>
+            "it answered with status 422"
+
+        Bypass.expect_once(bypass, "POST", "/api/events", &respond(&1, 422, body))
+
+        {result, log} = with_log(fn -> ServerClient.draft_event(draft_request()) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+
+    for {label, status, body, expected_cause} <- [
+          {"the bot's API token", 401, ~s({"errors":{"detail":"Unauthorized"}}),
+           "the server rejected the bot's API token (401)"},
+          {"a Discord server from the bot", 403, ~s({"errors":{"detail":"Forbidden"}}),
+           "it answered with status 403"},
+          {"nothing, answering a body it does not expect", 201, ~s({"event_id":"x"}),
+           "its answer is not the Event the API spec describes"}
+        ] do
+      test "when it refuses #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_reason = :rejected
+
+        expected_line =
+          "[warning] Drafting an event for Person #{@person_id} at #{base_url} failed: " <>
+            unquote(expected_cause)
+
+        Bypass.expect_once(
+          bypass,
+          "POST",
+          "/api/events",
+          &respond(&1, unquote(status), unquote(body))
+        )
+
+        {result, log} = with_log(fn -> ServerClient.draft_event(draft_request()) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+  end
+
   defp draft_request do
     %{
       person_id: @person_id,
@@ -98,6 +159,15 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
         time_zone: "Europe/Paris"
       }
     }
+  end
+
+  defp validation_body(pointer, message) do
+    JSON.encode!(%{
+      "errors" => %{
+        "detail" => "Unprocessable Content",
+        "fields" => [%{"pointer" => pointer, "message" => message}]
+      }
+    })
   end
 
   defp respond(conn, status, body) do
