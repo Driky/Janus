@@ -148,8 +148,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   envelope ID and type when it decoded them, how many crashes the server
   counted and whether it parked the stream message, emits
   `[:bot, :domain_event_stream, :crash]` with `parked` in its metadata,
-  waits `:crash_restart_delay`, and crashes with the crash as it came, so
-  its supervisor restarts it. The report never takes the crash's place:
+  waits `:crash_restart_delay` when the server counted the crash or may
+  count the next one (the report failed for a reason that may pass: the
+  server unreachable, a timeout, a `5xx`, `408` or `429`), and crashes
+  with the crash as it came, so its supervisor restarts it. A report the
+  server refused for good (the `404` of a server older than the bot, a
+  `422`, any other refused `4xx`), or one that raised, gets no delay: the
+  server would never count that crash, so the restarts come at once and
+  the supervisors give up and stop the bot, rather than leave it up
+  without the server's events. The report never takes the crash's place:
   one that fails is logged by the port, one that raises is caught here. At
   the third crash in a row at one position the server parks the stream
   message and saves the checkpoint at it, so the restart resumes after it;

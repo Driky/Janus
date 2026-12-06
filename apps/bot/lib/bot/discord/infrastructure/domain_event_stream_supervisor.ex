@@ -25,13 +25,19 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   exceed it. The intensity and the delay are one invariant, which a test
   checks against `config/config.exs`.
 
-  The coupling that remains is deliberate: a crash the stream cannot tie
-  to a stream message (the parser, a timer), or one the server cannot
-  count (a server older than the bot, the server away), restarts the
-  stream without that delay, and one that comes within moments of every
-  start still exhausts `Bot.Supervisor` after four rounds and stops the
-  bot, Discord connection included, rather than leave it up without the
-  server's events. Each crash is logged. A handler that fails on an event
+  The stream waits that delay only while the server counts the crashes,
+  or may count the next one: after a crash it counted, and after a report
+  that failed for a reason that may pass (the server unreachable, a
+  timeout, a `5xx`, `408` or `429`, the split of
+  `Bot.Discord.Infrastructure.StreamCheckpoints.refused?/1`). The coupling
+  that remains is deliberate: a crash the stream cannot tie to a stream
+  message (the parser, a timer), or one whose report the server refused
+  for good (the `404` of a server older than the bot, a `422`, any other
+  refused `4xx`) or that raised, which the server would never count and
+  so never park, restarts the stream without that delay, and one that
+  comes within moments of every start still exhausts `Bot.Supervisor`
+  after four rounds and stops the bot, Discord connection included,
+  rather than leave it up without the server's events. Each crash is logged. A handler that fails on an event
   (raises, throws, exits, returns an error or runs past its timeout) never
   crashes the stream: `Bot.Discord.Infrastructure.DomainEventDispatcher`
   catches and logs it, and the stream moves past the event.
