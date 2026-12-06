@@ -41,6 +41,21 @@ defmodule Server.DomainEvents.RetentionTest do
       assert {deleted, remaining_sequences()} ==
                {1, [second.sequence, third.sequence, last.sequence]}
     end
+
+    # A large backlog is deleted a batch at a time, each its own statement,
+    # so no one statement holds the outbox for long.
+    test "deletes batch after batch until a batch deletes fewer rows than the batch size" do
+      batch_size = 1
+
+      [_first, _second, _third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} == {3, [last.sequence]}
+    end
   end
 
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
