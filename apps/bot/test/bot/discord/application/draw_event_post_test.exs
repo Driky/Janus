@@ -284,41 +284,60 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert received_in_order(2) == [{:deleted, @post_id}, {:redrawn, winner_id}]
   end
 
-  # A post it found, created by a run that crashed before recording it, may
-  # be another bot's of an overlapping deploy: it is never deleted.
-  test "keeps a post it found when another was recorded first, and redraws the one recorded" do
+  # A run created a post and was killed before recording it; meanwhile
+  # another run, which listed the forum before that post existed, created
+  # and recorded its own. This run finds the first by its marker, loses
+  # the record, and deletes it: a post the bot owns, titled as the event
+  # and carrying its marker, other than the one recorded, is a duplicate.
+  test "deletes a marked post of the bot's it found when another was recorded first, and redraws the one recorded" do
     published = event()
     found_id = "1578694137836750005"
     winner_id = "1578694137836750009"
     won = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: winner_id}})
+    test_pid = self()
 
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil ->
       if Process.put(:read_once?, true), do: {:ok, won}, else: {:ok, published}
     end)
 
-    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
 
-    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id ->
-      {:ok, [post(found_id, @bot_user_id, published.title)]}
+    expect(Bot.ForumPostsMock, :list_open_posts, 2, fn @guild_id, @forum_id ->
+      if Process.put(:listed_once?, true),
+        do:
+          {:ok,
+           [
+             post(found_id, @bot_user_id, published.title),
+             post(winner_id, @bot_user_id, published.title)
+           ]},
+        else: {:ok, [post(found_id, @bot_user_id, published.title)]}
     end)
 
-    expect(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, 2, fn @forum_id -> {:ok, []} end)
 
-    expect(Bot.ForumPostsMock, :fetch_first_message, fn ^found_id ->
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn _post_id ->
       {:ok, %{footer: StatusCard.post_marker(@event_id)}}
     end)
 
     expect(Bot.ServerMock, :record_forum_post, fn @event_id, ^found_id -> {:error, :conflict} end)
-    expect(Bot.ForumPostsMock, :delete_post, 0, fn _post_id -> :ok end)
 
     expect(Bot.ForumPostsMock, :fetch_post, fn ^winner_id ->
       {:ok, post(winner_id, @bot_user_id, published.title)}
     end)
 
-    expect(Bot.ForumPostsMock, :edit_first_message, fn ^winner_id, _message -> :ok end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn ^winner_id, _message ->
+      send(test_pid, {:redrawn, winner_id})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :delete_post, fn ^found_id ->
+      send(test_pid, {:deleted, found_id})
+      :ok
+    end)
 
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert received_in_order(2) == [{:redrawn, winner_id}, {:deleted, found_id}]
   end
 
   # Two bots during an overlapping deploy handle the same EventPublished at
