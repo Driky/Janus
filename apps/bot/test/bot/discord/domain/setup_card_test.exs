@@ -45,6 +45,16 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     end
   end
 
+  # Discord takes at most 256 characters in an embed's title, and the
+  # server's 100 graphemes can be more: four characters each here.
+  test "cuts the card's title to the 256 characters Discord takes, ending it with an ellipsis" do
+    grapheme = "e\u0301\u0302\u0303"
+    title = String.duplicate(grapheme, 100)
+    expected_title = String.duplicate(grapheme, 63) <> "\u2026"
+
+    assert SetupCard.card(event(%{title: title})).title == expected_title
+  end
+
   # A call for interest or a date poll has no start yet, so nothing to
   # write in either zone, nor a duration.
   test "says an event with no schedule has no start yet" do
