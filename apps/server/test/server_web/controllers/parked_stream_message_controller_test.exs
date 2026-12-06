@@ -29,6 +29,20 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
     end
   end
 
+  describe "PUT /api/domain-events/consumers/:consumer/parked/:position/replay of no replay" do
+    test "answers the 404 the API spec describes when no parked stream message is replaying there",
+         %{conn: conn} do
+      consumer = "bot"
+      position = "742-18"
+      expected_status = 404
+
+      conn = report_replay(conn, consumer, position, %{"outcome" => "handled"})
+
+      assert %{"errors" => %{"detail" => _detail}} = json_response(conn, expected_status)
+      assert_operation_response(conn, "reportParkedStreamMessageReplay")
+    end
+  end
+
   # Parks a stream message for the consumer, asks for its replay and
   # returns its position.
   defp replaying!(consumer) do
