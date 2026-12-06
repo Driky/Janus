@@ -1,0 +1,174 @@
+defmodule Bot.Discord.Domain.DraftEventFormTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.Discord.Domain.DraftEventForm
+
+  # Discord keeps nothing of a form but its custom ID, which a submission
+  # hands back: the router routes exactly this action, so this pins it.
+  test "the form's action is draft_event" do
+    assert DraftEventForm.action() == "draft_event"
+  end
+
+  # Discord caps a form at five fields and a label at 45 characters. The
+  # time zone is prefilled with the zone the server suggests.
+  test "the form asks for a title, a description, a start, a duration and a time zone" do
+    time_zone = "Europe/Paris"
+
+    expected_form = %{
+      action: "draft_event",
+      title: "New event",
+      fields: [
+        %{
+          id: "title",
+          label: "Title",
+          style: :short,
+          required?: true,
+          min_length: 1,
+          max_length: 100,
+          placeholder: nil,
+          value: nil
+        },
+        %{
+          id: "description",
+          label: "Description",
+          style: :paragraph,
+          required?: false,
+          min_length: 0,
+          max_length: 4000,
+          placeholder: nil,
+          value: nil
+        },
+        %{
+          id: "start",
+          label: "Start (YYYY-MM-DD HH:MM, 24h)",
+          style: :short,
+          required?: true,
+          min_length: 16,
+          max_length: 20,
+          placeholder: "2027-03-14 19:30",
+          value: nil
+        },
+        %{
+          id: "duration",
+          label: "Duration (such as 2h30, 90m or 1d)",
+          style: :short,
+          required?: true,
+          min_length: 2,
+          max_length: 20,
+          placeholder: "2h30",
+          value: nil
+        },
+        %{
+          id: "time_zone",
+          label: "Time zone (IANA, e.g. Europe/Paris)",
+          style: :short,
+          required?: true,
+          min_length: 1,
+          max_length: 64,
+          placeholder: "Europe/Paris",
+          value: time_zone
+        }
+      ]
+    }
+
+    assert DraftEventForm.form(time_zone) == expected_form
+  end
+
+  # A field left empty, as the optional description may be, comes back
+  # empty, or not at all.
+  test "reads a submitted form into the draft it asks for" do
+    submitted = %{
+      "title" => "Picnic by the lake",
+      "start" => "2027-03-14 19:30",
+      "duration" => "2h30",
+      "time_zone" => " Europe/Paris "
+    }
+
+    expected_draft = %{
+      title: "Picnic by the lake",
+      description: "",
+      starts_at_local: "2027-03-14T19:30",
+      duration_minutes: 150,
+      time_zone: "Europe/Paris"
+    }
+
+    assert DraftEventForm.read(submitted) == {:ok, expected_draft}
+  end
+
+  for {label, changes, expected_error} <- [
+        {"a start in another order", %{"start" => "14/03/2027 19:30"}, :invalid_start},
+        {"a duration without units", %{"duration" => "150"}, :invalid_duration}
+      ] do
+    test "refuses a submitted form with #{label}" do
+      submitted =
+        Map.merge(
+          %{
+            "title" => "Picnic by the lake",
+            "description" => "",
+            "start" => "2027-03-14 19:30",
+            "duration" => "2h30",
+            "time_zone" => "Europe/Paris"
+          },
+          unquote(Macro.escape(changes))
+        )
+
+      assert DraftEventForm.read(submitted) == {:error, unquote(expected_error)}
+    end
+  end
+
+  # Members type the start with a space, as people write it, or with the T
+  # of ISO 8601; the server takes the T.
+  for {typed, expected} <- [
+        {"2027-03-14 19:30", "2027-03-14T19:30"},
+        {"2027-03-14T19:30", "2027-03-14T19:30"},
+        {"  2027-03-14 19:30 ", "2027-03-14T19:30"}
+      ] do
+    test "reads the start #{inspect(typed)} as #{expected}" do
+      assert DraftEventForm.parse_start(unquote(typed)) == {:ok, unquote(expected)}
+    end
+  end
+
+  # Only ISO's order: 03/04 is March 4 in some places and April 3 in
+  # others. A day or time the calendar does not have is refused here too,
+  # without asking the server.
+  for typed <- [
+        "14/03/2027 19:30",
+        "2027-03-14",
+        "2027-03-14 7:30",
+        "2027-03-14 19:30:00",
+        "2027-02-30 19:30",
+        "2027-03-14 24:00",
+        "2027-03-14 19:60",
+        "tomorrow at 7",
+        ""
+      ] do
+    test "refuses the start #{inspect(typed)}" do
+      assert DraftEventForm.parse_start(unquote(typed)) == {:error, :invalid_start}
+    end
+  end
+
+  for {typed, expected_minutes} <- [
+        {"90m", 90},
+        {"2h", 120},
+        {"2h30", 150},
+        {"2h30m", 150},
+        {"1d", 1_440},
+        {"1d4h", 1_680},
+        {"1d 4h 30m", 1_710},
+        {" 2H30M ", 150},
+        {"1m", 1},
+        {"30d", 43_200}
+      ] do
+    test "reads the duration #{inspect(typed)} as #{expected_minutes} minutes" do
+      assert DraftEventForm.parse_duration(unquote(typed)) == {:ok, unquote(expected_minutes)}
+    end
+  end
+
+  # A bare number could mean minutes or hours; the units say which. The
+  # server takes 1 minute to 30 days.
+  for typed <- ["", "90", "0m", "0h0m", "30d1m", "31d", "2 hours", "h", "1.5h", "2m30h", "-1h"] do
+    test "refuses the duration #{inspect(typed)}" do
+      assert DraftEventForm.parse_duration(unquote(typed)) == {:error, :invalid_duration}
+    end
+  end
+end

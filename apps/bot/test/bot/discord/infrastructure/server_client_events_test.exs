@@ -1,0 +1,364 @@
+defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
+  # Not async: the tests set the server's base URL in the application
+  # environment, which the client reads.
+  use ExUnit.Case, async: false
+
+  import ExUnit.CaptureLog
+
+  alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Infrastructure.ServerClient
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+
+  # An event as the server answers it: a draft starting at 19:30 in Paris
+  # (UTC+1 in March), for two and a half hours.
+  @event_body JSON.encode!(%{
+                "event_id" => @event_id,
+                "discord_server_id" => "1100000000000000001",
+                "status" => "draft",
+                "title" => "Picnic by the lake",
+                "description" => "Bring something to share.",
+                "schedule" => %{
+                  "starts_at" => "2027-03-14T18:30:00Z",
+                  "ends_at" => "2027-03-14T21:00:00Z",
+                  "time_zone" => "Europe/Paris",
+                  "duration_minutes" => 150
+                },
+                "organizer_ids" => [@person_id]
+              })
+
+  @expected_event %Event{
+    event_id: @event_id,
+    title: "Picnic by the lake",
+    description: "Bring something to share.",
+    status: "draft",
+    schedule: %EventSchedule{
+      starts_at: ~U[2027-03-14 18:30:00Z],
+      ends_at: ~U[2027-03-14 21:00:00Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 150
+    }
+  }
+
+  setup do
+    bypass = Bypass.open()
+    Application.put_env(:bot, :server_base_url, "http://localhost:#{bypass.port}")
+    on_exit(fn -> Application.delete_env(:bot, :server_base_url) end)
+    {:ok, bypass: bypass, base_url: "http://localhost:#{bypass.port}"}
+  end
+
+  describe "draft_event" do
+    test "posts the draft for the acting Person and returns the event the server drafted", %{
+      bypass: bypass
+    } do
+      expected_body = %{
+        "acting_person_id" => @person_id,
+        "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
+        "title" => "Picnic by the lake",
+        "description" => "Bring something to share.",
+        "schedule" => %{
+          "starts_at_local" => "2027-03-14T19:30",
+          "time_zone" => "Europe/Paris",
+          "duration_minutes" => 150
+        },
+        "idempotency_key" => "discord-interaction:1300000000000000020"
+      }
+
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", "/api/events", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:sent, JSON.decode!(body)})
+        respond(conn, 201, @event_body)
+      end)
+
+      result = ServerClient.draft_event(draft_request())
+
+      assert_received {:sent, ^expected_body}
+      assert result == {:ok, @expected_event}
+    end
+  end
+
+  # The reply tells the member what to do from the reason, so a refusal of
+  # each rule the member can put right has its own; the server's words on
+  # a refused start say whether it is past or skipped by the zone's clocks.
+  describe "draft_event gives a coarse reason and logs why the server refused" do
+    for {label, pointer, message, expected_reason} <- [
+          {"a title that is only spaces", "/title", "a title cannot be only whitespace",
+           :blank_title},
+          {"a time zone it does not know", "/schedule/time_zone",
+           "a time zone is an IANA time zone name, such as Europe/Paris", :unknown_time_zone},
+          {"a start in the past", "/schedule/starts_at_local", "the start is in the past",
+           {:refused_start, "the start is in the past"}},
+          {"a reused idempotency key", "/idempotency_key",
+           "this idempotency key was used for another draft", :rejected}
+        ] do
+      test "when it refuses #{label} with a 422", %{bypass: bypass, base_url: base_url} do
+        expected_reason = unquote(Macro.escape(expected_reason))
+        body = validation_body(unquote(pointer), unquote(message))
+
+        expected_line =
+          "[warning] Drafting an event for Person #{@person_id} at #{base_url} failed: " <>
+            "it answered with status 422"
+
+        Bypass.expect_once(bypass, "POST", "/api/events", &respond(&1, 422, body))
+
+        {result, log} = with_log(fn -> ServerClient.draft_event(draft_request()) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+
+    for {label, status, body, expected_cause} <- [
+          {"the bot's API token", 401, ~s({"errors":{"detail":"Unauthorized"}}),
+           "the server rejected the bot's API token (401)"},
+          {"a Discord server from the bot", 403, ~s({"errors":{"detail":"Forbidden"}}),
+           "it answered with status 403"},
+          {"nothing, answering a body it does not expect", 201, ~s({"event_id":"x"}),
+           "its answer is not the Event the API spec describes"}
+        ] do
+      test "when it refuses #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_reason = :rejected
+
+        expected_line =
+          "[warning] Drafting an event for Person #{@person_id} at #{base_url} failed: " <>
+            unquote(expected_cause)
+
+        Bypass.expect_once(
+          bypass,
+          "POST",
+          "/api/events",
+          &respond(&1, unquote(status), unquote(body))
+        )
+
+        {result, log} = with_log(fn -> ServerClient.draft_event(draft_request()) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+  end
+
+  # A first attempt that failed on the server's side may still have
+  # committed; the same key makes the retry draft once either way.
+  @tag :capture_log
+  test "draft_event tries once more with the same key when the server fails, returning the event the retry got",
+       %{bypass: bypass} do
+    test_process = self()
+    answers = [{503, ~s({"errors":{"detail":"Service Unavailable"}})}, {201, @event_body}]
+    {:ok, answers} = Agent.start_link(fn -> answers end)
+
+    Bypass.expect(bypass, "POST", "/api/events", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:key, JSON.decode!(body)["idempotency_key"]})
+      {status, answer} = Agent.get_and_update(answers, fn [next | later] -> {next, later} end)
+      respond(conn, status, answer)
+    end)
+
+    result = ServerClient.draft_event(draft_request())
+
+    assert_received {:key, first_key}
+    assert_received {:key, ^first_key}
+    assert result == {:ok, @expected_event}
+  end
+
+  # Two attempts, each logged, then the member is told to try again.
+  describe "draft_event says the server is unavailable when the retry fails too" do
+    for {label, status} <- [{"fails", 503}, {"limits the bot's rate", 429}] do
+      test "when it #{label} twice", %{bypass: bypass, base_url: base_url} do
+        expected_line =
+          "[warning] Drafting an event for Person #{@person_id} at #{base_url} failed: "
+
+        expected_lines = 2
+
+        Bypass.expect(
+          bypass,
+          "POST",
+          "/api/events",
+          &respond(&1, unquote(status), ~s({"errors":{}}))
+        )
+
+        {result, log} = with_log(fn -> ServerClient.draft_event(draft_request()) end)
+
+        assert {result, length(String.split(log, expected_line)) - 1} ==
+                 {{:error, :unavailable}, expected_lines}
+      end
+    end
+
+    test "when it cannot be reached", %{bypass: bypass} do
+      expected_reason = :unavailable
+      Bypass.down(bypass)
+
+      {result, _log} = with_log(fn -> ServerClient.draft_event(draft_request()) end)
+
+      assert result == {:error, expected_reason}
+    end
+
+    test "when it does not answer in time", %{bypass: bypass} do
+      timeout_ms = 200
+      expected_reason = :unavailable
+      never_answer(bypass)
+
+      {result, _log} = with_log(fn -> ServerClient.draft_event(draft_request(), timeout_ms) end)
+
+      assert result == {:error, expected_reason}
+    end
+  end
+
+  describe "get_event" do
+    test "reads the event for the acting Person", %{bypass: bypass} do
+      expected_query = %{"acting_person_id" => @person_id}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}", fn conn ->
+        conn = Plug.Conn.fetch_query_params(conn)
+        send(test_process, {:query, conn.query_params})
+        respond(conn, 200, @event_body)
+      end)
+
+      result = ServerClient.get_event(@event_id, @person_id)
+
+      assert_received {:query, ^expected_query}
+      assert result == {:ok, @expected_event}
+    end
+  end
+
+  describe "get_event gives a coarse reason and logs why it failed" do
+    for {label, status, body, expected_reason} <- [
+          {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+          {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
+          {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
+          {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected}
+        ] do
+      test "when the server answers #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_reason = unquote(expected_reason)
+
+        expected_line =
+          "[warning] Reading event #{@event_id} for Person #{@person_id} at #{base_url} failed: "
+
+        Bypass.expect_once(
+          bypass,
+          "GET",
+          "/api/events/#{@event_id}",
+          &respond(&1, unquote(status), unquote(body))
+        )
+
+        {result, log} = with_log(fn -> ServerClient.get_event(@event_id, @person_id) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+
+    test "when the server cannot be reached", %{bypass: bypass} do
+      expected_reason = :unavailable
+      Bypass.down(bypass)
+
+      {result, _log} = with_log(fn -> ServerClient.get_event(@event_id, @person_id) end)
+
+      assert result == {:error, expected_reason}
+    end
+  end
+
+  describe "new_event_defaults" do
+    test "reads the zone to prefill for the member in the Discord server they act in", %{
+      bypass: bypass
+    } do
+      user_id = "80351110224678912"
+      server_id = "1100000000000000001"
+      expected_query = %{"discord_server_id" => server_id}
+      expected_time_zone = "America/New_York"
+      test_process = self()
+
+      Bypass.expect_once(
+        bypass,
+        "GET",
+        "/api/persons/discord/#{user_id}/new-event-defaults",
+        fn conn ->
+          conn = Plug.Conn.fetch_query_params(conn)
+          send(test_process, {:query, conn.query_params})
+          respond(conn, 200, ~s({"time_zone":"America/New_York"}))
+        end
+      )
+
+      result = ServerClient.new_event_defaults(user_id, server_id)
+
+      assert_received {:query, ^expected_query}
+      assert result == {:ok, %{time_zone: expected_time_zone}}
+    end
+  end
+
+  # The form then opens with its zone empty: a prefill is no reason to keep
+  # the member waiting, or to fail the click.
+  test "new_event_defaults logs why it failed and returns the reason", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    user_id = "80351110224678912"
+    expected_reason = {:error_response, 403}
+
+    expected_line =
+      "[warning] Reading the new event defaults of Discord user #{user_id} at #{base_url} failed: " <>
+        "it answered with status 403"
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/persons/discord/#{user_id}/new-event-defaults",
+      &respond(&1, 403, ~s({"errors":{"detail":"Forbidden"}}))
+    )
+
+    {result, log} = with_log(fn -> ServerClient.new_event_defaults(user_id, nil) end)
+
+    assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+  end
+
+  defp never_answer(bypass) do
+    test_pid = self()
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, "POST", "/api/events", fn conn ->
+      test_ref = Process.monitor(test_pid)
+
+      receive do
+        {:DOWN, ^test_ref, :process, ^test_pid, _reason} -> conn
+      end
+    end)
+  end
+
+  defp draft_request do
+    %{
+      person_id: @person_id,
+      member: %DiscordMember{
+        user_id: "80351110224678912",
+        display_name: "Ada",
+        server_id: "1100000000000000001",
+        server_admin?: false
+      },
+      idempotency_key: "discord-interaction:1300000000000000020",
+      draft: %{
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        starts_at_local: "2027-03-14T19:30",
+        duration_minutes: 150,
+        time_zone: "Europe/Paris"
+      }
+    }
+  end
+
+  defp validation_body(pointer, message) do
+    JSON.encode!(%{
+      "errors" => %{
+        "detail" => "Unprocessable Content",
+        "fields" => [%{"pointer" => pointer, "message" => message}]
+      }
+    })
+  end
+
+  defp respond(conn, status, body) do
+    conn
+    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.resp(status, body)
+  end
+end

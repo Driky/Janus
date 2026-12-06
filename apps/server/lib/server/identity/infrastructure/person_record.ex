@@ -12,6 +12,7 @@ defmodule Server.Identity.Infrastructure.PersonRecord do
 
   schema "persons" do
     field :display_name, :string
+    field :time_zone, :string
 
     has_many :discord_accounts, Server.Identity.Infrastructure.DiscordAccountRecord,
       foreign_key: :person_id

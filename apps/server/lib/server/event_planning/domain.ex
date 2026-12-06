@@ -1,0 +1,26 @@
+defmodule Server.EventPlanning.Domain do
+  @moduledoc """
+  The Event Planning context's domain layer: the Event aggregate and its
+  value objects. It uses nothing outside itself; see `Server.Layer`.
+  """
+
+  use Server.Layer,
+    layer: :domain,
+    exports: [
+      Description,
+      DraftRequest,
+      DiscordServerId,
+      DomainError,
+      Event,
+      EventDrafted,
+      EventDuration,
+      EventId,
+      EventRepository,
+      EventStatus,
+      IdempotencyKey,
+      PersonId,
+      Schedule,
+      TimeZone,
+      Title
+    ]
+end

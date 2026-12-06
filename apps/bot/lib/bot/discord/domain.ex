@@ -11,6 +11,11 @@ defmodule Bot.Discord.Domain do
     exports: [
       ButtonId,
       DiscordMember,
+      DraftEventForm,
+      DraftEventReply,
+      Event,
+      EventSchedule,
+      EventTime,
       Forum,
       ForumLock,
       ForumPost,
@@ -18,6 +23,7 @@ defmodule Bot.Discord.Domain do
       ForumTag,
       PermissionOverwrite,
       ServerPing,
+      SetupCard,
       StartHere
     ]
 end

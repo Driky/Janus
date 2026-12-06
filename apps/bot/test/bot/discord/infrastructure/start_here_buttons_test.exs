@@ -1,7 +1,8 @@
 defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
-  # Not async: capture_click_log/1 fails on any handler crash it captures,
-  # and a log capture takes every process's lines, the router tests' own
-  # deliberate crashes included, should they run at the same time.
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines, the router
+  # tests' own deliberate crashes included, should they run at the same
+  # time.
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
@@ -27,13 +28,11 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
     stub_guild_without_admin_rights()
   end
 
-  # The pinned post's buttons go out before what they open exists, so a
-  # click says so honestly, seen only by the member who clicked
-  # (interaction response type 4, message flag EPHEMERAL), rather than
-  # that the button no longer works.
+  # The pinned post's My to-do list button goes out before the list
+  # exists, so a click says so honestly, seen only by the member who
+  # clicked (interaction response type 4, message flag EPHEMERAL), rather
+  # than that the button no longer works.
   for {label, custom_id, expected_content} <- [
-        {"New event", StartHere.new_event_action(),
-         "Creating an event is not ready yet. It is coming in a next version of Janus."},
         {"My to-do list", StartHere.my_to_do_list_action(),
          "Your to-do list is not ready yet. It is coming in a next version of Janus."}
       ] do
@@ -47,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
         {:ok}
       end)
 
-      capture_click_log(fn -> ButtonRouter.route(interaction) end)
+      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert_received {:answered, ^interaction, ^expected_response}
     end
@@ -56,7 +55,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
   # A click may be the member's first interaction with the bot, so it
   # registers their Person, once Discord's 3 seconds no longer run.
   test "resolves the clicking member's Person after answering" do
-    interaction = button_interaction(StartHere.new_event_action())
+    interaction = button_interaction(StartHere.my_to_do_list_action())
     expected_calls = [:answered, :resolved]
     test_pid = self()
 
@@ -70,7 +69,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
       {:ok, %{person_id: @person_id, created?: false, roles: []}}
     end)
 
-    capture_click_log(fn -> ButtonRouter.route(interaction) end)
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert received_in_order(length(expected_calls)) == expected_calls
   end
@@ -97,7 +96,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
 
     expect(Bot.ServerMock, :resolve_person, 0, fn _member -> :unexpected end)
 
-    log = capture_click_log(fn -> ButtonRouter.route(interaction) end)
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert log =~ expected_line
   end

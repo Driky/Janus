@@ -10,6 +10,10 @@ config :nostrum,
 
 config :bot, connect_to_discord: config_env() != :test
 
+# The IANA time zone database DateTime reads, in every environment and in
+# the release: the bot writes an event's time in the event's own zone.
+config :elixir, :time_zone_database, Tz.TimeZoneDatabase
+
 # The file that says the bot is connected to Discord's gateway, which the
 # container's health check reads (see "Health check" in the README), and how
 # often it is refreshed, in milliseconds. It lives in /tmp because the

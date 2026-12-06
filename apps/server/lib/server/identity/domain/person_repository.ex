@@ -21,4 +21,13 @@ defmodule Server.Identity.Domain.PersonRepository do
   then.
   """
   @callback add(Person.t()) :: :ok | {:error, :discord_account_taken}
+
+  @doc "Whether a Person has the ID."
+  @callback exists?(PersonId.t()) :: boolean()
+
+  @doc "The Person with the ID, if any."
+  @callback fetch(PersonId.t()) :: {:ok, Person.t()} | {:error, :not_found}
+
+  @doc "Stores the preferences of a stored Person, such as their time zone."
+  @callback save_preferences(Person.t()) :: :ok
 end

@@ -37,7 +37,7 @@ defmodule ServerWeb.Schemas.Event do
             "cancelled"
           ],
           description:
-            "Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with no date yet. picking_a_date: a date poll is open. scheduled: the date is fixed; an event drafted with a fixed date becomes scheduled when it is published. took_place: its date has passed and remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place."
+            "Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with no start yet. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed start becomes scheduled when it is published. took_place: its date has passed and remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place."
         },
         title: %Schema{
           type: :string,
@@ -47,13 +47,7 @@ defmodule ServerWeb.Schemas.Event do
           type: :string,
           description: "What the event is about, as the organizer wrote it. May be empty."
         },
-        date: %Schema{
-          type: :string,
-          format: :date,
-          nullable: true,
-          description:
-            "The date the event takes place on: a calendar day, with no time. Null while it has no date yet: a call for interest, or a date poll still open."
-        },
+        schedule: ServerWeb.Schemas.EventSchedule,
         organizer_ids: %Schema{
           type: :array,
           minItems: 1,
@@ -68,7 +62,7 @@ defmodule ServerWeb.Schemas.Event do
         :status,
         :title,
         :description,
-        :date,
+        :schedule,
         :organizer_ids
       ],
       additionalProperties: false

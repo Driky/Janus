@@ -1,0 +1,28 @@
+defmodule Server.EventPlanning.Infrastructure.EventRecord do
+  @moduledoc """
+  An event as stored in `event_planning.events`. Not the domain's Event:
+  `Server.EventPlanning.Infrastructure.EctoEventRepository` maps between
+  them.
+  """
+
+  use Ecto.Schema
+
+  alias Server.EventPlanning.Domain.EventStatus
+
+  @schema_prefix "event_planning"
+  @primary_key {:id, :binary_id, autogenerate: false}
+  @timestamps_opts [type: :utc_datetime_usec]
+
+  schema "events" do
+    field :discord_server_id, :string
+    field :status, Ecto.Enum, values: EventStatus.all()
+    field :title, :string
+    field :description, :string
+    field :starts_at, :utc_datetime
+    field :time_zone, :string
+    field :duration_minutes, :integer
+    field :organizer_ids, {:array, :binary_id}
+
+    timestamps()
+  end
+end

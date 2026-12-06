@@ -5,6 +5,8 @@ defmodule Bot.Discord.Application.Server do
   """
 
   alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Domain.DraftEventForm
+  alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.ForumSetup
 
   @typedoc """
@@ -49,4 +51,67 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback set_forum_channel(DiscordMember.t(), forum_id :: String.t()) ::
               :ok | {:error, ForumSetup.server_failure()}
+
+  @typedoc """
+  A draft to record: the acting Person, the member (the Discord server they
+  act in and their admin rights there), the idempotency key that makes a
+  retried request draft once, and what the form asks for.
+  """
+  @type draft_request :: %{
+          person_id: String.t(),
+          member: DiscordMember.t(),
+          idempotency_key: String.t(),
+          draft: DraftEventForm.draft()
+        }
+
+  @typedoc """
+  Why the server did not draft, coarse, as the reply tells the member what
+  to do (see `t:Bot.Discord.Domain.DraftEventReply.failure/0`).
+  """
+  @type draft_failure ::
+          :unavailable
+          | :blank_title
+          | :unknown_time_zone
+          | {:refused_start, String.t()}
+          | :rejected
+
+  @doc """
+  Drafts an event, private to its organizers. Returns the event as the
+  server drafted it, or a coarse reason, the implementation having logged
+  the whole cause. The implementation tries once more, with the same key,
+  when the first attempt may not have reached the server or failed there.
+  """
+  @callback draft_event(draft_request()) :: {:ok, Event.t()} | {:error, draft_failure()}
+
+  @typedoc """
+  Why the server did not give an event: none has the ID, or the Person may
+  not see it (a draft of someone else's, which the server does not tell
+  apart from a missing event); the server could not be reached, timed out,
+  failed or limited the bot's rate; or it refused the request otherwise.
+  """
+  @type read_failure :: :not_found | :unavailable | :rejected
+
+  @doc """
+  Reads the event `event_id` as the Person `person_id` may see it. Returns
+  the event, or a coarse reason, the implementation having logged the
+  whole cause.
+  """
+  @callback get_event(event_id :: String.t(), person_id :: String.t()) ::
+              {:ok, Event.t()} | {:error, read_failure()}
+
+  @typedoc """
+  What the form of a new event is prefilled with: the IANA time zone the
+  server suggests for the member, or nil when it suggests none.
+  """
+  @type new_event_defaults :: %{time_zone: String.t() | nil}
+
+  @doc """
+  Reads what the form of a new event is prefilled with for the Discord
+  user `user_id` in the Discord server `server_id` (nil outside any). The
+  server registers nobody for it, so it can come before the Person is
+  resolved. The implementation waits briefly, since the form must reach
+  Discord within its 3 seconds, and logs a failure.
+  """
+  @callback new_event_defaults(user_id :: String.t(), server_id :: String.t() | nil) ::
+              {:ok, new_event_defaults()} | {:error, reason :: term()}
 end

@@ -5,13 +5,14 @@ defmodule Janus.Client.DraftEventRequest do
 
   @type t :: %__MODULE__{
           acting_person_id: String.t(),
-          date: Date.t(),
           description: String.t(),
+          idempotency_key: String.t(),
+          schedule: Janus.Client.DraftEventSchedule.t(),
           server: Janus.Client.DiscordServerContext.t(),
           title: String.t()
         }
 
-  defstruct [:acting_person_id, :date, :description, :server, :title]
+  defstruct [:acting_person_id, :description, :idempotency_key, :schedule, :server, :title]
 
   @doc false
   @spec __fields__(atom) :: keyword
@@ -20,8 +21,9 @@ defmodule Janus.Client.DraftEventRequest do
   def __fields__(:t) do
     [
       acting_person_id: {:string, "uuid"},
-      date: {:string, "date"},
       description: :string,
+      idempotency_key: :string,
+      schedule: {Janus.Client.DraftEventSchedule, :t},
       server: {Janus.Client.DiscordServerContext, :t},
       title: :string
     ]
@@ -32,6 +34,6 @@ defmodule Janus.Client.DraftEventRequest do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:acting_person_id, :date, :description, :server, :title]
+    [:acting_person_id, :description, :idempotency_key, :schedule, :server, :title]
   end
 end

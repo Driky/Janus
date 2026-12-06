@@ -1,0 +1,89 @@
+defmodule Server.EventPlanning.Domain.EventTest do
+  use ExUnit.Case, async: true
+
+  alias Server.EventPlanning.Domain.Description
+  alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventDrafted
+  alias Server.EventPlanning.Domain.EventDuration
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Schedule
+  alias Server.EventPlanning.Domain.TimeZone
+  alias Server.EventPlanning.Domain.Title
+
+  @event_id EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+  @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
+  @discord_server_id DiscordServerId.new!("1100000000000000001")
+  @title Title.new!("Picnic by the lake")
+  @description Description.new!("Bring something to share.")
+  @schedule %Schedule{
+    starts_at: ~U[2027-06-12 16:00:00Z],
+    time_zone: TimeZone.new!("Europe/Paris"),
+    duration: EventDuration.new!(180)
+  }
+
+  test "drafts an event as a draft whose one organizer is the Person who drafted it" do
+    expected_event = %Event{
+      id: @event_id,
+      discord_server_id: @discord_server_id,
+      status: :draft,
+      title: @title,
+      description: @description,
+      schedule: @schedule,
+      organizer_ids: [@drafter]
+    }
+
+    {event, _event_drafted} = draft()
+
+    assert event == expected_event
+  end
+
+  test "records that the event was drafted, naming it by its ID" do
+    expected_event_drafted = %EventDrafted{event_id: @event_id}
+
+    {_event, event_drafted} = draft()
+
+    assert event_drafted == expected_event_drafted
+  end
+
+  test "shows a draft to its organizer" do
+    {event, _event_drafted} = draft()
+
+    assert Event.visible_to?(event, @drafter)
+  end
+
+  test "hides a draft from a Person who does not organize it" do
+    other_person = PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+
+    {event, _event_drafted} = draft()
+
+    refute Event.visible_to?(event, other_person)
+  end
+
+  # Such as the bot's domain event handlers, which act for nobody.
+  test "hides a draft from a reader acting for no Person" do
+    {event, _event_drafted} = draft()
+
+    refute Event.visible_to?(event, nil)
+  end
+
+  # No command publishes an event yet: the struct stands for one that a
+  # later command has published, as the repository would load it.
+  for {label, reader} <- [
+        {"a Person who does not organize it",
+         PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")},
+        {"a reader acting for no Person", nil}
+      ] do
+    test "shows a published event to #{label}" do
+      reader = unquote(Macro.escape(reader))
+      {draft, _event_drafted} = draft()
+      published = %{draft | status: :scheduled}
+
+      assert Event.visible_to?(published, reader)
+    end
+  end
+
+  defp draft,
+    do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
+end

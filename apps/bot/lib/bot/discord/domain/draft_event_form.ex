@@ -1,0 +1,164 @@
+defmodule Bot.Discord.Domain.DraftEventForm do
+  @moduledoc """
+  The form a member drafts an event with, which the New event button opens
+  (and, later, `/event new`): its fields, and how the bot reads what was
+  typed in them. Discord hands a form's fields back as strings.
+  """
+
+  # Never renamed: a form a member has open carries it, and Discord hands it
+  # back with the submission (see the README's "Buttons").
+  @action "draft_event"
+
+  @typedoc """
+  A field of the form: its ID, which the submission hands back with what
+  was typed, its label, a one-line (`:short`) or several-line
+  (`:paragraph`) input, whether it must be filled, its bounds in
+  characters, an example shown while it is empty, and what it is prefilled
+  with, if anything.
+  """
+  @type field :: %{
+          id: String.t(),
+          label: String.t(),
+          style: :short | :paragraph,
+          required?: boolean(),
+          min_length: non_neg_integer(),
+          max_length: pos_integer(),
+          placeholder: String.t() | nil,
+          value: String.t() | nil
+        }
+
+  @typedoc "The form: its action, its title and its fields, five at most."
+  @type t :: %{action: String.t(), title: String.t(), fields: [field(), ...]}
+
+  @doc "The form's action, its custom ID. Never renamed."
+  @spec action() :: String.t()
+  def action, do: @action
+
+  @doc """
+  The form, its time zone prefilled with `time_zone`, the zone the server
+  suggests for the member, or left empty for nil, when it suggests none:
+  the bot never guesses one.
+  """
+  @spec form(String.t() | nil) :: t()
+  def form(time_zone) do
+    %{
+      action: @action,
+      title: "New event",
+      fields: [
+        field("title", "Title", :short, true, 1, 100),
+        field("description", "Description", :paragraph, false, 0, 4000),
+        field("start", "Start (YYYY-MM-DD HH:MM, 24h)", :short, true, 16, 20,
+          placeholder: "2027-03-14 19:30"
+        ),
+        field("duration", "Duration (such as 2h30, 90m or 1d)", :short, true, 2, 20,
+          placeholder: "2h30"
+        ),
+        field("time_zone", "Time zone (IANA, e.g. Europe/Paris)", :short, true, 1, 64,
+          placeholder: "Europe/Paris",
+          value: time_zone
+        )
+      ]
+    }
+  end
+
+  defp field(id, label, style, required?, min_length, max_length, options \\ []) do
+    %{
+      id: id,
+      label: label,
+      style: style,
+      required?: required?,
+      min_length: min_length,
+      max_length: max_length,
+      placeholder: Keyword.get(options, :placeholder),
+      value: Keyword.get(options, :value)
+    }
+  end
+
+  @typedoc """
+  The draft a submitted form asks for: the title and description as typed
+  (the server trims the title and refuses one that is only whitespace),
+  the start as the server takes it, the duration in minutes and the time
+  zone's name, trimmed (the server says whether it knows it).
+  """
+  @type draft :: %{
+          title: String.t(),
+          description: String.t(),
+          starts_at_local: String.t(),
+          duration_minutes: pos_integer(),
+          time_zone: String.t()
+        }
+
+  @doc """
+  Reads the submitted fields, by their IDs, into the draft they ask for,
+  or says which the bot cannot read: the start, then the duration. A field
+  left empty may come back empty or not at all.
+  """
+  @spec read(%{String.t() => String.t()}) ::
+          {:ok, draft()} | {:error, :invalid_start | :invalid_duration}
+  def read(submitted) do
+    with {:ok, starts_at_local} <- parse_start(Map.get(submitted, "start", "")),
+         {:ok, duration_minutes} <- parse_duration(Map.get(submitted, "duration", "")) do
+      {:ok,
+       %{
+         title: Map.get(submitted, "title", ""),
+         description: Map.get(submitted, "description", ""),
+         starts_at_local: starts_at_local,
+         duration_minutes: duration_minutes,
+         time_zone: submitted |> Map.get("time_zone", "") |> String.trim()
+       }}
+    end
+  end
+
+  # ISO 8601's order only: a day and month in another order read
+  # differently from one country to the next.
+  @start_format ~r/\A(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})\z/
+
+  @duration_format ~r/\A(?:(?<days>\d+)d)?\s*(?:(?<hours>\d+)h)?\s*(?:(?<minutes>\d+)(?<m>m)?)?\z/
+
+  # The bounds the server takes: 1 minute to 30 days.
+  @max_duration_minutes 43_200
+
+  @doc """
+  The start as typed, `YYYY-MM-DD HH:MM` on a 24-hour clock, or with a `T`
+  in place of the space, as the server takes it: `YYYY-MM-DDTHH:MM`.
+  """
+  @spec parse_start(String.t()) :: {:ok, String.t()} | {:error, :invalid_start}
+  def parse_start(typed) do
+    with [_all, date, time] <- Regex.run(@start_format, String.trim(typed)),
+         start = date <> "T" <> time,
+         {:ok, _naive} <- NaiveDateTime.from_iso8601(start <> ":00") do
+      {:ok, start}
+    else
+      _not_a_start -> {:error, :invalid_start}
+    end
+  end
+
+  @doc """
+  The duration as typed, in days (`d`), hours (`h`) and minutes (`m`), in
+  that order, each optional, such as `90m`, `2h`, `2h30`, `2h30m`, `1d` or
+  `1d4h`, in minutes. Minutes after hours may leave out their `m`.
+  """
+  @spec parse_duration(String.t()) :: {:ok, pos_integer()} | {:error, :invalid_duration}
+  def parse_duration(typed) do
+    with %{} = parts <-
+           Regex.named_captures(@duration_format, typed |> String.trim() |> String.downcase()),
+         true <- units_given?(parts),
+         minutes = to_minutes(parts),
+         true <- minutes in 1..@max_duration_minutes do
+      {:ok, minutes}
+    else
+      _not_a_duration -> {:error, :invalid_duration}
+    end
+  end
+
+  # Some unit is given, and minutes leave out their m only after hours.
+  defp units_given?(%{"days" => "", "hours" => "", "minutes" => ""}), do: false
+  defp units_given?(%{"hours" => "", "minutes" => minutes, "m" => ""}), do: minutes == ""
+  defp units_given?(_parts), do: true
+
+  defp to_minutes(%{"days" => days, "hours" => hours, "minutes" => minutes}),
+    do: to_integer(days) * 1_440 + to_integer(hours) * 60 + to_integer(minutes)
+
+  defp to_integer(""), do: 0
+  defp to_integer(digits), do: String.to_integer(digits)
+end

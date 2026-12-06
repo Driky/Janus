@@ -1,0 +1,172 @@
+defmodule Server.EventPlanning.Application.DraftEventTest do
+  use Server.DataCase, async: true
+
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EventRecord
+  alias Server.EventPlanning.LateEventRepository
+
+  @now ~U[2026-12-06 12:00:00Z]
+  @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+
+  # Paris is on UTC+2 in June.
+  test "drafts the event the request describes, its start converted to UTC with the zone's rules" do
+    expected = %{
+      status: :draft,
+      title: "Picnic by the lake",
+      description: "  Bring something to share.  ",
+      starts_at: ~U[2027-06-12 16:00:00Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 180,
+      discord_server_id: "1100000000000000001",
+      organizer_ids: [PersonId.new!(@acting_person_id)]
+    }
+
+    {:ok, event, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        request(%{title: "  Picnic by the lake ", description: "  Bring something to share.  "}),
+        @now
+      )
+
+    assert %{
+             status: event.status,
+             title: event.title.value,
+             description: event.description.value,
+             starts_at: event.schedule.starts_at,
+             time_zone: event.schedule.time_zone.name,
+             duration_minutes: event.schedule.duration.minutes,
+             discord_server_id: event.discord_server_id.value,
+             organizer_ids: event.organizer_ids
+           } == expected
+
+    assert EctoEventRepository.fetch(event.id) == {:ok, event}
+  end
+
+  # A client that got no answer, as after a timeout once the first request
+  # committed, sends the same request again with the same key.
+  test "answers a retried request with the event the first one drafted, drafting nothing more" do
+    expected_event_count = 1
+
+    {:ok, first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
+    retried = DraftEvent.run(EctoEventRepository, request(), @now)
+
+    assert {retried, Repo.aggregate(EventRecord, :count)} ==
+             {{:ok, first, :replayed}, expected_event_count}
+  end
+
+  # The rules held when the first request drafted the event; a retry that
+  # comes once its start has passed still gets it.
+  test "answers a retry that comes after the start passed with the event the first one drafted" do
+    later = ~U[2027-06-13 12:00:00Z]
+
+    {:ok, first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
+
+    assert DraftEvent.run(EctoEventRepository, request(), later) == {:ok, first, :replayed}
+  end
+
+  # Keys are unique per acting Person: two Persons' clients may happen on
+  # the same one.
+  test "drafts again for another Person under a key the first Person used" do
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+    expected_event_count = 2
+
+    {:ok, _first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
+
+    {:ok, _second, :drafted} =
+      DraftEvent.run(EctoEventRepository, request(%{acting_person_id: other_person_id}), @now)
+
+    assert Repo.aggregate(EventRecord, :count) == expected_event_count
+  end
+
+  # Two requests with one key raced: this one looked before the other
+  # committed, so it found no request, then met the key when it stored its
+  # draft, which rolled back.
+  test "answers the loser of a race between two requests with one key as a retry" do
+    expected_event_count = 1
+
+    {:ok, winner, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
+    loser = DraftEvent.run(LateEventRepository, request(), @now)
+
+    assert {loser, Repo.aggregate(EventRecord, :count)} ==
+             {{:ok, winner, :replayed}, expected_event_count}
+  end
+
+  # A key names one draft: reusing it for another request is a client's
+  # mistake, which a replay would hide.
+  for {label, changes} <- [
+        {"another title", %{title: "Picnic by the river"}},
+        {"another description", %{description: ""}},
+        {"another Discord server", %{discord_server_id: "1100000000000000002"}},
+        {"another start", %{schedule: %{starts_at_local: "2027-06-12T19:00"}}},
+        {"another zone", %{schedule: %{time_zone: "Europe/London"}}},
+        {"another duration", %{schedule: %{duration_minutes: 120}}}
+      ] do
+    test "refuses a request with #{label} under a key the acting Person already used" do
+      expected_field_path = [:idempotency_key]
+      expected_event_count = 1
+      {:ok, _first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
+
+      result = DraftEvent.run(EctoEventRepository, request(unquote(Macro.escape(changes))), @now)
+
+      assert {:error, {:invalid, ^expected_field_path, _message}} = result
+      assert Repo.aggregate(EventRecord, :count) == expected_event_count
+    end
+  end
+
+  # Each rule the domain holds, named by the path to the field that broke
+  # it, as the web layer turns it into a 422's JSON pointer. Paris moves
+  # its clocks forward at 02:00 on March 28, 2027.
+  for {label, changes, field_path} <- [
+        {"an acting Person ID that is not a UUIDv7",
+         %{acting_person_id: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5b"}, [:acting_person_id]},
+        {"an empty idempotency key", %{idempotency_key: ""}, [:idempotency_key]},
+        {"a Discord server ID with a final newline",
+         %{discord_server_id: "1100000000000000001\n"}, [:server, :discord_server_id]},
+        {"a title that is only whitespace", %{title: "   "}, [:title]},
+        {"a description over 4000 characters", %{description: String.duplicate("a", 4001)},
+         [:description]},
+        {"a start that is no day of the calendar",
+         %{schedule: %{starts_at_local: "2027-02-30T18:00"}}, [:schedule, :starts_at_local]},
+        {"a start the zone's clocks skip", %{schedule: %{starts_at_local: "2027-03-28T02:30"}},
+         [:schedule, :starts_at_local]},
+        {"a start in the past", %{schedule: %{starts_at_local: "2026-12-06T12:59"}},
+         [:schedule, :starts_at_local]},
+        {"a zone the IANA database does not name", %{schedule: %{time_zone: "Europe/Pariss"}},
+         [:schedule, :time_zone]},
+        {"a duration over 30 days", %{schedule: %{duration_minutes: 43_201}},
+         [:schedule, :duration_minutes]}
+      ] do
+    test "refuses #{label}, naming the field, and drafts nothing" do
+      field_path = unquote(field_path)
+
+      result = DraftEvent.run(EctoEventRepository, request(unquote(Macro.escape(changes))), @now)
+
+      assert {:error, {:invalid, ^field_path, _message}} = result
+      assert Repo.aggregate(EventRecord, :count) == 0
+    end
+  end
+
+  # A draft as the web layer passes it on, with `changes` over it.
+  defp request(changes \\ %{}) do
+    {schedule_changes, changes} = Map.pop(changes, :schedule, %{})
+
+    Map.merge(
+      %{
+        acting_person_id: @acting_person_id,
+        idempotency_key: "discord-interaction:1300000000000000020",
+        discord_server_id: "1100000000000000001",
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        schedule: %{
+          starts_at_local: "2027-06-12T18:00",
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        }
+      },
+      changes
+    )
+    |> Map.update!(:schedule, &Map.merge(&1, schedule_changes))
+  end
+end

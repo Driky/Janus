@@ -4,16 +4,24 @@ defmodule Janus.Client.Event do
   """
 
   @type t :: %__MODULE__{
-          date: Date.t() | nil,
           description: String.t(),
           discord_server_id: String.t(),
           event_id: String.t(),
           organizer_ids: [String.t()],
+          schedule: Janus.Client.EventSchedule.t() | nil,
           status: String.t(),
           title: String.t()
         }
 
-  defstruct [:date, :description, :discord_server_id, :event_id, :organizer_ids, :status, :title]
+  defstruct [
+    :description,
+    :discord_server_id,
+    :event_id,
+    :organizer_ids,
+    :schedule,
+    :status,
+    :title
+  ]
 
   @doc false
   @spec __fields__(atom) :: keyword
@@ -21,11 +29,11 @@ defmodule Janus.Client.Event do
 
   def __fields__(:t) do
     [
-      date: {:union, [{:string, "date"}, :null]},
       description: :string,
       discord_server_id: :string,
       event_id: {:string, "uuid"},
       organizer_ids: [string: "uuid"],
+      schedule: {:union, [{Janus.Client.EventSchedule, :t}, :null]},
       status:
         {:enum,
          [
@@ -47,6 +55,6 @@ defmodule Janus.Client.Event do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:date, :description, :discord_server_id, :event_id, :organizer_ids, :status, :title]
+    [:description, :discord_server_id, :event_id, :organizer_ids, :schedule, :status, :title]
   end
 end

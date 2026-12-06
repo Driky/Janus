@@ -1,0 +1,239 @@
+defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
+  use ExUnit.Case, async: false
+
+  import Bot.Test.Interactions
+  import Mox
+
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.ButtonRouter
+
+  setup :verify_on_exit!
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @custom_id "refresh_setup_card:#{@event_id}"
+
+  setup do
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    stub_guild_without_admin_rights()
+  end
+
+  # The card is a snapshot: a click reads the event again, for the Person
+  # who clicked, and redraws the card in place (a deferred update, type 6).
+  test "reads the event again for the Person who clicked and redraws the card in place" do
+    interaction = button_interaction(@custom_id)
+    retitled = %{event() | title: "Picnic by the river"}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:acknowledged, response})
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, retitled} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:acknowledged, %{type: 6}}
+    assert_received {:edited, %{embeds: [%{title: "Picnic by the river"}]}}
+  end
+
+  # A card stays on screen after its event is published, so a click can
+  # read an event that is no longer a draft.
+  test "redraws the card of an event that is no longer a draft, with its status" do
+    interaction = button_interaction(@custom_id)
+    scheduled = %{event() | status: "scheduled"}
+    expected_footer = %{text: "Status: scheduled."}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, scheduled} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, %{embeds: [%{footer: ^expected_footer}]}}
+  end
+
+  # The server does not tell a draft the Person may no longer see from a
+  # missing event, and neither does the card.
+  test "redraws the card into a line saying the event is no longer available to the Person" do
+    interaction = button_interaction(@custom_id)
+
+    expected_edit = %{
+      content: "This event is no longer available to you.",
+      embeds: [],
+      components: []
+    }
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:error, :not_found} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+  end
+
+  # The card stays as it was, still true as of its last refresh; a new
+  # private message says the refresh failed and what to do.
+  for {label, arrangement, expected_content} <- [
+        {"the server is unavailable", :server_unavailable,
+         "Could not refresh this card: the server could not be reached or failed. Try again in a moment."},
+        {"the Person could not be resolved", :person_unresolved,
+         "Could not refresh this card: the server could not be reached or failed. Try again in a moment."},
+        {"the server refuses", :server_rejects,
+         "Could not refresh this card: the server refused. Ask whoever runs the bot, whose log says why."},
+        {"resolving the Person crashed", :resolution_crashed,
+         "Could not refresh this card: something went wrong in the bot. Try again, and if it happens again, ask whoever runs the bot."}
+      ] do
+    test "leaves the card as it is and says privately that it could not refresh when #{label}" do
+      interaction = button_interaction(@custom_id)
+      expected_message = %{content: unquote(expected_content), flags: 64}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+        {:ok, %{}}
+      end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+    end
+  end
+
+  # A bug in the bot leaves the card as it was too, and is logged without
+  # the arguments its stack frames carry.
+  test "says privately that the card could not refresh, and logs the crash, when reading the event crashes" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: SetupCard.refresh_failure(:crashed), flags: 64}
+
+    expected_line =
+      "[error] Refreshing the setup card of the button interaction 1300000000000000002 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn _event_id, _person_id ->
+      raise ArgumentError, "bad port"
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok}
+    end)
+
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert log =~ expected_line
+  end
+
+  # Drawing the card is guarded like reading the event. A server that
+  # breaks the contract, answering a duration of 0 minutes, which the
+  # generated client does not check, makes the card refuse the event.
+  test "says privately that the card could not refresh, and logs the crash, when drawing the card crashes" do
+    interaction = button_interaction(@custom_id)
+    unwritable = %{event() | schedule: %{event().schedule | duration_minutes: 0}}
+    expected_message = %{content: SetupCard.refresh_failure(:crashed), flags: 64}
+
+    expected_line =
+      "[error] Refreshing the setup card of the button interaction 1300000000000000002 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, unwritable} end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok}
+    end)
+
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert log =~ expected_line
+  end
+
+  # Discord can refuse the edit or the message, as when the card vanished;
+  # nothing can answer then, so the bot logs it.
+  for {label, arrangement, expected_line} <- [
+        {"the redrawn card", :edit_refused,
+         "[error] Could not refresh the setup card of the button interaction 1300000000000000002: "},
+        {"the private notice", :notice_refused,
+         "[error] Could not say that the setup card of the button interaction 1300000000000000002 was not refreshed: "}
+      ] do
+    test "logs that Discord refused #{label}" do
+      interaction = button_interaction(@custom_id)
+      refusal = {:error, %Nostrum.Error.ApiError{status_code: 404, response: %{code: 10_015}}}
+
+      arrange(unquote(arrangement))
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> refusal end)
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> refusal end)
+
+      log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert log =~ unquote(expected_line)
+    end
+  end
+
+  defp arrange(:edit_refused),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, event()} end)
+
+  defp arrange(:notice_refused), do: arrange(:server_unavailable)
+
+  defp arrange(:server_unavailable),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :unavailable} end)
+
+  defp arrange(:server_rejects),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :rejected} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  defp event do
+    %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      status: "draft",
+      schedule: %EventSchedule{
+        starts_at: ~U[2026-12-12 18:00:00Z],
+        ends_at: ~U[2026-12-12 21:00:00Z],
+        time_zone: "Europe/Paris",
+        duration_minutes: 180
+      }
+    }
+  end
+end

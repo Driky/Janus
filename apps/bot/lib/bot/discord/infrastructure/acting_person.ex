@@ -10,8 +10,9 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
 
   A Person registered by this interaction is logged at info, by ID only. A
   failure is logged as a warning and a crash as an error, and the
-  interaction goes on: the handler gets the member all the same, or
-  `:error` after a crash. It does wait for the outcome: the resolution has
+  interaction goes on: the handler gets the member and the Person, the
+  member alone when the server could not resolve the Person, or `:error`
+  after a crash. It does wait for the outcome: the resolution has
   the server client's 3 second timeout, and reading the member's admin
   rights first waits up to 2 seconds for Discord when the guild cache
   misses the guild (see `Bot.Discord.Infrastructure.ActingMember`). So when
@@ -21,6 +22,7 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
   """
 
   alias Bot.Discord.Application.ResolveActingPerson
+  alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.Crash
@@ -29,24 +31,40 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
   require Logger
 
   @typedoc """
-  What resolving the acting Person gives the interaction's handler: the
-  acting member it read, whatever the server answered, or `:error` when
-  resolving crashed and there is no member.
+  What resolving the acting Person gives the interaction's handler:
+
+    * `{:resolved, member, person}`: the acting member it read and the
+      Person the server resolved for them, with their ID and roles, for a
+      handler that acts for the Person, as drafting an event does;
+    * `{:unresolved, member}`: the member alone, when the server could not
+      resolve the Person (it failed, timed out or refused), which the
+      server client and this module logged; a handler that only gates on
+      the member, as `/setup` does, goes on, and one that needs the Person
+      says it could not act;
+    * `:error`: resolving crashed, and there is no member either.
   """
-  @type resolution :: {:ok, DiscordMember.t()} | :error
+  @type resolution ::
+          {:resolved, DiscordMember.t(), Server.resolved_person()}
+          | {:unresolved, DiscordMember.t()}
+          | :error
 
   @doc """
   Resolves the Person acting in `interaction`, logs the outcome and returns
-  the acting member it read, whatever the resolution gave, so a handler
-  that gates on who acts reads the member once; after a crash, which it
-  logs, there is no member, and it returns `:error`. Never raises:
-  whatever happens, the interaction goes on.
+  the acting member it read with the Person, or alone when the server
+  could not resolve the Person, so a handler reads the member once; after a
+  crash, which it logs, there is no member, and it returns `:error`. Never
+  raises: whatever happens, the interaction goes on.
   """
   @spec resolve(Interaction.t()) :: resolution()
   def resolve(interaction) do
     member = ActingMember.from_interaction(interaction)
-    log_resolution(interaction, ResolveActingPerson.run(server(), member))
-    {:ok, member}
+    resolution = ResolveActingPerson.run(server(), member)
+    log_resolution(interaction, resolution)
+
+    case resolution do
+      {:ok, person} -> {:resolved, member, person}
+      {:error, _reason} -> {:unresolved, member}
+    end
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)

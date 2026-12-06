@@ -22,19 +22,19 @@ defmodule ServerWeb.Schemas.EventTest do
     assert event.properties.status.enum == expected_statuses
   end
 
-  # A call for interest, or an event whose date poll is open, has no date
+  # A call for interest, or an event whose date poll is open, has no start
   # yet; later stories build both.
-  test "an Event with no date yet matches the Event schema, its date null" do
-    event_without_date = %{
+  test "an Event with no start yet matches the Event schema, its schedule null" do
+    event_without_start = %{
       "event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
       "discord_server_id" => "1100000000000000001",
       "status" => "gauging_interest",
       "title" => "Picnic by the lake",
       "description" => "",
-      "date" => nil,
+      "schedule" => nil,
       "organizer_ids" => ["0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"]
     }
 
-    OpenApiSpex.TestAssertions.assert_schema(event_without_date, "Event", ApiSpec.spec())
+    OpenApiSpex.TestAssertions.assert_schema(event_without_start, "Event", ApiSpec.spec())
   end
 end

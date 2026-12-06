@@ -1,0 +1,79 @@
+defmodule Server.EventPlanning.Domain.Schedule do
+  @moduledoc """
+  When an event takes place: its start as a UTC instant, the IANA time
+  zone it is stated in, which shows its local time, and its duration. Its
+  end derives from the start and the duration.
+
+  An organizer states the start on the wall clock of the zone, and
+  `from_local/4` turns it into the instant with the zone's rules, once, at
+  that time: should the time zone database's rules for that zone change
+  before the event, the instant keeps its UTC moment, and the local time
+  it shows moves. The rules need the time zone database Elixir is
+  configured with (`config :elixir, :time_zone_database`).
+  """
+
+  alias Server.EventPlanning.Domain.DomainError
+  alias Server.EventPlanning.Domain.EventDuration
+  alias Server.EventPlanning.Domain.TimeZone
+
+  @enforce_keys [:starts_at, :time_zone, :duration]
+  defstruct @enforce_keys
+
+  @type t :: %__MODULE__{
+          starts_at: DateTime.t(),
+          time_zone: TimeZone.t(),
+          duration: EventDuration.t()
+        }
+
+  @doc """
+  The schedule starting at `starts_at_local` on the wall clock of
+  `time_zone`, lasting `duration`, given `now`, the current instant: the
+  start must not be before it.
+  """
+  @spec from_local(NaiveDateTime.t(), TimeZone.t(), EventDuration.t(), DateTime.t()) ::
+          {:ok, t()} | {:error, DomainError.reason()}
+  def from_local(
+        %NaiveDateTime{} = starts_at_local,
+        %TimeZone{} = time_zone,
+        %EventDuration{} = duration,
+        %DateTime{} = now
+      ) do
+    with {:ok, starts_at} <- instant(starts_at_local, time_zone),
+         :ok <- not_past(starts_at, now) do
+      {:ok, %__MODULE__{starts_at: starts_at, time_zone: time_zone, duration: duration}}
+    end
+  end
+
+  @doc "The instant the event ends: its start plus its duration."
+  @spec ends_at(t()) :: DateTime.t()
+  def ends_at(%__MODULE__{starts_at: starts_at, duration: duration}),
+    do: DateTime.add(starts_at, duration.minutes, :minute)
+
+  defp not_past(starts_at, now) do
+    if DateTime.before?(starts_at, now),
+      do: {:error, {:invalid, "the start is in the past"}},
+      else: :ok
+  end
+
+  @doc """
+  The instant the wall clock of `time_zone` reads `local`. A time the zone
+  skips when its clocks go forward is never read there, and is refused;
+  one it reads twice when they go back is taken the first time, so the
+  event starts no later than any reading of the organizer's words.
+  """
+  @spec instant(NaiveDateTime.t(), TimeZone.t()) ::
+          {:ok, DateTime.t()} | {:error, DomainError.reason()}
+  def instant(%NaiveDateTime{} = local, %TimeZone{name: name}) do
+    case DateTime.from_naive(local, name) do
+      {:ok, local_start} ->
+        {:ok, DateTime.shift_zone!(local_start, "Etc/UTC")}
+
+      {:ambiguous, first, _second} ->
+        {:ok, DateTime.shift_zone!(first, "Etc/UTC")}
+
+      {:gap, _just_before, _just_after} ->
+        {:error,
+         {:invalid, "the start does not exist in #{name}: its clocks skip that time that day"}}
+    end
+  end
+end

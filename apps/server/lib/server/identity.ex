@@ -37,7 +37,10 @@ defmodule Server.Identity do
       Domain.PersonId
     ]
 
+  alias Server.Identity.Application.PersonExists
+  alias Server.Identity.Application.RememberTimeZone
   alias Server.Identity.Application.ResolveDiscordPerson
+  alias Server.Identity.Application.TimeZoneForDiscordUser
   alias Server.Identity.Domain.Actor
   alias Server.Identity.Domain.DiscordServerId
   alias Server.Identity.Domain.RoleCheck
@@ -61,4 +64,28 @@ defmodule Server.Identity do
   """
   @spec server_admin?(Actor.t(), DiscordServerId.t()) :: boolean()
   defdelegate server_admin?(actor, discord_server_id), to: RoleCheck
+
+  @doc "Whether a Person has the PersonId `person_id`, a string."
+  @spec person_exists?(String.t()) :: boolean()
+  def person_exists?(person_id), do: PersonExists.run(EctoPersonRepository, person_id)
+
+  @doc """
+  The time zone the Person linked to the Discord account `discord_user_id`
+  remembers, or nil when no Person is linked to it or theirs remembers
+  none. It registers nobody.
+  """
+  @spec time_zone_for_discord_user(String.t()) :: {:ok, String.t() | nil}
+  def time_zone_for_discord_user(discord_user_id),
+    do: TimeZoneForDiscordUser.run(EctoPersonRepository, discord_user_id)
+
+  @doc """
+  Remembers `time_zone`, an IANA zone name, as the zone the Person with the
+  PersonId `person_id` lives in, replacing the one they remember, or, with
+  `:keep`, only when they remember none; see
+  `Server.Identity.Application.RememberTimeZone`.
+  """
+  @spec remember_time_zone(String.t(), String.t(), RememberTimeZone.when_remembered()) ::
+          :ok | {:error, RememberTimeZone.error()}
+  def remember_time_zone(person_id, time_zone, when_remembered \\ :replace),
+    do: RememberTimeZone.run(EctoPersonRepository, person_id, time_zone, when_remembered)
 end

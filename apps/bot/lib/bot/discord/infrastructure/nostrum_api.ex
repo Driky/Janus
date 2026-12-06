@@ -121,4 +121,9 @@ defmodule Bot.Discord.Infrastructure.NostrumApi do
   @impl true
   def edit_interaction_response(interaction, response),
     do: Interaction.edit_response(interaction, response)
+
+  @impl true
+  def create_followup_message(interaction, message),
+    do:
+      Interaction.create_followup_message(interaction.application_id, interaction.token, message)
 end

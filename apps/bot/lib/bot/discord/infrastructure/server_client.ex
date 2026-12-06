@@ -31,13 +31,18 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
+  alias Janus.Client.DraftEventRequest
+  alias Janus.Client.DraftEventSchedule
   alias Janus.Client.Error
+  alias Janus.Client.EventSchedule
   alias Janus.Client.ForumChannelResponse
+  alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
   alias Janus.Client.ReportParkedStreamMessageReplayRequest
@@ -46,6 +51,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
   alias Janus.Client.StreamCrashResponse
+  alias Janus.Client.ValidationErrorResponse
 
   @ping_call %{action: "Ping to the server", response: "PingResponse"}
 
@@ -53,6 +59,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   # Discord first, so this need not fit in Discord's 3 seconds; it matches
   # the web app's.
   @timeout_ms 3_000
+
+  # A new event's defaults prefill the form, which is the click's first
+  # answer and must reach Discord within its 3 seconds: the server gets
+  # half of them, and the form opens empty past that.
+  @defaults_timeout_ms 1_500
 
   @impl true
   def ping, do: ping(@timeout_ms)
@@ -152,6 +163,144 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
+  @impl true
+  def draft_event(request), do: draft_event(request, @timeout_ms)
+
+  @doc """
+  Drafts an event like `draft_event/1`, giving up on an attempt after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. An
+  attempt that timed out, could not reach the server, or got a 5xx or a
+  429 is tried once more, with the same idempotency key, so the server
+  drafts once even when the first attempt committed; each failed attempt
+  is logged.
+  """
+  @spec draft_event(Server.draft_request(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.draft_failure()}
+  def draft_event(request, timeout_ms, client_options \\ []) do
+    case attempt_draft(request, timeout_ms, client_options) do
+      {:error, {:retry, _reason}} ->
+        retried = attempt_draft(request, timeout_ms, client_options)
+        with {:error, {:retry, _reason}} <- retried, do: {:error, :unavailable}
+
+      outcome ->
+        outcome
+    end
+  end
+
+  # One attempt, logged when it fails. A failure that may not have reached
+  # the server, or that it may get past next time (a timeout, a refused
+  # connection, a 5xx, a 429), is worth one more try; the idempotency key
+  # makes a first attempt that committed after all draft nothing more.
+  defp attempt_draft(request, timeout_ms, client_options) do
+    options = operation_options(timeout_ms, client_options)
+
+    body = %DraftEventRequest{
+      acting_person_id: request.person_id,
+      server: server_context(request.member),
+      title: request.draft.title,
+      description: request.draft.description,
+      schedule: %DraftEventSchedule{
+        starts_at_local: request.draft.starts_at_local,
+        time_zone: request.draft.time_zone,
+        duration_minutes: request.draft.duration_minutes
+      },
+      idempotency_key: request.idempotency_key
+    }
+
+    case Operations.draft_event(body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{action: "Drafting an event for Person #{request.person_id}", response: "Event"}
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, draft_failure(reason, details)}
+    end
+  end
+
+  defp draft_failure(reason, _details) when reason in [:unreachable, :timeout],
+    do: {:retry, reason}
+
+  defp draft_failure({status_kind, status} = reason, _details)
+       when status_kind in [:unexpected_status, :error_response] and
+              (status >= 500 or status == 429),
+       do: {:retry, reason}
+
+  # What the member can put right gets its own reason, from the field the
+  # server named; the server's words on a refused start say whether it is
+  # past or skipped by the zone's clocks, and the reply quotes them.
+  defp draft_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}) do
+    case errors.fields do
+      [%{pointer: "/title"} | _more] -> :blank_title
+      [%{pointer: "/schedule/time_zone"} | _more] -> :unknown_time_zone
+      [%{pointer: "/schedule/starts_at_local", message: why} | _more] -> {:refused_start, why}
+      _other_fields -> :rejected
+    end
+  end
+
+  defp draft_failure(_reason, _details), do: :rejected
+
+  @impl true
+  def get_event(event_id, person_id), do: get_event(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Reads an event like `get_event/2`, giving up after `timeout_ms`
+  milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec get_event(String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.read_failure()}
+  def get_event(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = [acting_person_id: person_id] ++ operation_options(timeout_ms, client_options)
+
+    case Operations.get_event(event_id, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{action: "Reading event #{event_id} for Person #{person_id}", response: "Event"}
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, read_failure(reason)}
+    end
+  end
+
+  defp read_failure({:error_response, 404}), do: :not_found
+  defp read_failure(reason) when reason in [:unreachable, :timeout], do: :unavailable
+
+  defp read_failure({status_kind, status})
+       when status_kind in [:unexpected_status, :error_response] and
+              (status >= 500 or status == 429),
+       do: :unavailable
+
+  defp read_failure(_reason), do: :rejected
+
+  @impl true
+  def new_event_defaults(user_id, server_id),
+    do: new_event_defaults(user_id, server_id, @defaults_timeout_ms)
+
+  @doc """
+  Reads a new event's defaults like `new_event_defaults/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec new_event_defaults(String.t(), String.t() | nil, pos_integer(), keyword()) ::
+          {:ok, Server.new_event_defaults()} | {:error, Error.reason()}
+  def new_event_defaults(user_id, server_id, timeout_ms, client_options \\ []) do
+    options = [discord_server_id: server_id] ++ operation_options(timeout_ms, client_options)
+
+    case Operations.get_new_event_defaults(user_id, options) do
+      {:ok, %NewEventDefaults{time_zone: time_zone}} ->
+        {:ok, %{time_zone: time_zone}}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Reading the new event defaults of Discord user #{user_id}",
+          response: "NewEventDefaults"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, reason}
+    end
+  end
+
   @impl Bot.Discord.Infrastructure.StreamCheckpoints
   def load_stream_checkpoint(consumer, connection) do
     options = stream_options(connection)
@@ -170,6 +319,28 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
         {:error, reason}
     end
+  end
+
+  # The server's event as plain data, for the inner layers.
+  defp to_event(%Janus.Client.Event{} = event) do
+    %Event{
+      event_id: event.event_id,
+      title: event.title,
+      description: event.description,
+      status: event.status,
+      schedule: to_schedule(event.schedule)
+    }
+  end
+
+  defp to_schedule(nil), do: nil
+
+  defp to_schedule(%EventSchedule{} = schedule) do
+    %Bot.Discord.Domain.EventSchedule{
+      starts_at: schedule.starts_at,
+      ends_at: schedule.ends_at,
+      time_zone: schedule.time_zone,
+      duration_minutes: schedule.duration_minutes
+    }
   end
 
   @impl Bot.Discord.Infrastructure.StreamCheckpoints

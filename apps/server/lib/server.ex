@@ -18,6 +18,7 @@ defmodule Server do
     exports: [
       Health,
       {DiscordIntegration, :all},
+      {EventPlanning, :all},
       {Identity, :all},
       DomainEvents.ConsumerPositions,
       DomainEvents.Feed,

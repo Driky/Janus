@@ -72,6 +72,11 @@ defmodule Bot.MixProject do
       # The generated Elixir client, the bot's only way to the server. It
       # brings Req, its HTTP transport.
       {:client_ex, path: "../../packages/client_ex"},
+      # The IANA time zone database Elixir's DateTime reads (config :elixir,
+      # :time_zone_database), to write an event's time in its own zone, as
+      # the server sends only UTC instants and the zone's name. Its data is
+      # compiled in: it never downloads updates at runtime.
+      {:tz, "0.28.4"},
       {:credo, "1.7.19", only: [:dev, :test], runtime: false},
       # Property-based tests. Also in dev, so `mix format` can import its
       # formatter rules (`check all` and `property` without parentheses).

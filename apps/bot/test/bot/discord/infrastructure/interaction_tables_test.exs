@@ -11,10 +11,14 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   import ExUnit.CaptureLog
   import Mox
 
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.ModalHandler
+  alias Bot.Discord.Infrastructure.ModalRouter
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
   alias Nostrum.Struct.ApplicationCommandInteractionDataResolved
   alias Nostrum.Struct.Channel
@@ -49,6 +53,14 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     end)
 
     stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+    stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id ->
+      {:ok, %{time_zone: nil}}
+    end)
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, event()} end)
+    stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, event()} end)
+
     :ok
   end
 
@@ -67,6 +79,42 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     test "a #{action} click is acknowledged, then resolves the acting Person, then reaches its handler" do
       handler = unquote(handler)
       interaction = %{button_interaction(unquote(custom_id)) | id: @interaction_id}
+
+      expected_calls = [
+        {Bot.DiscordApiMock, :create_interaction_response},
+        {Bot.ServerMock, :resolve_person},
+        {handler, :handle}
+      ]
+
+      calls =
+        traced_calls(handler, fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert calls == expected_calls
+    end
+  end
+
+  for {action, {handler, event_tie}} <- ModalRouter.routes() do
+    # A submission carries the event ID exactly when its action is tied to
+    # an event, as the forms the bot opens do; it carries the fields its
+    # handler reads.
+    event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+    custom_id = if event_tie == :event, do: "#{action}:#{event_id}", else: action
+
+    test "the handler of the #{action} form, #{inspect(handler)}, is a ModalHandler" do
+      handler = unquote(handler)
+
+      assert ModalHandler in behaviours(handler)
+    end
+
+    test "a #{action} submission is acknowledged, then resolves the acting Person, then reaches its handler" do
+      handler = unquote(handler)
+
+      interaction = %{
+        modal_submit_interaction(unquote(custom_id), submitted_fields(unquote(action)))
+        | id: @interaction_id
+      }
 
       expected_calls = [
         {Bot.DiscordApiMock, :create_interaction_response},
@@ -132,6 +180,35 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   end
 
   defp with_required_options(interaction), do: interaction
+
+  # An event as the server answers it, for the handlers that read one.
+  defp event do
+    %Event{
+      event_id: "0193f1a2-7b3c-7def-8123-456789abcdef",
+      title: "Picnic by the lake",
+      description: "",
+      status: "draft",
+      schedule: %EventSchedule{
+        starts_at: ~U[2099-06-12 16:00:00Z],
+        ends_at: ~U[2099-06-12 19:00:00Z],
+        time_zone: "Europe/Paris",
+        duration_minutes: 180
+      }
+    }
+  end
+
+  # What a member types in a form, so its handler runs to its end.
+  defp submitted_fields("draft_event") do
+    %{
+      "title" => "Picnic by the lake",
+      "description" => "",
+      "start" => "2099-06-12 18:00",
+      "duration" => "3h",
+      "time_zone" => "Europe/Paris"
+    }
+  end
+
+  defp submitted_fields(_action), do: %{}
 
   defp behaviours(module) do
     module.module_info(:attributes)

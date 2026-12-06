@@ -24,6 +24,15 @@ defmodule Server.Identity.RacingPersonRepository do
   def add(person), do: EctoPersonRepository.add(person)
 
   @impl true
+  def exists?(person_id), do: EctoPersonRepository.exists?(person_id)
+
+  @impl true
+  def fetch(person_id), do: EctoPersonRepository.fetch(person_id)
+
+  @impl true
+  def save_preferences(person), do: EctoPersonRepository.save_preferences(person)
+
+  @impl true
   def find_by_discord_user_id(discord_user_id) do
     result = EctoPersonRepository.find_by_discord_user_id(discord_user_id)
 

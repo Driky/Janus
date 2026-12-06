@@ -26,8 +26,9 @@ defmodule ServerWeb.Router do
   # `length` caps the body at 64 KB, far below Plug.Parsers' default of
   # 8 MB. The largest body the API takes is a draft event: a description of
   # at most 4000 and a title of at most 100, counted in graphemes (the spec's
-  # maxLength, which OpenApiSpex checks with String.length/1), a Discord
-  # server and two IDs. A grapheme can take many bytes, so the spec alone
+  # maxLength, which OpenApiSpex checks with String.length/1), an
+  # idempotency key of at most 100, a Discord server, a schedule and two
+  # IDs. A grapheme can take many bytes, so the spec alone
   # does not bound the body's size: the estimate of about 16 KB at most (4
   # bytes a character) relies on Discord's own caps on the form the bot
   # reads a draft from. Anything near the cap is not a client of ours, and a
@@ -61,6 +62,11 @@ defmodule ServerWeb.Router do
 
     get "/ping", PingController, :show
     post "/persons/discord", DiscordPersonController, :resolve
+
+    get "/persons/discord/:discord_user_id/new-event-defaults",
+        NewEventDefaultsController,
+        :show
+
     put "/discord-servers/:discord_server_id/forum-channel", ForumChannelController, :update
     post "/events", EventController, :draft
     get "/events/:event_id", EventController, :show

@@ -65,10 +65,13 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
   def acknowledgement(_interaction), do: CommandHandler.deferred_private_response()
 
   # The forum is set up for the member that resolving the acting Person
-  # read, whatever the server answered; when resolving crashed there is no
-  # member, and the reply is the crash reply.
+  # read, whether the server resolved their Person or not; when resolving
+  # crashed there is no member, and the reply is the crash reply.
   @impl CommandHandler
-  def handle(interaction, {:ok, member}),
+  def handle(interaction, {:resolved, member, _person}),
+    do: edit_reply(interaction, set_up(interaction, member))
+
+  def handle(interaction, {:unresolved, member}),
     do: edit_reply(interaction, set_up(interaction, member))
 
   def handle(interaction, :error), do: edit_reply(interaction, :crashed)

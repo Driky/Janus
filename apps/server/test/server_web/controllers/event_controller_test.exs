@@ -10,18 +10,163 @@ defmodule ServerWeb.EventControllerTest do
   @publish_operation_id "publishEvent"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @not_found_body %{"errors" => %{"detail" => "Not Found"}}
 
-  # Drafting is not built yet: the server checks the request, records
-  # nothing and says so.
-  test "POST /api/events answers a valid draft from the bot with the 501 the API spec describes",
+  test "POST /api/events drafts the event and answers 201 with it, as the API spec describes",
        %{conn: conn} do
-    expected_status = 501
-    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+    acting_person_id = register_person!()
 
-    conn = post_json(conn, ~p"/api/events", draft_request())
+    expected_body = %{
+      "discord_server_id" => "1100000000000000001",
+      "status" => "draft",
+      "title" => "Picnic by the lake",
+      "description" => "Bring something to share.",
+      "schedule" => %{
+        "starts_at" => "2099-06-12T16:00:00Z",
+        "ends_at" => "2099-06-12T19:00:00Z",
+        "time_zone" => "Europe/Paris",
+        "duration_minutes" => 180
+      },
+      "organizer_ids" => [acting_person_id]
+    }
 
-    assert json_response(conn, expected_status) == expected_body
+    conn = post_json(conn, ~p"/api/events", draft_request(acting_person_id))
+
+    %{"event_id" => event_id} = body = json_response(conn, 201)
+    assert Map.delete(body, "event_id") == expected_body
+    assert get_resp_header(conn, "location") == ["/api/events/#{event_id}"]
     assert_operation_response(conn, @draft_operation_id)
+  end
+
+  # The zone of a draft prefills its organizer's next form.
+  test "POST /api/events remembers the draft's time zone as its organizer's", %{conn: conn} do
+    discord_user_id = "80351110224678913"
+    request = draft_request(register_person!(discord_user_id))
+    expected_time_zone = request["schedule"]["time_zone"]
+
+    _conn = post_json(conn, ~p"/api/events", request)
+
+    assert Server.Identity.time_zone_for_discord_user(discord_user_id) ==
+             {:ok, expected_time_zone}
+  end
+
+  # A late retry of an older draft must not put back the zone a newer
+  # draft remembered: only a request that drafts remembers its zone.
+  test "POST /api/events leaves the remembered time zone as it is when it answers a retried draft",
+       %{conn: conn} do
+    discord_user_id = "80351110224678913"
+    older = draft_request(register_person!(discord_user_id))
+
+    newer =
+      deep_merge(older, %{
+        "idempotency_key" => "discord-interaction:1300000000000000021",
+        "schedule" => %{"time_zone" => "America/New_York"}
+      })
+
+    expected_time_zone = newer["schedule"]["time_zone"]
+
+    _older = post_json(conn, ~p"/api/events", older)
+    _newer = post_json(conn, ~p"/api/events", newer)
+    _retried = post_json(conn, ~p"/api/events", older)
+
+    assert Server.Identity.time_zone_for_discord_user(discord_user_id) ==
+             {:ok, expected_time_zone}
+  end
+
+  # The first request can commit its draft and then die before it
+  # remembers the zone (a crash or restart in between): its retry is a
+  # replay, which then remembers the zone if the Person remembers none.
+  test "POST /api/events remembers the time zone of a retried draft whose organizer remembers none",
+       %{conn: conn} do
+    discord_user_id = "80351110224678913"
+    request = draft_request(register_person!(discord_user_id))
+    expected_time_zone = request["schedule"]["time_zone"]
+
+    {:ok, _committed, :drafted} =
+      Server.EventPlanning.draft_event(%{
+        acting_person_id: request["acting_person_id"],
+        idempotency_key: request["idempotency_key"],
+        discord_server_id: request["server"]["discord_server_id"],
+        title: request["title"],
+        description: request["description"],
+        schedule: %{
+          starts_at_local: request["schedule"]["starts_at_local"],
+          time_zone: request["schedule"]["time_zone"],
+          duration_minutes: request["schedule"]["duration_minutes"]
+        }
+      })
+
+    _retried = post_json(conn, ~p"/api/events", request)
+
+    assert Server.Identity.time_zone_for_discord_user(discord_user_id) ==
+             {:ok, expected_time_zone}
+  end
+
+  # The bot retries a draft whose first attempt timed out, with the same
+  # key: it gets the event the first attempt drafted, as if it had come
+  # through.
+  test "POST /api/events answers a retried draft with the same 201, body and Location",
+       %{conn: conn} do
+    request = draft_request(register_person!())
+
+    first = post_json(conn, ~p"/api/events", request)
+    retried = post_json(conn, ~p"/api/events", request)
+
+    assert {json_response(retried, 201), get_resp_header(retried, "location")} ==
+             {json_response(first, 201), get_resp_header(first, "location")}
+
+    assert_operation_response(retried, @draft_operation_id)
+  end
+
+  test "POST /api/events answers another draft under a used idempotency key with the 422 the API spec describes",
+       %{conn: conn} do
+    request = draft_request(register_person!())
+    expected_pointers = ["/idempotency_key"]
+
+    _first = post_json(conn, ~p"/api/events", request)
+    conn = post_json(conn, ~p"/api/events", %{request | "title" => "Picnic by the river"})
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
+  # Paris moves its clocks forward at 02:00 on March 29, 2099.
+  describe "POST /api/events with a draft the domain refuses" do
+    for {label, changes, pointer} <- [
+          {"an acting Person who does not exist",
+           %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"}, "/acting_person_id"},
+          {"a title that is only whitespace", %{"title" => "   "}, "/title"},
+          {"a start in the past", %{"schedule" => %{"starts_at_local" => "2020-06-12T18:00"}},
+           "/schedule/starts_at_local"},
+          {"a start the zone's clocks skip",
+           %{"schedule" => %{"starts_at_local" => "2099-03-29T02:30"}},
+           "/schedule/starts_at_local"},
+          {"a day the calendar does not have",
+           %{"schedule" => %{"starts_at_local" => "2099-02-30T18:00"}},
+           "/schedule/starts_at_local"},
+          {"a time zone the server does not know",
+           %{"schedule" => %{"time_zone" => "Europe/Pariss"}}, "/schedule/time_zone"},
+          {"a Discord server ID with a final newline",
+           %{
+             "server" => %{
+               "discord_server_id" => "1100000000000000001\n",
+               "administrator" => false
+             }
+           }, "/server/discord_server_id"}
+        ] do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+        changes = unquote(Macro.escape(changes))
+        expected_pointers = [unquote(pointer)]
+        request = deep_merge(draft_request(register_person!()), changes)
+
+        conn = post_json(conn, ~p"/api/events", request)
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @draft_operation_id)
+      end
+    end
   end
 
   # Only the bot reads Discord interactions, so only its token may state
@@ -62,9 +207,9 @@ defmodule ServerWeb.EventControllerTest do
            %{"title" => String.duplicate("e\u0301", 100)}},
           {"a description of 4000 characters", %{"description" => String.duplicate("a", 4000)}}
         ] do
-      test "answers the 501 the API spec describes: #{label}", %{conn: conn} do
-        request = Map.merge(draft_request(), unquote(Macro.escape(changes)))
-        expected_status = 501
+      test "answers the 201 the API spec describes: #{label}", %{conn: conn} do
+        request = Map.merge(draft_request(register_person!()), unquote(Macro.escape(changes)))
+        expected_status = 201
 
         conn = post_json(conn, ~p"/api/events", request)
 
@@ -84,8 +229,34 @@ defmodule ServerWeb.EventControllerTest do
           {"a title over 100 characters", %{"title" => String.duplicate("a", 101)}, [], "/title"},
           {"a description over 4000 characters", %{"description" => String.duplicate("a", 4001)},
            [], "/description"},
-          {"a date with a time", %{"date" => "2027-06-12T18:00:00Z"}, [], "/date"},
-          {"no date", %{}, ["date"], "/date"},
+          {"a start with seconds",
+           %{
+             "schedule" => %{
+               "starts_at_local" => "2099-06-12T18:00:00",
+               "time_zone" => "Europe/Paris",
+               "duration_minutes" => 180
+             }
+           }, [], "/schedule/starts_at_local"},
+          {"a start with an offset",
+           %{
+             "schedule" => %{
+               "starts_at_local" => "2099-06-12T18:00+02:00",
+               "time_zone" => "Europe/Paris",
+               "duration_minutes" => 180
+             }
+           }, [], "/schedule/starts_at_local"},
+          {"a duration over 30 days",
+           %{
+             "schedule" => %{
+               "starts_at_local" => "2099-06-12T18:00",
+               "time_zone" => "Europe/Paris",
+               "duration_minutes" => 43_201
+             }
+           }, [], "/schedule/duration_minutes"},
+          {"no schedule", %{}, ["schedule"], "/schedule"},
+          {"a date in place of a schedule", %{"date" => "2099-06-12"}, ["schedule"], "/date"},
+          {"an empty idempotency key", %{"idempotency_key" => ""}, [], "/idempotency_key"},
+          {"no idempotency key", %{}, ["idempotency_key"], "/idempotency_key"},
           {"a field the spec does not describe", %{"mode" => "poll"}, [], "/mode"}
         ] do
       test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
@@ -136,32 +307,76 @@ defmodule ServerWeb.EventControllerTest do
     assert header.description =~ "/api/events/{event_id}"
   end
 
-  # Both clients read events, the web app for its signed-in Person.
-  test "GET /api/events/:event_id answers a valid request with the 501 the API spec describes",
+  # Both clients read events: the bot for the Person its interaction
+  # resolved, the web app for its signed-in Person.
+  test "GET /api/events/:event_id gives an organizer their draft, as the API spec describes",
        %{conn: conn} do
-    expected_status = 501
-    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
 
     conn =
       conn
       |> put_api_token(:web)
-      |> get(~p"/api/events/#{@event_id}?#{[acting_person_id: @acting_person_id]}")
+      |> get(~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: acting_person_id]}")
 
-    assert json_response(conn, expected_status) == expected_body
+    assert json_response(conn, 200) == drafted
     assert_operation_response(conn, @get_operation_id)
   end
 
-  # The bot reads an event from its domain event handlers, which act for
-  # no Person: such a reader sees published events only.
-  test "GET /api/events/:event_id answers a request acting for no Person with the 501 the API spec describes",
+  # A draft is private to its organizers, and telling it apart from a
+  # missing event would reveal it.
+  test "GET /api/events/:event_id answers the 404 the API spec describes to a Person who does not organize the draft",
        %{conn: conn} do
-    expected_status = 501
-    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+    drafted = draft!(conn)
+    reader = register_person!("80351110224678913")
 
+    conn = get(conn, ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: reader]}")
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @get_operation_id)
+  end
+
+  # The bot's domain event handlers act for no Person, and see published
+  # events only.
+  test "GET /api/events/:event_id answers the 404 the API spec describes to a reader acting for no Person reading a draft",
+       %{conn: conn} do
+    drafted = draft!(conn)
+
+    conn = get(conn, ~p"/api/events/#{drafted["event_id"]}")
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @get_operation_id)
+  end
+
+  test "GET /api/events/:event_id answers the 404 the API spec describes under an ID no event has",
+       %{conn: conn} do
     conn = get(conn, ~p"/api/events/#{@event_id}")
 
-    assert json_response(conn, expected_status) == expected_body
+    assert json_response(conn, 404) == @not_found_body
     assert_operation_response(conn, @get_operation_id)
+  end
+
+  for {label, acting_person_id} <- [
+        {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
+        {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
+      ] do
+    test "GET /api/events/:event_id answers the 422 the API spec describes to an acting Person ID that #{label}",
+         %{conn: conn} do
+      drafted = draft!(conn)
+      expected_pointers = ["/acting_person_id"]
+
+      conn =
+        get(
+          conn,
+          ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: unquote(acting_person_id)]}"
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @get_operation_id)
+    end
   end
 
   describe "GET /api/events/:event_id with parameters the API spec refuses" do
@@ -289,15 +504,13 @@ defmodule ServerWeb.EventControllerTest do
            {201, "Event"},
            {400, "ErrorResponse"},
            {403, "ErrorResponse"},
-           {422, "ValidationErrorResponse"},
-           {501, "ErrorResponse"}
+           {422, "ValidationErrorResponse"}
          ]},
         {"getEvent", :get, "/api/events/{event_id}",
          [
            {200, "Event"},
            {404, "ErrorResponse"},
-           {422, "ValidationErrorResponse"},
-           {501, "ErrorResponse"}
+           {422, "ValidationErrorResponse"}
          ]},
         {"publishEvent", :post, "/api/events/{event_id}/publish",
          [
@@ -338,14 +551,43 @@ defmodule ServerWeb.EventControllerTest do
   end
 
   # A draft the spec takes, as the bot sends it for a member of the Discord
-  # server it names.
-  defp draft_request do
+  # server it names. Paris is on UTC+2 in June.
+  defp draft_request(acting_person_id \\ @acting_person_id) do
     %{
-      "acting_person_id" => @acting_person_id,
+      "acting_person_id" => acting_person_id,
       "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
-      "date" => "2027-06-12"
+      "schedule" => %{
+        "starts_at_local" => "2099-06-12T18:00",
+        "time_zone" => "Europe/Paris",
+        "duration_minutes" => 180
+      },
+      "idempotency_key" => "discord-interaction:1300000000000000020"
     }
+  end
+
+  # A draft by a newly registered Person, as the API answered it.
+  defp draft!(conn) do
+    conn |> post_json(~p"/api/events", draft_request(register_person!())) |> json_response(201)
+  end
+
+  defp deep_merge(map, changes) do
+    Map.merge(map, changes, fn
+      _key, %{} = value, %{} = change -> deep_merge(value, change)
+      _key, _value, change -> change
+    end)
+  end
+
+  # A Person, as the bot's first interaction for a member registers them,
+  # and their PersonId.
+  defp register_person!(discord_user_id \\ "80351110224678912") do
+    {:ok, %{person: person}} =
+      Server.Identity.resolve_discord_person(%{
+        discord_user_id: discord_user_id,
+        display_name: "Ada"
+      })
+
+    person.id.value
   end
 end

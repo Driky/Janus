@@ -313,6 +313,27 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     refute log =~ username
   end
 
+  # Read where the acknowledgement must leave within Discord's 3 seconds,
+  # so it reads neither the guild cache nor Discord, whose fetch can take
+  # 2 seconds.
+  for {label, guild_id, expected_server_id} <- [
+        {"in a guild", "1100000000000000001", "1100000000000000001"},
+        {"in a DM", nil, nil}
+      ] do
+    test "reads who acts, and in which Discord server, without their admin rights, #{label}" do
+      payload = %{
+        id: "1300000000000000001",
+        type: 3,
+        guild_id: unquote(guild_id),
+        user: %{id: "80351110224678912", username: "ada"}
+      }
+
+      expected = %{user_id: "80351110224678912", server_id: unquote(expected_server_id)}
+
+      assert payload |> Interaction.to_struct() |> ActingMember.ids() == expected
+    end
+  end
+
   # A /ping in the guild, by a member holding the roles `role_ids`.
   defp guild_interaction(role_ids) do
     Interaction.to_struct(%{

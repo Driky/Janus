@@ -9,34 +9,41 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   timeout, so the acknowledgement comes first; a handler that needs the
   member, as `/setup` does, gets it as an argument, so its work comes last.
 
-  The button router (`run_button/3`) and the consumer (`run_command/3`)
-  call it, each with a handler from its table: a
-  `Bot.Discord.Infrastructure.ButtonHandler` or a
+  The button router (`run_button/3`), the form router (`run_modal/3`) and
+  the consumer (`run_command/3`) call it, each with a handler from its
+  table: a `Bot.Discord.Infrastructure.ButtonHandler`, a
+  `Bot.Discord.Infrastructure.ModalHandler` or a
   `Bot.Discord.Infrastructure.CommandHandler`, which gives only its
-  acknowledgement and its work. Three guards keep every interaction on
-  this path, each catching its own mistake:
+  acknowledgement and its work. An acknowledgement may read what it needs
+  to build itself, as the New event button reads the time zone that
+  prefills its form, with a timeout that leaves it within Discord's 3
+  seconds; such a read has no side effect and is not the resolution of
+  the acting Person, which still comes after the acknowledgement, here.
+  Three guards keep every interaction on this path, each catching its own
+  mistake:
 
     * the build checks each table once it is compiled
       (`ensure_handler!/2`, and for commands
       `Bot.Discord.Infrastructure.CommandHandler.ensure_distinct_names!/1`),
       so a table naming a module without its behaviour, or two handlers
       of one command, fails `mix compile`;
-    * the table walk test feeds the consumer a click or a command for
-      every handler of both tables and traces that it is acknowledged,
+    * the table walk test feeds the consumer a click, a form submission
+      or a command for every handler of the three tables and traces that
+      it is acknowledged,
       then resolves the Person, then reaches the handler, so a consumer
       or router change that takes an interaction off this path fails it;
     * the caller test reads the bot's compiled code, `apply/3` of a
       literal function name included, and fails when any module but
       this one calls `ActingPerson.resolve/1`, any but `ActingPerson`
       runs the use case behind it, any but that use case calls the
-      server port's `resolve_person`, any but this one and the button
-      router (its "no longer works" answer) sends an interaction
-      response, Nostrum's own call being made by the Discord API's
-      adapter alone, or any module calls a table handler's callbacks by
-      name. A call to `resolve/1`, `resolve_person` or
-      `create_interaction_response` through a module held in a variable
-      is matched by its function's name alone, and one to a handler's
-      callback that way is not seen.
+      server port's `resolve_person`, any but this one and the custom ID
+      routing the button and form routers share (its "no longer works"
+      answer) sends an interaction response, Nostrum's own call being
+      made by the Discord API's adapter alone, or any module calls a
+      table handler's callbacks by name. A call to `resolve/1`,
+      `resolve_person` or `create_interaction_response` through a module
+      held in a variable is matched by its function's name alone, and one
+      to a handler's callback that way is not seen.
 
   An acknowledgement Discord refuses, or whose call raises, exits or
   throws, is logged as an error, and the interaction goes no further: no
@@ -74,6 +81,22 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   end
 
   @doc """
+  Runs the form submission `interaction`, on the form `modal_id`, through
+  its `handler`.
+  """
+  @spec run_modal(module(), Interaction.t(), ButtonId.t()) :: :ok
+  def run_modal(handler, interaction, modal_id) do
+    action = ButtonId.action(modal_id)
+
+    run(
+      interaction,
+      "form submission #{interaction.id} (action #{action})",
+      fn -> handler.acknowledgement(interaction, modal_id) end,
+      fn resolution -> handler.handle(interaction, modal_id, resolution) end
+    )
+  end
+
+  @doc """
   Runs the slash command `interaction`, of the command `name`, through its
   `handler`. The consumer finds the handler by the command it declares,
   reading each table handler's `definition/0` before anything is sent to
@@ -93,7 +116,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
 
   @doc """
   Returns `handler` when it implements `behaviour`, and raises an
-  `ArgumentError` naming it otherwise. The button router and the consumer
+  `ArgumentError` naming it otherwise. The button and form routers and the consumer
   call it on each handler of their tables once they are compiled (in
   `@after_verify`), so a table that names a module built on no handler
   behaviour fails the build.

@@ -24,7 +24,9 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   alias Bot.Discord.Infrastructure.ActingPerson
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.ModalRouter
   alias Bot.Discord.Infrastructure.NostrumApi
 
   setup_all do
@@ -60,20 +62,21 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
     assert callers(calls, &match?({_module, :resolve_person, _arity}, &1)) == expected_callers
   end
 
-  # The interaction handling sends every handler's acknowledgement, and
-  # the button router answers a click it cannot route that the button no
-  # longer works. Nostrum's own call is made by the adapter the Discord
-  # API is wired to in production, and by nothing else.
-  test "only the interaction handling and the button router send an interaction response",
+  # The interaction handling sends every handler's acknowledgement, and the
+  # routing the button and form routers share answers a click or a
+  # submission it cannot route that the button or form no longer works.
+  # Nostrum's own call is made by the adapter the Discord API is wired to
+  # in production, and by nothing else.
+  test "only the interaction handling and the custom ID routing send an interaction response",
        %{calls: calls} do
-    expected_callers = [ButtonRouter, InteractionHandling, NostrumApi]
+    expected_callers = [CustomIdRouting, InteractionHandling, NostrumApi]
 
     assert callers(calls, &interaction_response?/1) == expected_callers
   end
 
   # The interaction handling calls them through the handler module it is
   # given, which leaves no module to read, so any call naming a handler of
-  # either table is a step around it.
+  # any table (buttons, forms, commands) is a step around it.
   test "no module calls a table handler's acknowledgement or work by name", %{calls: calls} do
     handlers = table_handlers()
 
@@ -100,7 +103,8 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
 
   defp table_handlers do
     button_handlers = for {_action, {handler, _event_tie}} <- ButtonRouter.routes(), do: handler
-    Enum.uniq(button_handlers ++ Consumer.commands())
+    modal_handlers = for {_action, {handler, _event_tie}} <- ModalRouter.routes(), do: handler
+    Enum.uniq(button_handlers ++ modal_handlers ++ Consumer.commands())
   end
 
   # The modules, sorted, that make a call `called?` picks.

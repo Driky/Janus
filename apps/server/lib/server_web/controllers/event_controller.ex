@@ -2,8 +2,11 @@ defmodule ServerWeb.EventController do
   use ServerWeb, :controller
   use OpenApiSpex.ControllerSpecs
 
+  require Logger
+
   alias OpenApiSpex.Header
   alias OpenApiSpex.Schema
+  alias Server.EventPlanning.Domain.Schedule
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.Event
@@ -30,7 +33,8 @@ defmodule ServerWeb.EventController do
 
   operation :draft,
     operation_id: "draftEvent",
-    summary: "Draft an event with a fixed date, private to its organizers until it is published",
+    summary:
+      "Draft an event with a fixed start and duration, private to its organizers until it is published",
     description:
       "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.",
     request_body:
@@ -51,13 +55,106 @@ defmodule ServerWeb.EventController do
         {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
          "application/json", ErrorResponse},
       unprocessable_entity:
-        {"The body is not the request described here, or the domain refuses it: a title that is only whitespace, or an acting Person who does not exist",
-         "application/json", ValidationErrorResponse},
-      not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
+        {"The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a start the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded",
+         "application/json", ValidationErrorResponse}
     ]
 
-  # Drafting an event is not built yet.
-  def draft(conn, _params), do: not_implemented(conn)
+  # CastAndValidate leaves the body, cast by the spec, in body_params with
+  # atom keys. The web layer checks with the Identity context that the
+  # acting Person exists, then Event Planning drafts: neither context calls
+  # the other.
+  def draft(%{body_params: request} = conn, _params) do
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, event, outcome} <- Server.EventPlanning.draft_event(draft_input(request)) do
+      remember_time_zone(request.acting_person_id, event, outcome)
+
+      conn
+      |> put_status(:created)
+      |> put_resp_header("location", "/api/events/#{event.id.value}")
+      |> json(event_body(event))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+    end
+  end
+
+  # The draft's zone becomes its organizer's, to prefill their next form.
+  # It is only a prefill, so a failure is logged and never fails the draft,
+  # which has committed. A retried draft remembers its zone only when the
+  # organizer remembers none: a late retry of an older draft would put back
+  # the zone a newer one remembered, while the first request may have
+  # committed and died before remembering. Identity remembers it, through
+  # its public API: Event Planning never reaches into another context.
+  defp remember_time_zone(acting_person_id, event, outcome) do
+    time_zone = event.schedule.time_zone.name
+    when_remembered = if outcome == :drafted, do: :replace, else: :keep
+
+    case Server.Identity.remember_time_zone(acting_person_id, time_zone, when_remembered) do
+      :ok -> :ok
+      {:error, reason} -> log_time_zone_not_remembered(acting_person_id, inspect(reason))
+    end
+  rescue
+    exception -> log_time_zone_not_remembered(acting_person_id, Exception.message(exception))
+  end
+
+  defp log_time_zone_not_remembered(acting_person_id, why) do
+    Logger.warning(
+      "Could not remember the time zone of Person #{acting_person_id} after their draft: #{why}"
+    )
+  end
+
+  # The body is read by field, not matched: Plug types body_params with
+  # string keys, so Dialyzer refuses a pattern with an atom key.
+  defp draft_input(request) do
+    %{
+      acting_person_id: request.acting_person_id,
+      idempotency_key: request.idempotency_key,
+      discord_server_id: request.server.discord_server_id,
+      title: request.title,
+      description: request.description,
+      schedule: %{
+        starts_at_local: request.schedule.starts_at_local,
+        time_zone: request.schedule.time_zone,
+        duration_minutes: request.schedule.duration_minutes
+      }
+    }
+  end
+
+  # A reader acting for no Person names none.
+  defp acting_reader_exists(nil), do: :ok
+  defp acting_reader_exists(acting_person_id), do: acting_person_exists(acting_person_id)
+
+  defp acting_person_exists(acting_person_id) do
+    if Server.Identity.person_exists?(acting_person_id),
+      do: :ok,
+      else: {:error, {:invalid, [:acting_person_id], "no Person has this ID"}}
+  end
+
+  # The Event as the API spec describes it: a contract of its own, mapped
+  # field by field from the domain's event.
+  defp event_body(event) do
+    %{
+      event_id: event.id.value,
+      discord_server_id: event.discord_server_id.value,
+      status: Atom.to_string(event.status),
+      title: event.title.value,
+      description: event.description.value,
+      schedule: schedule_body(event.schedule),
+      organizer_ids: Enum.map(event.organizer_ids, & &1.value)
+    }
+  end
+
+  defp schedule_body(nil), do: nil
+
+  defp schedule_body(schedule) do
+    %{
+      starts_at: DateTime.to_iso8601(schedule.starts_at),
+      ends_at: DateTime.to_iso8601(Schedule.ends_at(schedule)),
+      time_zone: schedule.time_zone.name,
+      duration_minutes: schedule.duration.minutes
+    }
+  end
 
   operation :show,
     operation_id: "getEvent",
@@ -81,12 +178,35 @@ defmodule ServerWeb.EventController do
          "application/json", ErrorResponse},
       unprocessable_entity:
         {"The event ID or the acting Person ID is not a UUID, or the acting Person does not exist",
-         "application/json", ValidationErrorResponse},
-      not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
+         "application/json", ValidationErrorResponse}
     ]
 
-  # Reading an event is not built yet.
-  def show(conn, _params), do: not_implemented(conn)
+  # CastAndValidate leaves the parameters, cast by the spec, in
+  # conn.private.open_api_spex.params under atom keys; the query's acting
+  # Person is absent for a reader acting for no Person.
+  def show(conn, _params) do
+    params = conn.private.open_api_spex.params
+    acting_person_id = Map.get(params, :acting_person_id)
+
+    with :ok <- acting_reader_exists(acting_person_id),
+         {:ok, event} <-
+           Server.EventPlanning.get_event(%{
+             event_id: params.event_id,
+             acting_person_id: acting_person_id
+           }) do
+      json(conn, event_body(event))
+    else
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+
+      {:error, {:invalid, [:acting_person_id], message}} ->
+        ServerWeb.RenderValidationErrors.call(conn, [
+          %{pointer: "/acting_person_id", message: message}
+        ])
+    end
+  end
 
   operation :publish,
     operation_id: "publishEvent",
@@ -117,11 +237,11 @@ defmodule ServerWeb.EventController do
   # Publishing an event is not built yet.
   def publish(conn, _params), do: not_implemented(conn)
 
-  # The Event Planning context is not built yet, so every operation, once
-  # the request passed every check the web layer makes (the token, the
-  # bot-only Discord server, the spec's cast), records nothing and says so
-  # with a 501 and the body ServerWeb.ErrorJSON renders. The stories that
-  # build drafting and publishing replace it, and remove it from the spec.
+  # Only publishing uses it now: once the request passed every check the
+  # web layer makes (the token, the bot-only Discord server, the spec's
+  # cast), it records nothing and says so with a 501 and the body
+  # ServerWeb.ErrorJSON renders. The story that builds publishing replaces
+  # it, and removes it from the spec.
   defp not_implemented(conn) do
     conn
     |> put_status(:not_implemented)
