@@ -96,5 +96,6 @@ defmodule Bot.Discord.Domain.StatusCard do
         else: {:halt, {kept, length}}
     end)
     |> elem(0)
+    |> String.trim_trailing()
   end
 end
