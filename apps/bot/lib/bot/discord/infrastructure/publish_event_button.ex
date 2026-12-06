@@ -15,6 +15,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.SetupCardMessage
 
   require Logger
@@ -24,11 +25,11 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, member, person}) do
-    case published(ButtonId.event_id(button_id), member, person) do
-      {:ok, event} ->
-        edit_card(interaction, event |> SetupCard.card() |> SetupCardMessage.edit())
+    case redrawn(interaction, ButtonId.event_id(button_id), member, person) do
+      {:ok, edit} ->
+        edit_card(interaction, edit)
 
-      {:error, reason} when reason in [:no_forum_channel, :unavailable, :rejected] ->
+      {:error, reason} when reason in [:no_forum_channel, :unavailable, :rejected, :crashed] ->
         say_not_published(interaction, reason)
 
       # No event the Person may see: the card says so, with nothing left
@@ -49,6 +50,23 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
     do: say_not_published(interaction, :unavailable)
 
   def handle(interaction, _button_id, :error), do: say_not_published(interaction, :crashed)
+
+  # Publishing, reading the event and drawing its card are the risky
+  # steps: a crash of any leaves the card as it was, with a private
+  # notice, logged without the arguments its stack frames carry.
+  defp redrawn(interaction, event_id, member, person) do
+    with {:ok, event} <- published(event_id, member, person),
+         do: {:ok, event |> SetupCard.card() |> SetupCardMessage.edit()}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Publishing the event of the button interaction #{interaction.id} crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
 
   # The event as published, or, when it is no longer a draft (a second
   # click, or two clicks racing), as it is now, read for the Person.
