@@ -3,6 +3,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.SetupCard
 
@@ -80,6 +81,21 @@ defmodule Bot.Discord.Domain.SetupCardTest do
           do: {control.label, ButtonId.encode(control.button_id)}
 
     assert controls == expected_controls
+  end
+
+  # Where the event is posted, as a channel mention Discord shows as the
+  # post's title and links to.
+  test "names the forum post of a published event once the server has its ID" do
+    forum_post = %EventForumPost{
+      forum_channel_id: "1578694137836732426",
+      post_id: "1578694137836732500"
+    }
+
+    expected_field = %{name: "Forum post", value: "<#1578694137836732500>"}
+
+    card = SetupCard.card(event(%{status: "scheduled", forum_post: forum_post}))
+
+    assert List.last(card.fields) == expected_field
   end
 
   defp event(changes \\ %{}) do
