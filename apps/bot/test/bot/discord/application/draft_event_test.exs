@@ -47,6 +47,20 @@ defmodule Bot.Discord.Application.DraftEventTest do
     assert DraftEvent.run(Bot.ServerMock, input()) == {:ok, event}
   end
 
+  # The bot reads the form before it asks the server anything, so a
+  # mistake in it is pointed out whether or not the Person was resolved.
+  for {label, changes, expected_failure} <- [
+        {"a start it cannot read", %{"start" => "14/03/2027 19:30"}, :invalid_start},
+        {"a duration it cannot read", %{"duration" => "150"}, :invalid_duration}
+      ] do
+    test "drafts nothing for a form with #{label}, asking the server nothing" do
+      submitted = Map.merge(@submitted, unquote(Macro.escape(changes)))
+
+      assert DraftEvent.run(Bot.ServerMock, input(%{submitted: submitted})) ==
+               {:error, unquote(expected_failure)}
+    end
+  end
+
   defp input(changes \\ %{}) do
     Map.merge(
       %{
