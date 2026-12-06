@@ -4,6 +4,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
@@ -36,6 +37,14 @@ defmodule Server.EventPlanning.Domain.EventTest do
     {event, _event_drafted} = draft()
 
     assert event == expected_event
+  end
+
+  test "records that the event was drafted, naming it by its ID" do
+    expected_event_drafted = %EventDrafted{event_id: @event_id}
+
+    {_event, event_drafted} = draft()
+
+    assert event_drafted == expected_event_drafted
   end
 
   defp draft,
