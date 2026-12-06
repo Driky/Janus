@@ -1,6 +1,8 @@
 defmodule Server.DomainEvents.ParkedStreamMessagesTest do
   use Server.DataCase, async: true
 
+  import ExUnit.CaptureLog
+
   alias Server.DomainEvents.{Outbox, ParkedStreamMessages, Position}
   alias Server.DomainEventsFixture.WireEvent
 
@@ -37,6 +39,28 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
         assert parked.event_id == nil
       end
+    end
+  end
+
+  describe "park/4, with no outbox row at the position" do
+    # The consumer's checkpoint holds retention back from the row it is
+    # handling, so this takes a consumer that reports a position it was
+    # never sent, or one that read without a checkpoint while retention
+    # deleted the row under it.
+    test "parks it without a type, an envelope ID or an Event, and warns" do
+      consumer = unique_consumer()
+      position = %Position{transaction_id: 742, sequence: 18}
+
+      expected_warning =
+        "[warning] parked the stream message at position 742-18 for consumer #{consumer}, " <>
+          "but the outbox holds no row there: its domain event type, envelope ID and Event " <>
+          "are unknown"
+
+      {parked, log} =
+        with_log(fn -> ParkedStreamMessages.park(consumer, position, @error, @crashes) end)
+
+      assert {parked.type, parked.envelope_id, parked.event_id} == {nil, nil, nil}
+      assert log =~ expected_warning
     end
   end
 
