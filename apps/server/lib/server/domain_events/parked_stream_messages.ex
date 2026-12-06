@@ -24,7 +24,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       consumer: consumer,
       type: row.type,
       envelope_id: row.event_id,
-      event_id: row.payload["event_id"],
+      event_id: about_event(row.payload),
       transaction_id: position.transaction_id,
       sequence: position.sequence,
       error: error,
@@ -44,6 +44,17 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
           row.transaction_id == ^position.transaction_id and row.sequence == ^position.sequence
     )
   end
+
+  # Every payload about an Event names its EventId event_id, as a UUID
+  # string (see the *Data schemas of ServerWeb.Schemas).
+  defp about_event(%{"event_id" => event_id}) when is_binary(event_id) do
+    case Ecto.UUID.cast(event_id) do
+      {:ok, event_id} -> event_id
+      :error -> nil
+    end
+  end
+
+  defp about_event(_payload), do: nil
 
   @doc """
   The parked stream messages, in the order of their positions.
