@@ -18,6 +18,16 @@ defmodule Server.DiscordIntegration.Infrastructure.EctoServerSettingsRepositoryT
              Repo.get(ServerSettingsRecord, discord_server_id)
   end
 
+  test "fetches settings equal to those it saved, and none for a Discord server it has none of" do
+    settings = settings("1100000000000000001", "1578694137836732426")
+    {:ok, other_discord_server_id} = DiscordServerId.new("1100000000000000002")
+    :ok = EctoServerSettingsRepository.save(settings)
+
+    assert {EctoServerSettingsRepository.fetch(settings.discord_server_id),
+            EctoServerSettingsRepository.fetch(other_discord_server_id)} ==
+             {{:ok, settings}, {:error, :not_found}}
+  end
+
   # Setting up a server again replaces its forum channel: one Server
   # settings per Discord server.
   test "replaces a Discord server's stored settings, keeping one row" do
