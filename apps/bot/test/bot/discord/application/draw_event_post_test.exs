@@ -135,6 +135,35 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
   end
 
+  # An event retitled, or whose status moved on, since the post was drawn.
+  for {label, post_title, post_tag_ids} <- [
+        {"a title that changed", "Picnic", ["1578694137836731003"]},
+        {"a tag that changed", "Picnic by the lake", ["1578694137836731001"]}
+      ] do
+    test "retitles and retags the post recorded when it has #{label}" do
+      published =
+        event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+      recorded = %{
+        post(@post_id, @bot_user_id, unquote(post_title))
+        | applied_tag_ids: unquote(post_tag_ids)
+      }
+
+      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+      expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, recorded} end)
+      stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+      expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+      expect(Bot.ForumPostsMock, :edit_post, fn @post_id,
+                                                "Picnic by the lake",
+                                                [@scheduled_tag_id] ->
+        :ok
+      end)
+
+      assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    end
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
