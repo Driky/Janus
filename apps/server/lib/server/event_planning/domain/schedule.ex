@@ -50,11 +50,16 @@ defmodule Server.EventPlanning.Domain.Schedule do
   end
 
   # The instant the wall clock of the zone reads the local start. A time
-  # the zone skips when its clocks go forward is never read there.
+  # the zone skips when its clocks go forward is never read there; one it
+  # reads twice when they go back is taken the first time, so the event
+  # starts no later than any reading of the organizer's words.
   defp starts_at(starts_at_local, %TimeZone{name: name}) do
     case DateTime.from_naive(starts_at_local, name) do
       {:ok, local_start} ->
         {:ok, DateTime.shift_zone!(local_start, "Etc/UTC")}
+
+      {:ambiguous, first, _second} ->
+        {:ok, DateTime.shift_zone!(first, "Etc/UTC")}
 
       {:gap, _just_before, _just_after} ->
         {:error,
