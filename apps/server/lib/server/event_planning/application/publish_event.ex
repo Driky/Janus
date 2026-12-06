@@ -1,0 +1,47 @@
+defmodule Server.EventPlanning.Application.PublishEvent do
+  @moduledoc """
+  Publishes a draft: the event becomes visible to every reader, and the
+  forum channel its Discord server has now becomes the one it is posted
+  in, for good. It records `EventPublished` in the same transaction, which
+  the bot reads from the domain event stream to create the forum post.
+
+  Whether the acting Person exists is not checked here, and this context
+  asks the Identity and Access context nothing: the web layer checks the
+  Person, and states which Discord server, if any, the role check counts
+  them server admin of. Nor does it ask Discord Integration: the forum
+  channel comes through the `Server.EventPlanning.Domain.ForumChannels`
+  port it is handed.
+  """
+
+  alias Server.EventPlanning.Domain.ChannelId
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
+
+  @typedoc """
+  The event to publish, the acting Person, and the Discord server the
+  acting Person is server admin of, as the role check says it for the
+  Discord server they act in, or nil.
+  """
+  @type input :: %{
+          event_id: String.t(),
+          acting_person_id: String.t(),
+          server_admin_of: String.t() | nil
+        }
+
+  @doc """
+  Runs the use case with `events`, an implementation of
+  `Server.EventPlanning.Domain.EventRepository`, and `forum_channels`, one
+  of `Server.EventPlanning.Domain.ForumChannels`.
+  """
+  @spec run(module(), module(), input()) :: {:ok, Event.t()}
+  def run(events, forum_channels, input) do
+    {:ok, event} = events.fetch(EventId.new!(input.event_id))
+    {:ok, forum_channel_id} = forum_channels.forum_channel(event.discord_server_id.value)
+    _acting_person_id = PersonId.new!(input.acting_person_id)
+
+    {:ok, published, event_published} = Event.publish(event, ChannelId.new!(forum_channel_id))
+    :ok = events.publish(published, [event_published])
+    {:ok, published}
+  end
+end
