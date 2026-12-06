@@ -4,11 +4,33 @@ defmodule Server.EventPlanning.Domain.TimeZone do
   `Europe/Paris`, by its name as the IANA database spells it.
   """
 
+  alias Server.EventPlanning.Domain.DomainError
+
   @enforce_keys [:name]
   defstruct [:name]
 
   @type t :: %__MODULE__{name: String.t()}
 
-  @spec new(String.t()) :: {:ok, t()}
-  def new(name), do: {:ok, %__MODULE__{name: name}}
+  @doc """
+  The zone named `name`, refused unless the time zone database Elixir is
+  configured with (`config :elixir, :time_zone_database`) knows it, spelled
+  exactly so: the database lists no names to match another letter case
+  against.
+  """
+  @spec new(term()) :: {:ok, t()} | {:error, DomainError.reason()}
+  def new(name) when is_binary(name) do
+    case DateTime.from_naive(~N[2000-01-01 00:00:00], name) do
+      {:error, :time_zone_not_found} -> invalid()
+      _known -> {:ok, %__MODULE__{name: name}}
+    end
+  end
+
+  def new(_name), do: invalid()
+
+  @doc "Like `new/1`, for trusted input: raises `DomainError` when the value breaks the rule."
+  @spec new!(String.t()) :: t()
+  def new!(name), do: name |> new() |> DomainError.unwrap!()
+
+  defp invalid,
+    do: {:error, {:invalid, "a time zone is an IANA time zone name, such as Europe/Paris"}}
 end
