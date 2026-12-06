@@ -322,6 +322,8 @@ export interface components {
       event_id: string;
       /** @description The internal IDs (PersonId) of the Persons who organize the event, the one who drafted it first. */
       organizer_ids: string[];
+      /** @description The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. */
+      organizers: components["schemas"]["EventOrganizer"][];
       schedule: components["schemas"]["EventSchedule"];
       /**
        * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with no start yet. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed start becomes scheduled when it is published. took_place: its date has passed and remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.
@@ -404,6 +406,21 @@ export interface components {
        * @description The event that was drafted.
        */
       event_id: string;
+    };
+    /**
+     * EventOrganizer
+     * @description A Person who organizes an event, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.
+     */
+    EventOrganizer: {
+      /** @description The organizer's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only user). */
+      discord_user_id: string | null;
+      /** @description The name the organizer goes by. */
+      display_name: string;
+      /**
+       * Format: uuid
+       * @description The organizer's internal ID (PersonId), never a Discord ID.
+       */
+      person_id: string;
     };
     /**
      * EventPublished
