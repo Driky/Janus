@@ -271,6 +271,20 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "claim_replays/1, twice" do
+    # Two overlapping streams of one consumer (a deploy) never both send it.
+    test "claims a replay once" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+
+      claimed_again = ParkedStreamMessages.claim_replays(consumer)
+
+      assert claimed_again == []
+    end
+  end
+
   describe "list/1" do
     # What a Janus admin still has to act on.
     test "lists the open parked stream messages of the consumer, not the closed ones, in position order" do
