@@ -25,12 +25,15 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     record turns `"replaying"`, the consumer's stream claims it once
     (`claim_replays/2`) and sends it as `event: replay`, giving back what it
     claimed and could not write (`give_back_replays/3`), and the consumer
-    reports the outcome (`report_replay/3`): `"replayed"`, closed, or
-    `"open"` again with the error. A replay of a row the stream never
+    reports the outcome (`report_replay/4`), echoing the replay's number:
+    `"replayed"`, closed, or `"open"` again with the error. Only the
+    replay asked for last takes an outcome: an earlier one's is refused
+    (`:stale_replay`), so it never settles a newer one. A replay of a row the stream never
     sends is refused (`:not_a_domain_event`). Asked for again while the
     replay sent before has no outcome, it warns that the consumer may
     handle the stream message twice. Parking a record replaying again drops
-    its pending replay, with a warning.
+    its pending replay, with a warning; parking a record again keeps who
+    asked for its last replay otherwise, and its last dismissal.
   - **Dismiss** (`dismiss/4`): closes the record as `"dismissed"`, with the
     Janus admin's name and reason. Nothing is deleted: the record stays for
     the audit trail, and the outbox row goes by normal retention.
@@ -293,7 +296,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   `"replaying"`, with who asked and when, and counts the replay. The
   consumer's stream (`ServerWeb.DomainEventStream`) then sends it once, out
   of the stream's order and without moving any checkpoint, and the
-  consumer reports its outcome (`report_replay/3`).
+  consumer reports its outcome (`report_replay/4`).
 
   Once the request has committed, it wakes the readers of the outbox, as
   a command that recorded domain events does, so the consumer's stream

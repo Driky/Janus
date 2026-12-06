@@ -105,8 +105,9 @@ defmodule ServerWeb.DomainEventStream do
   (`ParkedStreamMessages.claim_replays/2`), so two streams of one consumer
   never both send one, and sends each as `event: replay`, with no `id`, so
   no client's position moves, and data
-  `{"position": ..., "domain_event": <envelope>}`
-  (`ServerWeb.Schemas.ParkedStreamMessageReplay`). A claim that fails
+  `{"position": ..., "replay": <its number>, "domain_event": <envelope>}`
+  (`ServerWeb.Schemas.ParkedStreamMessageReplay`), the number the consumer
+  echoes with the outcome. A claim that fails
   because the database is away is logged as a read is, and tried again at
   the next read. Once the client has gone, the replays claimed and not
   written yet go back unsent (`ParkedStreamMessages.give_back_replays/3`),
@@ -114,7 +115,11 @@ defmodule ServerWeb.DomainEventStream do
   with no `DomainEvent` variant, which `replay/4` refuses, so one asked
   for before it did, stays off the wire as such a row always does: its
   record opens again with why
-  (`ParkedStreamMessages.reopen_unsendable_replay/3`).
+  (`ParkedStreamMessages.reopen_unsendable_replay/3`). Giving back or
+  opening again writes once the claim has committed: should the database
+  be away then, the stream does not crash, but warns that those replays
+  stay claimed, which no stream sends again, for a Janus admin to ask for
+  them again; any other error raises, as a read's does.
 
   ## Keep-alive and the end of the stream
 
