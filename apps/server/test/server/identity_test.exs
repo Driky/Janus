@@ -131,4 +131,22 @@ defmodule Server.IdentityTest do
 
     assert Identity.actor(person.id.value, server) == {:error, expected_error}
   end
+
+  # The web layer writes an event's organizers with their display names and
+  # Discord accounts, in the order of the event's organizer IDs.
+  test "gives the Persons named by PersonIds, in the order asked" do
+    {:ok, %{person: ada}} =
+      Identity.resolve_discord_person(%{
+        discord_user_id: "80351110224678912",
+        display_name: "Ada"
+      })
+
+    {:ok, %{person: grace}} =
+      Identity.resolve_discord_person(%{
+        discord_user_id: "80351110224678913",
+        display_name: "Grace"
+      })
+
+    assert Identity.persons([grace.id.value, ada.id.value]) == [grace, ada]
+  end
 end
