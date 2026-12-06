@@ -787,6 +787,16 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert {first, second} == {{:ok, :drawn}, {:ok, :drawn}}
   end
 
+  # Both runs read the duplicate's marker before either deleted it: the
+  # second delete finds it gone, which is what it wanted, not a duplicate
+  # left.
+  test "two runs sweeping at once both end drawn when both delete the same duplicate" do
+    duplicate_id = "1578694137836750002"
+    {first, second} = sweeping_runs_released_one_after_the_other(duplicate_id, :delete)
+
+    assert {first, second} == {{:ok, :drawn}, {:ok, :drawn}}
+  end
+
   # Every step is idempotent, so a run a passing failure stopped (the
   # server away, failing or limiting the bot) is run again once, whole.
   test "runs again once when the server could not be reached" do
