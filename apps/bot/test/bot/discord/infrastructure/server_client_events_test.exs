@@ -207,6 +207,24 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     end
   end
 
+  describe "get_event" do
+    test "reads the event for the acting Person", %{bypass: bypass} do
+      expected_query = %{"acting_person_id" => @person_id}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}", fn conn ->
+        conn = Plug.Conn.fetch_query_params(conn)
+        send(test_process, {:query, conn.query_params})
+        respond(conn, 200, @event_body)
+      end)
+
+      result = ServerClient.get_event(@event_id, @person_id)
+
+      assert_received {:query, ^expected_query}
+      assert result == {:ok, @expected_event}
+    end
+  end
+
   defp never_answer(bypass) do
     test_pid = self()
     Bypass.pass(bypass)
