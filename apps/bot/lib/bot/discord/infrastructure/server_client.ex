@@ -164,7 +164,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         call = %{
           action: "Loading the domain event stream's checkpoint of consumer #{consumer}",
           response: "ConsumerPositionResponse",
-          checkpoint?: true
+          serves: "serves no stream checkpoints"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
@@ -187,7 +187,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
             "Saving the domain event stream's checkpoint of consumer #{consumer} " <>
               "(position #{position})",
           response: "ConsumerPositionResponse",
-          checkpoint?: true
+          serves: "serves no stream checkpoints"
         }
 
         log_save_failure(reason, failure_line(call, options[:base_url], error, @timeout_ms))
@@ -206,7 +206,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         call = %{
           action: "Clearing the domain event stream's checkpoint of consumer #{consumer}",
           response: "empty answer",
-          checkpoint?: true
+          serves: "serves no stream checkpoints"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
@@ -231,7 +231,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           action:
             "Reporting the crash of the domain event stream of consumer #{consumer} at " <>
               "position #{position}",
-          response: "StreamCrashResponse"
+          response: "StreamCrashResponse",
+          serves: "parks no stream messages"
         }
 
         Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
@@ -354,12 +355,12 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp cause(_call, %Error{reason: :timeout}, timeout_ms),
     do: "it did not answer within #{timeout_ms} ms"
 
-  # A server that serves no checkpoints answers their path with 404, to
-  # every one of the checkpoint's calls: one older than the bot, or not the
-  # Janus server at all.
-  defp cause(%{checkpoint?: true}, %Error{reason: {:unexpected_status, 404}}, _timeout_ms) do
-    "it answered with status 404: the server serves no stream checkpoints, so it is older " <>
-      "than the bot, or SERVER_BASE_URL is not the Janus server"
+  # A server that serves no checkpoints, or parks no stream messages,
+  # answers their paths with 404: one older than the bot, or not the Janus
+  # server at all.
+  defp cause(%{serves: serves_nothing}, %Error{reason: {:unexpected_status, 404}}, _timeout_ms) do
+    "it answered with status 404: the server #{serves_nothing}, so it is older than the bot, " <>
+      "or SERVER_BASE_URL is not the Janus server"
   end
 
   defp cause(_call, %Error{reason: {:unexpected_status, status}}, _timeout_ms),
