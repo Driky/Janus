@@ -14,6 +14,22 @@ defmodule Server.EventPlanning.Domain.TitleTest do
     end
   end
 
+  property "rejects a blank title, a title over 100 characters, and anything that is not a string" do
+    invalid =
+      one_of([
+        whitespace(),
+        map(tuple({title((@max_length + 1)..(@max_length * 3)), whitespace()}), fn {title, pad} ->
+          pad <> title
+        end),
+        integer(),
+        constant(nil)
+      ])
+
+    check all value <- invalid do
+      assert {:error, {:invalid, _message}} = Title.new(value)
+    end
+  end
+
   # A title that neither starts nor ends with whitespace, of a length in
   # `lengths`, counted in characters as people see them (graphemes).
   defp title(lengths) do
