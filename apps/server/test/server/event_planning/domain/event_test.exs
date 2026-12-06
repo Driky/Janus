@@ -171,6 +171,17 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert recorded.forum_post == expected_forum_post
   end
 
+  # The bot retries a record it did not hear the answer to: the post
+  # already recorded is the same, so nothing changes.
+  test "keeps the event as it is when the post it records is the one already recorded" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    post_id = ChannelId.new!("1578694137836732500")
+    {:ok, published, _event_published} = draft() |> elem(0) |> Event.publish(forum_channel_id)
+    {:ok, recorded} = Event.record_forum_post(published, post_id)
+
+    assert Event.record_forum_post(recorded, post_id) == {:ok, recorded}
+  end
+
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
 end
