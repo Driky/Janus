@@ -75,4 +75,11 @@ defmodule Server.EventPlanning.Domain.Event do
 
     {event, %EventDrafted{event_id: id}}
   end
+
+  @doc """
+  Whether `reader`, a Person or nil for a reader acting for no Person, may
+  see `event`.
+  """
+  @spec visible_to?(t(), PersonId.t() | nil) :: boolean()
+  def visible_to?(%__MODULE__{}, _reader), do: true
 end
