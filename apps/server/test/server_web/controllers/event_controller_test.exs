@@ -6,6 +6,9 @@ defmodule ServerWeb.EventControllerTest do
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
   @draft_operation_id "draftEvent"
+  @get_operation_id "getEvent"
+  @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+  @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
 
   # Drafting is not built yet: the server checks the request, records
   # nothing and says so.
@@ -110,6 +113,21 @@ defmodule ServerWeb.EventControllerTest do
     assert header.description =~ "/api/events/{event_id}"
   end
 
+  # Both clients read events, the web app for its signed-in Person.
+  test "GET /api/events/:event_id answers a valid request with the 501 the API spec describes",
+       %{conn: conn} do
+    expected_status = 501
+    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+
+    conn =
+      conn
+      |> put_api_token(:web)
+      |> get(~p"/api/events/#{@event_id}?#{[acting_person_id: @acting_person_id]}")
+
+    assert json_response(conn, expected_status) == expected_body
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
@@ -121,7 +139,7 @@ defmodule ServerWeb.EventControllerTest do
   # server it names.
   defp draft_request do
     %{
-      "acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+      "acting_person_id" => @acting_person_id,
       "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
