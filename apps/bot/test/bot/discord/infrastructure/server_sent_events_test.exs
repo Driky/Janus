@@ -113,16 +113,24 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
     end
   end
 
-  # The server sends no event field: the envelope's type tells events apart.
-  for field <- ["event", "x-unknown"] do
-    test "ignores the #{field} field of a message" do
-      stream = "#{unquote(field)}: anything\nid: 7\ndata: {}\n\n"
-      expected = [{:message, nil, "7", "{}"}]
+  test "ignores a field it does not know" do
+    stream = "x-unknown: anything\nid: 7\ndata: {}\n\n"
+    expected = [{:message, nil, "7", "{}"}]
 
-      {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
+    {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
 
-      assert items == expected
-    end
+    assert items == expected
+  end
+
+  # The server sends a replay of a parked stream message as event: replay,
+  # with no id; its other messages have no event field.
+  test "keeps the event field of a message" do
+    stream = "event: replay\ndata: {}\n\n"
+    expected = [{:message, "replay", nil, "{}"}]
+
+    {items, _parser} = ServerSentEvents.parse(ServerSentEvents.new(), stream)
+
+    assert items == expected
   end
 
   test "reads a line without a colon as a field with an empty value" do
