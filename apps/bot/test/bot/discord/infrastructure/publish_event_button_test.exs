@@ -203,6 +203,26 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     refute log =~ "bad port"
   end
 
+  # A Publish answered not a draft is the organizer's look at a published
+  # event, as Refresh is: one with no post recorded gets it drawn first.
+  test "draws the forum post of an event already published that has none" do
+    interaction = button_interaction(@custom_id)
+    expected_line = "Drawing the forum post of event #{@event_id} from a setup card failed: "
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
+
+    stub(Bot.ServerMock, :get_event, fn
+      @event_id, @person_id -> {:ok, published()}
+      @event_id, nil -> {:error, :unavailable}
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+  end
+
   defp published do
     %Event{
       event_id: @event_id,
