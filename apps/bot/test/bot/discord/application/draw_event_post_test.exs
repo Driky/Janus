@@ -215,6 +215,42 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
+  # The sweep lists the forum again, since another run may have created a
+  # post meanwhile, but a first message the run read when it looked for
+  # the post says the same: a post's marker never changes.
+  test "reads the first message of a post at most once in a run that looks for the post and then sweeps" do
+    published = event()
+    title = StatusCard.post_title(published)
+    other_event_post_id = "1578694137836750003"
+    other_event_post = post(other_event_post_id, @bot_user_id, title)
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id ->
+      {:ok, [other_event_post]}
+    end)
+
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn post_id ->
+      send(test_pid, {:read, post_id})
+      {:ok, %{footer: StatusCard.post_marker("0193f1a2-7b3c-7def-8123-000000000000")}}
+    end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn _forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, published} end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+    assert received_in_order(1) == [{:read, other_event_post_id}]
+    refute_received {:read, _post_id}
+  end
+
   # A post found was drawn by a run that stopped before recording it, from
   # the event as it was then: once recorded it is redrawn like any post
   # recorded, so its card, title and tag show the event as it is now.
