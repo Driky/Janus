@@ -551,6 +551,50 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   describe "a crash on a stream message" do
+    for {label, report, expected_outcome} <- [
+          {"the server counted it", {:ok, %{crashes: 1, parked: false}},
+           "the server counted 1 crash in a row there, so the stream restarts and meets it again"},
+          {"the server parked it", {:ok, %{crashes: 3, parked: true}},
+           "the server counted 3 crashes in a row there and parked it: the stream moves past " <>
+             "it on its restart; list, replay or dismiss it with bin/server eval on the server " <>
+             ~s|('Server.Release.parked_stream_messages("bot")')|},
+          {"the server could not count it", {:error, :unreachable},
+           "the server could not count it, so the stream restarts and meets it again"}
+        ] do
+      test "logs an error naming the stream message and the crash when #{label}", context do
+        crashing_position = "7421-1"
+        envelope_id = "0193f1a2-0000-7000-8000-000000003201"
+
+        expected_line =
+          "[error] The domain event stream crashed on the stream message at position " <>
+            "7421-1 (RosterChanged, envelope ID #{envelope_id}): " <>
+            unquote(expected_outcome) <> ". ** (RuntimeError)"
+
+        stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot",
+                                                                    ^crashing_position,
+                                                                    _c ->
+          raise "the checkpoint could not be saved"
+        end)
+
+        stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+          unquote(Macro.escape(report))
+        end)
+
+        serve_script(context, [
+          {:last, [message(crashing_position, roster_changed_json(envelope_id))]}
+        ])
+
+        log =
+          capture_log(fn ->
+            stream = start_temporary_stream(context, [])
+            monitor = Process.monitor(stream)
+            assert_receive {:DOWN, ^monitor, :process, ^stream, _reason}, @network_wait
+          end)
+
+        assert log =~ expected_line
+      end
+    end
+
     # The report must never raise in its place: the supervisor restarts
     # the process for the crash it had, as it did before crashes were
     # reported, and the log says why the report failed.
