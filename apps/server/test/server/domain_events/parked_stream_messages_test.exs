@@ -398,6 +398,25 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "give_back_replays/3, after a newer claim" do
+    # The record was asked for again and claimed by another stream since:
+    # that claim stands.
+    test "leaves a replay claimed again since as it is" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      first_claim = ~U[2026-12-01 18:00:00.000000Z]
+      newer_claim = ~U[2026-12-01 18:00:05.000000Z]
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      unsent = ParkedStreamMessages.claim_replays(consumer, first_claim)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer, newer_claim)
+
+      :ok = ParkedStreamMessages.give_back_replays(consumer, unsent, first_claim)
+
+      assert hd(ParkedStreamMessages.list(consumer: consumer)).replay_sent_at == newer_claim
+    end
+  end
+
   describe "report_replay/3" do
     test "closes the record as replayed once the consumer handled the replay" do
       consumer = unique_consumer()
