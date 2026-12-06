@@ -267,17 +267,21 @@ defmodule ServerWeb.EventController do
     %{event_id: event_id} = conn.private.open_api_spex.params
     {:ok, actor} = Server.Identity.actor(request.acting_person_id, acting_in(request))
 
-    {:ok, event} =
-      Server.EventPlanning.publish_event(
-        %{
-          event_id: event_id,
-          acting_person_id: request.acting_person_id,
-          server_admin_of: server_admin_of(actor)
-        },
-        ServerWeb.ForumChannelOfDiscordServer
-      )
+    input = %{
+      event_id: event_id,
+      acting_person_id: request.acting_person_id,
+      server_admin_of: server_admin_of(actor)
+    }
 
-    json(conn, event_body(event))
+    case Server.EventPlanning.publish_event(input, ServerWeb.ForumChannelOfDiscordServer) do
+      {:ok, event} ->
+        json(conn, event_body(event))
+
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+    end
   end
 
   # The plain fact Event Planning takes: the Discord server the acting
