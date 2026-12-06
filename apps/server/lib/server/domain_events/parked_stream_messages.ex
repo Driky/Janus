@@ -280,10 +280,29 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
           "stream message at position #{Position.to_string(position)} of consumer #{consumer}"
       )
 
+      :ok = warn_unanswered(replaying, janus_admin)
       if Keyword.get(options, :wake, true), do: :ok = wake(Keyword.take(options, [:pubsub]))
       {:ok, replaying}
     end
     |> log_refusal("replay", janus_admin, consumer, position)
+  end
+
+  # Asking again is allowed, for a replay that got no outcome; but while
+  # the consumer may still be handling the one sent, it may handle the
+  # stream message twice.
+  defp warn_unanswered(%ParkedStreamMessageRow{unanswered_replay_sent_at: nil}, _janus_admin),
+    do: :ok
+
+  defp warn_unanswered(%ParkedStreamMessageRow{} = replaying, janus_admin) do
+    sent_at = DateTime.to_iso8601(replaying.unanswered_replay_sent_at)
+    token = Position.to_string(Position.of(replaying))
+
+    Logger.warning(
+      "Janus admin #{janus_admin} asked again for the replay of the parked stream message " <>
+        "at position #{token} of consumer #{replaying.consumer}, whose previous replay was " <>
+        "sent at #{sent_at} and has no outcome yet: the consumer may handle the stream " <>
+        "message twice"
+    )
   end
 
   defp request_replay(consumer, position, janus_admin) do
