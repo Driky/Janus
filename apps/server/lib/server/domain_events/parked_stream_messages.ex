@@ -182,7 +182,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp request_replay(consumer, position, janus_admin) do
     now = DateTime.utc_now()
 
-    case Repo.one!(at(consumer, position) |> lock("FOR UPDATE")) do
+    case Repo.one(at(consumer, position) |> lock("FOR UPDATE")) do
+      nil ->
+        {:error, :not_parked}
+
       %ParkedStreamMessageRow{status: status} when status in @closed ->
         {:error, {:closed, status}}
 
