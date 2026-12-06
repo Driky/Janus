@@ -172,6 +172,18 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "replay/3, refused" do
+    test "refuses a parked stream message already closed" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
+
+      refusal = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      assert refusal == {:error, {:closed, "dismissed"}}
+    end
+  end
+
   describe "list/1" do
     # What a Janus admin still has to act on.
     test "lists the open parked stream messages of the consumer, not the closed ones, in position order" do
