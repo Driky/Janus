@@ -484,6 +484,8 @@ export interface components {
       domain_event: components["schemas"]["DomainEvent"];
       /** @description The opaque position token of the parked stream message, to report the replay's outcome with. It is not a position to resume from. */
       position: string;
+      /** @description The number of this replay of the parked stream message (1 for the first a Janus admin asked for, 2 for the next). The consumer echoes it with the outcome, so that the late outcome of an earlier replay never settles a newer one. */
+      replay: number;
     };
     /**
      * PingResponse

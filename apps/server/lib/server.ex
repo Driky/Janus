@@ -20,6 +20,7 @@ defmodule Server do
       {DiscordIntegration, :all},
       {EventPlanning, :all},
       {Identity, :all},
+      DomainEvents.ClaimedReplay,
       DomainEvents.ConsumerPositions,
       DomainEvents.Feed,
       DomainEvents.ParkedStreamMessageRow,

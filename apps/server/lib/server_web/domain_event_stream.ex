@@ -154,7 +154,7 @@ defmodule ServerWeb.DomainEventStream do
 
   require Logger
 
-  alias Server.DomainEvents.{Feed, ParkedStreamMessages, Position, StoredEvent}
+  alias Server.DomainEvents.{ClaimedReplay, Feed, ParkedStreamMessages, Position, StoredEvent}
   alias ServerWeb.Schemas.DomainEvent
   alias ServerWeb.StreamPosition
 
@@ -578,7 +578,7 @@ defmodule ServerWeb.DomainEventStream do
   # A row the stream never sends (replay/4 refuses it, so a replay asked for
   # before it did) stays off the wire, as send_event keeps it.
   defp write_replays(state, [replay | _rest] = unsent, claimed_at) do
-    if MapSet.member?(state.wire_types, replay.type),
+    if MapSet.member?(state.wire_types, replay.event.type),
       do: write_replay(state, unsent, claimed_at),
       else: skip_replay(state, unsent, claimed_at)
   end
@@ -618,7 +618,7 @@ defmodule ServerWeb.DomainEventStream do
   rescue
     error ->
       if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
-      tokens = Enum.map_join(replays, ", ", &event_id(Position.of(&1)))
+      tokens = Enum.map_join(replays, ", ", &event_id(Position.of(&1.event)))
 
       Logger.warning(
         "domain event stream could not #{action} the replays at positions #{tokens} of " <>
@@ -627,8 +627,13 @@ defmodule ServerWeb.DomainEventStream do
       )
   end
 
-  defp replay_message(%StoredEvent{} = event) do
-    data = %{position: event_id(Position.of(event)), domain_event: envelope(event)}
+  defp replay_message(%ClaimedReplay{event: event, replay: replay}) do
+    data = %{
+      position: event_id(Position.of(event)),
+      replay: replay,
+      domain_event: envelope(event)
+    }
+
     ["event: replay\ndata: ", JSON.encode!(data), "\n\n"]
   end
 

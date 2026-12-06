@@ -30,6 +30,7 @@ defmodule Server.DomainEvents do
   use Boundary,
     deps: [Server.Repo],
     exports: [
+      ClaimedReplay,
       ConsumerPositions,
       Contract,
       Feed,

@@ -47,7 +47,15 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   require Logger
 
-  alias Server.DomainEvents.{Announcer, OutboxRow, ParkedStreamMessageRow, Position, StoredEvent}
+  alias Server.DomainEvents.{
+    Announcer,
+    ClaimedReplay,
+    OutboxRow,
+    ParkedStreamMessageRow,
+    Position,
+    StoredEvent
+  }
+
   alias Server.Repo
 
   @typedoc """
@@ -402,10 +410,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   WITH claimed AS (
     UPDATE domain_events.parked_stream_messages SET replay_sent_at = $2, updated_at = $2
     WHERE consumer = $1 AND status = 'replaying' AND replay_sent_at IS NULL
-    RETURNING transaction_id, sequence
+    RETURNING transaction_id, sequence, replays
   )
-  SELECT claimed.transaction_id, claimed.sequence, outbox.event_id, outbox.type,
-    outbox.occurred_at, outbox.payload
+  SELECT claimed.transaction_id, claimed.sequence, claimed.replays, outbox.event_id,
+    outbox.type, outbox.occurred_at, outbox.payload
   FROM claimed LEFT JOIN domain_events.outbox
     ON (outbox.transaction_id, outbox.sequence) = (claimed.transaction_id, claimed.sequence)
   ORDER BY claimed.transaction_id, claimed.sequence
@@ -413,21 +421,22 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   @doc """
   Claims the replays asked for `consumer` and not sent yet, marking them
-  sent at `claimed_at`, and returns their outbox rows, in position order,
-  for the consumer's stream to send, each once. A replay whose outbox row
+  sent at `claimed_at`, and returns them, in position order, each with its
+  outbox row and its replay number, for the consumer's stream to send, each
+  once. A replay whose outbox row
   is gone is claimed all the same, with a warning, and not returned: it
   stays `"replaying"`, and a Janus admin dismisses it. The stream gives
   back what it could not write with `give_back_replays/3`.
   """
-  @spec claim_replays(String.t(), DateTime.t()) :: [StoredEvent.t()]
+  @spec claim_replays(String.t(), DateTime.t()) :: [ClaimedReplay.t()]
   def claim_replays(consumer, claimed_at \\ DateTime.utc_now()) when is_binary(consumer) do
     %{rows: rows} = Repo.query!(@claim_replays, [consumer, claimed_at])
 
-    for [transaction_id, sequence, event_id, type, occurred_at, payload] <- rows,
+    for [transaction_id, sequence, replay, event_id, type, occurred_at, payload] <- rows,
         stored =
           stored_event(consumer, transaction_id, sequence, event_id, type, occurred_at, payload),
         stored != nil,
-        do: stored
+        do: %ClaimedReplay{event: stored, replay: replay}
   end
 
   @doc """
@@ -437,14 +446,14 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   them. A record asked for again since, or no longer replaying, is left as
   it is. Logged at info, with the positions given back.
   """
-  @spec give_back_replays(String.t(), [StoredEvent.t()], DateTime.t()) :: :ok
+  @spec give_back_replays(String.t(), [ClaimedReplay.t()], DateTime.t()) :: :ok
   def give_back_replays(_consumer, [], _claimed_at), do: :ok
 
   def give_back_replays(consumer, unsent, claimed_at) do
     now = DateTime.utc_now()
 
     given_back =
-      for %StoredEvent{} = event <- unsent,
+      for %ClaimedReplay{event: event} <- unsent,
           position = Position.of(event),
           give_back(consumer, position, claimed_at, now) == 1,
           do: Position.to_string(position)
@@ -467,8 +476,8 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   replay asked for before it did): `"open"`, with why as its
   `last_replay_error`, and a warning, for a Janus admin to dismiss it.
   """
-  @spec reopen_unsendable_replay(String.t(), StoredEvent.t(), DateTime.t()) :: :ok
-  def reopen_unsendable_replay(consumer, %StoredEvent{} = event, claimed_at) do
+  @spec reopen_unsendable_replay(String.t(), ClaimedReplay.t(), DateTime.t()) :: :ok
+  def reopen_unsendable_replay(consumer, %ClaimedReplay{event: event}, claimed_at) do
     position = Position.of(event)
     why = why_refused(:not_a_domain_event)
 

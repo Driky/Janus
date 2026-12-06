@@ -24,9 +24,15 @@ defmodule ServerWeb.Schemas.ParkedStreamMessageReplay do
           description:
             "The opaque position token of the parked stream message, to report the replay's outcome with. It is not a position to resume from."
         },
+        replay: %Schema{
+          type: :integer,
+          minimum: 1,
+          description:
+            "The number of this replay of the parked stream message (1 for the first a Janus admin asked for, 2 for the next). The consumer echoes it with the outcome, so that the late outcome of an earlier replay never settles a newer one."
+        },
         domain_event: DomainEvent
       },
-      required: [:position, :domain_event],
+      required: [:position, :replay, :domain_event],
       additionalProperties: false
     },
     struct?: false,

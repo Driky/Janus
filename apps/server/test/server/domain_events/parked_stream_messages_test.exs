@@ -446,7 +446,10 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       claimed = ParkedStreamMessages.claim_replays(consumer)
 
       [record | _not_replayed] = ParkedStreamMessages.list(consumer: consumer)
-      assert {Enum.map(claimed, &Position.of/1), record.status} == {[replayed], "replaying"}
+
+      assert {Enum.map(claimed, &Position.of(&1.event)), record.status} ==
+               {[replayed], "replaying"}
+
       assert %DateTime{} = record.replay_sent_at
     end
   end

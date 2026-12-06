@@ -9,10 +9,11 @@ defmodule Janus.Client.ParkedStreamMessageReplay do
             | Janus.Client.EventDrafted.t()
             | Janus.Client.EventPublished.t()
             | Janus.Client.RosterChanged.t(),
-          position: String.t()
+          position: String.t(),
+          replay: integer
         }
 
-  defstruct [:domain_event, :position]
+  defstruct [:domain_event, :position, :replay]
 
   @doc false
   @spec __fields__(atom) :: keyword
@@ -28,7 +29,8 @@ defmodule Janus.Client.ParkedStreamMessageReplay do
            {Janus.Client.EventPublished, :t},
            {Janus.Client.RosterChanged, :t}
          ]},
-      position: :string
+      position: :string,
+      replay: :integer
     ]
   end
 
@@ -37,6 +39,6 @@ defmodule Janus.Client.ParkedStreamMessageReplay do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:domain_event, :position]
+    [:domain_event, :position, :replay]
   end
 end
