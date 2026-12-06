@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
+  alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.SetupCardMessage
@@ -23,9 +24,17 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, member, person}) do
-    request = %{person_id: person.person_id, member: member}
-    {:ok, event} = server().publish_event(ButtonId.event_id(button_id), request)
+    {:ok, event} = published(ButtonId.event_id(button_id), member, person)
     edit_card(interaction, event |> SetupCard.card() |> SetupCardMessage.edit())
+  end
+
+  # The event as published, or, when it is no longer a draft (a second
+  # click, or two clicks racing), as it is now, read for the Person.
+  defp published(event_id, member, person) do
+    case server().publish_event(event_id, %{person_id: person.person_id, member: member}) do
+      {:ok, event} -> {:ok, event}
+      {:error, :not_a_draft} -> ReadEvent.run(server(), event_id, person)
+    end
   end
 
   defp edit_card(interaction, edit) do
