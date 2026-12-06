@@ -13,9 +13,18 @@ defmodule Bot.Discord.Domain.EventCard do
   @typedoc "A field of a card: its name and its value, which may hold markup."
   @type field :: %{name: String.t(), value: String.t()}
 
-  # Discord's limits on an embed's description and on a field's value.
+  # Discord's limits on an embed's title, its description and a field's
+  # value.
+  @max_title 256
   @max_description 4096
   @max_field_value 1024
+
+  @doc """
+  The card's title: the event's, cut to the 256 characters Discord takes
+  in an embed's title; the server's 100 graphemes can be more.
+  """
+  @spec title(String.t()) :: String.t()
+  def title(title), do: DiscordText.cut(title, @max_title)
 
   @doc """
   The card's description: the event's, or a line saying it has none,
