@@ -53,6 +53,23 @@ defmodule Janus.Client.GeneratorTest do
       assert files["utterance.ex"] == expected_union
     end
 
+    # The decoder reads __fields__/1, so a nullable field's type there must
+    # take null, as its typespec does.
+    test "types a nullable field as the union of its type and null in __fields__/1", context do
+      expected_field = ~s(heard_on: {:union, [{:string, "date"}, :null]})
+
+      nullable_spec =
+        put_in(spec(), ["components", "schemas", "Pong", "properties", "heard_on"], %{
+          "type" => "string",
+          "format" => "date",
+          "nullable" => true
+        })
+
+      files = generate!(context, nullable_spec)
+
+      assert files["pong.ex"] =~ expected_field
+    end
+
     # The synthetic operations that reach the unreferenced schemas are a
     # means of generation only: neither they nor their module are written.
     test "writes no synthetic operation or module", context do
