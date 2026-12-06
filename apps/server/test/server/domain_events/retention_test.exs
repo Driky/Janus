@@ -29,7 +29,9 @@ defmodule Server.DomainEvents.RetentionTest do
     end
 
     # Deleting past a checkpoint would lose events its consumer has not
-    # read, however old it is. The row at the checkpoint stays too.
+    # read, however old it is. The row at the checkpoint stays too. The
+    # checkpoints hold back old rows, so the run warns.
+    @tag :capture_log
     test "keeps the rows at and past the lowest checkpoint, however old" do
       [_first, second, third, last] =
         record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
@@ -129,6 +131,25 @@ defmodule Server.DomainEvents.RetentionTest do
         end)
 
       assert log =~ expected_line
+    end
+
+    @tag :capture_log
+    test "emits a telemetry event naming the consumer and its position when a checkpoint holds back rows past the window" do
+      held_back_event = [:server, :domain_events, :retention, :held_back]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [held_back_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+
+      [first, _second, _last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map"])
+
+      :ok = ConsumerPositions.save(consumer, Position.of(first))
+      expected_metadata = %{consumer: consumer, position: Position.to_string(Position.of(first))}
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      _deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert_received {^held_back_event, ^telemetry_ref, %{count: 1}, ^expected_metadata}
     end
   end
 
