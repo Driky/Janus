@@ -146,11 +146,30 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @doc """
   Drafts an event like `draft_event/1`, giving up on an attempt after
-  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. An
+  attempt that timed out, could not reach the server, or got a 5xx or a
+  429 is tried once more, with the same idempotency key, so the server
+  drafts once even when the first attempt committed; each failed attempt
+  is logged.
   """
   @spec draft_event(Server.draft_request(), pos_integer(), keyword()) ::
           {:ok, Event.t()} | {:error, Server.draft_failure()}
   def draft_event(request, timeout_ms, client_options \\ []) do
+    case attempt_draft(request, timeout_ms, client_options) do
+      {:error, {:retry, _reason}} ->
+        retried = attempt_draft(request, timeout_ms, client_options)
+        with {:error, {:retry, _reason}} <- retried, do: {:error, :unavailable}
+
+      outcome ->
+        outcome
+    end
+  end
+
+  # One attempt, logged when it fails. A failure that may not have reached
+  # the server, or that it may get past next time (a timeout, a refused
+  # connection, a 5xx, a 429), is worth one more try; the idempotency key
+  # makes a first attempt that committed after all draft nothing more.
+  defp attempt_draft(request, timeout_ms, client_options) do
     options = operation_options(timeout_ms, client_options)
 
     body = %DraftEventRequest{
@@ -176,6 +195,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         {:error, draft_failure(reason, details)}
     end
   end
+
+  defp draft_failure(reason, _details) when reason in [:unreachable, :timeout],
+    do: {:retry, reason}
+
+  defp draft_failure({status_kind, status} = reason, _details)
+       when status_kind in [:unexpected_status, :error_response] and
+              (status >= 500 or status == 429),
+       do: {:retry, reason}
 
   # What the member can put right gets its own reason, from the field the
   # server named; the server's words on a refused start say whether it is
