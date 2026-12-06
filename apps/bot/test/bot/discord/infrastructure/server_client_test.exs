@@ -440,7 +440,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
              "742-18) at <base url> failed: it answered with status 503"},
           {400, "refuses the position",
            "[error] Saving the domain event stream's checkpoint of consumer bot (position " <>
-             "742-18) at <base url> failed: it answered with status 400"}
+             "742-18) at <base url> failed: it answered with status 400"},
+          {404, "serves no checkpoints",
+           "[warning] Saving the domain event stream's checkpoint of consumer bot (position " <>
+             "742-18) at <base url> failed: it answered with status 404: the server serves no " <>
+             "stream checkpoints, so it is older than the bot, or SERVER_BASE_URL is not the " <>
+             "Janus server"}
         ] do
       test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
         position = "742-18"
