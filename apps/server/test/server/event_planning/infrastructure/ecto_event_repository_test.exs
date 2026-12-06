@@ -76,6 +76,16 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {{:error, :idempotency_key_taken}, expected_event_count, expected_outbox_count}
   end
 
+  # The version nibble is the first character of the third group, and the
+  # RFC 9562 variant puts 8, 9, a or b first in the fourth.
+  test "gives new EventIds that are distinct UUIDv7s" do
+    count = 100
+
+    ids = for _ <- 1..count, do: EctoEventRepository.next_id()
+
+    assert {length(Enum.uniq(ids)), Enum.all?(ids, &match?(%EventId{}, &1))} == {count, true}
+  end
+
   defp draft(event_id) do
     schedule = %Schedule{
       starts_at: ~U[2027-06-12 16:00:00Z],
