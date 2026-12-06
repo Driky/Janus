@@ -1,0 +1,43 @@
+defmodule Server.DomainEvents.RetentionTest do
+  # Runs apart from the async tests (async: false): a run deletes every
+  # outbox row it sees, and the tests that commit their events outside the
+  # SQL sandbox must not lose theirs to it.
+  use Server.DataCase, async: false
+
+  alias Server.DomainEvents
+  alias Server.DomainEvents.Retention
+  alias Server.DomainEventsFixture, as: Fixture
+
+  @window :timer.hours(24 * 30)
+  @batch_size 100
+
+  describe "prune/1" do
+    # A consumer without a checkpoint reads from the start of what is
+    # retained, as any new consumer does; the outbox's last row stays, so
+    # a position the stream handed out is never past its end.
+    test "deletes the rows older than the window, but the outbox's last one, when no consumer saved a checkpoint" do
+      [first, second, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map"])
+
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} == {2, [last.sequence]}
+    end
+  end
+
+  # Records one event per body on an outbox that holds no other row (the
+  # delete is rolled back with the test), and returns them as published.
+  defp record_notes!(bodies) do
+    _deleted = Repo.query!("DELETE FROM domain_events.outbox")
+    notebook = Fixture.create_notebook!()
+    {:ok, _note_ids, published} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+    published
+  end
+
+  defp remaining_sequences do
+    %{rows: rows} = Repo.query!("SELECT sequence FROM domain_events.outbox ORDER BY sequence")
+    Enum.map(rows, fn [sequence] -> sequence end)
+  end
+end
