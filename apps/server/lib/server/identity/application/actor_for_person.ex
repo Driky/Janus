@@ -26,6 +26,8 @@ defmodule Server.Identity.Application.ActorForPerson do
   `Server.Identity.Domain.PersonRepository`.
   """
   @spec run(module(), String.t(), server() | nil) :: {:ok, Actor.t()}
+  def run(_persons, person_id, nil), do: {:ok, Actor.outside_server(PersonId.new!(person_id))}
+
   def run(_persons, person_id, server) do
     {:ok,
      Actor.in_server(
