@@ -68,6 +68,27 @@ defmodule Server.DomainEvents.RetentionTest do
                {1, [parked.sequence, third.sequence, last.sequence]}
     end
 
+    # Dismissing deletes nothing: the row goes by normal retention.
+    @tag :capture_log
+    test "deletes the row of a parked stream message once it is dismissed" do
+      consumer = unique_consumer()
+
+      [_first, parked, _third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      _parked = ParkedStreamMessages.park(consumer, Position.of(parked), @crash_error, 3)
+      :ok = ConsumerPositions.save(consumer, Position.of(last))
+
+      {:ok, _dismissed} =
+        ParkedStreamMessages.dismiss(consumer, Position.of(parked), "ada", "fixed")
+
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} == {3, [last.sequence]}
+    end
+
     # A large backlog is deleted a batch at a time, each its own statement,
     # so no one statement holds the outbox for long.
     test "deletes batch after batch until a batch deletes fewer rows than the batch size" do
