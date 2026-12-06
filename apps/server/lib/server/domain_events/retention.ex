@@ -5,6 +5,7 @@ defmodule Server.DomainEvents.Retention do
 
   require Logger
 
+  alias Server.DomainEvents.Position
   alias Server.Repo
 
   # Emitted once per run that deleted rows; ServerWeb.Telemetry sums it.
@@ -32,6 +33,27 @@ defmodule Server.DomainEvents.Retention do
   DELETE FROM domain_events.outbox WHERE sequence IN (SELECT sequence FROM doomed)
   """
 
+  # The consumers whose checkpoint keeps rows past the window: a row past
+  # the checkpoint, so one the consumer has not read, recorded before the
+  # cutoff, and not the outbox's last row, which stays anyway.
+  @held_back """
+  SELECT checkpoint.consumer, checkpoint.transaction_id, checkpoint.sequence,
+    checkpoint.updated_at
+  FROM domain_events.consumer_positions AS checkpoint
+  WHERE EXISTS (
+    SELECT FROM domain_events.outbox
+    WHERE (outbox.transaction_id, outbox.sequence) >
+        (checkpoint.transaction_id, checkpoint.sequence)
+      AND (outbox.transaction_id, outbox.sequence) < (
+        SELECT transaction_id, sequence FROM domain_events.outbox
+        ORDER BY transaction_id DESC, sequence DESC
+        LIMIT 1
+      )
+      AND outbox.occurred_at < $1
+  )
+  ORDER BY checkpoint.consumer
+  """
+
   @doc "Deletes the rows older than the window, and returns how many it deleted."
   @spec prune(keyword()) :: non_neg_integer()
   def prune(options) do
@@ -42,7 +64,27 @@ defmodule Server.DomainEvents.Retention do
 
     deleted = delete_batches(cutoff, batch_size, 0)
     if deleted > 0, do: report_deleted(deleted, cutoff)
+    report_held_back(cutoff)
     deleted
+  end
+
+  defp report_held_back(cutoff) do
+    %{rows: rows} = Repo.query!(@held_back, [cutoff])
+
+    for [consumer, transaction_id, sequence, saved_at] <- rows do
+      position = %Position{transaction_id: transaction_id, sequence: sequence}
+
+      Logger.warning(
+        "outbox retention keeps rows recorded before #{DateTime.to_iso8601(cutoff)} that " <>
+          "consumer #{consumer} has not read: its checkpoint, position " <>
+          "#{Position.to_string(position)}, was last saved at " <>
+          "#{DateTime.to_iso8601(saved_at)}. If that consumer is gone for good, clear its " <>
+          "checkpoint with bin/server eval " <>
+          ~s|'Server.Release.reset_consumer_positions("#{consumer}")'|
+      )
+    end
+
+    :ok
   end
 
   defp report_deleted(deleted, cutoff) do
