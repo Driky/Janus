@@ -436,6 +436,36 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     :ok
   end
 
+  @doc """
+  Opens again the record of `consumer` whose replay of `event` its stream
+  claimed at `claimed_at` and will not send, its outbox row being no
+  domain event the stream sends (`replay/4` refuses those, so this takes a
+  replay asked for before it did): `"open"`, with why as its
+  `last_replay_error`, and a warning, for a Janus admin to dismiss it.
+  """
+  @spec reopen_unsendable_replay(String.t(), StoredEvent.t(), DateTime.t()) :: :ok
+  def reopen_unsendable_replay(consumer, %StoredEvent{} = event, claimed_at) do
+    position = Position.of(event)
+    why = why_refused(:not_a_domain_event)
+
+    still_claimed =
+      where(
+        at(consumer, position),
+        [parked],
+        parked.status == "replaying" and parked.replay_sent_at == ^claimed_at
+      )
+
+    {_reopened, _rows} =
+      Repo.update_all(still_claimed,
+        set: [status: "open", last_replay_error: why, updated_at: DateTime.utc_now()]
+      )
+
+    Logger.warning(
+      "sent no replay of the parked stream message at position #{Position.to_string(position)} " <>
+        "of consumer #{consumer}, of type #{event.type}: #{why}. It is open again: dismiss it"
+    )
+  end
+
   # Only the claim this stream made: a record asked for again since has
   # another, or none yet.
   defp give_back(consumer, position, claimed_at, now) do

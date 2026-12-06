@@ -569,7 +569,20 @@ defmodule ServerWeb.DomainEventStream do
   # them rather than leave them claimed and never sent.
   defp write_replays(state, [], _claimed_at), do: {:ok, state}
 
-  defp write_replays(state, [replay | rest] = unsent, claimed_at) do
+  # A row the stream never sends (replay/4 refuses it, so a replay asked for
+  # before it did) stays off the wire, as send_event keeps it.
+  defp write_replays(state, [replay | _rest] = unsent, claimed_at) do
+    if MapSet.member?(state.wire_types, replay.type),
+      do: write_replay(state, unsent, claimed_at),
+      else: skip_replay(state, unsent, claimed_at)
+  end
+
+  defp skip_replay(state, [replay | rest], claimed_at) do
+    :ok = ParkedStreamMessages.reopen_unsendable_replay(state.consumer, replay, claimed_at)
+    write_replays(state, rest, claimed_at)
+  end
+
+  defp write_replay(state, [replay | rest] = unsent, claimed_at) do
     case write(state, replay_message(replay)) do
       {:ok, state} ->
         write_replays(state, rest, claimed_at)
