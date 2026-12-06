@@ -438,6 +438,17 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
            replay_request(replay, outcome),
            options
          ) do
+      # A Janus admin asked for the replay again since: the server keeps the
+      # newer replay, whose outcome settles it. Routine, and not tried again.
+      {:error, %Error{reason: {:error_response, 409} = reason}} ->
+        Logger.info(
+          "The server refused the outcome of replay #{replay} of the parked stream message " <>
+            "of consumer #{consumer} at position #{position}: a Janus admin asked for it " <>
+            "again since, so the newer replay's outcome settles it."
+        )
+
+        {:error, reason}
+
       {:error, %Error{reason: reason} = error} ->
         call = %{
           action:
