@@ -47,6 +47,12 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert event_drafted == expected_event_drafted
   end
 
+  test "shows a draft to its organizer" do
+    {event, _event_drafted} = draft()
+
+    assert Event.visible_to?(event, @drafter)
+  end
+
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
 end
