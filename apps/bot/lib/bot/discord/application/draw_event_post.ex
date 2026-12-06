@@ -71,11 +71,20 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp redraw(ports, event, %ForumPost{id: post_id} = post) do
     {:ok, forum} = ports.forums.fetch_forum(event.forum_post.forum_channel_id)
     {:ok, tag_ids} = tag_ids(forum, event, post)
-    :ok = ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)})
+
+    case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
+      :ok -> retitle(ports, event, post, tag_ids)
+      # A moderator deleted the status card, which can never be edited
+      # again: the post is left as it is.
+      {:error, :unknown_message} -> {:ok, {:post_gone, post_id}}
+    end
+  end
+
+  # Discord allows two renames of a channel in 10 minutes, and Nostrum
+  # would wait out the limit, so a post already right is left alone.
+  defp retitle(ports, event, %ForumPost{id: post_id} = post, tag_ids) do
     title = StatusCard.post_title(event)
 
-    # Discord allows two renames of a channel in 10 minutes, and Nostrum
-    # would wait out the limit, so a post already right is left alone.
     if post.name != title or Enum.sort(post.applied_tag_ids) != Enum.sort(tag_ids) do
       :ok = ports.posts.edit_post(post_id, title, tag_ids)
     end
