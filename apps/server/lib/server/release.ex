@@ -146,7 +146,9 @@ defmodule Server.Release do
   without moving any checkpoint, at its next poll (this VM's wake-up
   reaches no running server), and the consumer reports how it went. A
   replay may repeat an effect the stream message had before it crashed.
-  Returns what `Server.DomainEvents.ParkedStreamMessages.replay/4` returns,
+  Asked for again while the replay sent before has no outcome yet, it
+  prints when that one was sent: the consumer may still be handling it,
+  and so handle the stream message twice. Returns what `Server.DomainEvents.ParkedStreamMessages.replay/4` returns,
   or `{:error, :unreadable_position}`.
   """
   @spec replay_parked_stream_message(String.t(), String.t(), String.t()) ::
@@ -159,7 +161,8 @@ defmodule Server.Release do
         "Asked for replay #{replaying.replays} of the parked stream message at position " <>
           "#{Position.to_string(position)} of consumer #{consumer}. The consumer's stream " <>
           "sends it at its next poll, within seconds, and the consumer reports how it " <>
-          "went: list the parked stream messages to see it replayed, or open again."
+          "went: list the parked stream messages to see it replayed, or open again." <>
+          unanswered(replaying)
       end)
     end)
   end
@@ -190,6 +193,20 @@ defmodule Server.Release do
           "stays, closed, for the audit trail."
       end)
     end)
+  end
+
+  # Asked again while the replay sent before has no outcome: the consumer
+  # may still be handling it.
+  defp unanswered(%ParkedStreamMessageRow{unanswered_replay_sent_at: nil}), do: ""
+
+  defp unanswered(%ParkedStreamMessageRow{} = replaying) do
+    previous = replaying.replays - 1
+    sent_at = DateTime.to_iso8601(replaying.unanswered_replay_sent_at)
+    token = Position.to_string(Position.of(replaying))
+
+    "\nThe previous request, replay #{previous}, was sent at #{sent_at} and has no outcome " <>
+      "yet: the consumer may still be handling it, so it may handle the stream message at " <>
+      "position #{token} twice."
   end
 
   defp print_outcome({:ok, record} = done, text) do
