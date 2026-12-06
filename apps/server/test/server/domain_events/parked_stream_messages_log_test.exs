@@ -74,6 +74,27 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
+  describe "replay/3, refused, in the log" do
+    test "logs a refused replay, with who asked and why it was refused" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
+
+      expected_line =
+        "[warning] refused Janus admin #{@janus_admin}'s replay of the stream message at " <>
+          "position #{Position.to_string(position)} of consumer #{consumer}: it is closed " <>
+          "already, dismissed"
+
+      log =
+        capture_log(fn ->
+          {:error, {:closed, "dismissed"}} =
+            ParkedStreamMessages.replay(consumer, position, @janus_admin)
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "list/1, in the log" do
     setup :log_at_info
 
