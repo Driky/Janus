@@ -78,6 +78,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/publish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Publish a draft event, so that the bot posts it in the Discord server's forum
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).
+     */
+    post: operations["publishEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/persons/discord": {
     parameters: {
       query?: never;
@@ -337,6 +357,18 @@ export interface components {
        * @enum {string}
        */
       message: "pong";
+    };
+    /**
+     * PublishEventRequest
+     * @description The Person publishing a draft event, and, from the bot only, the Discord server they act in (server), so that a server admin of the event's Discord server may publish it as organizer.
+     */
+    PublishEventRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person publishing the event (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      server?: components["schemas"]["DiscordServerContext"];
     };
     /**
      * ResolveDiscordPersonRequest
@@ -691,6 +723,63 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead. */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  publishEvent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person publishing the event */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PublishEventRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
       /** @description The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead. */

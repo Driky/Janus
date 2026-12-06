@@ -59,6 +59,7 @@ defmodule ServerWeb.Router do
     put "/discord-servers/:discord_server_id/forum-channel", ForumChannelController, :update
     post "/events", EventController, :draft
     get "/events/:event_id", EventController, :show
+    post "/events/:event_id/publish", EventController, :publish
   end
 
   # The same order as above: the token check before content negotiation. No

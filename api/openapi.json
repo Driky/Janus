@@ -396,6 +396,25 @@
         "title": "PingResponse",
         "type": "object"
       },
+      "PublishEventRequest": {
+        "additionalProperties": false,
+        "description": "The Person publishing a draft event, and, from the bot only, the Discord server they act in (server), so that a server admin of the event's Discord server may publish it as organizer.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person publishing the event (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "server": {
+            "$ref": "#/components/schemas/DiscordServerContext"
+          }
+        },
+        "required": [
+          "acting_person_id"
+        ],
+        "title": "PublishEventRequest",
+        "type": "object"
+      },
       "ResolveDiscordPersonRequest": {
         "additionalProperties": false,
         "description": "The Discord account of a member who interacts with the bot, and the Discord server they act in (server), which is absent when they act outside any server, as in a direct message.",
@@ -950,6 +969,89 @@
           }
         },
         "summary": "Read an event as the acting Person may see it",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/publish": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).",
+        "operationId": "publishEvent",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishEventRequest"
+              }
+            }
+          },
+          "description": "The Person publishing the event",
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
+          }
+        },
+        "summary": "Publish a draft event, so that the bot posts it in the Discord server's forum",
         "tags": []
       }
     },

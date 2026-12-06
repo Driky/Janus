@@ -95,6 +95,42 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Publish a draft event, so that the bot posts it in the Discord server's forum
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person publishing the event
+  """
+  @spec publish_event(
+          event_id :: String.t(),
+          body :: Janus.Client.PublishEventRequest.t(),
+          opts :: keyword
+        ) :: :ok | {:error, Janus.Client.Error.t()}
+  def publish_event(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :publish_event},
+      url: "/api/events/#{event_id}/publish",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.PublishEventRequest, :t}}],
+      response: [
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Resolve the Person behind a Discord account, creating it on first sight
 
   ## Request Body

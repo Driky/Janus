@@ -7,6 +7,7 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.Event
+  alias ServerWeb.Schemas.PublishEventRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
   # Before the cast, so a client other than the bot gets 403 for any
@@ -73,6 +74,21 @@ defmodule ServerWeb.EventController do
 
   # Reading an event is not built yet.
   def show(conn, _params), do: not_implemented(conn)
+
+  operation :publish,
+    operation_id: "publishEvent",
+    summary: "Publish a draft event, so that the bot posts it in the Discord server's forum",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person publishing the event", "application/json", PublishEventRequest, required: true},
+    responses: [
+      not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
+    ]
+
+  # Publishing an event is not built yet.
+  def publish(conn, _params), do: not_implemented(conn)
 
   # Drafting an event is not built yet: the server records nothing and
   # says so, with the body ServerWeb.ErrorJSON renders for the status.
