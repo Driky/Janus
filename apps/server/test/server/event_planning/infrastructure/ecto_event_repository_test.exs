@@ -58,6 +58,19 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert EctoEventRepository.fetch(drafted.id) == {:ok, expected_event}
   end
 
+  # add_draft is the one write of an event today; the request stands for
+  # whatever drafted it, which only the use case relates to the event.
+  test "stores an event with no schedule as null schedule columns" do
+    {drafted, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    event = %{drafted | schedule: nil}
+    expected_columns = {nil, nil, nil}
+
+    :ok = EctoEventRepository.add_draft(event, request(drafted), [event_drafted])
+
+    record = Repo.get!(EventRecord, event.id.value)
+    assert {record.starts_at, record.time_zone, record.duration_minutes} == expected_columns
+  end
+
   test "finds no event under an ID no event has" do
     event_id = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
 
