@@ -1,12 +1,14 @@
 defmodule Server.EventPlanning.Domain.Schedule do
   @moduledoc """
-  When an event takes place, as its organizer means it: a start on the
-  wall clock of an IANA time zone, to the minute, and a duration. That is
-  the intent the context keeps; the start and end as UTC instants derive
-  from it through the zone's rules, so a daylight saving change between
-  the drafting and the event moves nothing the organizer stated.
+  When an event takes place: its start as a UTC instant, the IANA time
+  zone it is stated in, which shows its local time, and its duration. Its
+  end derives from the start and the duration.
 
-  The rules on the local start need the time zone database Elixir is
+  An organizer states the start on the wall clock of the zone, and
+  `from_local/4` turns it into the instant with the zone's rules, once, at
+  that time: should the time zone database's rules for that zone change
+  before the event, the instant keeps its UTC moment, and the local time
+  it shows moves. The rules need the time zone database Elixir is
   configured with (`config :elixir, :time_zone_database`).
   """
 
@@ -14,15 +16,13 @@ defmodule Server.EventPlanning.Domain.Schedule do
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.TimeZone
 
-  @enforce_keys [:starts_at_local, :time_zone, :duration, :starts_at, :ends_at]
+  @enforce_keys [:starts_at, :time_zone, :duration]
   defstruct @enforce_keys
 
   @type t :: %__MODULE__{
-          starts_at_local: NaiveDateTime.t(),
-          time_zone: TimeZone.t(),
-          duration: EventDuration.t(),
           starts_at: DateTime.t(),
-          ends_at: DateTime.t()
+          time_zone: TimeZone.t(),
+          duration: EventDuration.t()
         }
 
   @doc """
@@ -30,9 +30,9 @@ defmodule Server.EventPlanning.Domain.Schedule do
   `time_zone`, lasting `duration`, given `now`, the current instant: the
   start must not be before it.
   """
-  @spec new(NaiveDateTime.t(), TimeZone.t(), EventDuration.t(), DateTime.t()) ::
+  @spec from_local(NaiveDateTime.t(), TimeZone.t(), EventDuration.t(), DateTime.t()) ::
           {:ok, t()} | {:error, DomainError.reason()}
-  def new(
+  def from_local(
         %NaiveDateTime{} = starts_at_local,
         %TimeZone{} = time_zone,
         %EventDuration{} = duration,
@@ -40,16 +40,14 @@ defmodule Server.EventPlanning.Domain.Schedule do
       ) do
     with {:ok, starts_at} <- starts_at(starts_at_local, time_zone),
          :ok <- not_past(starts_at, now) do
-      {:ok,
-       %__MODULE__{
-         starts_at_local: starts_at_local,
-         time_zone: time_zone,
-         duration: duration,
-         starts_at: starts_at,
-         ends_at: DateTime.add(starts_at, duration.minutes, :minute)
-       }}
+      {:ok, %__MODULE__{starts_at: starts_at, time_zone: time_zone, duration: duration}}
     end
   end
+
+  @doc "The instant the event ends: its start plus its duration."
+  @spec ends_at(t()) :: DateTime.t()
+  def ends_at(%__MODULE__{starts_at: starts_at, duration: duration}),
+    do: DateTime.add(starts_at, duration.minutes, :minute)
 
   defp not_past(starts_at, now) do
     if DateTime.before?(starts_at, now),

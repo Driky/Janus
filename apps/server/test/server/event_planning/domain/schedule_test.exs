@@ -15,12 +15,12 @@ defmodule Server.EventPlanning.Domain.ScheduleTest do
     expected_starts_at = ~U[2027-03-14 18:30:00Z]
     expected_ends_at = ~U[2027-03-14 21:00:00Z]
 
-    {:ok, schedule} = Schedule.new(starts_at_local, @paris, duration, @now)
+    {:ok, schedule} = Schedule.from_local(starts_at_local, @paris, duration, @now)
 
-    assert {schedule.starts_at_local, schedule.time_zone, schedule.duration} ==
-             {starts_at_local, @paris, duration}
+    assert {schedule.starts_at, schedule.time_zone, schedule.duration} ==
+             {expected_starts_at, @paris, duration}
 
-    assert {schedule.starts_at, schedule.ends_at} == {expected_starts_at, expected_ends_at}
+    assert Schedule.ends_at(schedule) == expected_ends_at
   end
 
   # Paris moves its clocks from 02:00 to 03:00 on March 28, 2027, so no
@@ -30,7 +30,7 @@ defmodule Server.EventPlanning.Domain.ScheduleTest do
     duration = EventDuration.new!(60)
 
     assert {:error, {:invalid, _message}} =
-             Schedule.new(starts_at_local, @paris, duration, @now)
+             Schedule.from_local(starts_at_local, @paris, duration, @now)
   end
 
   # Paris moves its clocks back from 03:00 to 02:00 on October 31, 2027,
@@ -41,7 +41,7 @@ defmodule Server.EventPlanning.Domain.ScheduleTest do
     duration = EventDuration.new!(60)
     expected_starts_at = ~U[2027-10-31 00:30:00Z]
 
-    {:ok, schedule} = Schedule.new(starts_at_local, @paris, duration, @now)
+    {:ok, schedule} = Schedule.from_local(starts_at_local, @paris, duration, @now)
 
     assert schedule.starts_at == expected_starts_at
   end
@@ -52,7 +52,8 @@ defmodule Server.EventPlanning.Domain.ScheduleTest do
     starts_at_local = ~N[2026-12-06 13:01:00]
     duration = EventDuration.new!(60)
 
-    assert {:error, {:invalid, _message}} = Schedule.new(starts_at_local, @paris, duration, now)
+    assert {:error, {:invalid, _message}} =
+             Schedule.from_local(starts_at_local, @paris, duration, now)
   end
 
   test "keeps a start at this very minute" do
@@ -61,6 +62,6 @@ defmodule Server.EventPlanning.Domain.ScheduleTest do
     duration = EventDuration.new!(60)
 
     assert {:ok, %Schedule{starts_at: ^now}} =
-             Schedule.new(starts_at_local, @paris, duration, now)
+             Schedule.from_local(starts_at_local, @paris, duration, now)
   end
 end
