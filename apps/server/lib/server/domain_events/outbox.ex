@@ -24,7 +24,7 @@ defmodule Server.DomainEvents.Outbox do
 
   require Logger
 
-  alias Server.DomainEvents.{ConsumerPositions, Contract, OutboxRow, Published}
+  alias Server.DomainEvents.{ConsumerPositions, Contract, OutboxRow, Position, Published}
   alias Server.Repo
 
   @doc """
@@ -50,7 +50,7 @@ defmodule Server.DomainEvents.Outbox do
   """
   @spec adopt_restored_rows() :: non_neg_integer()
   def adopt_restored_rows do
-    {:ok, {moved, cleared}} = Repo.transact(&fold/0)
+    {:ok, {moved, cleared, parked_left}} = Repo.transact(&fold/0)
 
     if moved > 0 do
       Logger.warning(
@@ -59,7 +59,17 @@ defmodule Server.DomainEvents.Outbox do
       )
     end
 
+    Enum.each(parked_left, &warn_parked_left/1)
     moved
+  end
+
+  defp warn_parked_left({consumer, position}) do
+    Logger.warning(
+      "left the parked stream message of consumer #{consumer} at position " <>
+        "#{Position.to_string(position)} where it is: another of that consumer's parked " <>
+        "stream messages took its sequence in transaction 0, and no outbox row is at its " <>
+        "position either way. List it, and dismiss it once understood"
+    )
   end
 
   # The fold reorders the restored history against every position with a
@@ -82,15 +92,15 @@ defmodule Server.DomainEvents.Outbox do
         )
       """)
 
-    cleared =
+    {cleared, parked_left} =
       if moved > 0 do
-        _moved_parked = move_parked_positions()
-        ConsumerPositions.reset_all()
+        parked_left = move_parked_positions()
+        {ConsumerPositions.reset_all(), parked_left}
       else
-        []
+        {[], []}
       end
 
-    {:ok, {moved, cleared}}
+    {:ok, {moved, cleared, parked_left}}
   end
 
   # The parked stream messages point at their rows by position: they move
@@ -100,20 +110,39 @@ defmodule Server.DomainEvents.Outbox do
   # a record parked at a position no row held (one a consumer reported
   # without being sent it): such a record, which points at nothing either
   # way, stays where it is rather than break the fold, and so the start.
+  # Of the records of one consumer at one sequence, one moves at most, the
+  # first parked, and none when that consumer has one in transaction 0 at
+  # that sequence already. Returns the consumer and position of each record
+  # left where it was, for the warning after the commit.
   defp move_parked_positions do
-    %{num_rows: moved} =
+    _moved =
       Repo.query!("""
       UPDATE domain_events.parked_stream_messages AS parked SET transaction_id = '0'
-      WHERE transaction_id <> '0'
-        AND NOT EXISTS (
-          SELECT FROM domain_events.parked_stream_messages AS other
-          WHERE other.consumer = parked.consumer
-            AND other.transaction_id = '0'
-            AND other.sequence = parked.sequence
-        )
+      FROM (
+        SELECT DISTINCT ON (consumer, sequence) id
+        FROM domain_events.parked_stream_messages AS candidate
+        WHERE candidate.transaction_id <> '0'
+          AND NOT EXISTS (
+            SELECT FROM domain_events.parked_stream_messages AS other
+            WHERE other.consumer = candidate.consumer
+              AND other.transaction_id = '0'
+              AND other.sequence = candidate.sequence
+          )
+        ORDER BY consumer, sequence, id
+      ) AS moving
+      WHERE parked.id = moving.id
       """)
 
-    moved
+    %{rows: left} =
+      Repo.query!("""
+      SELECT consumer, transaction_id, sequence
+      FROM domain_events.parked_stream_messages
+      WHERE transaction_id <> '0'
+      ORDER BY consumer, transaction_id, sequence
+      """)
+
+    for [consumer, transaction_id, sequence] <- left,
+        do: {consumer, %Position{transaction_id: transaction_id, sequence: sequence}}
   end
 
   defp cleared_text([]), do: "no consumer had a stream checkpoint to clear"
