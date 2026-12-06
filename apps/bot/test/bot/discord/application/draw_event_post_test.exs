@@ -774,6 +774,19 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert {results, Enum.map(posts, & &1.id)} == {[{:ok, :drawn}, {:ok, :drawn}], [recorded]}
   end
 
+  # The EventPublished handler and a Refresh, or two bots of an
+  # overlapping deploy, both reach the recorded post and sweep at once.
+  # One deletes the duplicate after the other listed the forum but before
+  # it read the duplicate's first message: Discord answers that the post
+  # is gone, so it carries no marker, and both runs end with the post
+  # drawn.
+  test "two runs sweeping at once both end drawn when one deletes a duplicate the other has yet to read" do
+    duplicate_id = "1578694137836750002"
+    {first, second} = sweeping_runs_released_one_after_the_other(duplicate_id, :list)
+
+    assert {first, second} == {{:ok, :drawn}, {:ok, :drawn}}
+  end
+
   # Every step is idempotent, so a run a passing failure stopped (the
   # server away, failing or limiting the bot) is run again once, whole.
   test "runs again once when the server could not be reached" do
@@ -956,6 +969,72 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     expect(Bot.ForumPostsMock, :edit_post, 0, fn _post_id, _title, _tag_ids -> :ok end)
 
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+  end
+
+  # Two runs for an event whose post is recorded, in a forum that also
+  # holds a duplicate of the bot's carrying the event's marker. Each run
+  # waits at `gate` (`:list`, once it listed the forum, or `:delete`, once
+  # it is about to delete the duplicate) until the test lets it go: the
+  # first to arrive runs to its end before the other goes on. Discord
+  # answers that a post is gone once a run deleted it. Gives both runs'
+  # results, in the order they were let go.
+  defp sweeping_runs_released_one_after_the_other(duplicate_id, gate) do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    recorded = post(@post_id, @bot_user_id, published.title)
+    duplicate = post(duplicate_id, @bot_user_id, published.title)
+    {:ok, discord} = Agent.start_link(fn -> [recorded, duplicate] end)
+    test_pid = self()
+
+    wait_at = fn step ->
+      if step == gate do
+        send(test_pid, {:waiting, self()})
+
+        receive do
+          :go -> :ok
+        end
+      end
+    end
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, recorded} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id ->
+      listed = Agent.get(discord, & &1)
+      wait_at.(:list)
+      {:ok, listed}
+    end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn post_id ->
+      if Enum.any?(Agent.get(discord, & &1), &(&1.id == post_id)),
+        do: {:ok, %{footer: StatusCard.post_marker(@event_id)}},
+        else: {:error, :unknown_channel}
+    end)
+
+    stub(Bot.ForumPostsMock, :delete_post, fn post_id ->
+      wait_at.(:delete)
+
+      Agent.get_and_update(discord, fn posts ->
+        if Enum.any?(posts, &(&1.id == post_id)),
+          do: {:ok, Enum.reject(posts, &(&1.id == post_id))},
+          else: {{:error, :unknown_channel}, posts}
+      end)
+    end)
+
+    runs = for _run <- 1..2, do: Task.async(fn -> DrawEventPost.run(ports(), @event_id) end)
+    assert_receive {:waiting, first_pid}
+    assert_receive {:waiting, second_pid}
+    [first_run] = Enum.filter(runs, &(&1.pid == first_pid))
+    [second_run] = Enum.filter(runs, &(&1.pid == second_pid))
+    send(first_pid, :go)
+    first = Task.await(first_run)
+    send(second_pid, :go)
+    {first, Task.await(second_run)}
   end
 
   # The ports a run takes, the mocks, no wait before its one retry and a
