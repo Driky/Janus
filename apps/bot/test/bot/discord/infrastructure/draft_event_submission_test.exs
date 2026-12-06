@@ -175,22 +175,25 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     assert log =~ expected_line
   end
 
-  # Drawing the card is guarded like the drafting. A server that breaks
-  # the contract, answering a duration of 0 minutes, which the generated
+  # Drawing the card is guarded apart from the drafting: the event exists
+  # by then, so the reply says so and offers no Try again, which would
+  # draft a second event under a new key. A server that breaks the
+  # contract, answering a duration of 0 minutes, which the generated
   # client does not check, makes the card refuse the event.
-  test "edits the reply into the crash reply, and logs the crash, when drawing the card crashes" do
+  test "edits the reply into saying the event was drafted, and logs the crash, when drawing the card crashes" do
     unwritable = %{drafted_event() | schedule: %{drafted_event().schedule | duration_minutes: 0}}
-    expected_content = DraftEventReply.failure(:crashed)
+    expected_edit = %{content: DraftEventReply.card_not_shown(), embeds: [], components: []}
 
     expected_line =
-      "[error] Drafting the event of the form submission 1300000000000000006 crashed: "
+      "[error] Drawing the setup card of event #{@event_id}, drafted from the form submission " <>
+        "1300000000000000006, crashed: "
 
     test_pid = self()
 
     stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, unwritable} end)
 
     expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
-      send(test_pid, {:edited, edit.content})
+      send(test_pid, {:edited, edit})
       {:ok, %{}}
     end)
 
@@ -199,7 +202,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
         ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
       end)
 
-    assert_received {:edited, ^expected_content}
+    assert_received {:edited, ^expected_edit}
     assert log =~ expected_line
   end
 
