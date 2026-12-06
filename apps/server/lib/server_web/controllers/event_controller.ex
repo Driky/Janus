@@ -148,9 +148,10 @@ defmodule ServerWeb.EventController do
   end
 
   # Event Planning knows organizers by PersonId only: Identity says who
-  # they are, in the same order. A web-only user has no Discord account. A PersonId no Person has any more (a
-  # merge of two Persons will leave one gone) stays in organizer_ids and is
-  # left out here, logged, so the event is still answered.
+  # they are, in the same order. A web-only user has no Discord account.
+  # A PersonId no Person has any more (a merge of two Persons will leave
+  # one gone) stays in organizer_ids and is left out here, logged, so the
+  # event is still answered.
   defp organizers(event_id, organizer_ids) do
     person_ids = Enum.map(organizer_ids, & &1.value)
     persons = Server.Identity.persons(person_ids)
