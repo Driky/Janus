@@ -44,6 +44,7 @@ defmodule Server.EventPlanning.Application.PublishEvent do
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id, server_admin_of),
+         :ok <- draft(event),
          {:ok, forum_channel_id} <- forum_channel(forum_channels, event),
          {:ok, published, event_published} <- Event.publish(event, forum_channel_id),
          # The repository stores it only while the stored event is a draft:
@@ -52,6 +53,11 @@ defmodule Server.EventPlanning.Application.PublishEvent do
       {:ok, published}
     end
   end
+
+  # Checked before the forum channel is read: an event published already
+  # is not a draft, whatever forum its Discord server has now.
+  defp draft(%Event{status: :draft}), do: :ok
+  defp draft(%Event{}), do: {:error, :not_a_draft}
 
   # The forum channel its Discord server has now, fixed on the event for
   # good once it is published. Without one, a server admin must run /setup
