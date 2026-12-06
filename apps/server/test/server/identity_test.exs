@@ -76,4 +76,21 @@ defmodule Server.IdentityTest do
 
     assert Identity.remember_time_zone(person_id, "Europe/Paris") == {:error, :not_found}
   end
+
+  # The event endpoints name the acting Person by PersonId; the bot adds
+  # the Discord server they act in, so the role check can answer for it.
+  test "says who acts, as a Person named by PersonId acting in the Discord server given" do
+    discord_server_id = "1100000000000000001"
+    server = %{discord_server_id: discord_server_id, administrator: true}
+
+    {:ok, %{person: person}} =
+      Identity.resolve_discord_person(%{
+        discord_user_id: "80351110224678912",
+        display_name: "Ada"
+      })
+
+    {:ok, actor} = Identity.actor(person.id.value, server)
+
+    assert Identity.server_admin?(actor, DiscordServerId.new!(discord_server_id))
+  end
 end
