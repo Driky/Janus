@@ -9,7 +9,7 @@ defmodule ServerWeb.Schemas.EventPublished do
   OpenApiSpex.schema(
     DomainEvent.variant_schema(
       "EventPublished",
-      "An organizer published an event",
+      "An organizer published an event: it is no longer private to its organizers, and the bot posts it in the Discord server's forum.",
       EventPublishedData
     ),
     derive?: false

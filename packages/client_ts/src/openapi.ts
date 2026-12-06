@@ -309,7 +309,7 @@ export interface components {
     };
     /**
      * EventPublished
-     * @description An organizer published an event
+     * @description An organizer published an event: it is no longer private to its organizers, and the bot posts it in the Discord server's forum.
      */
     EventPublished: {
       data: components["schemas"]["EventPublishedData"];
@@ -336,7 +336,7 @@ export interface components {
     EventPublishedData: {
       /**
        * Format: uuid
-       * @description it is no longer private to its organizers, and the bot posts it in the Discord server's forum.:The event that was published.
+       * @description The event that was published.
        */
       event_id: string;
     };
