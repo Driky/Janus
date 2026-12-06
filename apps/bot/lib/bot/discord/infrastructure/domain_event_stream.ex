@@ -174,8 +174,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   through the same port: handled (a handler failure, which the dispatcher
   catches, included), or failed with why when it cannot be decoded or the
   replay crashed. A replay never crashes the process; a report that fails
-  is logged and not tried again. A message of any other event is skipped
-  with a warning.
+  is logged and not tried again; a replay with no data, which the server
+  never sends, is skipped with a warning saying so. A message of an empty
+  event, or of the event `message`, is the SSE default message, handled
+  as a stream message; a message of any other event is skipped with a
+  warning.
 
   ## Reconnecting
 
