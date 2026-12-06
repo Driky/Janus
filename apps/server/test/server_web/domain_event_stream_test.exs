@@ -556,6 +556,51 @@ defmodule ServerWeb.DomainEventStreamTest do
       assert {reopened.status, reopened.last_replay_error} == {"open", expected_error}
     end
 
+    # As for the give back: the claim has committed when the stream opens
+    # the record again, and a database away at that moment must not crash
+    # the stream with the claim stuck and nothing said. The stream goes on.
+    test "goes on, and warns that the replay stays claimed, when the database is away as it opens an unsendable replay's record again",
+         %{pubsub: pubsub, tasks: tasks, test: test} do
+      consumer = "bot"
+      {:ok, _result, [internal]} = record([WireEvent.new("ForumChannelSet", %{})], pubsub)
+      position = Position.of(internal)
+      token = id_of(internal)
+      keep_alive_interval = 50
+      {_record, _notices} = ParkedStreamMessages.park(consumer, position, "boom", 3)
+      pause_after_claim(test)
+
+      {1, _rows} =
+        Repo.update_all(
+          from(parked in Server.DomainEvents.ParkedStreamMessageRow,
+            where: parked.consumer == ^consumer
+          ),
+          set: [status: "replaying", replays: 1]
+        )
+
+      {[%{"id" => id}], log} =
+        with_log(fn ->
+          _stream =
+            start_stream(tasks, position,
+              pubsub: pubsub,
+              consumer: consumer,
+              keep_alive_interval: keep_alive_interval
+            )
+
+          release = hold_connection_after_claim()
+          [%{"comment" => _}] = receive_messages(1, &Map.has_key?(&1, "comment"))
+          :ok = release.()
+          {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+          send(self(), {:later, later})
+          receive_events(1)
+        end)
+
+      assert_received {:later, later}
+      assert id == id_of(later)
+
+      assert log =~
+               "could not open again the replays at positions #{token} of consumer #{consumer}"
+    end
+
     # The old and the new bot of a deploy overlap: one of them gets it.
     @tag :capture_log
     test "sends a replay to one of two streams of its consumer", %{pubsub: pubsub, tasks: tasks} do
@@ -632,12 +677,22 @@ defmodule ServerWeb.DomainEventStreamTest do
 
   # Once the stream has claimed (pause_after_claim/1), holds the database
   # connection and lets the stream go on, so its next query waits in the
-  # pool's queue until the pool drops it.
+  # pool's queue until the pool drops it. What the stream wrote before its
+  # claim is dropped, so the next message the test receives came after.
   defp hold_connection_after_claim do
     assert_receive {:claimed, stream}, @receive_wait
+    :ok = drop_chunks()
     release = hold_connection()
     send(stream, :go_on)
     release
+  end
+
+  defp drop_chunks do
+    receive do
+      {:chunk_spy, :chunk, _data} -> drop_chunks()
+    after
+      0 -> :ok
+    end
   end
 
   # Holds the test's database connection in a process of its own until the
