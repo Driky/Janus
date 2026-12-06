@@ -24,13 +24,16 @@ defmodule Server.EventPlanning.Domain.ForumPostReference do
 
   @doc """
   The reference with the post `post_id` recorded in it. The first post
-  recorded stays: recording it again changes nothing.
+  recorded stays: recording it again changes nothing, and another post is
+  refused (`:another_post_recorded`).
   """
-  @spec record_post(t(), ChannelId.t()) :: {:ok, t()}
+  @spec record_post(t(), ChannelId.t()) :: {:ok, t()} | {:error, :another_post_recorded}
   def record_post(%__MODULE__{post_id: nil} = reference, %ChannelId{} = post_id),
     do: {:ok, %{reference | post_id: post_id}}
 
   # A retry of the record that won: nothing changes.
   def record_post(%__MODULE__{post_id: post_id} = reference, %ChannelId{} = post_id),
     do: {:ok, reference}
+
+  def record_post(%__MODULE__{}, %ChannelId{}), do: {:error, :another_post_recorded}
 end
