@@ -309,10 +309,20 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     replaying = where(at(consumer, position), [parked], parked.status == "replaying")
 
     case Repo.update_all(replaying, set: [updated_at: now] ++ outcome_fields(outcome, now)) do
-      {1, _rows} -> :ok
+      {1, _rows} -> log_outcome(consumer, position, outcome)
       {0, _rows} -> {:error, :not_replaying}
     end
   end
+
+  defp log_outcome(consumer, position, {:failed, error}) do
+    Logger.warning(
+      "consumer #{consumer} failed the replay of the parked stream message at position " <>
+        "#{Position.to_string(position)}: #{error}. It is open again: replay it again or " <>
+        "dismiss it"
+    )
+  end
+
+  defp log_outcome(_consumer, _position, :handled), do: :ok
 
   defp outcome_fields(:handled, now), do: [status: "replayed", closed_at: now]
   defp outcome_fields({:failed, error}, _now), do: [status: "open", last_replay_error: error]
