@@ -80,10 +80,12 @@ defmodule Server.Identity do
 
   @doc """
   Remembers `time_zone`, an IANA zone name, as the zone the Person with the
-  PersonId `person_id` lives in; see
+  PersonId `person_id` lives in, replacing the one they remember, or, with
+  `:keep`, only when they remember none; see
   `Server.Identity.Application.RememberTimeZone`.
   """
-  @spec remember_time_zone(String.t(), String.t()) :: :ok | {:error, RememberTimeZone.error()}
-  def remember_time_zone(person_id, time_zone),
-    do: RememberTimeZone.run(EctoPersonRepository, person_id, time_zone)
+  @spec remember_time_zone(String.t(), String.t(), RememberTimeZone.when_remembered()) ::
+          :ok | {:error, RememberTimeZone.error()}
+  def remember_time_zone(person_id, time_zone, when_remembered \\ :replace),
+    do: RememberTimeZone.run(EctoPersonRepository, person_id, time_zone, when_remembered)
 end
