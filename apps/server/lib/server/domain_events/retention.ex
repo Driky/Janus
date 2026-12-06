@@ -10,6 +10,9 @@ defmodule Server.DomainEvents.Retention do
 
   # Emitted once per run that deleted rows; ServerWeb.Telemetry sums it.
   @deleted_event [:server, :domain_events, :retention, :deleted]
+  # Emitted once per run for each consumer whose checkpoint holds back
+  # rows past the window; ServerWeb.Telemetry counts it.
+  @held_back_event [:server, :domain_events, :retention, :held_back]
 
   @prune """
   WITH bound AS (
@@ -82,6 +85,11 @@ defmodule Server.DomainEvents.Retention do
           "checkpoint with bin/server eval " <>
           ~s|'Server.Release.reset_consumer_positions("#{consumer}")'|
       )
+
+      :telemetry.execute(@held_back_event, %{count: 1}, %{
+        consumer: consumer,
+        position: Position.to_string(position)
+      })
     end
 
     :ok

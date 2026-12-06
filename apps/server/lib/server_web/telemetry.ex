@@ -91,6 +91,11 @@ defmodule ServerWeb.Telemetry do
         description:
           "Event streams held back by the visibility horizon past their warning threshold, once per stall"
       ),
+      counter("server.domain_events.retention.held_back.count",
+        tags: [:consumer],
+        description:
+          "Consumers whose checkpoint keeps outbox rows past the retention window, once per run"
+      ),
       sum("server.domain_events.retention.deleted.count",
         description: "Outbox rows the retention deleted, past the window and every checkpoint"
       ),
