@@ -119,6 +119,19 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
       assert refusal == {:error, :not_parked}
     end
+
+    # A closed record keeps who closed it and why, for the audit trail.
+    test "refuses a parked stream message already dismissed, keeping who dismissed it" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      other_janus_admin = "grace"
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
+
+      refusal = ParkedStreamMessages.dismiss(consumer, position, other_janus_admin, @reason)
+
+      assert {refusal, hd(ParkedStreamMessages.list(consumer: consumer)).dismissed_by} ==
+               {{:error, {:closed, "dismissed"}}, @janus_admin}
+    end
   end
 
   # Parks a stream message recorded in the outbox and returns its position.
