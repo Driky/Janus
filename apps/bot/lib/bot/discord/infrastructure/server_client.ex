@@ -12,10 +12,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   A failed call (a ping, resolving a member's Person, saving a Discord
   server's forum channel, or loading, saving or clearing the stream's
-  checkpoint) is logged here once, with its cause, as a warning (as an
-  error for a checkpoint the server refused), and only its reason goes
-  back to the caller: members never see why it failed. The line names the Discord
-  user ID of a member whose Person could not be resolved, never their
+  checkpoint) is logged here once, with its cause, as a warning, and only
+  its reason goes back to the caller. A save of the checkpoint the server
+  refused (a `4xx` other than `408` and `429`, see
+  `Bot.Discord.Infrastructure.StreamCheckpoints.refused?/1`) is an error
+  instead: the stream does not try that position again, so the checkpoint
+  stays behind until a later save, of a newer position, succeeds. Members
+  never see why a call failed. The line names the Discord user ID of a member whose Person could not be resolved, never their
   display name. A body in the log line is cut short: its first 500
   characters, or the first 50 entries of a decoded one.
   """
@@ -28,6 +31,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.ForumSetup
+  alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
@@ -209,11 +213,15 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
-  # The server refused the position as one of another database: saving it
-  # again would be refused again, so it is an error. Anything else is the
-  # server away or failing for a moment, and the stream saves again.
-  defp log_save_failure({:error_response, 400}, line), do: Logger.error(line)
-  defp log_save_failure(_reason, line), do: Logger.warning(line)
+  # A refused save (a 4xx other than 408 and 429, whether the operation
+  # lists it or not: another database's position, a consumer not the
+  # token's, a server that serves no checkpoints) is not tried again, and
+  # the checkpoint stays behind until a later save succeeds, so it is an
+  # error. Anything else is the server away, failing for a moment or
+  # asking to try later, and the stream saves again: a warning.
+  defp log_save_failure(reason, line) do
+    if StreamCheckpoints.refused?(reason), do: Logger.error(line), else: Logger.warning(line)
+  end
 
   # The options of a call the domain event stream makes: its own base URL
   # and API token, which it got when it started, and the timeout.
