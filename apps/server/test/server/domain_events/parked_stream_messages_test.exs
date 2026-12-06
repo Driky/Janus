@@ -191,6 +191,21 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
       assert refusal == {:error, :not_parked}
     end
+
+    # Retention keeps the row of an open parked stream message, so this
+    # takes a record parked without one (see park/4), or a row deleted by
+    # hand: there is nothing to hand on.
+    @tag :capture_log
+    test "refuses a parked stream message whose outbox row is gone, leaving it open" do
+      consumer = unique_consumer()
+      position = %Position{transaction_id: 742, sequence: 18}
+      _parked = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+
+      refusal = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      assert {refusal, hd(ParkedStreamMessages.list(consumer: consumer)).status} ==
+               {{:error, :outbox_row_gone}, "open"}
+    end
   end
 
   describe "list/1" do
