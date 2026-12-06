@@ -123,6 +123,21 @@ defmodule Server.DomainEvents.ConsumerPositionsTest do
     end
   end
 
+  describe "reset_all/0, with crash records" do
+    test "removes every consumer's crash record" do
+      first_consumer = unique_consumer()
+      second_consumer = unique_consumer()
+      crash_position = %Position{transaction_id: 742, sequence: 18}
+      {:ok, %{crashes: 1}} = StreamCrashes.report(first_consumer, crash_position, @crash_error)
+      {:ok, %{crashes: 1}} = StreamCrashes.report(second_consumer, crash_position, @crash_error)
+
+      _cleared = ConsumerPositions.reset_all()
+
+      assert {Repo.get(StreamCrashRow, first_consumer), Repo.get(StreamCrashRow, second_consumer)} ==
+               {nil, nil}
+    end
+  end
+
   # Each test saves under a consumer name of its own, so async tests never
   # wait on each other's rows.
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
