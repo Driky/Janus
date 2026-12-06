@@ -182,6 +182,27 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, {:post_gone, @post_id}}
   end
 
+  # A moderator deleted the post's first message, the status card, which
+  # can then never be edited again.
+  test "leaves a post recorded whose status card Discord no longer has" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, published.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, :unknown_message}
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, {:post_gone, @post_id}}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
