@@ -68,6 +68,10 @@ defmodule Bot.Discord.Domain.StatusCard do
   defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
   defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
 
+  # The server leaves out an organizer whose Person is gone, so it can name
+  # none, and Discord refuses a field with an empty value.
+  defp organizers([]), do: "None known."
+
   # A mention inside an embed shows the member and notifies nobody.
   defp organizers(organizers), do: Enum.map_join(organizers, ", ", &organizer/1)
 
