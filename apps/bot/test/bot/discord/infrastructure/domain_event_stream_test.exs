@@ -550,6 +550,42 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "a crash on a stream message" do
+    # A crash of the stream process itself, not of a handler: the server
+    # counts it, and parks the stream message at the third in a row.
+    @tag :capture_log
+    test "reports the crash to the server with its position and the crash formatted without arguments, then crashes",
+         context do
+      crashing_position = "7421-1"
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^crashing_position, _c ->
+        raise "the checkpoint could not be saved, secret-argument"
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn "bot", position, error, _c ->
+        send(test_process, {:reported, position, error})
+        {:ok, %{crashes: 1, parked: false}}
+      end)
+
+      serve_script(context, [
+        {:last,
+         [message(crashing_position, roster_changed_json("0193f1a2-0000-7000-8000-000000003001"))]}
+      ])
+
+      stream = start_temporary_stream(context, [])
+      monitor = Process.monitor(stream)
+
+      assert_receive {:reported, ^crashing_position, error}, @network_wait
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                     @network_wait
+
+      assert error =~ ~r/\A\*\* \(RuntimeError\)\n/
+      refute error =~ "secret-argument"
+    end
+  end
+
   test "asks the server for its event stream with the API token and no position on first connect",
        %{bypass: bypass} = context do
     test_process = self()
@@ -1814,7 +1850,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end)
   end
 
-  defp start_stream(context, options) do
+  # A stream its supervisor does not restart, for the tests where it
+  # crashes.
+  defp start_temporary_stream(context, options) do
+    child_spec =
+      Supervisor.child_spec({DomainEventStream, stream_options(context, options)},
+        restart: :temporary
+      )
+
+    start_supervised!(child_spec)
+  end
+
+  defp start_stream(context, options),
+    do: start_supervised!({DomainEventStream, stream_options(context, options)})
+
+  defp stream_options(context, options) do
     defaults = [
       base_url: "http://localhost:#{context.bypass.port}",
       api_token: @api_token,
@@ -1834,6 +1884,6 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       crash_restart_delay: 0
     ]
 
-    start_supervised!({DomainEventStream, Keyword.merge(defaults, options)})
+    Keyword.merge(defaults, options)
   end
 end
