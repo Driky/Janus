@@ -216,6 +216,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       refute_received {:DOWN, ^monitor, :process, ^stream, _reason}
     end
 
+    # With no next message to carry a newer position, a stream gone quiet
+    # would keep its checkpoint behind for as long as it stays quiet.
+    test "tries an unsaved position again after the checkpoint retry delay", context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000002001")
+      position = "7421-41"
+      checkpoint_retry = 50
+      test_process = self()
+
+      Bot.StreamCheckpointsMock
+      |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+        send(test_process, {:save_failed, position})
+        {:error, :unreachable}
+      end)
+      |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+      start_stream(context, checkpoint_retry: checkpoint_retry)
+
+      assert_receive {:save_failed, ^position}, @network_wait
+      assert_receive {:saved, ^position}, @network_wait
+      finish(context)
+    end
+
     # The position in memory is newer than the checkpoint whenever a save
     # failed: a reconnect resumes from memory, as it always did.
     test "loads its checkpoint once, not on every reconnect", context do
