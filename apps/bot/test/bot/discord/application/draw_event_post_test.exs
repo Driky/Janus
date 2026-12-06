@@ -425,6 +425,30 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
   end
 
+  # Retried once only: a failure that lasts ends the run, with its step.
+  test "fails with the step and why when the failure lasts past the one retry" do
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:error, :unavailable} end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:error, {:read_event, :unavailable}}
+  end
+
+  # A permission the bot lacks will be lacking a moment later too.
+  test "fails at once, with the step and why, when Discord refuses for good" do
+    published = event()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn _forum_id, _title, _tag_ids, _message ->
+      {:error, :missing_permissions}
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:error, {:create_post, :missing_permissions}}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
