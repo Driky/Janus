@@ -7,6 +7,9 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   what the member typed.
   """
 
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.StartHere
+
   @typedoc """
   Why an event was not drafted:
 
@@ -78,4 +81,14 @@ defmodule Bot.Discord.Domain.DraftEventReply do
       @prefix <>
         "something went wrong in the bot. Try again, and if it happens again, " <>
         "ask whoever runs the bot."
+
+  @doc """
+  The buttons under a reply for a failure: Try again, which carries the New
+  event button's action, so a click opens the form again.
+  """
+  @spec controls() :: [%{label: String.t(), button_id: ButtonId.t()}, ...]
+  def controls do
+    {:ok, button_id} = ButtonId.new(StartHere.new_event_action())
+    [%{label: "Try again", button_id: button_id}]
+  end
 end
