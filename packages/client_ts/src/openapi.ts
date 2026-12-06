@@ -497,7 +497,7 @@ export interface operations {
           "application/json": components["schemas"]["ConsumerPositionResponse"];
         };
       };
-      /** @description The body is not valid JSON */
+      /** @description Nothing is saved: the body is not valid JSON, or its position is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster), which the stream would refuse as Last-Event-ID. The consumer then reads from the start of the stream. */
       400: {
         headers: {
           [name: string]: unknown;

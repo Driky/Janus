@@ -3,7 +3,7 @@ defmodule ServerWeb.ConsumerPositionController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
-  alias Server.DomainEvents.ConsumerPositions
+  alias Server.DomainEvents.{ConsumerPositions, Feed, Position}
   alias ServerWeb.Schemas.ConsumerPositionResponse
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.SaveConsumerPositionRequest
@@ -41,7 +41,9 @@ defmodule ServerWeb.ConsumerPositionController do
        SaveConsumerPositionRequest, required: true},
     responses: [
       ok: {"The checkpoint is saved", "application/json", ConsumerPositionResponse},
-      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      bad_request:
+        {"Nothing is saved: the body is not valid JSON, or its position is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster), which the stream would refuse as Last-Event-ID. The consumer then reads from the start of the stream.",
+         "application/json", ErrorResponse},
       unprocessable_entity:
         {"Nothing is saved: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID",
          "application/json", ValidationErrorResponse}
@@ -52,16 +54,38 @@ defmodule ServerWeb.ConsumerPositionController do
   def update(%{body_params: request} = conn, _params) do
     %{consumer: consumer} = conn.private.open_api_spex.params
 
-    case StreamPosition.parse(request.position) do
-      {:ok, position} ->
-        :ok = ConsumerPositions.save(consumer, position)
-        json(conn, checkpoint(consumer, {:ok, position}))
-
+    with {:ok, position} <- StreamPosition.parse(request.position),
+         :ok <- refuse_foreign(position) do
+      :ok = ConsumerPositions.save(consumer, position)
+      json(conn, checkpoint(consumer, {:ok, position}))
+    else
       # The spec's pattern lets through what is too large to be a position.
       :error ->
         message = ServerWeb.RenderValidationErrors.position_rule()
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/position", message: message}])
+
+      {:foreign, position} ->
+        conn
+        |> put_status(:bad_request)
+        |> json(%{
+          errors: %{
+            detail:
+              "position #{StreamPosition.event_id(position)} is a position of another " <>
+                "database: its transaction ID is one this database has not handed out yet " <>
+                "(was the database restored?), so read from the start of the stream"
+          }
+        })
     end
+  end
+
+  # A position the stream would refuse as Last-Event-ID is not saved
+  # either: loaded after a restart, it would only get the consumer a 400.
+  # A position in transaction 0 is never another database's, since no
+  # transaction has ID 0.
+  defp refuse_foreign(%Position{transaction_id: 0}), do: :ok
+
+  defp refuse_foreign(position) do
+    if Feed.foreign?(position), do: {:foreign, position}, else: :ok
   end
 
   # A consumer without a checkpoint gets no position at all, rather than a
