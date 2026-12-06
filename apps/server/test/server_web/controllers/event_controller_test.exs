@@ -33,6 +33,21 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # An event belongs to the Discord server whose forum it is posted in,
+  # and only the bot may state one, so the web app cannot draft at all.
+  test "POST /api/events answers a draft from the web app, which states no Discord server, with the 422 the API spec describes",
+       %{conn: conn} do
+    request = Map.delete(draft_request(), "server")
+    expected_status = 422
+    expected_pointers = ["/server"]
+
+    conn = conn |> put_api_token(:web) |> post_json(~p"/api/events", request)
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
   describe "POST /api/events with a draft the API spec refuses" do
     for {label, changes, removed, pointer} <- [
           {"an acting Person ID that is not a UUID", %{"acting_person_id" => "80351110224678912"},
