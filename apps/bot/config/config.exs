@@ -43,10 +43,12 @@ config :bot,
 #   bot drops it and reconnects; the server sends a keep-alive after 15
 #   seconds without a write, so three of them;
 # - handler_timeout: how long each handler may run on one event: drawing an
-#   event's forum post takes about six Discord and server calls, and Nostrum
-#   pauses every request for up to 5 seconds on a 429, so 15 seconds; the
-#   stall timer does not run while handlers do (see the stream's
-#   handle_info of a chunk);
+#   event's forum post takes about eight Discord and server calls (up to
+#   about fifteen when another run's post won the record), the forum's
+#   listing to look for the post and to sweep included, and Nostrum pauses
+#   every request for up to 5 seconds on a 429, so 15 seconds; the stall
+#   timer does not run while handlers do (see the stream's handle_info of
+#   a chunk);
 # - recent_event_ids: how many envelope IDs of handled events the bot
 #   remembers, to skip an event delivered again;
 # - max_pending_bytes: how much of a line or message not yet ended the
@@ -85,12 +87,18 @@ config :bot, :domain_event_stream,
 # it, maybe between creating a post and recording it: an attempt starts
 # only with attempt_time milliseconds left, so the retry only when the
 # first attempt failed within handler_timeout - retry_delay - attempt_time
-# (9 seconds). An attempt is about ten Discord and server calls, well
-# within 5 seconds unless Discord limits the bot's rate, when Nostrum
-# waits each call out for up to 5 seconds: such an attempt can still be
-# killed, and the next run for the event (or a Refresh) finds the post it
-# left by its marker, or deletes a duplicate. The tests use the mocks of
-# test/test_helper.exs, retry at once and give an attempt no time.
+# (9 seconds). An attempt is about eight Discord and server calls (up to
+# about fifteen when another run's post won the record), the forum's
+# listing to look for the post and to sweep included, plus a read of the
+# first message of each of the bot's posts titled as the event and
+# created since it, normally none: well within 5 seconds unless Discord
+# limits the bot's rate, when Nostrum waits each call out for up to 5
+# seconds. Each of those reads also starts only with attempt_time left,
+# so a slowed run stops looking before it would create a post it has no
+# time to record. An attempt can still be killed, and the next run for
+# the event (or a Refresh) finds the post it left by its marker, or
+# deletes a duplicate. The tests use the mocks of test/test_helper.exs,
+# retry at once and give an attempt no time.
 if config_env() == :test do
   config :bot, :event_post,
     forums: Bot.ForumsMock,
