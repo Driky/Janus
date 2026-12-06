@@ -67,7 +67,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     another database), and does not stop the stream: the position stays
     in memory, and the next message's save carries a newer one. Should no
     message come, the process saves it again after `:checkpoint_retry`,
-    with one such timer at most, which a successful save cancels.
+    with one such timer at most, which a successful save cancels. A
+    position the server refused (a `4xx` other than `408` and `429`) is
+    not tried again that way, since it would be refused again: only the
+    next message's save, with a newer position, tries again.
   - **On a graceful stop** (its supervisor shutting it down, as on a
     deploy), the process saves a position whose save failed once more,
     within the port's timeout, so the next start loses nothing.
@@ -476,7 +479,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # resumes after it. The port logged a failed save: the position stays in
   # memory, the next message's save carries a newer one, and should none
   # come, the stream saves it again after `:checkpoint_retry`, with one
-  # timer at most.
+  # timer at most, unless the server refused it.
   defp save_checkpoint(state) do
     case state.checkpoints.save_stream_checkpoint(
            state.consumer,
@@ -484,9 +487,20 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
            connection(state)
          ) do
       :ok -> %{cancel_checkpoint_retry(state) | unsaved?: false}
-      {:error, _reason} -> arm_checkpoint_retry(%{state | unsaved?: true})
+      {:error, reason} -> after_failed_save(%{state | unsaved?: true}, reason)
     end
   end
+
+  # A 4xx the server answered refuses this position (another database's,
+  # a consumer not the bot's, a malformed one), and it would refuse it
+  # again: a retry would only log the same error every retry delay. A 408
+  # or a 429 asks to try later, and the server away (unreachable, a
+  # timeout, a 5xx) may be back by then.
+  defp after_failed_save(state, {:error_response, status})
+       when status in 400..499 and status not in [408, 429],
+       do: state
+
+  defp after_failed_save(state, _reason), do: arm_checkpoint_retry(state)
 
   defp arm_checkpoint_retry(%{checkpoint_timer: nil} = state) do
     token = make_ref()
