@@ -73,6 +73,35 @@ defmodule ServerWeb.EventControllerTest do
              {:ok, expected_time_zone}
   end
 
+  # The first request can commit its draft and then die before it
+  # remembers the zone (a crash or restart in between): its retry is a
+  # replay, which then remembers the zone if the Person remembers none.
+  test "POST /api/events remembers the time zone of a retried draft whose organizer remembers none",
+       %{conn: conn} do
+    discord_user_id = "80351110224678913"
+    request = draft_request(register_person!(discord_user_id))
+    expected_time_zone = request["schedule"]["time_zone"]
+
+    {:ok, _committed, :drafted} =
+      Server.EventPlanning.draft_event(%{
+        acting_person_id: request["acting_person_id"],
+        idempotency_key: request["idempotency_key"],
+        discord_server_id: request["server"]["discord_server_id"],
+        title: request["title"],
+        description: request["description"],
+        schedule: %{
+          starts_at_local: request["schedule"]["starts_at_local"],
+          time_zone: request["schedule"]["time_zone"],
+          duration_minutes: request["schedule"]["duration_minutes"]
+        }
+      })
+
+    _retried = post_json(conn, ~p"/api/events", request)
+
+    assert Server.Identity.time_zone_for_discord_user(discord_user_id) ==
+             {:ok, expected_time_zone}
+  end
+
   # The bot retries a draft whose first attempt timed out, with the same
   # key: it gets the event the first attempt drafted, as if it had come
   # through.
