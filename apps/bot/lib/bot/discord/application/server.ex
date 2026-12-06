@@ -127,13 +127,22 @@ defmodule Bot.Discord.Application.Server do
   @callback publish_event(event_id :: String.t(), publish_request()) ::
               {:ok, Event.t()} | {:error, publish_failure()}
 
+  @typedoc """
+  Why the server did not record a forum post: another post is recorded
+  already, or the event is still a draft (`:conflict`, which a read of the
+  event tells apart); no such event (`:not_found`); or `:unavailable` and
+  `:rejected`, as for a read.
+  """
+  @type record_failure :: :conflict | :not_found | :unavailable | :rejected
+
   @doc """
   Records `post_id`, the forum post the bot created for the published
-  event `event_id`, the first post recorded winning. Returns the event
-  with its post.
+  event `event_id`, the first post recorded winning: the same post again
+  is answered as recorded. Returns the event with its post, or a coarse
+  reason, the implementation having logged the whole cause.
   """
   @callback record_forum_post(event_id :: String.t(), post_id :: String.t()) ::
-              {:ok, Event.t()}
+              {:ok, Event.t()} | {:error, record_failure()}
 
   @typedoc """
   What the form of a new event is prefilled with: the IANA time zone the

@@ -335,13 +335,29 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   Records an event's forum post like `record_forum_post/2`, giving up
   after `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
   """
-  @spec record_forum_post(String.t(), String.t(), pos_integer(), keyword()) :: {:ok, Event.t()}
+  @spec record_forum_post(String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.record_failure()}
   def record_forum_post(event_id, post_id, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
     body = %RecordEventForumPostRequest{post_id: post_id}
-    {:ok, event} = Operations.record_event_forum_post(event_id, body, options)
-    {:ok, to_event(event)}
+
+    case Operations.record_event_forum_post(event_id, body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Recording forum post #{post_id} of event #{event_id}",
+          response: "Event"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, record_failure(reason)}
+    end
   end
+
+  defp record_failure({:error_response, 409}), do: :conflict
+  defp record_failure(reason), do: read_failure(reason)
 
   @impl true
   def new_event_defaults(user_id, server_id),
