@@ -5,6 +5,75 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   typed in them. Discord hands a form's fields back as strings.
   """
 
+  # Never renamed: a form a member has open carries it, and Discord hands it
+  # back with the submission (see the README's "Buttons").
+  @action "draft_event"
+
+  @typedoc """
+  A field of the form: its ID, which the submission hands back with what
+  was typed, its label, a one-line (`:short`) or several-line
+  (`:paragraph`) input, whether it must be filled, its bounds in
+  characters, an example shown while it is empty, and what it is prefilled
+  with, if anything.
+  """
+  @type field :: %{
+          id: String.t(),
+          label: String.t(),
+          style: :short | :paragraph,
+          required?: boolean(),
+          min_length: non_neg_integer(),
+          max_length: pos_integer(),
+          placeholder: String.t() | nil,
+          value: String.t() | nil
+        }
+
+  @typedoc "The form: its action, its title and its fields, five at most."
+  @type t :: %{action: String.t(), title: String.t(), fields: [field(), ...]}
+
+  @doc "The form's action, its custom ID. Never renamed."
+  @spec action() :: String.t()
+  def action, do: @action
+
+  @doc """
+  The form, its time zone prefilled with `time_zone`, the zone the server
+  suggests for the member, or left empty for nil, when it suggests none:
+  the bot never guesses one.
+  """
+  @spec form(String.t() | nil) :: t()
+  def form(time_zone) do
+    %{
+      action: @action,
+      title: "New event",
+      fields: [
+        field("title", "Title", :short, true, 1, 100),
+        field("description", "Description", :paragraph, false, 0, 4000),
+        field("start", "Start (YYYY-MM-DD HH:MM, 24h)", :short, true, 16, 20,
+          placeholder: "2027-03-14 19:30"
+        ),
+        field("duration", "Duration (such as 2h30, 90m or 1d)", :short, true, 2, 20,
+          placeholder: "2h30"
+        ),
+        field("time_zone", "Time zone (IANA, e.g. Europe/Paris)", :short, true, 1, 64,
+          placeholder: "Europe/Paris",
+          value: time_zone
+        )
+      ]
+    }
+  end
+
+  defp field(id, label, style, required?, min_length, max_length, options \\ []) do
+    %{
+      id: id,
+      label: label,
+      style: style,
+      required?: required?,
+      min_length: min_length,
+      max_length: max_length,
+      placeholder: Keyword.get(options, :placeholder),
+      value: Keyword.get(options, :value)
+    }
+  end
+
   # ISO 8601's order only: a day and month in another order read
   # differently from one country to the next.
   @start_format ~r/\A(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})\z/
