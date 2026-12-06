@@ -155,13 +155,18 @@ defmodule ServerWeb.EventController do
     params = conn.private.open_api_spex.params
     acting_person_id = Map.get(params, :acting_person_id)
 
-    {:ok, event} =
-      Server.EventPlanning.get_event(%{
-        event_id: params.event_id,
-        acting_person_id: acting_person_id
-      })
+    case Server.EventPlanning.get_event(%{
+           event_id: params.event_id,
+           acting_person_id: acting_person_id
+         }) do
+      {:ok, event} ->
+        json(conn, event_body(event))
 
-    json(conn, event_body(event))
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+    end
   end
 
   operation :publish,
