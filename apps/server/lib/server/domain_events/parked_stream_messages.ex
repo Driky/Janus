@@ -191,7 +191,25 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
           {:error, refusal}
       end
     end
+    |> log_refusal("dismissal", janus_admin, consumer, position)
   end
+
+  # Every refused action of a Janus admin is logged, as their actions are.
+  defp log_refusal({:error, refusal} = refused, action, janus_admin, consumer, position) do
+    Logger.warning(
+      "refused Janus admin #{janus_admin}'s #{action} of the stream message at position " <>
+        "#{Position.to_string(position)} of consumer #{consumer}: #{why_refused(refusal)}"
+    )
+
+    refused
+  end
+
+  defp log_refusal(done, _action, _janus_admin, _consumer, _position), do: done
+
+  defp why_refused(:not_parked), do: "no stream message of that consumer is parked there"
+  defp why_refused({:closed, status}), do: "it is closed already, #{status}"
+  defp why_refused(:no_janus_admin), do: "no Janus admin's name was given"
+  defp why_refused(:no_reason), do: "no reason was given"
 
   defp close_dismissed(consumer, position, janus_admin, reason) do
     now = DateTime.utc_now()
