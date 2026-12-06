@@ -95,7 +95,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   stops the bot first (a running bot would save the position in its
   memory again), restores, lets the server start, clears every
   checkpoint (`Server.Release.reset_consumer_positions/0` on the server)
-  and starts the bot, which then reads from the start of the outbox: a
+  and starts the bot right after (a consumer without a checkpoint holds
+  nothing back from the server's retention, so a gap could lose old rows
+  the bot has not reached), which then reads from the start of the outbox: a
   position from before the restore may point past events the restored
   outbox now holds, or sort after them, and resuming from it would skip
   them for good. The server cannot always tell: it folds an outbox
@@ -106,11 +108,26 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   always be told from its own. It answers a `Last-Event-ID`, or refuses a
   checkpoint, whose transaction ID it has not reached with `400`, and the
   bot then reads from the start (see below), but those are safety nets
-  for the case it can see, not a replacement for the reset. The same goes
-  after the server is rolled back to a version that read the outbox by
-  sequence. A server rolled back past the checkpoints serves none: the
-  bot then logs every failed load and does not stream, by design, so roll
-  the bot back first.
+  for the case it can see, not a replacement for the reset.
+
+  A server rolled back past the checkpoints serves none, nor the reset:
+  this process then logs every failed load and does not stream, by
+  design. So the operator rolls the bot back first, to a version that
+  keeps its position in memory only, then the server; a rollback to a
+  server that read the outbox by sequence also restarts that bot after
+  the server's rollback, so it reads from the start. Rolling forward
+  again deploys the server first; after a rollback to a version that read
+  by sequence, the operator stops the bot, clears every checkpoint on the
+  new server and starts this bot right after, while after any other this
+  bot resumes after the checkpoint it saved before the rollback (see
+  "Rolling back past the checkpoints" in the server's README).
+
+  The first start of a bot with checkpoints, after one without, loads
+  none and replays the whole outbox once. During a deploy the old and the
+  new bot overlap until the new one turns healthy: both handle the same
+  events and save the one checkpoint, last write wins, so the old one's
+  last save can overwrite a newer position, and a restart before the new
+  one saves again hands those events on again.
 
   ## Reconnecting
 

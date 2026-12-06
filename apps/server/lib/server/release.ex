@@ -71,9 +71,12 @@ defmodule Server.Release do
       bin/server eval "Server.Release.reset_consumer_positions()"
 
   Run it after restoring the database, with the bot stopped (a running bot
-  would save the position it holds in memory again), and after rolling
-  the server back to a version that read the outbox by sequence. See
-  "Backups and restore" in the server's README.
+  would save the position it holds in memory again), and start the bot
+  right after it: a consumer without a checkpoint holds nothing back from
+  retention. Run it too when rolling forward again from a rollback to a
+  version that read the outbox by sequence, on the new server, since no
+  such version has this function. See "Backups and restore" and "Rolling
+  back past the checkpoints" in the server's README.
   """
   @spec reset_consumer_positions() :: [String.t()]
   def reset_consumer_positions, do: reset_with(&ConsumerPositions.reset_all/0)

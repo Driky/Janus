@@ -142,9 +142,9 @@ defmodule Server.ReleaseTest do
              )
   end
 
-  # The operator's step after a restore or a rollback to a server that read
-  # the outbox by sequence: every consumer then reads the stream from the
-  # start. The checkpoints live in Server.Repo, the repo of the SQL sandbox
+  # The operator's step after a restore, or when rolling forward from a
+  # rollback to a server that read the outbox by sequence: every consumer
+  # then reads the stream from the start. The checkpoints live in Server.Repo, the repo of the SQL sandbox
   # here.
   test "reset_consumer_positions clears every consumer's checkpoint and returns the consumers it cleared" do
     owner = Sandbox.start_owner!(Server.Repo, shared: true)
