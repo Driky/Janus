@@ -43,6 +43,19 @@ defmodule Server.EventPlanning.Application.RecordForumPostTest do
              {{:error, :not_published}, {:ok, draft}}
   end
 
+  for {label, event_id} <- [
+        {"no event has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"},
+        {"is a UUID of another version, which no event has",
+         "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"}
+      ] do
+    test "finds no event under an ID #{label}" do
+      result =
+        RecordForumPost.run(EctoEventRepository, %{event_id: unquote(event_id), post_id: @post_id})
+
+      assert result == {:error, :not_found}
+    end
+  end
+
   # The bot that created the other post reads the event to learn which
   # post won, and deletes its own.
   test "refuses another post once one is recorded, keeping the first" do
