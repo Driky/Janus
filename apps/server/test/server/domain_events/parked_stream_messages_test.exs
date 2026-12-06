@@ -320,6 +320,21 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
       assert {replaying.status, replaying.replays} == {"replaying", 2}
     end
+
+    # The consumer may still be handling the replay sent before: asking
+    # again may hand the stream message on twice, which the Janus admin is
+    # told.
+    test "says when the replay it replaces was sent and got no outcome yet" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+      [sent] = ParkedStreamMessages.list(consumer: consumer)
+
+      {:ok, replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      assert replaying.unanswered_replay_sent_at == sent.replay_sent_at
+    end
   end
 
   describe "replay/4, without a name" do
