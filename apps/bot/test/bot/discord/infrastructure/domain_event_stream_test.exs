@@ -147,6 +147,43 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_received {:handled, Bot.DomainEventHandlerMock, ^event}
   end
 
+  # The server records EventDrafted when an organizer drafts an event.
+  # Nothing in Discord reacts to a draft, which only its organizers see,
+  # but the bot knows the type: it is handed to the handlers configured,
+  # as every known domain event is, and never logged as unknown.
+  test "hands an EventDrafted stream message to the handlers as a domain event it knows",
+       context do
+    envelope_id = "0193f1a2-0000-7000-8000-000000000601"
+    position = "7421-12"
+
+    data =
+      JSON.encode!(%{
+        "type" => "EventDrafted",
+        "id" => envelope_id,
+        "occurred_at" => "2026-12-01T18:30:00Z",
+        "data" => %{"event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef"}
+      })
+
+    Bypass.expect_once(
+      context.bypass,
+      "GET",
+      @stream_path,
+      serve(["retry: #{@never}\n\n", message(position, data)])
+    )
+
+    expect_handled(Bot.DomainEventHandlerMock)
+
+    log =
+      capture_log(fn ->
+        start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+        assert_receive {:handled, Bot.DomainEventHandlerMock, %Janus.Client.EventDrafted{}},
+                       @network_wait
+      end)
+
+    refute log =~ "does not know"
+  end
+
   # The server deploys before the bot, so it can publish a type this bot's
   # client does not know yet.
   test "skips an event of a type it does not know and moves its position past it", context do
