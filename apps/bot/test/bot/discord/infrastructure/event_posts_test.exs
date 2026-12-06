@@ -37,4 +37,24 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     assert {result, log =~ expected_line} == {:ok, true}
   end
+
+  test "gives why the run failed" do
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:error, :unavailable} end)
+
+    assert EventPosts.draw(@event_id) == {:error, {:read_event, :unavailable}}
+  end
+
+  # What the log line of a failed run says, to act on.
+  for {failure, expected} <- [
+        {{:tag_missing, "Scheduled"},
+         "the forum has no Scheduled tag (a server admin renamed or deleted it): run /setup again, which puts the tags back"},
+        {{:no_status_tag, "took_place"},
+         "the event has no post yet and its status, took_place, has no tag to create one with"},
+        {{:create_post, :missing_permissions},
+         "Discord refused at create_post: :missing_permissions"}
+      ] do
+    test "says why a run failed: #{inspect(failure)}" do
+      assert EventPosts.describe(unquote(Macro.escape(failure))) == unquote(expected)
+    end
+  end
 end
