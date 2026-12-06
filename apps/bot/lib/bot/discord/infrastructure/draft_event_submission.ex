@@ -1,17 +1,55 @@
 defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   @moduledoc """
   The handler of a submitted New event form (action `draft_event`, see
-  `Bot.Discord.Domain.DraftEventForm`).
+  `Bot.Discord.Domain.DraftEventForm`): it acknowledges the submission with
+  a private deferred reply, since drafting asks the server, then, once the
+  interaction handling resolved the acting Person, drafts the event the
+  form asks for (`Bot.Discord.Application.DraftEvent`) under the
+  idempotency key `discord-interaction:<the submission's interaction ID>`,
+  and edits the reply into the event's setup card
+  (`Bot.Discord.Domain.SetupCard`).
   """
 
   @behaviour Bot.Discord.Infrastructure.ModalHandler
 
+  alias Bot.Discord.Application.DraftEvent
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.SetupCardMessage
 
   # Drafting asks the server, which may take its timeout and a retry.
   @impl Bot.Discord.Infrastructure.ModalHandler
   def acknowledgement(_interaction, _modal_id), do: CommandHandler.deferred_private_response()
 
   @impl Bot.Discord.Infrastructure.ModalHandler
-  def handle(_interaction, _modal_id, _resolution), do: :ok
+  def handle(interaction, _modal_id, {:resolved, member, person}) do
+    {:ok, event} =
+      DraftEvent.run(server(), %{
+        member: member,
+        person: person,
+        submitted: submitted(interaction),
+        idempotency_key: "discord-interaction:#{interaction.id}"
+      })
+
+    {:ok, _message} =
+      discord_api().edit_interaction_response(
+        interaction,
+        event |> SetupCard.card() |> SetupCardMessage.edit()
+      )
+
+    :ok
+  end
+
+  # What the member typed, by each text input's custom ID: Discord hands a
+  # form back as action rows of one text input each.
+  defp submitted(interaction) do
+    for row <- interaction.data.components || [],
+        input <- row.components || [],
+        into: %{},
+        do: {input.custom_id, input.value || ""}
+  end
+
+  defp server, do: Application.fetch_env!(:bot, :server)
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end

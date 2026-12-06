@@ -11,6 +11,8 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   import ExUnit.CaptureLog
   import Mox
 
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CommandHandler
@@ -55,6 +57,9 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id ->
       {:ok, %{time_zone: nil}}
     end)
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, event()} end)
+    stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, event()} end)
 
     :ok
   end
@@ -175,6 +180,22 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   end
 
   defp with_required_options(interaction), do: interaction
+
+  # An event as the server answers it, for the handlers that read one.
+  defp event do
+    %Event{
+      event_id: "0193f1a2-7b3c-7def-8123-456789abcdef",
+      title: "Picnic by the lake",
+      description: "",
+      status: "draft",
+      schedule: %EventSchedule{
+        starts_at: ~U[2099-06-12 16:00:00Z],
+        ends_at: ~U[2099-06-12 19:00:00Z],
+        time_zone: "Europe/Paris",
+        duration_minutes: 180
+      }
+    }
+  end
 
   # What a member types in a form, so its handler runs to its end.
   defp submitted_fields("draft_event") do
