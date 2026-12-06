@@ -15,9 +15,12 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @typedoc """
   Why a Janus admin's action on a parked stream message was refused:
   `:not_parked`, no parked stream message of that consumer at that
-  position.
+  position; `{:closed, status}`, one already closed, `"replayed"` or
+  `"dismissed"`.
   """
-  @type refusal :: :not_parked
+  @type refusal :: :not_parked | {:closed, String.t()}
+
+  @closed ["replayed", "dismissed"]
 
   # Emitted once per stream message parked; ServerWeb.Telemetry counts it,
   # and it is the one to alert on.
@@ -175,6 +178,9 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     now = DateTime.utc_now()
 
     case Repo.one(at(consumer, position)) do
+      %ParkedStreamMessageRow{status: status} when status in @closed ->
+        {:error, {:closed, status}}
+
       %ParkedStreamMessageRow{} = parked ->
         dismissed =
           parked
