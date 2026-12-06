@@ -36,6 +36,27 @@ defmodule Bot.Discord.Infrastructure.ModalRouterTest do
     assert_received {:handled, ^interaction, ^expected_modal_id}
   end
 
+  # The handling catches whatever a form handler raises, a mock's
+  # unexpected call included, so the tests that run a submission rely on
+  # capture_click_log/1 to fail on the crash line it leaves.
+  test "fails a captured submission whose form handler crashed" do
+    routes = %{"draft_event" => {Bot.ModalHandlerMock, :no_event}}
+    interaction = modal_submit_interaction("draft_event")
+
+    stub_guild_without_admin_rights()
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+    stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :not_under_test} end)
+    stub(Bot.ModalHandlerMock, :acknowledgement, fn _interaction, _modal_id -> %{type: 5} end)
+
+    stub(Bot.ModalHandlerMock, :handle, fn _interaction, _modal_id, _resolution ->
+      raise ArgumentError, "a mistake in the handler"
+    end)
+
+    assert_raise ExUnit.AssertionError, fn ->
+      capture_click_log(fn -> ModalRouter.route(interaction, routes) end)
+    end
+  end
+
   # A form whose action was retired, or a custom ID the bot never made.
   # Discord shows that the interaction failed for a submission left
   # unanswered for 3 seconds, so the member is told, privately, instead.
