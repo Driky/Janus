@@ -173,7 +173,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
-  describe "report_replay/3, in the log" do
+  describe "report_replay/4, in the log" do
     test "warns that a replay failed, with its error and what a Janus admin can do" do
       consumer = unique_consumer()
       position = park!(consumer)
@@ -194,7 +194,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
-  describe "report_replay/3, handled, in the log" do
+  describe "report_replay/4, handled, in the log" do
     setup :log_at_info
 
     test "logs at info that a replay was handled and the parked stream message is closed" do
@@ -227,6 +227,31 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
         "[info] listed 2 parked stream messages of consumer #{consumer}, open or replaying"
 
       log = capture_log([level: :info], fn -> ParkedStreamMessages.list(consumer: consumer) end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  describe "report_replay/4, of an earlier replay, in the log" do
+    setup :log_at_info
+
+    # A Janus admin asked again while the first replay was in flight.
+    test "logs at info that the outcome of an earlier replay was refused, changing nothing" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      expected_line =
+        "[info] refused the outcome of replay 1 of the parked stream message at position " <>
+          "#{Position.to_string(position)} of consumer #{consumer}: a Janus admin asked for " <>
+          "replay 2 since, which is still replaying, so nothing changed"
+
+      log =
+        capture_log([level: :info], fn ->
+          {:error, :stale_replay} =
+            ParkedStreamMessages.report_replay(consumer, position, 1, :handled)
+        end)
 
       assert log =~ expected_line
     end

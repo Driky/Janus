@@ -487,7 +487,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
-  describe "report_replay/3" do
+  describe "report_replay/4" do
     test "closes the record as replayed once the consumer handled the replay" do
       consumer = unique_consumer()
       position = park!(consumer)
@@ -502,7 +502,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
-  describe "report_replay/3, failed" do
+  describe "report_replay/4, failed" do
     test "puts the record back open with the replay's error once the consumer failed the replay" do
       consumer = unique_consumer()
       position = park!(consumer)
@@ -519,7 +519,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
-  describe "report_replay/3, of no replay" do
+  describe "report_replay/4, of no replay" do
     # A Janus admin dismissed it while the consumer replayed it, or the
     # consumer reports a position it was never sent as a replay.
     test "refuses the outcome of a parked stream message that is not replaying, leaving it as it is" do
