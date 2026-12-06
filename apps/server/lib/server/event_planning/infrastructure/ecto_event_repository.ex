@@ -12,12 +12,14 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   import Ecto.Query
 
   alias Server.DomainEvents
+  alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
@@ -137,7 +139,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       title: Title.new!(record.title),
       description: Description.new!(record.description),
       schedule: schedule(record),
-      organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1)
+      organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1),
+      forum_post: forum_post(record)
     }
   end
 
@@ -152,6 +155,16 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       starts_at: record.starts_at,
       time_zone: record.time_zone,
       duration_minutes: record.duration_minutes
+    }
+  end
+
+  # A draft has no forum channel, and a post only comes with one.
+  defp forum_post(%EventRecord{forum_channel_id: nil}), do: nil
+
+  defp forum_post(%EventRecord{forum_channel_id: forum_channel_id, forum_post_id: post_id}) do
+    %ForumPostReference{
+      forum_channel_id: ChannelId.new!(forum_channel_id),
+      post_id: post_id && ChannelId.new!(post_id)
     }
   end
 
