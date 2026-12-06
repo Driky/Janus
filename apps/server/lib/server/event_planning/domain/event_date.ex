@@ -9,11 +9,21 @@ defmodule Server.EventPlanning.Domain.EventDate do
   domain reads no clock.
   """
 
+  alias Server.EventPlanning.Domain.DomainError
+
   @enforce_keys [:value]
   defstruct [:value]
 
   @type t :: %__MODULE__{value: Date.t()}
 
-  @spec new(Date.t(), Date.t()) :: {:ok, t()}
-  def new(date, _today_in_utc), do: {:ok, %__MODULE__{value: date}}
+  @doc """
+  The day `date`, refused when it is before yesterday in UTC, given
+  `today_in_utc`, today's date in UTC.
+  """
+  @spec new(Date.t(), Date.t()) :: {:ok, t()} | {:error, DomainError.reason()}
+  def new(%Date{} = date, %Date{} = today_in_utc) do
+    if Date.before?(date, Date.add(today_in_utc, -1)),
+      do: {:error, {:invalid, "the date is in the past"}},
+      else: {:ok, %__MODULE__{value: date}}
+  end
 end
