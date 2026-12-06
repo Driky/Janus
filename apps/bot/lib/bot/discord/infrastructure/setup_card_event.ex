@@ -19,6 +19,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Infrastructure.EventPosts
 
+  require Logger
+
   @doc "The event `event_id` as the Person `person` may see it, its post drawn when missing."
   @spec read(String.t(), Server.resolved_person()) ::
           {:ok, Event.t()} | {:error, Server.read_failure()}
@@ -33,8 +35,16 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
 
   defp repair(%Event{event_id: event_id} = event, person) do
     case EventPosts.draw(event_id) do
-      :ok -> ReadEvent.run(server(), event_id, person)
-      {:error, _failure} -> {:ok, event}
+      :ok ->
+        ReadEvent.run(server(), event_id, person)
+
+      {:error, failure} ->
+        Logger.warning(
+          "Drawing the forum post of event #{event_id} from a setup card failed: " <>
+            "#{EventPosts.describe(failure)}. The card shows the post on its way."
+        )
+
+        {:ok, event}
     end
   end
 
