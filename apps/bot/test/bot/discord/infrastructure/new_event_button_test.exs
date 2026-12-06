@@ -46,6 +46,38 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
     assert time_zone_input(form).value == time_zone
   end
 
+  # A prefill is no reason to keep the member waiting or to fail the click:
+  # the field is left empty, showing its example, and the member types a
+  # zone. The server client logs a failed call; a crash is logged here.
+  for {label, server_behavior} <- [
+        {"suggests none", :suggests_none},
+        {"cannot be asked", :times_out},
+        {"crashes", :crashes}
+      ] do
+    test "opens the form with its zone empty when the server #{label}" do
+      interaction = button_interaction(StartHere.new_event_action())
+      test_pid = self()
+
+      stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id ->
+        defaults(unquote(server_behavior))
+      end)
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+        send(test_pid, {:answered, response})
+        {:ok}
+      end)
+
+      capture_click_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:answered, %{type: 9, data: form}}
+      refute Map.has_key?(time_zone_input(form), :value)
+    end
+  end
+
+  defp defaults(:suggests_none), do: {:ok, %{time_zone: nil}}
+  defp defaults(:times_out), do: {:error, :timeout}
+  defp defaults(:crashes), do: raise(ArgumentError, "bad port")
+
   defp time_zone_input(form) do
     form.components
     |> Enum.flat_map(& &1.components)
