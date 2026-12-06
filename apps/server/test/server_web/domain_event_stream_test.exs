@@ -486,6 +486,36 @@ defmodule ServerWeb.DomainEventStreamTest do
                expected
     end
 
+    # replay/4 refuses a row the stream never sends, so this takes a replay
+    # asked for before it did (a server older than that check): its
+    # internal payload is never put on the wire.
+    @tag :capture_log
+    test "sends no replay of an outbox row with no DomainEvent variant, and opens its record again with why",
+         %{pubsub: pubsub, tasks: tasks} do
+      consumer = "bot"
+      {:ok, _result, [internal]} = record([WireEvent.new("ForumChannelSet", %{})], pubsub)
+      position = Position.of(internal)
+      expected_error = ParkedStreamMessages.why_refused(:not_a_domain_event)
+      {_record, _notices} = ParkedStreamMessages.park(consumer, position, "boom", 3)
+
+      {1, _rows} =
+        Repo.update_all(
+          from(parked in Server.DomainEvents.ParkedStreamMessageRow,
+            where: parked.consumer == ^consumer
+          ),
+          set: [status: "replaying", replays: 1]
+        )
+
+      _stream = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+      {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+
+      assert [%{"id" => id_of(later)}] ==
+               Enum.map(receive_events(1), &Map.take(&1, ["id", "event"]))
+
+      [reopened] = ParkedStreamMessages.list(consumer: consumer)
+      assert {reopened.status, reopened.last_replay_error} == {"open", expected_error}
+    end
+
     # The old and the new bot of a deploy overlap: one of them gets it.
     @tag :capture_log
     test "sends a replay to one of two streams of its consumer", %{pubsub: pubsub, tasks: tasks} do
