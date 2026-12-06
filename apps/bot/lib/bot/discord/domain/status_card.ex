@@ -17,6 +17,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   created but could not record by that marker.
   """
 
+  alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventOrganizer
@@ -92,27 +93,9 @@ defmodule Bot.Discord.Domain.StatusCard do
   """
   @spec post_title(Event.t()) :: String.t()
   def post_title(%Event{title: title}) do
-    case title |> whole_graphemes(@max_post_title) |> String.trim_trailing() do
-      "" -> title |> code_points(@max_post_title) |> String.trim_trailing()
+    case title |> DiscordText.whole_graphemes(@max_post_title) |> String.trim_trailing() do
+      "" -> title |> DiscordText.characters(@max_post_title) |> String.trim_trailing()
       cut -> cut
     end
   end
-
-  # The longest start of `text` of whole graphemes within `max` code points.
-  defp whole_graphemes(text, max) do
-    text
-    |> String.graphemes()
-    |> Enum.reduce_while({"", 0}, fn grapheme, {kept, length} ->
-      length = length + length(String.to_charlist(grapheme))
-
-      if length <= max,
-        do: {:cont, {kept <> grapheme, length}},
-        else: {:halt, {kept, length}}
-    end)
-    |> elem(0)
-  end
-
-  # The first `max` code points of `text`.
-  defp code_points(text, max),
-    do: text |> String.to_charlist() |> Enum.take(max) |> List.to_string()
 end
