@@ -329,15 +329,15 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         {:error, {:closed, status}}
 
       %ParkedStreamMessageRow{} = parked ->
-        case Repo.one(select(outbox_row(position), [row], row.type)) do
-          nil ->
-            {:error, :outbox_row_gone}
+        with :ok <- replayable(position), do: mark_replaying(parked, janus_admin, now)
+    end
+  end
 
-          type ->
-            if sent?(type),
-              do: mark_replaying(parked, janus_admin, now),
-              else: {:error, :not_a_domain_event}
-        end
+  # There must be an outbox row to hand on, and one the stream sends.
+  defp replayable(position) do
+    case Repo.one(select(outbox_row(position), [row], row.type)) do
+      nil -> {:error, :outbox_row_gone}
+      type -> if sent?(type), do: :ok, else: {:error, :not_a_domain_event}
     end
   end
 

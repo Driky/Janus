@@ -398,6 +398,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   clearing its checkpoint, reporting a crash or a replay) may take, in ms,
   before it gives up.
   """
+  # Its value is a module attribute, which the spec does not pin.
+  @dialyzer {:no_underspecs, stream_call_timeout: 0}
   @spec stream_call_timeout() :: pos_integer()
   def stream_call_timeout, do: @timeout_ms
 
