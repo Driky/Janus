@@ -183,6 +183,38 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
+  # The post's time is Discord's clock and the EventId's the server's,
+  # which may differ by a little: a post that seems created up to a minute
+  # before its event can still be its post.
+  test "records a marked post of the bot's that seems created up to a minute before the event" do
+    published = event()
+    seemingly_earlier_id = "1320599044380164096"
+    found = post(seemingly_earlier_id, @bot_user_id, StatusCard.post_title(published))
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, [found]} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn ^seemingly_earlier_id ->
+      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, ^seemingly_earlier_id ->
+      {:ok,
+       %{
+         published
+         | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: seemingly_earlier_id}
+       }}
+    end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn ^seemingly_earlier_id -> {:ok, found} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn ^seemingly_earlier_id, _message -> :ok end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+  end
+
   # A post found was drawn by a run that stopped before recording it, from
   # the event as it was then: once recorded it is redrawn like any post
   # recorded, so its card, title and tag show the event as it is now.
