@@ -15,17 +15,30 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     envelope_name = "DomainEvent"
     roster_changed_ref = "#/components/schemas/RosterChanged"
     event_cancelled_ref = "#/components/schemas/EventCancelled"
+    event_drafted_ref = "#/components/schemas/EventDrafted"
+    event_published_ref = "#/components/schemas/EventPublished"
 
     expected_discriminator = %Discriminator{
       propertyName: "type",
-      mapping: %{"RosterChanged" => roster_changed_ref, "EventCancelled" => event_cancelled_ref}
+      mapping: %{
+        "RosterChanged" => roster_changed_ref,
+        "EventCancelled" => event_cancelled_ref,
+        "EventDrafted" => event_drafted_ref,
+        "EventPublished" => event_published_ref
+      }
     }
 
     envelope = ApiSpec.spec().components.schemas[envelope_name]
 
     variant_refs = for %Reference{"$ref": ref} <- envelope.oneOf, do: ref
 
-    assert variant_refs == [roster_changed_ref, event_cancelled_ref]
+    assert variant_refs == [
+             roster_changed_ref,
+             event_cancelled_ref,
+             event_drafted_ref,
+             event_published_ref
+           ]
+
     assert envelope.discriminator == expected_discriminator
   end
 
