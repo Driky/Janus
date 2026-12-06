@@ -25,17 +25,35 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.Repo
 
+  # The event, its request and its domain events, in one transaction. The
+  # acting Person and the key are the requests' key, so they decide a race
+  # between two requests with one key: the insert that comes second waits
+  # for the first one's transaction, then skips its row, and this one
+  # returns an error, which rolls its transaction back, so the losing event
+  # and its EventDrafted are never stored. ON CONFLICT DO NOTHING rather
+  # than catching the unique violation keeps the transaction usable until
+  # the rollback.
   @impl true
-  @spec add_draft(Event.t(), DraftRequest.t(), [struct()]) :: :ok
+  @spec add_draft(Event.t(), DraftRequest.t(), [struct()]) ::
+          :ok | {:error, :idempotency_key_taken}
   def add_draft(%Event{} = event, %DraftRequest{} = request, events) do
-    {:ok, :stored, _published} =
+    result =
       DomainEvents.transact(fn ->
         Repo.insert!(event_record(event))
-        Repo.insert!(request_record(request))
-        {:ok, :stored, events}
+
+        case Repo.insert_all(DraftRequestRecord, [request_row(request)],
+               on_conflict: :nothing,
+               conflict_target: [:acting_person_id, :idempotency_key]
+             ) do
+          {1, nil} -> {:ok, :stored, events}
+          {0, nil} -> {:error, :idempotency_key_taken}
+        end
       end)
 
-    :ok
+    case result do
+      {:ok, :stored, _published} -> :ok
+      {:error, :idempotency_key_taken} -> {:error, :idempotency_key_taken}
+    end
   end
 
   @impl true
@@ -107,8 +125,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     }
   end
 
-  defp request_record(%DraftRequest{} = request) do
-    %DraftRequestRecord{
+  defp request_row(%DraftRequest{} = request) do
+    %{
       acting_person_id: request.acting_person_id.value,
       idempotency_key: request.idempotency_key.value,
       event_id: request.event_id.value,
@@ -117,7 +135,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       description: request.description,
       starts_at: request.starts_at,
       time_zone: request.time_zone,
-      duration_minutes: request.duration_minutes
+      duration_minutes: request.duration_minutes,
+      inserted_at: DateTime.utc_now()
     }
   end
 end
