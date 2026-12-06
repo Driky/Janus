@@ -247,3 +247,4 @@ Points the design leaves unclear. Ask before settling one.
 - **Participants off the roster:** whether participants off the roster (Declined, Withdrawn, Removed), in particular those who still hold shares and settle up, see the audit view and the balance sheet, and which rights a Declined participant keeps, is not stated.
 - **Re-entry after withdrawal or removal:** the design allows re-entry, while a participant who withdrew or was removed after having been Going no longer RSVPs; whether such a participant may re-enter is not stated.
 - **Tag while Took place:** there is a tag for every lifecycle status but Draft (which has no post) and Took place; which tag the post carries while the Event is Took place is not stated.
+- **Who may edit or void an expense:** the design said "payer, organizer or admin" may edit or void an expense; it now reads Discord server admin, the likely meaning, but whether the bot admin was meant is not confirmed.
