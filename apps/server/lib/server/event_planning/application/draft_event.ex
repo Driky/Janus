@@ -93,7 +93,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   # The request as a DraftRequest under the same key, to compare with the
   # one that drafted: its start as the instant the zone's rules give it,
   # or nil when they give none, which no stored request has.
-  defp asked(drafted, input) do
+  defp asked(%DraftRequest{} = drafted, input) do
     %DraftRequest{
       drafted
       | discord_server_id: input.discord_server_id,
