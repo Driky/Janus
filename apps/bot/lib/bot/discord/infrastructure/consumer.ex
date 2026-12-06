@@ -24,8 +24,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   handler. A command with no handler, such as one an older version left
   registered, is logged as a warning and otherwise ignored. A button click
   goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its
-  custom ID alone. Any other interaction, a select menu's included, is
-  ignored. A refused Discord call is logged, never raised.
+  custom ID alone, and a form's submission to
+  `Bot.Discord.Infrastructure.ModalRouter`, which routes it by the form's
+  custom ID the same way. Any other interaction, a select menu's included,
+  is ignored. A refused Discord call is logged, never raised.
 
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see
@@ -38,6 +40,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.ModalRouter
   alias Bot.Discord.Infrastructure.PingCommand
   alias Bot.Discord.Infrastructure.SetupCommand
   alias Nostrum.Struct.Event.Ready
@@ -45,13 +48,14 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Nostrum.Struct.Interaction
   alias Nostrum.Struct.User
 
-  # Discord's interaction types for a slash command and for a message
-  # component, and the component type of a button. Other components, such
+  # Discord's interaction types for a slash command, a message component
+  # and a form's submission, and the component type of a button. Other components, such
   # as select menus, are not routed yet, so they fall through to Nostrum's
   # catch-all, which ignores them.
   @application_command 2
   @message_component 3
   @button 2
+  @modal_submit 5
 
   # Each slash command's handler. The bot registers exactly these commands,
   # and answers each through its handler, a CommandHandler, which it runs
@@ -116,6 +120,11 @@ defmodule Bot.Discord.Infrastructure.Consumer do
          _ws_state}
       ),
       do: ButtonRouter.route(interaction)
+
+  def handle_event(
+        {:INTERACTION_CREATE, %Interaction{type: @modal_submit} = interaction, _ws_state}
+      ),
+      do: ModalRouter.route(interaction)
 
   # A command the bot no longer registers, such as one an older version
   # left registered, still reaches it. Discord caps a command's name at 32
