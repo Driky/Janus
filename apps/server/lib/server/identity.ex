@@ -39,6 +39,7 @@ defmodule Server.Identity do
 
   alias Server.Identity.Application.ActorForPerson
   alias Server.Identity.Application.PersonExists
+  alias Server.Identity.Application.PersonsById
   alias Server.Identity.Application.RememberTimeZone
   alias Server.Identity.Application.ResolveDiscordPerson
   alias Server.Identity.Application.TimeZoneForDiscordUser
@@ -75,6 +76,13 @@ defmodule Server.Identity do
   @spec actor(String.t(), ActorForPerson.server() | nil) ::
           {:ok, Actor.t()} | {:error, ActorForPerson.error()}
   def actor(person_id, server), do: ActorForPerson.run(EctoPersonRepository, person_id, server)
+
+  @doc """
+  The Persons with the PersonIds `person_ids`, in that order; see
+  `Server.Identity.Application.PersonsById`.
+  """
+  @spec persons([String.t()]) :: [Server.Identity.Domain.Person.t()]
+  def persons(person_ids), do: PersonsById.run(EctoPersonRepository, person_ids)
 
   @doc "Whether a Person has the PersonId `person_id`, a string."
   @spec person_exists?(String.t()) :: boolean()

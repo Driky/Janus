@@ -9,6 +9,7 @@ defmodule Server.Identity.Application do
     exports: [
       ActorForPerson,
       PersonExists,
+      PersonsById,
       RememberTimeZone,
       ResolveDiscordPerson,
       TimeZoneForDiscordUser
