@@ -86,6 +86,13 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert List.last(StatusCard.card(event(%{organizers: organizers})).fields) == expected_field
   end
 
+  # The tag by its name, as the forum lock spells it; Took place has none.
+  for {status, expected} <- [{"scheduled", {:ok, "Scheduled"}}, {"took_place", :none}] do
+    test "tags the post of an event that is #{status} with its status's tag" do
+      assert StatusCard.tag(event(%{status: unquote(status)})) == unquote(expected)
+    end
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
