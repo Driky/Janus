@@ -27,6 +27,27 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert StatusCard.post_title(event(%{title: title})) == expected_title
   end
 
+  # Paris is on UTC+1 in December. The footer is the post marker.
+  test "shows the event's title, description, when, duration and organizers, with the post marker as its footer" do
+    expected_card = %{
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      fields: [
+        %{
+          name: "When",
+          value:
+            "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
+              "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
+        },
+        %{name: "Duration", value: "3 hours"},
+        %{name: "Organizers", value: "<@80351110224678912>"}
+      ],
+      footer: "Event ID #{@event_id}"
+    }
+
+    assert StatusCard.card(event()) == expected_card
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
