@@ -125,6 +125,7 @@ defmodule Janus.Client.Operations do
         {403, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
         {501, {Janus.Client.ErrorResponse, :t}}
       ],
       opts: opts

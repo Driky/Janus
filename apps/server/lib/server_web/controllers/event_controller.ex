@@ -87,6 +87,9 @@ defmodule ServerWeb.EventController do
       forbidden:
         {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
          "application/json", ErrorResponse},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist",
+         "application/json", ValidationErrorResponse},
       not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
     ]
 
