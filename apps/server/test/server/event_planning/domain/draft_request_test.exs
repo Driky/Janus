@@ -25,4 +25,19 @@ defmodule Server.EventPlanning.Domain.DraftRequestTest do
 
     assert DraftRequest.same_request?(@first_request, retry)
   end
+
+  for {field, other_value} <- [
+        {:discord_server_id, "1100000000000000002"},
+        {:title, "Picnic by the river"},
+        {:description, ""},
+        {:starts_at, ~U[2027-06-12 17:00:00Z]},
+        {:time_zone, "Europe/London"},
+        {:duration_minutes, 120}
+      ] do
+    test "takes a request with another #{field} as another request" do
+      other_request = Map.put(@first_request, unquote(field), unquote(Macro.escape(other_value)))
+
+      refute DraftRequest.same_request?(@first_request, other_request)
+    end
+  end
 end
