@@ -85,6 +85,19 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
     end
   end
 
+  # A second click, or two clicks racing: the event is published already.
+  test "refuses to publish an event that is no longer a draft, recording nothing more" do
+    draft = draft!()
+    input = %{event_id: draft.id.value, acting_person_id: @organizer_id, server_admin_of: nil}
+    {:ok, _published} = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input)
+    expected_outbox_count = 2
+
+    result = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input)
+
+    assert {result, Repo.aggregate(Server.DomainEvents.OutboxRow, :count)} ==
+             {{:error, :not_a_draft}, expected_outbox_count}
+  end
+
   defp draft! do
     {:ok, event, :drafted} =
       DraftEvent.run(
