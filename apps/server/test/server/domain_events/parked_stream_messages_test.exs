@@ -78,6 +78,25 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "park/4, at a position dismissed" do
+    # A restore brings the consumer's checkpoint back before a stream
+    # message a Janus admin dismissed, and it crashes there again: the
+    # dismissal stays on the record for the audit trail, so whoever looks
+    # at it again sees it was analyzed once, by whom and why.
+    test "opens the record again and keeps who dismissed it and why" do
+      consumer = unique_consumer()
+      published = record!(WireEvent.roster_changed())
+      position = Position.of(published)
+      {_parked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
+
+      {reparked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+
+      assert {reparked.status, reparked.closed_at, reparked.dismissed_by,
+              reparked.dismissal_reason} == {"open", nil, @janus_admin, @reason}
+    end
+  end
+
   describe "park/4, at a position replayed" do
     # A restore brings the consumer's checkpoint back before a stream
     # message a Janus admin replayed, and it crashes there again: who asked
