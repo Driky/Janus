@@ -65,6 +65,26 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
     assert ActingPerson.resolve(interaction) == {:ok, expected_member}
   end
 
+  # The handler still gets the member, to gate on or to answer, and knows
+  # it has no Person to act for: the server client logged why.
+  test "returns the acting member alone when the server could not resolve the Person" do
+    interaction = guild_interaction()
+
+    expected_member = %DiscordMember{
+      user_id: Integer.to_string(@user_id),
+      display_name: "ada",
+      server_id: Integer.to_string(@guild_id),
+      server_admin?: false
+    }
+
+    stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild_without_admins()} end)
+    stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+    {result, _log} = with_log(fn -> ActingPerson.resolve(interaction) end)
+
+    assert result == {:unresolved, expected_member}
+  end
+
   # A bug in a port must not reach the handler: it learns only that there
   # is no member to gate on, the crash being logged here.
   test "returns an error when resolving the Person crashes" do
