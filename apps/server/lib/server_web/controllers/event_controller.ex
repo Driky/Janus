@@ -31,6 +31,8 @@ defmodule ServerWeb.EventController do
   operation :draft,
     operation_id: "draftEvent",
     summary: "Draft an event with a fixed date, private to its organizers until it is published",
+    description:
+      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.",
     request_body:
       {"The event to draft, and the Person drafting it", "application/json", DraftEventRequest,
        required: true},
@@ -53,6 +55,9 @@ defmodule ServerWeb.EventController do
          "application/json", ValidationErrorResponse},
       not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
     ]
+
+  # Drafting an event is not built yet.
+  def draft(conn, _params), do: not_implemented(conn)
 
   operation :show,
     operation_id: "getEvent",
@@ -110,10 +115,11 @@ defmodule ServerWeb.EventController do
   # Publishing an event is not built yet.
   def publish(conn, _params), do: not_implemented(conn)
 
-  # Drafting an event is not built yet: the server records nothing and
-  # says so, with the body ServerWeb.ErrorJSON renders for the status.
-  def draft(conn, _params), do: not_implemented(conn)
-
+  # The Event Planning context is not built yet, so every operation, once
+  # the request passed every check the web layer makes (the token, the
+  # bot-only Discord server, the spec's cast), records nothing and says so
+  # with a 501 and the body ServerWeb.ErrorJSON renders. The stories that
+  # build drafting and publishing replace it, and remove it from the spec.
   defp not_implemented(conn) do
     conn
     |> put_status(:not_implemented)

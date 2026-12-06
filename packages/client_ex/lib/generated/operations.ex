@@ -8,6 +8,8 @@ defmodule Janus.Client.Operations do
   @doc """
   Draft an event with a fixed date, private to its organizers until it is published
 
+  Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.
+
   ## Request Body
 
   **Content Types**: `application/json`

@@ -773,6 +773,7 @@
     "/api/events": {
       "post": {
         "callbacks": {},
+        "description": "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.",
         "operationId": "draftEvent",
         "parameters": [],
         "requestBody": {
