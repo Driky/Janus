@@ -148,6 +148,33 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     end
   end
 
+  # Discord shows the bot thinking until the reply is edited, so a bug in
+  # the bot still ends in a reply, and the crash is logged without the
+  # arguments its stack frames carry.
+  test "edits the reply into the crash reply, and logs the crash, when drafting crashes" do
+    expected_content = DraftEventReply.failure(:crashed)
+
+    expected_line =
+      "[error] Drafting the event of the form submission 1300000000000000006 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> raise ArgumentError, "bad port" end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit.content})
+      {:ok, %{}}
+    end)
+
+    log =
+      capture_click_log(fn ->
+        ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
+      end)
+
+    assert_received {:edited, ^expected_content}
+    assert log =~ expected_line
+  end
+
   # How each failure comes about; returns what the member typed.
   defp arrange(:person_unresolved) do
     stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
