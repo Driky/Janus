@@ -252,6 +252,25 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "claim_replays/1" do
+    # The consumer's stream sends what it claims, and only that.
+    test "returns the outbox rows of the consumer's replays asked for, and marks them sent" do
+      consumer = unique_consumer()
+      other_consumer = unique_consumer()
+      replayed = park!(consumer)
+      _not_replayed = park!(consumer)
+      others = park!(other_consumer)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, replayed, @janus_admin)
+      {:ok, _replaying} = ParkedStreamMessages.replay(other_consumer, others, @janus_admin)
+
+      claimed = ParkedStreamMessages.claim_replays(consumer)
+
+      [record | _not_replayed] = ParkedStreamMessages.list(consumer: consumer)
+      assert {Enum.map(claimed, &Position.of/1), record.status} == {[replayed], "replaying"}
+      assert %DateTime{} = record.replay_sent_at
+    end
+  end
+
   describe "list/1" do
     # What a Janus admin still has to act on.
     test "lists the open parked stream messages of the consumer, not the closed ones, in position order" do
