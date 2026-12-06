@@ -149,8 +149,9 @@
         "description": "An event being planned, the gathering, as the Person who asked for it may see it.",
         "properties": {
           "date": {
-            "description": "The date the event takes place on: a calendar day, with no time.",
+            "description": "The date the event takes place on: a calendar day, with no time. Null while it has no date yet: a call for interest, or a date poll still open.",
             "format": "date",
+            "nullable": true,
             "type": "string"
           },
           "description": {

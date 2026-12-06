@@ -50,7 +50,9 @@ defmodule ServerWeb.Schemas.Event do
         date: %Schema{
           type: :string,
           format: :date,
-          description: "The date the event takes place on: a calendar day, with no time."
+          nullable: true,
+          description:
+            "The date the event takes place on: a calendar day, with no time. Null while it has no date yet: a call for interest, or a date poll still open."
         },
         organizer_ids: %Schema{
           type: :array,

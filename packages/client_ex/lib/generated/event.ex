@@ -4,7 +4,7 @@ defmodule Janus.Client.Event do
   """
 
   @type t :: %__MODULE__{
-          date: Date.t(),
+          date: Date.t() | nil,
           description: String.t(),
           discord_server_id: String.t(),
           event_id: String.t(),

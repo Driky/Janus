@@ -168,9 +168,9 @@ export interface components {
     Event: {
       /**
        * Format: date
-       * @description The date the event takes place on: a calendar day, with no time.
+       * @description The date the event takes place on: a calendar day, with no time. Null while it has no date yet: a call for interest, or a date poll still open.
        */
-      date: string;
+      date: string | null;
       /** @description What the event is about, as the organizer wrote it. May be empty. */
       description: string;
       /** @description The Discord server the event belongs to, whose forum it is posted in: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
