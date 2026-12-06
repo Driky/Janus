@@ -180,6 +180,42 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       refute_received {:saved, _position}
     end
 
+    # The server away for a moment must not stop the stream: the position
+    # stays in memory, and the next save carries a newer one.
+    test "goes on streaming from its position in memory when a save fails", context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000001901")
+      second = roster_changed("0193f1a2-0000-7000-8000-000000001902")
+      last_position = "7421-32"
+      reconnect_delay = 10
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", _position, _conn ->
+        {:error, :unreachable}
+      end)
+
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      serve_script(context, [
+        {:end,
+         [
+           message("7421-31", roster_changed_json(first.id)),
+           message(last_position, roster_changed_json(second.id))
+         ]}
+      ])
+
+      stream =
+        start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+      monitor = Process.monitor(stream)
+
+      assert_receive {:request, _first_headers}, @network_wait
+      assert_receive {:request, second_headers}, @network_wait
+      assert {"last-event-id", last_position} in second_headers
+      finish(context)
+      assert handled_events() == [first, second]
+      refute_received {:DOWN, ^monitor, :process, ^stream, _reason}
+    end
+
     # The position in memory is newer than the checkpoint whenever a save
     # failed: a reconnect resumes from memory, as it always did.
     test "loads its checkpoint once, not on every reconnect", context do
