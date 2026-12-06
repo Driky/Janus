@@ -38,6 +38,18 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # The zone of a draft prefills its organizer's next form.
+  test "POST /api/events remembers the draft's time zone as its organizer's", %{conn: conn} do
+    discord_user_id = "80351110224678913"
+    request = draft_request(register_person!(discord_user_id))
+    expected_time_zone = request["schedule"]["time_zone"]
+
+    _conn = post_json(conn, ~p"/api/events", request)
+
+    assert Server.Identity.time_zone_for_discord_user(discord_user_id) ==
+             {:ok, expected_time_zone}
+  end
+
   # The bot retries a draft whose first attempt timed out, with the same
   # key: it gets the event the first attempt drafted, as if it had come
   # through.
