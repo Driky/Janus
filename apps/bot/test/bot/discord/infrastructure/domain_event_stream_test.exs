@@ -550,6 +550,38 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "a replay of a parked stream message" do
+    # Out of the stream's order: the operator asked for it, so the
+    # remembered envelope IDs do not skip it, and the position stays.
+    test "dispatches it to the handlers, keeps its position and saves no checkpoint, and reports it handled",
+         context do
+      parked = roster_changed("0193f1a2-0000-7000-8000-000000003501")
+      parked_position = "7421-1"
+      test_process = self()
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, outcome, _conn ->
+        send(test_process, {:replay_reported, position, outcome})
+        :ok
+      end)
+
+      serve_script(context, [{:last, [replay(parked_position, roster_changed_json(parked.id))]}])
+
+      stream = start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {:replay_reported, ^parked_position, :handled}, @network_wait
+      assert_received {:handled, ^parked}
+      refute_received {:saved, _position}
+      assert :sys.get_state(stream).position == nil
+      finish(context)
+    end
+  end
+
   describe "a crash on a stream message" do
     # So that the stream supervisor never sees more restarts within its
     # period than it allows, however many stream messages crash in a row.
@@ -1850,6 +1882,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   defp message(id, data), do: "id: #{id}\ndata: #{data}\n\n"
+
+  # A replay of the parked stream message at `position`, as the server sends
+  # it: event: replay, no id, its position and envelope in the data.
+  defp replay(position, envelope_json) do
+    "event: replay\ndata: " <>
+      ~s({"position":"#{position}","domain_event":#{envelope_json}}) <> "\n\n"
+  end
 
   # Answers the requests in turn with the responses in `responses`, then
   # the next one with `{:last, []}`:
