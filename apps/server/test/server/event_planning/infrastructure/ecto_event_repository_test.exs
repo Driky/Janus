@@ -14,6 +14,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EventRecord
 
   @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
   @idempotency_key IdempotencyKey.new!("discord-interaction:1300000000000000020")
@@ -58,6 +59,21 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
 
     assert EctoEventRepository.find_draft_request(@drafter, other_key) == {:error, :not_found}
+  end
+
+  # The second of two requests with one key that raced: neither its event
+  # nor its EventDrafted may stay behind.
+  test "refuses a draft under a key the acting Person already used, storing nothing of it" do
+    {first, first_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    {second, second_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+    :ok = EctoEventRepository.add_draft(first, request(first), [first_drafted])
+    expected_event_count = 1
+    expected_outbox_count = 1
+
+    result = EctoEventRepository.add_draft(second, request(second), [second_drafted])
+
+    assert {result, Repo.aggregate(EventRecord, :count), Repo.aggregate(OutboxRow, :count)} ==
+             {{:error, :idempotency_key_taken}, expected_event_count, expected_outbox_count}
   end
 
   defp draft(event_id) do
