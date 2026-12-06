@@ -5,12 +5,13 @@ defmodule ServerWeb.Schemas.DraftEventRequest do
 
   alias OpenApiSpex.Schema
   alias ServerWeb.Schemas.DiscordServerContext
+  alias ServerWeb.Schemas.DraftEventSchedule
 
   OpenApiSpex.schema(
     %{
       title: "DraftEventRequest",
       description:
-        "A new event with a fixed date, drafted by a member in a Discord server: private to its organizers until it is published.",
+        "A new event with a fixed start and duration, drafted by a member in a Discord server: private to its organizers until it is published.",
       type: :object,
       properties: %{
         acting_person_id: %Schema{
@@ -34,13 +35,16 @@ defmodule ServerWeb.Schemas.DraftEventRequest do
           description:
             "What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. The length bounds here count characters as people see them (graphemes), as the server counts them, while Discord counts its own way. May be empty."
         },
-        date: %Schema{
+        schedule: DraftEventSchedule,
+        idempotency_key: %Schema{
           type: :string,
-          format: :date,
-          description: "The fixed date the event takes place on: a calendar day, with no time."
+          minLength: 1,
+          maxLength: 100,
+          description:
+            "An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description or schedule is refused with a 422 naming /idempotency_key. The bot sends discord-interaction: followed by the ID of the form submission's interaction."
         }
       },
-      required: [:acting_person_id, :server, :title, :description, :date],
+      required: [:acting_person_id, :server, :title, :description, :schedule, :idempotency_key],
       additionalProperties: false
     },
     struct?: false,
