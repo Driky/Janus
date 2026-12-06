@@ -678,6 +678,42 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "report_replay of an earlier replay" do
+    # A Janus admin asked again while this replay was in flight: the server
+    # refuses its outcome, which is routine, and nothing is tried again.
+    test "logs at info, not as an error, that the server refused it as the outcome of an earlier replay",
+         %{bypass: bypass, base_url: base_url} do
+      position = "742-18"
+      replay = 1
+
+      expected_line =
+        "[info] The server refused the outcome of replay 1 of the parked stream message of " <>
+          "consumer bot at position 742-18: a Janus admin asked for it again since, so the " <>
+          "newer replay's outcome settles it"
+
+      Bypass.expect_once(bypass, "PUT", "#{@parked_path}/#{position}/replay", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(409, ~s({"errors":{"detail":"Conflict"}}))
+      end)
+
+      log =
+        capture_log([level: :info], fn ->
+          assert {:error, _reason} =
+                   ServerClient.report_replay(
+                     "bot",
+                     position,
+                     replay,
+                     :handled,
+                     stream_connection(base_url)
+                   )
+        end)
+
+      assert log =~ expected_line
+      refute log =~ "[error]"
+    end
+  end
+
   describe "reset_stream_checkpoint" do
     test "clears the consumer's checkpoint with a DELETE", %{bypass: bypass, base_url: base_url} do
       Bypass.expect_once(bypass, "DELETE", @checkpoint_path, &Plug.Conn.resp(&1, 204, ""))
