@@ -10,6 +10,7 @@ defmodule ServerWeb.EventControllerTest do
   @publish_operation_id "publishEvent"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+  @not_found_body %{"errors" => %{"detail" => "Not Found"}}
 
   test "POST /api/events drafts the event and answers 201 with it, as the API spec describes",
        %{conn: conn} do
@@ -260,6 +261,39 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # A draft is private to its organizers, and telling it apart from a
+  # missing event would reveal it.
+  test "GET /api/events/:event_id answers the 404 the API spec describes to a Person who does not organize the draft",
+       %{conn: conn} do
+    drafted = draft!(conn)
+    reader = register_person!("80351110224678913")
+
+    conn = get(conn, ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: reader]}")
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @get_operation_id)
+  end
+
+  # The bot's domain event handlers act for no Person, and see published
+  # events only.
+  test "GET /api/events/:event_id answers the 404 the API spec describes to a reader acting for no Person reading a draft",
+       %{conn: conn} do
+    drafted = draft!(conn)
+
+    conn = get(conn, ~p"/api/events/#{drafted["event_id"]}")
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @get_operation_id)
+  end
+
+  test "GET /api/events/:event_id answers the 404 the API spec describes under an ID no event has",
+       %{conn: conn} do
+    conn = get(conn, ~p"/api/events/#{@event_id}")
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   describe "GET /api/events/:event_id with parameters the API spec refuses" do
     for {label, event_id, query, pointer} <- [
           {"an event ID that is not a UUID", "picnic",
@@ -446,6 +480,11 @@ defmodule ServerWeb.EventControllerTest do
       },
       "idempotency_key" => "discord-interaction:1300000000000000020"
     }
+  end
+
+  # A draft by a newly registered Person, as the API answered it.
+  defp draft!(conn) do
+    conn |> post_json(~p"/api/events", draft_request(register_person!())) |> json_response(201)
   end
 
   defp deep_merge(map, changes) do
