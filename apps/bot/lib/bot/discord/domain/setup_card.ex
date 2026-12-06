@@ -10,6 +10,7 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.EventTime
 
@@ -54,7 +55,7 @@ defmodule Bot.Discord.Domain.SetupCard do
     %{
       title: event.title,
       description: description(event.description),
-      fields: schedule_fields(event.schedule),
+      fields: schedule_fields(event.schedule) ++ forum_post_fields(event.forum_post),
       footer: footer(event.status),
       controls: controls(event)
     }
@@ -89,6 +90,13 @@ defmodule Bot.Discord.Domain.SetupCard do
     do:
       "Could not refresh this card: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
+
+  # Where a published event is posted, as a channel mention, which Discord
+  # shows as the post's title and links to. A draft has no post.
+  defp forum_post_fields(nil), do: []
+
+  defp forum_post_fields(%EventForumPost{post_id: post_id}),
+    do: [%{name: "Forum post", value: "<##{post_id}>"}]
 
   # An event with no start yet (a call for interest, a date poll) has
   # nothing to show in either zone, nor a duration.
