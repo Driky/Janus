@@ -9,6 +9,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.StatusCard
 
   @typedoc """
@@ -24,10 +25,12 @@ defmodule Bot.Discord.Application.DrawEventPost do
         }
 
   @typedoc """
-  How a run ended: the post drawn, or nothing to draw, since a reader
-  acting for no Person does not see the event (a draft, or gone).
+  How a run ended: the post drawn; nothing to draw, since a reader acting
+  for no Person does not see the event (a draft, or gone); or the post
+  recorded is gone from Discord (a moderator deleted it, or its first
+  message), which the caller logs, since no other post can be recorded.
   """
-  @type outcome :: :drawn | :not_published
+  @type outcome :: :drawn | :not_published | {:post_gone, post_id :: String.t()}
 
   @doc "Draws the post of the event `event_id` with `ports`."
   @spec run(ports(), String.t()) :: {:ok, outcome()} | {:error, term()}
@@ -57,7 +60,15 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   # A post recorded: redrawn in place.
   defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: post_id}} = event) do
-    {:ok, post} = ports.posts.fetch_post(post_id)
+    case ports.posts.fetch_post(post_id) do
+      {:ok, post} -> redraw(ports, event, post)
+      # A moderator deleted it. The reference is first writer wins, so no
+      # other post could be recorded: none is created.
+      {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
+    end
+  end
+
+  defp redraw(ports, event, %ForumPost{id: post_id} = post) do
     {:ok, forum} = ports.forums.fetch_forum(event.forum_post.forum_channel_id)
     {:ok, tag_ids} = tag_ids(forum, event, post)
     :ok = ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)})
