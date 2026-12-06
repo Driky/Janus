@@ -1401,13 +1401,22 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The event, with the post recorded */
+      /** @description The event, with the post recorded: this one, or the same one recorded before, which a retry gets */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
       /** @description The request has no valid API token */

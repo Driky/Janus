@@ -221,6 +221,7 @@ defmodule Janus.Client.Operations do
       request: [{"application/json", {Janus.Client.RecordEventForumPostRequest, :t}}],
       response: [
         {200, {Janus.Client.Event, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
         {403, {Janus.Client.ErrorResponse, :t}},
         {404, {Janus.Client.ErrorResponse, :t}},

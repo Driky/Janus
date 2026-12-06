@@ -1860,7 +1860,17 @@
                 }
               }
             },
-            "description": "The event, with the post recorded"
+            "description": "The event, with the post recorded: this one, or the same one recorded before, which a retry gets"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
           },
           "401": {
             "content": {

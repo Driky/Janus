@@ -368,7 +368,10 @@ defmodule ServerWeb.EventController do
       {"The forum post the bot created", "application/json", RecordEventForumPostRequest,
        required: true},
     responses: [
-      ok: {"The event, with the post recorded", "application/json", Event},
+      ok:
+        {"The event, with the post recorded: this one, or the same one recorded before, which a retry gets",
+         "application/json", Event},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden:
         {"The client is not the bot, which alone creates forum posts: nothing is recorded",
          "application/json", ErrorResponse},
