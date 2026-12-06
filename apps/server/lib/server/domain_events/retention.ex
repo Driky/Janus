@@ -115,6 +115,29 @@ defmodule Server.DomainEvents.Retention do
   ORDER BY checkpoint.consumer
   """
 
+  # The open or replaying parked stream messages that keep rows past the
+  # window: a row at or past the parked one (which stays too, unlike the
+  # row at a checkpoint's position, which is read already), recorded before
+  # the cutoff, and not the outbox's last row, which stays anyway.
+  @parked_held_back """
+  SELECT parked.consumer, parked.transaction_id, parked.sequence, parked.status,
+    parked.parked_at
+  FROM domain_events.parked_stream_messages AS parked
+  WHERE parked.status IN ('open', 'replaying')
+    AND EXISTS (
+      SELECT FROM domain_events.outbox
+      WHERE (outbox.transaction_id, outbox.sequence) >=
+          (parked.transaction_id, parked.sequence)
+        AND (outbox.transaction_id, outbox.sequence) < (
+          SELECT transaction_id, sequence FROM domain_events.outbox
+          ORDER BY transaction_id DESC, sequence DESC
+          LIMIT 1
+        )
+        AND outbox.occurred_at < $1
+    )
+  ORDER BY parked.consumer, parked.transaction_id, parked.sequence
+  """
+
   @typedoc """
   - `:window`: how long a row is kept at least, in ms.
   - `:interval`: the time between two runs, in ms.
@@ -187,8 +210,34 @@ defmodule Server.DomainEvents.Retention do
     deleted = delete_batches(cutoff, batch_size, 0)
     if deleted > 0, do: report_deleted(deleted, cutoff)
     report_held_back(cutoff)
+    report_parked_held_back(cutoff)
     deleted
   end
+
+  defp report_parked_held_back(cutoff) do
+    %{rows: rows} = Repo.query!(@parked_held_back, [cutoff])
+
+    for [consumer, transaction_id, sequence, status, parked_at] <- rows do
+      token = Position.to_string(%Position{transaction_id: transaction_id, sequence: sequence})
+
+      Logger.warning(
+        "outbox retention keeps rows recorded before #{DateTime.to_iso8601(cutoff)} from the " <>
+          "parked stream message at position #{token} of consumer #{consumer} on: " <>
+          "#{parked_since(status, parked_at)}. Replay or dismiss it with bin/server eval " <>
+          ~s|'Server.Release.replay_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>")' or bin/server eval | <>
+          ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>", "<reason>")'|
+      )
+    end
+
+    :ok
+  end
+
+  defp parked_since("open", parked_at), do: "it is open since #{DateTime.to_iso8601(parked_at)}"
+
+  defp parked_since("replaying", parked_at),
+    do: "it was parked at #{DateTime.to_iso8601(parked_at)} and a replay of it has no outcome yet"
 
   defp report_held_back(cutoff) do
     %{rows: rows} = Repo.query!(@held_back, [cutoff])
