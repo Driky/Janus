@@ -101,6 +101,45 @@ defmodule Server.DomainEvents.RetentionTest do
 
       assert log =~ expected_line
     end
+
+    # A consumer that is gone keeps its checkpoint, and with it every row
+    # past it, for good: the operator must hear about it.
+    test "warns, naming the consumer, its position and when it saved it, when a checkpoint holds back rows past the window" do
+      consumer = unique_consumer()
+
+      [first, _second, _last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map"])
+
+      :ok = ConsumerPositions.save(consumer, Position.of(first))
+      saved_at = saved_at(consumer)
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+      cutoff = DateTime.add(past_the_window, -@window, :millisecond)
+
+      expected_line =
+        "[warning] outbox retention keeps rows recorded before #{DateTime.to_iso8601(cutoff)} " <>
+          "that consumer #{consumer} has not read: its checkpoint, position " <>
+          "#{Position.to_string(Position.of(first))}, was last saved at " <>
+          "#{DateTime.to_iso8601(saved_at)}. If that consumer is gone for good, clear its " <>
+          "checkpoint with bin/server eval " <>
+          ~s|'Server.Release.reset_consumer_positions("#{consumer}")'|
+
+      log =
+        capture_log(fn ->
+          Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  defp saved_at(consumer) do
+    %{rows: [[saved_at]]} =
+      Repo.query!(
+        "SELECT updated_at FROM domain_events.consumer_positions WHERE consumer = $1",
+        [consumer]
+      )
+
+    saved_at
   end
 
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
