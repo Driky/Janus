@@ -134,6 +134,27 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # A server admin acts as organizer on any event of their Discord server,
+  # and only of theirs. The web layer states which Discord server, if any,
+  # the acting Person is server admin of, as Identity's role check says.
+  for {label, acting_person_id, server_admin_of, expected} <- [
+        {"an organizer", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b", nil, true},
+        {"a server admin of the event's Discord server", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d",
+         "1100000000000000001", true},
+        {"a server admin of another Discord server", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d",
+         "1100000000000000002", false},
+        {"a Person who is neither", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d", nil, false}
+      ] do
+    test "says whether #{label} acts as organizer of the event" do
+      acting_person_id = PersonId.new!(unquote(acting_person_id))
+      server_admin_of = unquote(server_admin_of) && DiscordServerId.new!(unquote(server_admin_of))
+      {event, _event_drafted} = draft()
+
+      assert Event.acts_as_organizer?(event, acting_person_id, server_admin_of) ==
+               unquote(expected)
+    end
+  end
+
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
 end
