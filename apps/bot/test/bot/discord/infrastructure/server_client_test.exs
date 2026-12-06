@@ -362,6 +362,48 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "load_stream_checkpoint" do
+    test "returns the position the server holds for the consumer", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      position = "742-18"
+      answer_checkpoint(bypass, 200, ~s({"consumer":"bot","position":"#{position}"}))
+
+      assert ServerClient.load_stream_checkpoint("bot", stream_connection(base_url)) ==
+               {:ok, position}
+    end
+  end
+
+  describe "load_stream_checkpoint logs why it failed" do
+    for {status, body, label, expected_cause} <- [
+          {503, @error_body, "answers with status 503", "it answered with status 503"},
+          {401, @unauthorized_body, "rejects the bot's API token",
+           "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
+          {404, @error_body, "serves no checkpoints",
+           "it answered with status 404: the server serves no stream checkpoints, so it is " <>
+             "older than the bot, or SERVER_BASE_URL is not the Janus server"},
+          {200, ~s({"consumer":"bot","position":5}), "answers a position that is no token",
+           "its answer is not the ConsumerPositionResponse the API spec describes"}
+        ] do
+      test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_line =
+          "[warning] Loading the domain event stream's checkpoint of consumer bot at " <>
+            "#{base_url} failed: #{unquote(expected_cause)}"
+
+        answer_checkpoint(bypass, unquote(status), unquote(body))
+
+        log =
+          capture_log(fn ->
+            assert {:error, _reason} =
+                     ServerClient.load_stream_checkpoint("bot", stream_connection(base_url))
+          end)
+
+        assert log =~ expected_line
+      end
+    end
+  end
+
   describe "set_forum_channel" do
     # The server saves the forum only for a server admin of the Discord
     # server, so the request carries the member who picked it, as
@@ -476,6 +518,18 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
     end
+  end
+
+  # The domain event stream passes its own base URL and API token.
+  defp stream_connection(base_url),
+    do: [base_url: base_url, api_token: "test-bot-api-token-0123456789abcdef"]
+
+  defp answer_checkpoint(bypass, status, body) do
+    Bypass.expect_once(bypass, "GET", "/api/domain-events/consumers/bot/position", fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(status, body)
+    end)
   end
 
   defp arrange(:refuses_connections, bypass), do: Bypass.down(bypass)
