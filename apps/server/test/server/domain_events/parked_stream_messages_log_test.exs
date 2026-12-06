@@ -77,6 +77,31 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
+  describe "replay/4, again while one is sent, in the log" do
+    # The consumer may still be handling the replay sent before.
+    test "warns that the replay sent before has no outcome yet, so the consumer may handle it twice" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+      [sent] = ParkedStreamMessages.list(consumer: consumer)
+
+      expected_line =
+        "[warning] Janus admin #{@janus_admin} asked again for the replay of the parked " <>
+          "stream message at position #{Position.to_string(position)} of consumer " <>
+          "#{consumer}, whose previous replay was sent at " <>
+          "#{DateTime.to_iso8601(sent.replay_sent_at)} and has no outcome yet: the consumer " <>
+          "may handle the stream message twice"
+
+      log =
+        capture_log(fn ->
+          {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "replay/4, refused, in the log" do
     test "logs a refused replay, with who asked and why it was refused" do
       consumer = unique_consumer()
