@@ -247,6 +247,56 @@ defmodule ServerWeb.EventControllerTest do
     assert_error_body_described(body, :post, "/api/events/{event_id}/publish", expected_status)
   end
 
+  # The clients are built against this contract before the server carries
+  # the operations out, so every answer they must handle is in it now,
+  # beside the 401, 406 and 413 ServerWeb.ApiSpec adds to every operation.
+  for {operation_id, method, path, expected_responses} <- [
+        {"draftEvent", :post, "/api/events",
+         [
+           {201, "Event"},
+           {400, "ErrorResponse"},
+           {403, "ErrorResponse"},
+           {422, "ValidationErrorResponse"},
+           {501, "ErrorResponse"}
+         ]},
+        {"getEvent", :get, "/api/events/{event_id}",
+         [
+           {200, "Event"},
+           {404, "ErrorResponse"},
+           {422, "ValidationErrorResponse"},
+           {501, "ErrorResponse"}
+         ]},
+        {"publishEvent", :post, "/api/events/{event_id}/publish",
+         [
+           {200, "Event"},
+           {400, "ErrorResponse"},
+           {403, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "ErrorResponse"},
+           {422, "ValidationErrorResponse"},
+           {501, "ErrorResponse"}
+         ]}
+      ] do
+    test "the API spec gives #{operation_id} every answer its clients must handle, each with its schema" do
+      expected_responses = unquote(expected_responses)
+      pipeline_statuses = [401, 406, 413]
+
+      operation = Map.fetch!(ServerWeb.ApiSpec.spec().paths[unquote(path)], unquote(method))
+
+      actual_responses =
+        for {status, response} <- Enum.sort(operation.responses),
+            status not in pipeline_statuses do
+          %OpenApiSpex.Reference{"$ref": "#/components/schemas/" <> schema_title} =
+            response.content["application/json"].schema
+
+          {status, schema_title}
+        end
+
+      assert operation.operationId == unquote(operation_id)
+      assert actual_responses == expected_responses
+    end
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
