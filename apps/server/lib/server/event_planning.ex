@@ -10,5 +10,33 @@ defmodule Server.EventPlanning do
   live in the Postgres schema `event_planning`.
   """
 
-  use Boundary, deps: [Server.Repo, Server.DomainEvents], exports: []
+  # Interface code may use domain types, never the layers' modules that act
+  # on them. The web layer reads the Event this API returns, and asks its
+  # Schedule for the instant it ends.
+  use Boundary,
+    deps: [Server.Repo, Server.DomainEvents],
+    exports: [Domain.Event, Domain.Schedule]
+
+  alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.GetEvent
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+
+  @doc """
+  Drafts an event, private to its organizers until it is published, and
+  records `EventDrafted`, at `now` (the current instant by default), which
+  its start may not be before; see
+  `Server.EventPlanning.Application.DraftEvent`.
+  """
+  @spec draft_event(DraftEvent.input(), DateTime.t()) ::
+          {:ok, Event.t()} | {:error, DraftEvent.error()}
+  def draft_event(input, now \\ DateTime.utc_now()),
+    do: DraftEvent.run(EctoEventRepository, input, now)
+
+  @doc """
+  The event as the acting Person, or a reader acting for no Person (nil),
+  may see it; see `Server.EventPlanning.Application.GetEvent`.
+  """
+  @spec get_event(GetEvent.input()) :: {:ok, Event.t()} | {:error, :not_found}
+  def get_event(input), do: GetEvent.run(EctoEventRepository, input)
 end
