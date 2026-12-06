@@ -41,4 +41,17 @@ defmodule Bot.Discord.Domain.EventTimeTest do
 
     assert EventTime.local_span(schedule) == "Sat 12 Dec 2026, 18:00 to 21:00, UTC"
   end
+
+  # Discord writes the markup in each viewer's own zone and language, the
+  # second as a duration from now.
+  test "marks the start up for Discord to show in each viewer's zone" do
+    schedule = %EventSchedule{
+      starts_at: ~U[2026-12-12 18:00:00Z],
+      ends_at: ~U[2026-12-12 21:00:00Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 180
+    }
+
+    assert EventTime.start_for_viewer(schedule) == "<t:1765562400:F> (<t:1765562400:R>)"
+  end
 end
