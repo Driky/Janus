@@ -72,7 +72,8 @@ defmodule Server.Identity do
   `Server.Identity.Application.ActorForPerson`. The actor is what
   `server_admin?/2` takes.
   """
-  @spec actor(String.t(), ActorForPerson.server() | nil) :: {:ok, Actor.t()}
+  @spec actor(String.t(), ActorForPerson.server() | nil) ::
+          {:ok, Actor.t()} | {:error, ActorForPerson.error()}
   def actor(person_id, server), do: ActorForPerson.run(EctoPersonRepository, person_id, server)
 
   @doc "Whether a Person has the PersonId `person_id`, a string."
