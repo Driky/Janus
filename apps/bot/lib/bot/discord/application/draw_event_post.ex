@@ -41,10 +41,31 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   @doc "Draws the post of the event `event_id` with `ports`."
   @spec run(ports(), String.t()) :: {:ok, outcome()} | {:error, failure()}
-  def run(%{server: server} = ports, event_id) do
+  def run(ports, event_id) do
+    case attempt(ports, event_id) do
+      {:error, {_step, reason} = failure} ->
+        if passing?(reason) do
+          Process.sleep(ports.retry_delay)
+          attempt(ports, event_id)
+        else
+          {:error, failure}
+        end
+
+      outcome ->
+        outcome
+    end
+  end
+
+  # A failure a moment later may not meet: the server away, timing out,
+  # failing or limiting the bot's rate.
+  defp passing?(:unavailable), do: true
+  defp passing?(_reason), do: false
+
+  defp attempt(%{server: server} = ports, event_id) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{} = event} -> ensure_post(ports, event)
       {:error, :not_found} -> {:ok, :not_published}
+      {:error, reason} -> {:error, {:read_event, reason}}
     end
   end
 
