@@ -174,7 +174,7 @@ export interface paths {
     put?: never;
     /**
      * Publish a draft event, so that the bot posts it in the Discord server's forum
-     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. Whether the start has passed is not checked.
      */
     post: operations["publishEvent"];
     delete?: never;
@@ -1503,7 +1503,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The event is published, as it is once published: an event drafted with a fixed date is scheduled */
+      /** @description The event is published, as it is once published: an event drafted with a fixed start is scheduled, one with none gauges interest; its forum_post names the forum channel, with no post yet */
       200: {
         headers: {
           [name: string]: unknown;
@@ -1541,7 +1541,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published */
+      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers and the server admins of its Discord server until it is published */
       404: {
         headers: {
           [name: string]: unknown;
@@ -1577,7 +1577,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist */
+      /** @description The event ID in the path, or the body, is not what is described here, the acting Person does not exist (/acting_person_id), or the domain refuses the Discord server's ID (/server/discord_server_id) */
       422: {
         headers: {
           [name: string]: unknown;

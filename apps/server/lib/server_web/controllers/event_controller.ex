@@ -242,24 +242,26 @@ defmodule ServerWeb.EventController do
     operation_id: "publishEvent",
     summary: "Publish a draft event, so that the bot posts it in the Discord server's forum",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).",
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. Whether the start has passed is not checked.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person publishing the event", "application/json", PublishEventRequest, required: true},
     responses: [
       ok:
-        {"The event is published, as it is once published: an event drafted with a fixed date is scheduled",
+        {"The event is published, as it is once published: an event drafted with a fixed start is scheduled, one with none gauges interest; its forum_post names the forum channel, with no post yet",
          "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden:
         {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
          "application/json", ErrorResponse},
-      not_found: {@not_found_description, "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers and the server admins of its Discord server until it is published",
+         "application/json", ErrorResponse},
       conflict:
         {"The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel)",
          "application/json", PublishEventConflict},
       unprocessable_entity:
-        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist",
+        {"The event ID in the path, or the body, is not what is described here, the acting Person does not exist (/acting_person_id), or the domain refuses the Discord server's ID (/server/discord_server_id)",
          "application/json", ValidationErrorResponse}
     ]
 
