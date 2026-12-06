@@ -7,9 +7,10 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   Publish, which repair a post the handler could not draw.
 
   It logs, once for every caller, what only the log can say: a post
-  recorded that a moderator deleted, which the bot leaves be, and
-  duplicates of the post Discord refused to delete, which the next run
-  for the event deletes.
+  recorded that a moderator deleted, which the bot leaves be;
+  duplicates of the post Discord refused to delete; and a sweep for
+  duplicates that stopped, out of time or refused by Discord. The next
+  run for the event sweeps again.
   """
 
   alias Bot.Discord.Application.DrawEventPost
@@ -40,6 +41,16 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         Logger.warning(
           "The forum keeps duplicates of the post of event #{event_id} that Discord refused " <>
             "to delete: #{duplicates}. The next run for the event deletes them."
+        )
+
+        :ok
+
+      {:ok, {:sweep_stopped, failure}} ->
+        why = describe(failure)
+
+        Logger.warning(
+          "The sweep for duplicates of the post of event #{event_id} stopped: #{why}. " <>
+            "The next run for the event sweeps again."
         )
 
         :ok
