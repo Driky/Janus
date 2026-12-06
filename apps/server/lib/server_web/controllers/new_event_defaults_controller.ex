@@ -1,0 +1,50 @@
+defmodule ServerWeb.NewEventDefaultsController do
+  use ServerWeb, :controller
+  use OpenApiSpex.ControllerSpecs
+
+  alias OpenApiSpex.Schema
+  alias Server.Identity.Domain.DiscordServerId
+  alias Server.Identity.Domain.DiscordUserId
+  alias ServerWeb.Schemas.ErrorResponse
+  alias ServerWeb.Schemas.NewEventDefaults
+  alias ServerWeb.Schemas.ValidationErrorResponse
+
+  plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
+
+  operation :show,
+    operation_id: "getNewEventDefaults",
+    summary: "Read what the form of a new event is prefilled with for a Discord member",
+    description:
+      "Only the bot may call it: it names Discord IDs. The bot reads it before it opens the form, which is the first answer to a click and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody.",
+    parameters: [
+      discord_user_id: [
+        in: :path,
+        required: true,
+        description:
+          "The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+        schema: %Schema{type: :string, pattern: DiscordUserId.pattern()}
+      ],
+      discord_server_id: [
+        in: :query,
+        required: false,
+        description:
+          "The Discord server the member opens the form in, whose last drafted event gives the zone when their Person remembers none. Absent outside any server, as in a direct message.",
+        schema: %Schema{type: :string, pattern: DiscordServerId.pattern()}
+      ]
+    ],
+    responses: [
+      ok: {"The form's defaults", "application/json", NewEventDefaults},
+      forbidden:
+        {"The client is not the bot, which alone may name Discord members", "application/json",
+         ErrorResponse},
+      unprocessable_entity:
+        {"The Discord user ID or the Discord server ID is not a snowflake", "application/json",
+         ValidationErrorResponse}
+    ]
+
+  def show(conn, _params) do
+    %{discord_user_id: discord_user_id} = conn.private.open_api_spex.params
+    {:ok, time_zone} = Server.Identity.time_zone_for_discord_user(discord_user_id)
+    json(conn, %{time_zone: time_zone})
+  end
+end
