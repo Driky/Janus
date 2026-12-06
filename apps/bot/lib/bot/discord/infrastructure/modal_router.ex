@@ -18,12 +18,31 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
 
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.ModalHandler
   alias Nostrum.Struct.Interaction
 
   @typedoc "Which `ModalHandler` answers the submissions of each action, and its tie to an event."
   @type routes :: CustomIdRouting.routes()
 
+  # Each action's handler, and whether its forms carry an event ID
+  # (:event) or not (:no_event). An action, once a form carrying it has
+  # been opened, is never renamed, removed or given another meaning, its
+  # tie to an event included: a member may have it open.
   @routes %{}
+
+  # Every handler is a ModalHandler, checked once every module is
+  # compiled, as the button router checks its table.
+  @after_verify __MODULE__
+
+  @doc false
+  @spec __after_verify__(module()) :: :ok
+  def __after_verify__(_module) do
+    for {_action, {handler, _event_tie}} <- @routes do
+      InteractionHandling.ensure_handler!(handler, ModalHandler)
+    end
+
+    :ok
+  end
 
   @doc "Each action's handler and its tie to an event, as the router routes them."
   @spec routes() :: routes()

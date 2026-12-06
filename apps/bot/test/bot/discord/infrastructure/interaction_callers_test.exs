@@ -26,6 +26,7 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   alias Bot.Discord.Infrastructure.Consumer
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.ModalRouter
   alias Bot.Discord.Infrastructure.NostrumApi
 
   setup_all do
@@ -75,7 +76,7 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
 
   # The interaction handling calls them through the handler module it is
   # given, which leaves no module to read, so any call naming a handler of
-  # either table is a step around it.
+  # any table (buttons, forms, commands) is a step around it.
   test "no module calls a table handler's acknowledgement or work by name", %{calls: calls} do
     handlers = table_handlers()
 
@@ -102,7 +103,8 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
 
   defp table_handlers do
     button_handlers = for {_action, {handler, _event_tie}} <- ButtonRouter.routes(), do: handler
-    Enum.uniq(button_handlers ++ Consumer.commands())
+    modal_handlers = for {_action, {handler, _event_tie}} <- ModalRouter.routes(), do: handler
+    Enum.uniq(button_handlers ++ modal_handlers ++ Consumer.commands())
   end
 
   # The modules, sorted, that make a call `called?` picks.

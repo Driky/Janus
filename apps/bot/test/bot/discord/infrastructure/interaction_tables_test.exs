@@ -15,6 +15,8 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.ModalHandler
+  alias Bot.Discord.Infrastructure.ModalRouter
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
   alias Nostrum.Struct.ApplicationCommandInteractionDataResolved
   alias Nostrum.Struct.Channel
@@ -88,6 +90,42 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     end
   end
 
+  for {action, {handler, event_tie}} <- ModalRouter.routes() do
+    # A submission carries the event ID exactly when its action is tied to
+    # an event, as the forms the bot opens do; it carries the fields its
+    # handler reads.
+    event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+    custom_id = if event_tie == :event, do: "#{action}:#{event_id}", else: action
+
+    test "the handler of the #{action} form, #{inspect(handler)}, is a ModalHandler" do
+      handler = unquote(handler)
+
+      assert ModalHandler in behaviours(handler)
+    end
+
+    test "a #{action} submission is acknowledged, then resolves the acting Person, then reaches its handler" do
+      handler = unquote(handler)
+
+      interaction = %{
+        modal_submit_interaction(unquote(custom_id), submitted_fields(unquote(action)))
+        | id: @interaction_id
+      }
+
+      expected_calls = [
+        {Bot.DiscordApiMock, :create_interaction_response},
+        {Bot.ServerMock, :resolve_person},
+        {handler, :handle}
+      ]
+
+      calls =
+        traced_calls(handler, fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert calls == expected_calls
+    end
+  end
+
   for handler <- Consumer.commands() do
     name = handler.definition().name
 
@@ -137,6 +175,19 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   end
 
   defp with_required_options(interaction), do: interaction
+
+  # What a member types in a form, so its handler runs to its end.
+  defp submitted_fields("draft_event") do
+    %{
+      "title" => "Picnic by the lake",
+      "description" => "",
+      "start" => "2099-06-12 18:00",
+      "duration" => "3h",
+      "time_zone" => "Europe/Paris"
+    }
+  end
+
+  defp submitted_fields(_action), do: %{}
 
   defp behaviours(module) do
     module.module_info(:attributes)
