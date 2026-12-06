@@ -23,9 +23,9 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case read_event(interaction, ButtonId.event_id(button_id), person) do
-      {:ok, event} ->
-        edit_card(interaction, event |> SetupCard.card() |> SetupCardMessage.edit())
+    case redrawn(interaction, ButtonId.event_id(button_id), person) do
+      {:ok, edit} ->
+        edit_card(interaction, edit)
 
       # No event the Person may see: the card says so, with nothing left
       # to click.
@@ -49,8 +49,11 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   def handle(interaction, _button_id, :error),
     do: say_not_refreshed(interaction, :unavailable)
 
-  defp read_event(interaction, event_id, person) do
-    ReadEvent.run(server(), event_id, person)
+  # Reading the event and drawing its card are the risky steps: a crash of
+  # either leaves the card as it was, with a private notice.
+  defp redrawn(interaction, event_id, person) do
+    with {:ok, event} <- ReadEvent.run(server(), event_id, person),
+         do: {:ok, event |> SetupCard.card() |> SetupCardMessage.edit()}
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
