@@ -524,6 +524,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       crash_metadata(position, decoded, report, state)
     )
 
+    # Spaces the restarts out, so the stream supervisor never gives up while
+    # the server parks: see DomainEventStreamSupervisor.
+    Process.sleep(state.crash_restart_delay)
     :erlang.raise(kind, reason, stacktrace)
   end
 
