@@ -39,6 +39,39 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
     end
   end
 
+  describe "PUT /api/domain-events/consumers/:consumer/position with a position it cannot read" do
+    for {label, position} <- [
+          {"letters", "latest"},
+          {"a third part", "1-2-3"},
+          {"nothing", ""},
+          {"a transaction ID past the largest transaction ID", "18446744073709551616-1"}
+        ] do
+      test "answers the 422 the API spec describes to #{label}, saving nothing", %{conn: conn} do
+        consumer = "bot"
+        expected_status = 422
+
+        expected_fields = [
+          %{
+            "pointer" => "/position",
+            "message" =>
+              "a position is one position the stream sent, <transaction>-<sequence> " <>
+                "(a transaction ID of at most 18446744073709551615 and a sequence of at most " <>
+                "9223372036854775807, in decimal digits), or a bare sequence of at most " <>
+                "9223372036854775807 that an earlier server sent"
+          }
+        ]
+
+        conn = put_position(conn, consumer, %{"position" => unquote(position)})
+
+        assert %{"errors" => %{"fields" => ^expected_fields}} =
+                 json_response(conn, expected_status)
+
+        assert_operation_response(conn, "saveConsumerPosition")
+        assert ConsumerPositions.fetch(consumer) == :none
+      end
+    end
+  end
+
   defp put_position(conn, consumer, body) do
     conn
     |> put_req_header("content-type", "application/json")
