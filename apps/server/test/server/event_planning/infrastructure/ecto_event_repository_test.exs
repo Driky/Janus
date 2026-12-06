@@ -39,6 +39,25 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert EctoEventRepository.fetch(event.id) == {:ok, event}
   end
 
+  # A call for interest or a date poll has no start yet: its three
+  # schedule columns are null, which the table's check allows.
+  test "fetches an event stored with no schedule as one whose schedule is nil" do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    {drafted, _event_drafted} = draft(event_id)
+    expected_event = %{drafted | schedule: nil}
+
+    Repo.insert!(%EventRecord{
+      id: event_id,
+      discord_server_id: drafted.discord_server_id.value,
+      status: drafted.status,
+      title: drafted.title.value,
+      description: drafted.description.value,
+      organizer_ids: [@drafter.value]
+    })
+
+    assert EctoEventRepository.fetch(drafted.id) == {:ok, expected_event}
+  end
+
   test "finds no event under an ID no event has" do
     event_id = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
 
