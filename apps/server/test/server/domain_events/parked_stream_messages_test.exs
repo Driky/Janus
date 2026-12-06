@@ -8,6 +8,8 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
   @error "** (RuntimeError) the stream could not get past it"
   @crashes 3
+  @janus_admin "ada"
+  @reason "the decode bug is fixed in the next release, and the roster is right already"
 
   describe "park/4" do
     # Record, don't reconstruct: once the record is closed, retention may
@@ -90,6 +92,29 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       assert {parked.type, parked.envelope_id, parked.event_id} == {nil, nil, nil}
       assert log =~ expected_warning
     end
+  end
+
+  describe "dismiss/4" do
+    # Dismissing never deletes: the record stays, closed, for the audit
+    # trail, and the outbox row goes later by normal retention.
+    test "closes the record as dismissed, with who dismissed it, when and why" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+
+      {:ok, dismissed} = ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
+
+      assert {dismissed.status, dismissed.dismissed_by, dismissed.dismissal_reason} ==
+               {"dismissed", @janus_admin, @reason}
+
+      assert %DateTime{} = dismissed.closed_at
+    end
+  end
+
+  # Parks a stream message recorded in the outbox and returns its position.
+  defp park!(consumer) do
+    position = Position.of(record!(WireEvent.roster_changed()))
+    _parked = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+    position
   end
 
   # Records one domain event in the outbox and returns it as published.
