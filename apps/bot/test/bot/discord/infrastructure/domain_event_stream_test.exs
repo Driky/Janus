@@ -303,6 +303,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       finish(context)
     end
 
+    # The server refused the position (one of another database, a consumer
+    # that is not the bot's, a malformed one): it would refuse it again, so
+    # a retry would only log the same error every retry delay. The next
+    # message's save still tries the newer position. The state is read
+    # because what is checked is that no retry waits.
+    for status <- [400, 403, 422] do
+      test "does not try again a position the server refused with #{status}", context do
+        event = roster_changed("0193f1a2-0000-7000-8000-000000002151")
+        position = "7421-56"
+        refusal = {:error_response, unquote(status)}
+        test_process = self()
+
+        expect(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^position, _conn ->
+          send(test_process, {:save_refused, position})
+          {:error, refusal}
+        end)
+
+        serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+        stream = start_stream(context, [])
+
+        assert_receive {:save_refused, ^position}, @network_wait
+        finish(context)
+        assert %DomainEventStream{checkpoint_timer: nil} = :sys.get_state(stream)
+      end
+    end
+
     # A deploy stops the bot (the supervisor shuts the stream down) right
     # after a failed save: the stream saves on its way out, so the new
     # container resumes where this one stopped.
