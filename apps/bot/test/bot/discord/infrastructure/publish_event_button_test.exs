@@ -134,6 +134,48 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     assert_received {:edited, ^expected_edit}
   end
 
+  # The card stays as it was, still true; a private message says the
+  # event was not published and what to do.
+  for {label, arrangement, reason} <- [
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the Person could not be resolved", :person_unresolved, :unavailable},
+        {"the server refuses", :server_rejects, :rejected},
+        {"resolving the Person crashed", :resolution_crashed, :crashed}
+      ] do
+    test "leaves the card as it is and says privately that it could not publish when #{label}" do
+      interaction = button_interaction(@custom_id)
+      expected_message = %{content: SetupCard.publish_failure(unquote(reason)), flags: 64}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+        {:ok, %{}}
+      end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do: stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:error, :unavailable} end)
+
+  defp arrange(:server_rejects),
+    do: stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:error, :rejected} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
   defp published do
     %Event{
       event_id: @event_id,
