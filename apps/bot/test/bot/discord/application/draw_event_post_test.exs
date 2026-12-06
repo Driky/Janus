@@ -69,6 +69,50 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert_received ^expected_create
   end
 
+  # A run that created the post and crashed before recording it, or whose
+  # record failed: the next run finds the post by its owner, title and
+  # post marker, and records it rather than create another. Only the bot's
+  # posts titled as the event are read, open or recently closed.
+  test "records the post of the bot's that carries the event's post marker rather than create one" do
+    published = event()
+    title = StatusCard.post_title(published)
+    found_id = "1578694137836750005"
+    other_event_id = "1578694137836750004"
+
+    open_posts = [
+      post("1578694137836750002", "80351110224678912", title),
+      post("1578694137836750003", @bot_user_id, "Questions"),
+      post(other_event_id, @bot_user_id, title)
+    ]
+
+    closed_posts = [post(found_id, @bot_user_id, title)]
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, open_posts} end)
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, closed_posts} end)
+
+    expect(Bot.ForumPostsMock, :fetch_first_message, 2, fn
+      ^other_event_id ->
+        {:ok, %{footer: StatusCard.post_marker("0193f1a2-7b3c-7def-8123-000000000000")}}
+
+      ^found_id ->
+        {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
+
+    expect(Bot.ForumPostsMock, :create_post, 0, fn _forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, ^found_id ->
+      {:ok,
+       %{published | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: found_id}}}
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
@@ -94,6 +138,19 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       },
       changes
     )
+  end
+
+  # An open post of the forum, with the Scheduled tag.
+  defp post(id, owner_id, name) do
+    %ForumPost{
+      id: id,
+      owner_id: owner_id,
+      name: name,
+      applied_tag_ids: [@scheduled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
   end
 
   defp forum do
