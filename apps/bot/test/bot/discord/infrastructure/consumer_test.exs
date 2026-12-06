@@ -1257,6 +1257,24 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     }
   end
 
+  # A form's submission (interaction type 5) goes to the form router, which
+  # answers one it cannot route that the form no longer works.
+  @tag :capture_log
+  test "hands a form's submission to the form router" do
+    interaction = modal_submit_interaction("retired_form")
+    expected_response = %{type: 4, data: %{content: "This form no longer works.", flags: 64}}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+      send(test_pid, {:answered, received, response})
+      {:ok}
+    end)
+
+    Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+    assert_received {:answered, ^interaction, ^expected_response}
+  end
+
   # Discord IDs are snowflakes: unsigned 64-bit integers.
   defp snowflake, do: integer(1..0xFFFF_FFFF_FFFF_FFFF)
 end
