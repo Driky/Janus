@@ -32,4 +32,13 @@ defmodule Server.IdentityTest do
 
     assert Identity.person_exists?(person.id.value)
   end
+
+  for {label, person_id} <- [
+        {"a PersonId no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"},
+        {"a UUID that is no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5b"}
+      ] do
+    test "knows of no Person under #{label}" do
+      refute Identity.person_exists?(unquote(person_id))
+    end
+  end
 end
