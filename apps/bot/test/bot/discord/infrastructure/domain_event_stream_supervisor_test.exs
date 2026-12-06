@@ -43,7 +43,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisorTest do
          max_pending_bytes: 1_048_576,
          consumer: "bot",
          checkpoints: Bot.StreamCheckpointsMock,
-         checkpoint_retry: @never}
+         checkpoint_retry: @never,
+         parked_stream_messages: Bot.ParkedStreamMessagesMock,
+         crash_restart_delay: 0}
       )
 
     stream = child(supervisor, DomainEventStream)

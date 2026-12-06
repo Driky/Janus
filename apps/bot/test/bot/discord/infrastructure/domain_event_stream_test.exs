@@ -1829,7 +1829,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       max_pending_bytes: 1_048_576,
       consumer: "bot",
       checkpoints: Bot.StreamCheckpointsMock,
-      checkpoint_retry: @never
+      checkpoint_retry: @never,
+      parked_stream_messages: Bot.ParkedStreamMessagesMock,
+      crash_restart_delay: 0
     ]
 
     start_supervised!({DomainEventStream, Keyword.merge(defaults, options)})

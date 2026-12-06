@@ -21,4 +21,8 @@ Mox.defmock(Bot.OtherDomainEventHandlerMock, for: Bot.Discord.Infrastructure.Dom
 # event stream's tests configure.
 Mox.defmock(Bot.StreamCheckpointsMock, for: Bot.Discord.Infrastructure.StreamCheckpoints)
 
+# The server's counting of the domain event stream's crashes and its parked
+# stream messages, which the event stream's tests configure.
+Mox.defmock(Bot.ParkedStreamMessagesMock, for: Bot.Discord.Infrastructure.ParkedStreamMessages)
+
 ExUnit.start()

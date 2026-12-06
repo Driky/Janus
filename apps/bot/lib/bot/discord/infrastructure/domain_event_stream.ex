@@ -223,6 +223,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - `:checkpoints`: the `StreamCheckpoints` the checkpoint is kept in.
   - `:checkpoint_retry`: how long after a failed save the stream saves its
     position again, should no message have saved a newer one, in ms.
+  - `:parked_stream_messages`: the `ParkedStreamMessages` crashes and
+    replays are reported to.
+  - `:crash_restart_delay`: how long the process waits after a crash on a
+    stream message before it crashes for good, in ms.
   """
   @type option ::
           {:base_url, String.t()}
@@ -239,6 +243,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           | {:consumer, String.t()}
           | {:checkpoints, module()}
           | {:checkpoint_retry, pos_integer()}
+          | {:parked_stream_messages, module()}
+          | {:crash_restart_delay, non_neg_integer()}
 
   # A crash report prints the state: the API token stays out of it.
   @derive {Inspect, except: [:api_token]}
@@ -249,6 +255,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :checkpoints,
     :checkpoint_retry,
     :checkpoint_timer,
+    :parked_stream_messages,
+    :crash_restart_delay,
     :dispatch_options,
     :retry,
     :min_delay,
@@ -280,6 +288,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       consumer: Keyword.fetch!(options, :consumer),
       checkpoints: Keyword.fetch!(options, :checkpoints),
       checkpoint_retry: Keyword.fetch!(options, :checkpoint_retry),
+      parked_stream_messages: Keyword.fetch!(options, :parked_stream_messages),
+      crash_restart_delay: Keyword.fetch!(options, :crash_restart_delay),
       dispatch_options: [
         handlers: Keyword.fetch!(options, :handlers),
         task_supervisor: Keyword.fetch!(options, :task_supervisor),

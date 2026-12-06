@@ -48,11 +48,19 @@ config :bot,
 #   which must be the bot's API client name, so fixed here;
 # - checkpoints: where the checkpoint is kept, the server;
 # - checkpoint_retry: how long after a failed save of the checkpoint the
-#   bot saves its position again, should no message have saved a newer one.
+#   bot saves its position again, should no message have saved a newer one;
+# - parked_stream_messages: where a crash of the stream on a stream message
+#   is reported, and a replay's outcome, the server;
+# - crash_restart_delay: how long the stream waits after such a crash
+#   before it crashes for good and its supervisor restarts it, so the
+#   supervisor never gives up while the server parks stream messages; it
+#   goes with DomainEventStreamSupervisor's restart intensity (see there).
 config :bot, :domain_event_stream,
   consumer: "bot",
   checkpoints: Bot.Discord.Infrastructure.ServerClient,
   checkpoint_retry: :timer.seconds(5),
+  parked_stream_messages: Bot.Discord.Infrastructure.ServerClient,
+  crash_restart_delay: :timer.seconds(2),
   retry: :timer.seconds(3),
   min_delay: :timer.seconds(1),
   max_backoff: :timer.seconds(30),
