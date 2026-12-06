@@ -47,6 +47,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
+  alias Janus.Client.PublishEventConflict
   alias Janus.Client.PublishEventRequest
   alias Janus.Client.ReportParkedStreamMessageReplayRequest
   alias Janus.Client.ReportStreamCrashRequest
@@ -301,9 +302,30 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       server: server_context(request.member)
     }
 
-    {:ok, event} = Operations.publish_event(event_id, body, options)
-    {:ok, to_event(event)}
+    case Operations.publish_event(event_id, body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Publishing event #{event_id} for Person #{request.person_id}",
+          response: "Event"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, publish_failure(reason, details)}
+    end
   end
+
+  # The 409 says which conflict it is, machine readably; a 409 without
+  # that reason, which the spec does not describe, is refused otherwise.
+  defp publish_failure({:error_response, 409}, %PublishEventConflict{errors: %{reason: reason}}),
+    do: conflict(reason)
+
+  defp publish_failure(reason, _details), do: read_failure(reason)
+
+  defp conflict("not_a_draft"), do: :not_a_draft
+  defp conflict("no_forum_channel"), do: :no_forum_channel
 
   @impl true
   def new_event_defaults(user_id, server_id),
