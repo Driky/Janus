@@ -48,12 +48,28 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   @doc """
-  Says that `parked` was parked: emits the telemetry event
-  `[:server, :domain_events, :stream_message, :parked]`. Call it once the
-  transaction that parked it has committed.
+  Says that `parked` was parked: logs an error naming it, its last error
+  and the operator functions that list, replay and dismiss it, and emits
+  the telemetry event `[:server, :domain_events, :stream_message, :parked]`.
+  Call it once the transaction that parked it has committed.
   """
   @spec announce_parked(ParkedStreamMessageRow.t()) :: :ok
   def announce_parked(%ParkedStreamMessageRow{} = parked) do
+    consumer = parked.consumer
+    token = Position.to_string(Position.of(parked))
+
+    Logger.error(
+      "parked the stream message at position #{token} of consumer #{consumer} after " <>
+        "#{parked.crashes} crashes in a row: #{describe(parked)}. The consumer moves past " <>
+        "it. Last error: #{parked.error}. List the parked stream messages with " <>
+        "bin/server eval " <>
+        ~s|'Server.Release.parked_stream_messages("#{consumer}")', replay this one with | <>
+        ~s|bin/server eval 'Server.Release.replay_parked_stream_message("#{consumer}", | <>
+        ~s|"#{token}", "<operator>")' or dismiss it with bin/server eval | <>
+        ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+        ~s|"<operator>", "<reason>")'|
+    )
+
     :telemetry.execute(@parked_event, %{count: 1, crashes: parked.crashes}, %{
       consumer: parked.consumer,
       position: Position.to_string(Position.of(parked)),
@@ -61,6 +77,22 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       envelope_id: parked.envelope_id,
       event_id: parked.event_id
     })
+  end
+
+  @doc """
+  What a parked stream message is, in words: its domain event type, its
+  envelope ID and the Event it is about, each said to be unknown or none
+  when the record has none.
+  """
+  @spec describe(ParkedStreamMessageRow.t()) :: String.t()
+  def describe(%ParkedStreamMessageRow{} = parked) do
+    type = parked.type || "an unknown domain event type"
+
+    envelope =
+      if parked.envelope_id, do: "envelope ID #{parked.envelope_id}", else: "no envelope ID"
+
+    event = if parked.event_id, do: "about Event #{parked.event_id}", else: "about no Event"
+    "#{type}, #{envelope}, #{event}"
   end
 
   # A position parked before (a restore brought the consumer's checkpoint
