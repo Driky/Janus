@@ -176,6 +176,33 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
   defp arrange(:person_unresolved),
     do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
 
+  # A bug in the bot leaves the card as it was too, and is logged without
+  # the arguments its stack frames carry.
+  test "says privately that it could not publish, and logs the crash, when publishing crashes" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: SetupCard.publish_failure(:crashed), flags: 64}
+
+    expected_line =
+      "[error] Publishing the event of the button interaction 1300000000000000002 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :publish_event, fn _event_id, _request ->
+      raise ArgumentError, "bad port"
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok}
+    end)
+
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert log =~ expected_line
+    refute log =~ "bad port"
+  end
+
   defp published do
     %Event{
       event_id: @event_id,
