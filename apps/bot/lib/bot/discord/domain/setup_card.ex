@@ -95,6 +95,17 @@ defmodule Bot.Discord.Domain.SetupCard do
   # shows as the post's title and links to. A draft has no post.
   defp forum_post_fields(nil), do: []
 
+  # The bot creates the post from the stream once the event is published;
+  # until the server has its ID, the card says it is coming, in the forum
+  # fixed at publish.
+  defp forum_post_fields(%EventForumPost{post_id: nil, forum_channel_id: forum_channel_id}),
+    do: [
+      %{
+        name: "Forum post",
+        value: "On its way to <##{forum_channel_id}>. Refresh this card to see it."
+      }
+    ]
+
   defp forum_post_fields(%EventForumPost{post_id: post_id}),
     do: [%{name: "Forum post", value: "<##{post_id}>"}]
 
