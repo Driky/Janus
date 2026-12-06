@@ -126,6 +126,32 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
+  describe "reopen_unsendable_replay/3, after a newer request, in the log" do
+    # A Janus admin asked again between the stream's claim and its reopening:
+    # the record is not the stream's to open, and the log must not say it is.
+    test "says the record was left as it is, not that it is open again" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      claimed_at = DateTime.utc_now()
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      [claimed] = ParkedStreamMessages.claim_replays(consumer, claimed_at)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      wrong_line = "It is open again"
+
+      expected_line =
+        "it was asked for again or parked again since that stream claimed it, so it is left " <>
+          "as it is"
+
+      log =
+        capture_log(fn ->
+          :ok = ParkedStreamMessages.reopen_unsendable_replay(consumer, claimed, claimed_at)
+        end)
+
+      refute log =~ wrong_line
+      assert log =~ expected_line
+    end
+  end
+
   describe "replay/4, refused, in the log" do
     test "logs a refused replay, with who asked and why it was refused" do
       consumer = unique_consumer()
