@@ -90,6 +90,31 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     assert_received {:edited, %{embeds: [%{footer: %{text: "Status: scheduled."}}]}}
   end
 
+  # Published already (a second click, or two clicks racing), but the read
+  # that would redraw the card failed: the member is told the event is
+  # published, not that publishing failed.
+  test "says privately that the event is already published when reading it again fails" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: SetupCard.publish_failure(:already_published), flags: 64}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:error, :unavailable} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+      {:ok, %{}}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+  end
+
   # No server admin ran /setup in this Discord server yet: the card stays
   # a draft as it was, and a private message says what to do.
   test "leaves the card as it is and says privately that the Discord server has no forum yet" do
