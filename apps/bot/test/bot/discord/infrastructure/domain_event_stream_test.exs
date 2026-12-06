@@ -79,6 +79,28 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       finish(context)
       refute_received {:DOWN, ^monitor, :process, ^stream, _reason}
     end
+
+    # The position in memory is newer than the checkpoint whenever a save
+    # failed: a reconnect resumes from memory, as it always did.
+    test "loads its checkpoint once, not on every reconnect", context do
+      reconnect_delay = 10
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn "bot", _connection ->
+        send(test_process, :loaded)
+        {:ok, nil}
+      end)
+
+      serve_script(context, [{:end, []}])
+
+      start_stream(context, retry: reconnect_delay)
+
+      assert_receive {:request, _first_headers}, @network_wait
+      assert_receive {:request, _second_headers}, @network_wait
+      finish(context)
+      assert_received :loaded
+      refute_received :loaded
+    end
   end
 
   test "asks the server for its event stream with the API token and no position on first connect",
