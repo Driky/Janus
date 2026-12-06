@@ -1,0 +1,24 @@
+defmodule Server.EventPlanning.Domain.ForumPostReference do
+  @moduledoc """
+  Where a published event is posted in Discord: the forum channel, fixed
+  when the event is published, and the ID of its forum post, nil until the
+  bot records the post it created there. A draft has none.
+
+  The forum channel is the one its Discord server had when the event was
+  published: a later `/setup` that replaces the Discord server's forum
+  channel does not move an event already published, and the bot creates
+  its post in the forum fixed here.
+  """
+
+  alias Server.EventPlanning.Domain.ChannelId
+
+  @enforce_keys [:forum_channel_id, :post_id]
+  defstruct [:forum_channel_id, :post_id]
+
+  @type t :: %__MODULE__{forum_channel_id: ChannelId.t(), post_id: ChannelId.t() | nil}
+
+  @doc "A reference to a post not created yet, in the forum channel given."
+  @spec in_forum(ChannelId.t()) :: t()
+  def in_forum(%ChannelId{} = forum_channel_id),
+    do: %__MODULE__{forum_channel_id: forum_channel_id, post_id: nil}
+end
