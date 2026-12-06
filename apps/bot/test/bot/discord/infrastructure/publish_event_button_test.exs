@@ -1,0 +1,84 @@
+defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
+  use ExUnit.Case, async: false
+
+  import Bot.Test.Interactions
+  import Mox
+
+  alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.ButtonRouter
+
+  setup :verify_on_exit!
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @custom_id "publish_event:#{@event_id}"
+  @forum_id "1578694137836732426"
+
+  setup do
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    stub_guild_without_admin_rights()
+  end
+
+  # The click updates the card it sits on (a deferred update, type 6):
+  # the server publishes for the Person who clicked, in the Discord server
+  # the member acts in, so a server admin there may publish as organizer,
+  # and the card shows the event published.
+  test "publishes the event for the Person who clicked and redraws the card in place" do
+    interaction = button_interaction(@custom_id)
+    expected_footer = %{text: "Status: scheduled."}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:acknowledged, response})
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id,
+                                              %{
+                                                person_id: @person_id,
+                                                member: %DiscordMember{server_id: server_id}
+                                              } ->
+      send(test_pid, {:published_in, server_id})
+      {:ok, published()}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:acknowledged, %{type: 6}}
+    assert_received {:published_in, "1100000000000000001"}
+    assert_received {:edited, %{embeds: [%{footer: ^expected_footer}]}}
+  end
+
+  defp published do
+    %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      status: "scheduled",
+      schedule: %EventSchedule{
+        starts_at: ~U[2026-12-12 18:00:00Z],
+        ends_at: ~U[2026-12-12 21:00:00Z],
+        time_zone: "Europe/Paris",
+        duration_minutes: 180
+      },
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}
+    }
+  end
+end
