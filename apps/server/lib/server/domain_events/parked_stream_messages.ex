@@ -322,7 +322,12 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     )
   end
 
-  defp log_outcome(_consumer, _position, :handled), do: :ok
+  defp log_outcome(consumer, position, :handled) do
+    Logger.info(
+      "consumer #{consumer} handled the replay of the parked stream message at position " <>
+        "#{Position.to_string(position)}, which is closed as replayed"
+    )
+  end
 
   defp outcome_fields(:handled, now), do: [status: "replayed", closed_at: now]
   defp outcome_fields({:failed, error}, _now), do: [status: "open", last_replay_error: error]
