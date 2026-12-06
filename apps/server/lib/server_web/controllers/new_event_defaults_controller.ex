@@ -9,6 +9,9 @@ defmodule ServerWeb.NewEventDefaultsController do
   alias ServerWeb.Schemas.NewEventDefaults
   alias ServerWeb.Schemas.ValidationErrorResponse
 
+  # Before the cast: only the bot reads Discord interactions, so only it
+  # names members by their Discord ID, whatever the spec makes of them.
+  plug :require_bot
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
   operation :show,
@@ -62,4 +65,14 @@ defmodule ServerWeb.NewEventDefaultsController do
 
   defp server_time_zone(discord_server_id),
     do: Server.EventPlanning.latest_time_zone(discord_server_id)
+
+  # ServerWeb.RequireApiToken assigned the client.
+  defp require_bot(%{assigns: %{api_client: :bot}} = conn, _opts), do: conn
+
+  defp require_bot(conn, _opts) do
+    conn
+    |> put_status(:forbidden)
+    |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
+    |> halt()
+  end
 end
