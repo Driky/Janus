@@ -182,6 +182,18 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.record_forum_post(recorded, post_id) == {:ok, recorded}
   end
 
+  # First writer wins: two bots that each created a post during an
+  # overlapping deploy both try to record theirs.
+  test "refuses to record another post once one is recorded" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    post_id = ChannelId.new!("1578694137836732500")
+    other_post_id = ChannelId.new!("1578694137836732501")
+    {:ok, published, _event_published} = draft() |> elem(0) |> Event.publish(forum_channel_id)
+    {:ok, recorded} = Event.record_forum_post(published, post_id)
+
+    assert Event.record_forum_post(recorded, other_post_id) == {:error, :another_post_recorded}
+  end
+
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
 end
