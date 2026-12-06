@@ -294,6 +294,27 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  for {label, acting_person_id} <- [
+        {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
+        {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
+      ] do
+    test "GET /api/events/:event_id answers the 422 the API spec describes to an acting Person ID that #{label}",
+         %{conn: conn} do
+      drafted = draft!(conn)
+      expected_pointers = ["/acting_person_id"]
+
+      conn =
+        get(
+          conn,
+          ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: unquote(acting_person_id)]}"
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @get_operation_id)
+    end
+  end
+
   describe "GET /api/events/:event_id with parameters the API spec refuses" do
     for {label, event_id, query, pointer} <- [
           {"an event ID that is not a UUID", "picnic",
