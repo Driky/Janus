@@ -479,15 +479,24 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         parked.status == "replaying" and parked.replay_sent_at == ^claimed_at
       )
 
-    {_reopened, _rows} =
+    {reopened, _rows} =
       Repo.update_all(still_claimed,
         set: [status: "open", last_replay_error: why, updated_at: DateTime.utc_now()]
       )
 
     Logger.warning(
       "sent no replay of the parked stream message at position #{Position.to_string(position)} " <>
-        "of consumer #{consumer}, of type #{event.type}: #{why}. It is open again: dismiss it"
+        "of consumer #{consumer}, of type #{event.type}: #{why}. " <> reopened_text(reopened)
     )
+  end
+
+  defp reopened_text(1 = _reopened), do: "It is open again: dismiss it"
+
+  # A Janus admin asked again, or the consumer parked it again, between
+  # the claim and now: the record is no longer this claim's to open.
+  defp reopened_text(0 = _reopened) do
+    "It is not opened again: it was asked for again or parked again since that stream " <>
+      "claimed it, so it is left as it is"
   end
 
   # Only the claim this stream made: a record asked for again since has
