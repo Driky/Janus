@@ -4,6 +4,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EventRecord
 
   @now ~U[2026-12-06 12:00:00Z]
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -42,8 +43,43 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     assert EctoEventRepository.fetch(event.id) == {:ok, event}
   end
 
+  # Each rule the domain holds, named by the path to the field that broke
+  # it, as the web layer turns it into a 422's JSON pointer. Paris moves
+  # its clocks forward at 02:00 on March 28, 2027.
+  for {label, changes, field_path} <- [
+        {"an acting Person ID that is not a UUIDv7",
+         %{acting_person_id: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5b"}, [:acting_person_id]},
+        {"an empty idempotency key", %{idempotency_key: ""}, [:idempotency_key]},
+        {"a Discord server ID with a final newline",
+         %{discord_server_id: "1100000000000000001\n"}, [:server, :discord_server_id]},
+        {"a title that is only whitespace", %{title: "   "}, [:title]},
+        {"a description over 4000 characters", %{description: String.duplicate("a", 4001)},
+         [:description]},
+        {"a start that is no day of the calendar",
+         %{schedule: %{starts_at_local: "2027-02-30T18:00"}}, [:schedule, :starts_at_local]},
+        {"a start the zone's clocks skip", %{schedule: %{starts_at_local: "2027-03-28T02:30"}},
+         [:schedule, :starts_at_local]},
+        {"a start in the past", %{schedule: %{starts_at_local: "2026-12-06T12:59"}},
+         [:schedule, :starts_at_local]},
+        {"a zone the IANA database does not name", %{schedule: %{time_zone: "Europe/Pariss"}},
+         [:schedule, :time_zone]},
+        {"a duration over 30 days", %{schedule: %{duration_minutes: 43_201}},
+         [:schedule, :duration_minutes]}
+      ] do
+    test "refuses #{label}, naming the field, and drafts nothing" do
+      field_path = unquote(field_path)
+
+      result = DraftEvent.run(EctoEventRepository, request(unquote(Macro.escape(changes))), @now)
+
+      assert {:error, {:invalid, ^field_path, _message}} = result
+      assert Repo.aggregate(EventRecord, :count) == 0
+    end
+  end
+
   # A draft as the web layer passes it on, with `changes` over it.
   defp request(changes \\ %{}) do
+    {schedule_changes, changes} = Map.pop(changes, :schedule, %{})
+
     Map.merge(
       %{
         acting_person_id: @acting_person_id,
@@ -59,5 +95,6 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       },
       changes
     )
+    |> Map.update!(:schedule, &Map.merge(&1, schedule_changes))
   end
 end
