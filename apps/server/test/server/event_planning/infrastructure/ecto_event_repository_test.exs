@@ -127,6 +127,14 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert rows == expected_rows
   end
 
+  test "fetches a published event equal to the one it stored, with its forum post reference" do
+    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+
+    :ok = EctoEventRepository.publish(published, [event_published])
+
+    assert EctoEventRepository.fetch(published.id) == {:ok, published}
+  end
+
   # The version nibble is the first character of the third group, and the
   # RFC 9562 variant puts 8, 9, a or b first in the fourth.
   test "gives new EventIds that are distinct UUIDv7s" do
