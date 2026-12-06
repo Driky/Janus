@@ -5,6 +5,8 @@ defmodule Bot.Discord.Application.Server do
   """
 
   alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Domain.DraftEventForm
+  alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.ForumSetup
 
   @typedoc """
@@ -49,4 +51,35 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback set_forum_channel(DiscordMember.t(), forum_id :: String.t()) ::
               :ok | {:error, ForumSetup.server_failure()}
+
+  @typedoc """
+  A draft to record: the acting Person, the member (the Discord server they
+  act in and their admin rights there), the idempotency key that makes a
+  retried request draft once, and what the form asks for.
+  """
+  @type draft_request :: %{
+          person_id: String.t(),
+          member: DiscordMember.t(),
+          idempotency_key: String.t(),
+          draft: DraftEventForm.draft()
+        }
+
+  @typedoc """
+  Why the server did not draft, coarse, as the reply tells the member what
+  to do (see `t:Bot.Discord.Domain.DraftEventReply.failure/0`).
+  """
+  @type draft_failure ::
+          :unavailable
+          | :blank_title
+          | :unknown_time_zone
+          | {:refused_start, String.t()}
+          | :rejected
+
+  @doc """
+  Drafts an event, private to its organizers. Returns the event as the
+  server drafted it, or a coarse reason, the implementation having logged
+  the whole cause. The implementation tries once more, with the same key,
+  when the first attempt may not have reached the server or failed there.
+  """
+  @callback draft_event(draft_request()) :: {:ok, Event.t()} | {:error, draft_failure()}
 end

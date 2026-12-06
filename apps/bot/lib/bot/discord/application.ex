@@ -9,6 +9,7 @@ defmodule Bot.Discord.Application do
     type: :strict,
     deps: [Bot.Discord.Domain],
     exports: [
+      DraftEvent,
       ForumPosts,
       Forums,
       PingServer,
