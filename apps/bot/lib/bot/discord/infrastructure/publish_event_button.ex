@@ -12,7 +12,9 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   An event no longer a draft (a second click, or two clicks racing) is
   read again and its card redrawn, its post drawn first when the server
   has none (`Bot.Discord.Infrastructure.SetupCardEvent`); no event the
-  Person may see turns the card into a line saying so. Otherwise the card
+  Person may see turns the card into a line saying so; a read again that
+  fails leaves the card as it was, with a private follow-up saying the
+  event is already published and Refresh shows it. Otherwise the card
   stays as it was, still true, and a private follow-up says why the event
   was not published (`Bot.Discord.Domain.SetupCard.publish_failure/1`):
   the Discord server has no forum channel yet, the server failed or
@@ -39,7 +41,8 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
       {:ok, edit} ->
         edit_card(interaction, edit)
 
-      {:error, reason} when reason in [:no_forum_channel, :unavailable, :rejected, :crashed] ->
+      {:error, reason}
+      when reason in [:no_forum_channel, :already_published, :unavailable, :rejected, :crashed] ->
         say_not_published(interaction, reason)
 
       # No event the Person may see: the card says so, with nothing left
@@ -84,8 +87,19 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   defp published(event_id, member, person) do
     case server().publish_event(event_id, %{person_id: person.person_id, member: member}) do
       {:ok, event} -> {:ok, event}
-      {:error, :not_a_draft} -> SetupCardEvent.read(event_id, person)
+      {:error, :not_a_draft} -> read_again(event_id, person)
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # The event is published already: a read that fails (the server client
+  # logged why) leaves the card as it was, and the member is told it is
+  # published, not that publishing failed.
+  defp read_again(event_id, person) do
+    case SetupCardEvent.read(event_id, person) do
+      {:ok, event} -> {:ok, event}
+      {:error, :not_found} -> {:error, :not_found}
+      {:error, _reason} -> {:error, :already_published}
     end
   end
 

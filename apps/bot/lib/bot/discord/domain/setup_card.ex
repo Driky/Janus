@@ -96,13 +96,26 @@ defmodule Bot.Discord.Domain.SetupCard do
   What the member is told, privately, when a click on Publish did not
   publish and the card was left as it was: the Discord server has no
   forum channel yet, which a server admin sets with `/setup`
-  (`:no_forum_channel`), or as for a refresh.
+  (`:no_forum_channel`); the event was published already but reading it
+  again to redraw the card failed (`:already_published`); or as for a
+  refresh.
   """
-  @spec publish_failure(:no_forum_channel | :unavailable | :rejected | :crashed) :: String.t()
+  @spec publish_failure(
+          :no_forum_channel
+          | :already_published
+          | :unavailable
+          | :rejected
+          | :crashed
+        ) :: String.t()
   def publish_failure(:no_forum_channel),
     do:
       "Could not publish this event: this Discord server has no forum for events yet. " <>
         "A server admin must run /setup first, then click Publish again."
+
+  def publish_failure(:already_published),
+    do:
+      "This event is already published, but the bot could not read it again just now. " <>
+        "Refresh this card to see it."
 
   def publish_failure(:unavailable),
     do:
