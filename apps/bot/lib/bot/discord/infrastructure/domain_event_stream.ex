@@ -310,7 +310,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
     _timer = Process.send_after(self(), :reconnect, delay)
     state = %{disarm_watchdog(state) | connection: nil, failures: failures}
-    {:noreply, %{state | position: position_after(reason, state.position)}}
+    {:noreply, position_after(reason, state)}
   end
 
   def handle_info(:reconnect, state), do: {:noreply, state, {:continue, :connect}}
@@ -503,9 +503,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   # The server refused the position the bot sent: sending it again would be
-  # refused again, so the next connect reads from the start of the outbox.
-  defp position_after({:shutdown, {:status, 400}}, _position), do: nil
-  defp position_after(_reason, position), do: position
+  # refused again, so the next connect reads from the start of the outbox,
+  # and the checkpoint is cleared, so a restart before the next save does
+  # not load the refused position. A failed reset is logged by the port and
+  # not tried again: the next save overwrites the checkpoint, and a restart
+  # would get the same 400 and clear it again.
+  defp position_after({:shutdown, {:status, 400}}, state) do
+    _reset = state.checkpoints.reset_stream_checkpoint(state.consumer, connection(state))
+    %{cancel_checkpoint_retry(state) | position: nil, unsaved?: false}
+  end
+
+  defp position_after(_reason, state), do: state
 
   # Restarts the stall timer: each message from the connection shows it is
   # alive. The token tells a timer that fired before it was cancelled, its

@@ -30,7 +30,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # The server keeps the stream's checkpoint, which the tests reach
   # through a mock of the port: unless a test says otherwise, there is
-  # none, and every save succeeds.
+  # none, and every save and reset succeeds.
   setup do
     stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn _consumer, _connection ->
       {:ok, nil}
@@ -39,6 +39,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn _consumer, _position, _conn ->
       :ok
     end)
+
+    stub(Bot.StreamCheckpointsMock, :reset_stream_checkpoint, fn _consumer, _conn -> :ok end)
 
     {:ok, bypass: Bypass.open(), task_supervisor: start_supervised!(Task.Supervisor)}
   end

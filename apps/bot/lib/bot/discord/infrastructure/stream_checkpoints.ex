@@ -25,4 +25,8 @@ defmodule Bot.Discord.Infrastructure.StreamCheckpoints do
   @doc "Saves `position` as the checkpoint of `consumer`, replacing the one before."
   @callback save_stream_checkpoint(consumer :: String.t(), position :: String.t(), connection()) ::
               :ok | {:error, Error.reason()}
+
+  @doc "Clears the checkpoint of `consumer`, so that it reads the stream from the start."
+  @callback reset_stream_checkpoint(consumer :: String.t(), connection()) ::
+              :ok | {:error, Error.reason()}
 end

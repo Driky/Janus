@@ -180,6 +180,12 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
+  @impl Bot.Discord.Infrastructure.StreamCheckpoints
+  def reset_stream_checkpoint(consumer, connection) do
+    {:ok, nil} = Operations.reset_consumer_position(consumer, stream_options(connection))
+    :ok
+  end
+
   # The server refused the position as one of another database: saving it
   # again would be refused again, so it is an error. Anything else is the
   # server away or failing for a moment, and the stream saves again.
