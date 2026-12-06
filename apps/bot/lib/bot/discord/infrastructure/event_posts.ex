@@ -7,7 +7,9 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   Publish, which repair a post the handler could not draw.
 
   It logs, once for every caller, what only the log can say: a post
-  recorded that a moderator deleted, which the bot leaves be.
+  recorded that a moderator deleted, which the bot leaves be, and
+  duplicates of the post Discord refused to delete, which the next run
+  for the event deletes.
   """
 
   alias Bot.Discord.Application.DrawEventPost
@@ -27,6 +29,17 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
           "The forum post #{post_id} of event #{event_id} is gone from Discord (a moderator " <>
             "deleted it or its status card), so the bot leaves it be: the server keeps the " <>
             "first post recorded, and replacing a deleted event post is not built yet."
+        )
+
+        :ok
+
+      {:ok, {:duplicates_left, left}} ->
+        duplicates =
+          Enum.map_join(left, ", ", fn {post_id, reason} -> "#{post_id} (#{inspect(reason)})" end)
+
+        Logger.warning(
+          "The forum keeps duplicates of the post of event #{event_id} that Discord refused " <>
+            "to delete: #{duplicates}. The next run for the event deletes them."
         )
 
         :ok
