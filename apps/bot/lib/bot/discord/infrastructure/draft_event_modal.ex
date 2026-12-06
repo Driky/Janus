@@ -15,7 +15,10 @@ defmodule Bot.Discord.Infrastructure.DraftEventModal do
   The response that opens the form, its time zone prefilled with
   `time_zone`, or empty for nil.
   """
-  @spec response(String.t() | nil) :: map()
+  @spec response(String.t() | nil) :: %{
+          type: 9,
+          data: %{custom_id: String.t(), title: String.t(), components: [map()]}
+        }
   def response(time_zone) do
     form = DraftEventForm.form(time_zone)
 
