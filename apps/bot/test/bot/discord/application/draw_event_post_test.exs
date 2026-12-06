@@ -389,6 +389,46 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
+  # The post is recorded and drawn before the sweep: a sweep Discord
+  # refuses (a permission on the closed posts missing, say) does not fail
+  # the run, which says why it stopped; the next run sweeps again.
+  for {label, closed_posts, first_message, expected_failure} <- [
+        {"list the forum's closed posts", {:error, :missing_access}, {:ok, %{footer: nil}},
+         {:list_closed_posts, :missing_access}},
+        {"read a post's first message", {:ok, []}, {:error, :missing_access},
+         {:fetch_first_message, :missing_access}}
+      ] do
+    test "ends with the post drawn when Discord refuses to #{label} in the sweep" do
+      published =
+        event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+      candidate = post("1578694137836750002", @bot_user_id, published.title)
+
+      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+
+      expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+        {:ok, post(@post_id, @bot_user_id, published.title)}
+      end)
+
+      stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+      expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+      stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+
+      stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, [candidate]} end)
+
+      stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id ->
+        unquote(Macro.escape(closed_posts))
+      end)
+
+      stub(Bot.ForumPostsMock, :fetch_first_message, fn _post_id ->
+        unquote(Macro.escape(first_message))
+      end)
+
+      assert DrawEventPost.run(ports(), @event_id) ==
+               {:ok, {:sweep_stopped, unquote(Macro.escape(expected_failure))}}
+    end
+  end
+
   # Discord closes a quiet post on its own, and refuses an edit to a closed
   # one. The post is reopened first; a lock a moderator put on it stays.
   test "reopens a closed post recorded before it redraws it, leaving its lock" do
