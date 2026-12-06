@@ -35,23 +35,30 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   # Resolving crashed in the bot, which ActingPerson logged: there is no
   # member to draft for, and the member is told what a crash tells them.
   def handle(interaction, _modal_id, :error),
-    do: edit_reply(interaction, reply({:error, :crashed}))
+    do: edit_reply(interaction, failure_reply(:crashed))
 
   defp draft(interaction, member, person),
     do: edit_reply(interaction, drafted(interaction, member, person))
 
   # Once the reply is deferred, Discord shows the bot thinking until it is
   # edited, so a crash of the drafting, or of drawing the card of the
-  # drafted event, still ends in a reply.
+  # drafted event, still ends in a reply. The two are caught apart: once
+  # the server drafted the event, a crash drawing its card must not say it
+  # was not drafted, nor offer a Try again that would draft a second one.
   defp drafted(interaction, member, person) do
-    server()
-    |> DraftEvent.run(%{
+    case draft_event(interaction, member, person) do
+      {:ok, event} -> card(interaction, event)
+      {:error, failure} -> failure_reply(failure)
+    end
+  end
+
+  defp draft_event(interaction, member, person) do
+    DraftEvent.run(server(), %{
       member: member,
       person: person,
       submitted: submitted(interaction),
       idempotency_key: "discord-interaction:#{interaction.id}"
     })
-    |> reply()
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
@@ -60,7 +67,21 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
         "Drafting the event of the form submission #{interaction.id} crashed: #{crash}"
       )
 
-      reply({:error, :crashed})
+      {:error, :crashed}
+  end
+
+  defp card(interaction, event) do
+    event |> SetupCard.card() |> SetupCardMessage.edit()
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Drawing the setup card of event #{event.event_id}, drafted from the form " <>
+          "submission #{interaction.id}, crashed: #{crash}"
+      )
+
+      %{content: DraftEventReply.card_not_shown(), embeds: [], components: []}
   end
 
   defp edit_reply(interaction, edit) do
@@ -76,11 +97,9 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
     end
   end
 
-  defp reply({:ok, event}), do: event |> SetupCard.card() |> SetupCardMessage.edit()
-
   # A failure replaces the reply's whole content, so no card of an earlier
   # edit stays behind.
-  defp reply({:error, failure}) do
+  defp failure_reply(failure) do
     %{
       content: DraftEventReply.failure(failure),
       embeds: [],
