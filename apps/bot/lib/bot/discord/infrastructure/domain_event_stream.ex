@@ -520,6 +520,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       {:invalid, reason} ->
         {:failed, "the replay is not a DomainEvent envelope: #{why_invalid(reason)}"}
     end
+  catch
+    kind, reason -> {:failed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
 
   defp report_replay(position, {:failed, error} = outcome, state) do
@@ -548,6 +550,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       )
 
     :ok
+  catch
+    kind, reason ->
+      Logger.error(
+        "Reporting the outcome of the replay at position #{position} crashed: " <>
+          Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+      )
   end
 
   defp deal_with(decoded, position, state) do
