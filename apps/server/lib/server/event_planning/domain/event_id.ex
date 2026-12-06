@@ -1,0 +1,18 @@
+defmodule Server.EventPlanning.Domain.EventId do
+  @moduledoc """
+  The internal ID of an event: a UUIDv7 (version 7, RFC 9562 variant), so
+  IDs are ordered by creation time and B-tree indexes stay compact. Held
+  in the canonical hyphenated lowercase form.
+
+  The domain only checks IDs; new ones come from the repository
+  (`Server.EventPlanning.Domain.EventRepository.next_id/0`).
+  """
+
+  @enforce_keys [:value]
+  defstruct [:value]
+
+  @type t :: %__MODULE__{value: String.t()}
+
+  @spec new(term()) :: {:ok, t()}
+  def new(value), do: {:ok, %__MODULE__{value: value}}
+end
