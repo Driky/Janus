@@ -25,6 +25,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.Repo
 
+  # The one source of new EventIds: Postgres never makes one up.
+  @impl true
+  @spec next_id() :: EventId.t()
+  def next_id, do: EventId.new!(Uniq.UUID.uuid7())
+
   # The event, its request and its domain events, in one transaction. The
   # acting Person and the key are the requests' key, so they decide a race
   # between two requests with one key: the insert that comes second waits

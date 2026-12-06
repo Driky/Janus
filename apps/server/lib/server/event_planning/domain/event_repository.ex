@@ -12,6 +12,9 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
 
+  @doc "A new, unused EventId, so an event has its ID before it is stored."
+  @callback next_id() :: EventId.t()
+
   @doc """
   Stores a new draft, the request that drafted it and the domain events
   drafting it recorded, all or nothing. Refused when the acting Person
