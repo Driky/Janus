@@ -201,6 +201,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   @stream_path "/api/domain-events"
 
+  # Emitted once per crash on a stream message, with whether the server
+  # parked it. The server's [:server, :domain_events, :stream_message,
+  # :parked] is the one to alert on.
+  @crash_event [:bot, :domain_event_stream, :crash]
+
   # Enough doublings for a delay of 1 ms to pass any timer's limit
   # (2^32 - 1 ms).
   @max_doublings 32
@@ -513,7 +518,39 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
         "#{stream_message(decoded)}: #{crash_outcome(report, state)}. #{error}"
     )
 
+    :telemetry.execute(
+      @crash_event,
+      %{count: 1},
+      crash_metadata(position, decoded, report, state)
+    )
+
     :erlang.raise(kind, reason, stacktrace)
+  end
+
+  # The envelope ID and type are nil when the crash came before the stream
+  # message was decoded; crashes is nil when the server could not count it.
+  defp crash_metadata(position, decoded, report, state) do
+    {envelope_id, type} =
+      case decoded do
+        {:ok, event} -> {event.id, event.type}
+        {:unknown_type, envelope_id, type} -> {envelope_id, type}
+        _undecoded -> {nil, nil}
+      end
+
+    {crashes, parked} =
+      case report do
+        {:ok, %{crashes: crashes, parked: parked}} -> {crashes, parked}
+        {:error, _reason} -> {nil, false}
+      end
+
+    %{
+      consumer: state.consumer,
+      position: position,
+      envelope_id: envelope_id,
+      type: type,
+      crashes: crashes,
+      parked: parked
+    }
   end
 
   # What the stream message is, once it was decoded far enough to say.
