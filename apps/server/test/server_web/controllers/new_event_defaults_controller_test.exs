@@ -1,0 +1,39 @@
+defmodule ServerWeb.NewEventDefaultsControllerTest do
+  use ServerWeb.ConnCase, async: true
+
+  import OpenApiSpex.TestAssertions
+
+  setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
+
+  @operation_id "getNewEventDefaults"
+  @discord_user_id "80351110224678912"
+  @discord_server_id "1100000000000000001"
+
+  # The bot prefills the form of a new event with it, before the member's
+  # Person is resolved.
+  test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers the zone the member's Person remembers",
+       %{conn: conn} do
+    time_zone = "America/New_York"
+    person_id = register_person!(@discord_user_id)
+    :ok = Server.Identity.remember_time_zone(person_id, time_zone)
+    expected_body = %{"time_zone" => time_zone}
+
+    conn = get(conn, defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
+
+    assert json_response(conn, 200) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
+  defp defaults_path(discord_user_id, query),
+    do: ~p"/api/persons/discord/#{discord_user_id}/new-event-defaults?#{query}"
+
+  defp register_person!(discord_user_id) do
+    {:ok, %{person: person}} =
+      Server.Identity.resolve_discord_person(%{
+        discord_user_id: discord_user_id,
+        display_name: "Ada"
+      })
+
+    person.id.value
+  end
+end
