@@ -11,6 +11,12 @@ defmodule Server.DomainEvents.ConsumerPositions do
   before, whether it is ahead or behind it, since a consumer that the
   stream sent back to the start (after a `400`) must be able to move its
   checkpoint backwards.
+
+  A save at or past the consumer's crash record
+  (`Server.DomainEvents.StreamCrashes`) deletes it, and clearing a
+  checkpoint deletes the crash record too, in the same transaction. The
+  server itself saves a consumer's checkpoint when it parks a stream
+  message, so the consumer resumes after it.
   """
 
   import Ecto.Query

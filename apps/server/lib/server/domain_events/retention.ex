@@ -6,8 +6,10 @@ defmodule Server.DomainEvents.Retention do
   A run deletes the rows recorded (`occurred_at`) before the window
   (`:window`, 30 days in `config/config.exs`) that come strictly before a
   bound in reading order, `(transaction_id, sequence)`: the lowest of every
-  consumer's checkpoint (`Server.DomainEvents.ConsumerPositions`) and the
-  outbox's last row. So:
+  consumer's checkpoint (`Server.DomainEvents.ConsumerPositions`), the
+  lowest open or replaying parked stream message
+  (`Server.DomainEvents.ParkedStreamMessages`, whose replay needs its row)
+  and the outbox's last row. So:
 
   - a consumer with a checkpoint never loses a row it has not read,
     however old: its checkpoint holds back every row past it, and the row
@@ -36,7 +38,11 @@ defmodule Server.DomainEvents.Retention do
   (`Server.Release.reset_consumer_positions/1`), and emits
   `[:server, :domain_events, :retention, :held_back]` with the `consumer`
   and its `position`. A consumer gone for good would otherwise keep every
-  row from its checkpoint on, silently.
+  row from its checkpoint on, silently. Likewise, when an open or
+  replaying parked stream message keeps rows recorded before the window,
+  the run warns per record, with the commands that replay or dismiss it,
+  and emits `[:server, :domain_events, :retention, :parked_held_back]`
+  with its `consumer` and `position`.
 
   The process runs once `:first_run` after it starts (a minute, so a
   server that keeps restarting does not run it at every start), then every

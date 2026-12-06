@@ -2,7 +2,24 @@ defmodule Server.DomainEvents.StreamCrashes do
   @moduledoc """
   The crash records of the outbox's durable consumers: for each consumer,
   how many times in a row its stream process crashed while it handled the
-  stream message at one position, as the consumer reports it.
+  stream message at one position, as the consumer reports it
+  (`reportStreamCrash`), in `domain_events.stream_crashes`, one row per
+  consumer at most.
+
+  Crashes are counted, not starts at one checkpoint: on a quiet outbox
+  every deploy of the consumer starts at the same checkpoint with nothing
+  crashing. The consumer knows which stream message it crashed on, and the
+  server keeps the count, since the consumer's process loses its memory on
+  a restart. Only crashes in a row at one position count: a crash at
+  another position starts a new record, a checkpoint saved at or past the
+  record's position deletes it (`Server.DomainEvents.ConsumerPositions`),
+  and so does clearing the consumer's checkpoint.
+
+  The crash that reaches `:park_after_crashes` (3 in `config/config.exs`)
+  parks the stream message (`Server.DomainEvents.ParkedStreamMessages`),
+  saves the consumer's checkpoint at its position, so it resumes after it,
+  and deletes the crash record, in one transaction; the error log and the
+  telemetry event come once it has committed.
   """
 
   import Ecto.Query

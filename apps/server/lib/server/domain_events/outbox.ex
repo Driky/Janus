@@ -43,9 +43,10 @@ defmodule Server.DomainEvents.Outbox do
   end
 
   @doc """
-  Folds the outbox into transaction 0 after a restore, clearing every
-  consumer's checkpoint when it moves rows, and returns how many rows it
-  moved. See `Server.DomainEvents.adopt_restored_rows/0`.
+  Folds the outbox into transaction 0 after a restore, moving the
+  positions of the parked stream messages with their rows and clearing
+  every consumer's checkpoint and crash record when it moves rows, and
+  returns how many rows it moved. See `Server.DomainEvents.adopt_restored_rows/0`.
   """
   @spec adopt_restored_rows() :: non_neg_integer()
   def adopt_restored_rows do

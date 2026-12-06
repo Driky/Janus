@@ -2,7 +2,38 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @moduledoc """
   The parked stream messages of the outbox's durable consumers: the stream
   messages a consumer's stream process crashed on too many times in a row
-  (see `Server.DomainEvents.StreamCrashes`), which the consumer moved past.
+  (see `Server.DomainEvents.StreamCrashes`), which the consumer moved past,
+  in `domain_events.parked_stream_messages`, one record per consumer and
+  position. The logic a Janus admin uses lives here, so that the
+  `bin/server eval` functions of `Server.Release` and a later web screen
+  share it.
+
+  - **Park** (`park/4`, in the caller's transaction): records the stream
+    message with what its outbox row says at park time (the domain event
+    type, the envelope ID and the Event it is about, its payload's
+    `event_id`), since the row can go once the record is closed, and the
+    error and crash count that parked it. A position parked before opens
+    again. `announce_parked/1`, once the transaction has committed, logs an
+    error and emits `[:server, :domain_events, :stream_message, :parked]`.
+  - **List** (`list/1`): the records still open or replaying, or every
+    one, logged at info with how many.
+  - **Replay** (`replay/4`): hands the stream message to its consumer
+    again, out of the stream's order and moving no checkpoint (sending the
+    consumer back before it would hand on every later one again): the
+    record turns `"replaying"`, the consumer's stream claims it once
+    (`claim_replays/1`) and sends it as `event: replay`, and the consumer
+    reports the outcome (`report_replay/3`): `"replayed"`, closed, or
+    `"open"` again with the error.
+  - **Dismiss** (`dismiss/4`): closes the record as `"dismissed"`, with the
+    Janus admin's name and reason. Nothing is deleted: the record stays for
+    the audit trail, and the outbox row goes by normal retention.
+
+  Every action of a Janus admin is logged with their name, and so is every
+  refusal, which comes back as `{:error, refusal}` (`t:refusal/0`).
+  Retention (`Server.DomainEvents.Retention`) keeps the outbox rows from
+  the lowest open or replaying record on, and the fold
+  (`Server.DomainEvents.adopt_restored_rows/0`) moves the records'
+  positions with their rows.
   """
 
   import Ecto.Query

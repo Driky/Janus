@@ -8,7 +8,8 @@ defmodule ServerWeb.DomainEventStream do
   opaque token by `ServerWeb.StreamPosition`, its `data` the `DomainEvent`
   envelope as JSON (`ServerWeb.Schemas.DomainEvent`), and it has no `event`
   field, so an SSE client sees the default `message` event and tells
-  events apart by the envelope's `type`. Events go out in the outbox's
+  events apart by the envelope's `type`. The one exception is a replay of
+  a parked stream message (see "Replays"). Events go out in the outbox's
   reading order, `(transaction_id, sequence)`, each once per connection.
   Across transactions that is the order in which they took their IDs,
   not the order in which they committed, so an event can go out before
@@ -94,6 +95,21 @@ defmodule ServerWeb.DomainEventStream do
   Last-Event-ID past them without dispatching an event, so a reconnect
   does not read them again.
 
+  ## Replays
+
+  A stream served for a consumer (`:consumer`, the requesting API client)
+  sends the replays a Janus admin asked for that consumer
+  (`Server.DomainEvents.ParkedStreamMessages.replay/4`): on every read, at
+  its start, on a wake-up and at each poll, and before each batch, it
+  claims them in one statement that marks them sent
+  (`ParkedStreamMessages.claim_replays/1`), so two streams of one consumer
+  never both send one, and sends each as `event: replay`, with no `id`, so
+  no client's position moves, and data
+  `{"position": ..., "domain_event": <envelope>}`
+  (`ServerWeb.Schemas.ParkedStreamMessageReplay`). A claim that fails
+  because the database is away is logged as a read is, and tried again at
+  the next read.
+
   ## Keep-alive and the end of the stream
 
   When nothing was sent for the keep-alive interval, the stream sends the
@@ -126,6 +142,8 @@ defmodule ServerWeb.DomainEventStream do
       poll interval (see "Reading the outbox").
     * `:pubsub`: the `Phoenix.PubSub` to be woken on, as in
       `Server.DomainEvents.Feed.subscribe/1`.
+    * `:consumer`: the consumer whose replays the stream sends, the
+      requesting API client's name; none, and it sends no replay.
   """
 
   require Logger

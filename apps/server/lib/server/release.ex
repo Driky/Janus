@@ -17,6 +17,11 @@ defmodule Server.Release do
   already serving, so it would run the previous image's migrations, or
   none on the first deploy (see "Deployment" in the server's README).
 
+  A Janus admin lists, replays and dismisses parked stream messages with
+  `parked_stream_messages/0`, `replay_parked_stream_message/3` and
+  `dismiss_parked_stream_message/4`, thin wrappers that print their result
+  around `Server.DomainEvents.ParkedStreamMessages`.
+
   Several containers starting at once would each migrate; Ecto's migration
   lock (by default, `LOCK TABLE schema_migrations` inside the migration's
   transaction) makes them take turns. The server runs one replica.
