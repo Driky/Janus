@@ -53,6 +53,27 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
+  describe "replay/3, in the log" do
+    setup :log_at_info
+
+    test "logs at info who asked for the replay of which parked stream message" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      token = Position.to_string(position)
+
+      expected_line =
+        "[info] Janus admin #{@janus_admin} asked for replay 1 of the parked stream message " <>
+          "at position #{token} of consumer #{consumer}"
+
+      log =
+        capture_log([level: :info], fn ->
+          {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "list/1, in the log" do
     setup :log_at_info
 
