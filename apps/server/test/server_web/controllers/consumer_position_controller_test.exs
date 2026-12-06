@@ -94,6 +94,37 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
     end
   end
 
+  # The known consumers are exactly the API clients, each moving only its
+  # own checkpoint: a typo cannot create a stale consumer that holds back
+  # retention, and the web app's token cannot move the bot's.
+  describe "a consumer that is not the requesting client" do
+    for {label, client, consumer, method, operation_id} <- [
+          {"the web app reading the bot's checkpoint", :web, "bot", :get, "getConsumerPosition"},
+          {"the web app saving the bot's checkpoint", :web, "bot", :put, "saveConsumerPosition"},
+          {"the bot saving under another name", :bot, "bots", :put, "saveConsumerPosition"}
+        ] do
+      test "answers the 403 the API spec describes to #{label}, saving nothing", %{conn: conn} do
+        consumer = unquote(consumer)
+        expected_status = 403
+        expected_body = %{"errors" => %{"detail" => "Forbidden"}}
+
+        conn =
+          conn
+          |> put_api_token(unquote(client))
+          |> request(unquote(method), consumer)
+
+        assert json_response(conn, expected_status) == expected_body
+        assert_operation_response(conn, unquote(operation_id))
+        assert ConsumerPositions.fetch(consumer) == :none
+      end
+    end
+  end
+
+  defp request(conn, :get, consumer),
+    do: get(conn, ~p"/api/domain-events/consumers/#{consumer}/position")
+
+  defp request(conn, :put, consumer), do: put_position(conn, consumer, %{"position" => "742-18"})
+
   defp put_position(conn, consumer, body) do
     conn
     |> put_req_header("content-type", "application/json")
