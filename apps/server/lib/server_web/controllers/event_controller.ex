@@ -272,13 +272,21 @@ defmodule ServerWeb.EventController do
         %{
           event_id: event_id,
           acting_person_id: request.acting_person_id,
-          server_admin_of: nil
+          server_admin_of: server_admin_of(actor)
         },
         ServerWeb.ForumChannelOfDiscordServer
       )
 
-    _actor = actor
     json(conn, event_body(event))
+  end
+
+  # The plain fact Event Planning takes: the Discord server the acting
+  # Person is server admin of, as Identity's role check says it for the
+  # Discord server they act in, or nil.
+  defp server_admin_of(%{discord_server_id: nil}), do: nil
+
+  defp server_admin_of(%{discord_server_id: discord_server_id} = actor) do
+    if Server.Identity.server_admin?(actor, discord_server_id), do: discord_server_id.value
   end
 
   # The Discord server the member acts in, as the bot states it, or none.
