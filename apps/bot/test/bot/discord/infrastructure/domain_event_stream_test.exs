@@ -551,6 +551,37 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   describe "a crash on a stream message" do
+    # So that the stream supervisor never sees more restarts within its
+    # period than it allows, however many stream messages crash in a row.
+    @tag :capture_log
+    test "waits the crash restart delay after the report before it crashes", context do
+      crashing_position = "7421-1"
+      crash_restart_delay = 300
+      before_the_delay = 200
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^crashing_position, _c ->
+        raise "the checkpoint could not be saved"
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+        send(test_process, :reported)
+        {:ok, %{crashes: 1, parked: false}}
+      end)
+
+      serve_script(context, [
+        {:last,
+         [message(crashing_position, roster_changed_json("0193f1a2-0000-7000-8000-000000003401"))]}
+      ])
+
+      stream = start_temporary_stream(context, crash_restart_delay: crash_restart_delay)
+      monitor = Process.monitor(stream)
+      assert_receive :reported, @network_wait
+
+      refute_receive {:DOWN, ^monitor, :process, ^stream, _reason}, before_the_delay
+      assert_receive {:DOWN, ^monitor, :process, ^stream, _reason}, @network_wait
+    end
+
     @tag :capture_log
     test "emits a telemetry event saying whether the server parked the stream message", context do
       crash_event = [:bot, :domain_event_stream, :crash]
