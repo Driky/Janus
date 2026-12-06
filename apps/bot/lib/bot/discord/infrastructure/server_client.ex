@@ -270,10 +270,19 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   def new_event_defaults(user_id, server_id, timeout_ms, client_options \\ []) do
     options = [discord_server_id: server_id] ++ operation_options(timeout_ms, client_options)
 
-    {:ok, %NewEventDefaults{time_zone: time_zone}} =
-      Operations.get_new_event_defaults(user_id, options)
+    case Operations.get_new_event_defaults(user_id, options) do
+      {:ok, %NewEventDefaults{time_zone: time_zone}} ->
+        {:ok, %{time_zone: time_zone}}
 
-    {:ok, %{time_zone: time_zone}}
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Reading the new event defaults of Discord user #{user_id}",
+          response: "NewEventDefaults"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, reason}
+    end
   end
 
   # The server's event as plain data, for the inner layers.
