@@ -241,6 +241,11 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
+  # A post's creation time is Discord's clock, the event's the server's:
+  # a post that seems created up to this long, in milliseconds, before its
+  # event can still be its post.
+  @clock_skew 60_000
+
   # The IDs of the bot's posts titled as the event, open or recently closed
   # (one page of the closed ones, newest first: a post closed long ago is
   # not looked for), whose first message carries the event's post marker,
@@ -254,12 +259,12 @@ defmodule Bot.Discord.Application.DrawEventPost do
          {:ok, closed_posts} <-
            step(:list_closed_posts, ports.posts.list_recent_closed_posts(forum_id)) do
       title = StatusCard.post_title(event)
-      event_created_at = Event.created_at(event)
+      created_since = Event.created_at(event) - @clock_skew
 
       (open_posts ++ closed_posts)
       |> Enum.filter(
         &(&1.owner_id == bot_user_id and &1.name == title and
-            ForumPost.created_at(&1) >= event_created_at)
+            ForumPost.created_at(&1) >= created_since)
       )
       |> Enum.uniq_by(& &1.id)
       |> marked(ports, StatusCard.post_marker(event.event_id))
