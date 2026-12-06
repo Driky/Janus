@@ -651,6 +651,34 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "a replay with no data" do
+    # The server always sends a replay's position and envelope: one without
+    # is a server bug, not an event this bot does not know.
+    test "is skipped with a warning that the server sent a replay with no data", context do
+      next = roster_changed("0193f1a2-0000-7000-8000-000000003921")
+      test_process = self()
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      expected_line =
+        "[warning] Skipped a replay message of the domain event stream: the server sent a " <>
+          "replay with no data."
+
+      serve_script(context, [
+        {:last,
+         ["event: replay\nid: 7421-1\n\n", message("7421-2", roster_changed_json(next.id))]}
+      ])
+
+      log =
+        capture_log(fn ->
+          start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+          assert_receive {:handled, ^next}, @network_wait
+          finish(context)
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "a message of the default event" do
     # Under SSE an empty event field, or the event message, names the
     # default message: a stream message like any other.
