@@ -164,6 +164,62 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert result == {:ok, @expected_event}
   end
 
+  # Two attempts, each logged, then the member is told to try again.
+  describe "draft_event says the server is unavailable when the retry fails too" do
+    for {label, status} <- [{"fails", 503}, {"limits the bot's rate", 429}] do
+      test "when it #{label} twice", %{bypass: bypass, base_url: base_url} do
+        expected_line =
+          "[warning] Drafting an event for Person #{@person_id} at #{base_url} failed: "
+
+        expected_lines = 2
+
+        Bypass.expect(
+          bypass,
+          "POST",
+          "/api/events",
+          &respond(&1, unquote(status), ~s({"errors":{}}))
+        )
+
+        {result, log} = with_log(fn -> ServerClient.draft_event(draft_request()) end)
+
+        assert {result, length(String.split(log, expected_line)) - 1} ==
+                 {{:error, :unavailable}, expected_lines}
+      end
+    end
+
+    test "when it cannot be reached", %{bypass: bypass} do
+      expected_reason = :unavailable
+      Bypass.down(bypass)
+
+      {result, _log} = with_log(fn -> ServerClient.draft_event(draft_request()) end)
+
+      assert result == {:error, expected_reason}
+    end
+
+    test "when it does not answer in time", %{bypass: bypass} do
+      timeout_ms = 200
+      expected_reason = :unavailable
+      never_answer(bypass)
+
+      {result, _log} = with_log(fn -> ServerClient.draft_event(draft_request(), timeout_ms) end)
+
+      assert result == {:error, expected_reason}
+    end
+  end
+
+  defp never_answer(bypass) do
+    test_pid = self()
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, "POST", "/api/events", fn conn ->
+      test_ref = Process.monitor(test_pid)
+
+      receive do
+        {:DOWN, ^test_ref, :process, ^test_pid, _reason} -> conn
+      end
+    end)
+  end
+
   defp draft_request do
     %{
       person_id: @person_id,
