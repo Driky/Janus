@@ -12,6 +12,7 @@ defmodule Bot.Discord.Domain do
       ButtonId,
       DiscordMember,
       DraftEventForm,
+      DraftEventReply,
       Event,
       EventSchedule,
       EventTime,
