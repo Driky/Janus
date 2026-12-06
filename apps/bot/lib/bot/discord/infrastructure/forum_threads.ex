@@ -69,6 +69,14 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     do: pages |> Enum.reverse() |> Enum.concat() |> Enum.map(&to_post/1)
 
   @impl true
+  def fetch_post(post_id) do
+    case discord_api().fetch_channel(String.to_integer(post_id)) do
+      {:ok, thread} -> {:ok, to_post(thread)}
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  @impl true
   def create_post(forum_id, title, tag_ids, message) do
     thread = %{name: title, applied_tags: tag_ids, message: discord_message(message)}
 

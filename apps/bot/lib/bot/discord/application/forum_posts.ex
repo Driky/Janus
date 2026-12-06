@@ -15,6 +15,10 @@ defmodule Bot.Discord.Application.ForumPosts do
   @callback list_open_posts(guild_id :: String.t(), forum_id :: String.t()) ::
               {:ok, [ForumPost.t()]} | {:error, ForumSetup.refusal()}
 
+  @doc "The post with the ID given."
+  @callback fetch_post(post_id :: String.t()) ::
+              {:ok, ForumPost.t()} | {:error, ForumSetup.refusal()}
+
   @doc "Every one of the forum's closed (archived) posts."
   @callback list_closed_posts(forum_id :: String.t()) ::
               {:ok, [ForumPost.t()]} | {:error, ForumSetup.refusal()}
