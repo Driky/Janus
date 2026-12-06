@@ -157,6 +157,51 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
   end
 
+  # A post found was drawn by a run that stopped before recording it, from
+  # the event as it was then: once recorded it is redrawn like any post
+  # recorded, so its card, title and tag show the event as it is now.
+  test "redraws the post it found once it records it" do
+    published = event()
+
+    found = %{
+      post(@post_id, @bot_user_id, published.title)
+      | applied_tag_ids: ["1578694137836731001"]
+    }
+
+    expected_message = %{embed: StatusCard.card(published)}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, [found]} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn @post_id ->
+      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id ->
+      {:ok,
+       %{published | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}}}
+    end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, found} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, ^expected_message ->
+      send(test_pid, :card_redrawn)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, [@scheduled_tag_id] ->
+      send(test_pid, :retagged)
+      :ok
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert received_in_order(2) == [:card_redrawn, :retagged]
+  end
+
   # The post recorded is redrawn in place: its status card edited, its
   # title and tags left as they are when they are right, since Discord
   # allows two renames in 10 minutes.
