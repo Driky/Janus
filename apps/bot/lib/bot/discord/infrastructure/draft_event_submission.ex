@@ -12,10 +12,13 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
 
   @behaviour Bot.Discord.Infrastructure.ModalHandler
 
+  require Logger
+
   alias Bot.Discord.Application.DraftEvent
   alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.SetupCardMessage
 
   # Drafting asks the server, which may take its timeout and a retry.
@@ -34,16 +37,27 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   def handle(interaction, _modal_id, :error),
     do: edit_reply(interaction, {:error, :person_unresolved})
 
-  defp draft(interaction, member, person) do
-    outcome =
-      DraftEvent.run(server(), %{
-        member: member,
-        person: person,
-        submitted: submitted(interaction),
-        idempotency_key: "discord-interaction:#{interaction.id}"
-      })
+  defp draft(interaction, member, person),
+    do: edit_reply(interaction, drafted(interaction, member, person))
 
-    edit_reply(interaction, outcome)
+  # Once the reply is deferred, Discord shows the bot thinking until it is
+  # edited, so a crash of the drafting still ends in a reply.
+  defp drafted(interaction, member, person) do
+    DraftEvent.run(server(), %{
+      member: member,
+      person: person,
+      submitted: submitted(interaction),
+      idempotency_key: "discord-interaction:#{interaction.id}"
+    })
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Drafting the event of the form submission #{interaction.id} crashed: #{crash}"
+      )
+
+      {:error, :crashed}
   end
 
   defp edit_reply(interaction, outcome) do
