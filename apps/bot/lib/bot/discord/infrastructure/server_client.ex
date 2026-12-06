@@ -160,13 +160,31 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @impl Bot.Discord.Infrastructure.StreamCheckpoints
   def save_stream_checkpoint(consumer, position, connection) do
+    options = stream_options(connection)
     request = %SaveConsumerPositionRequest{position: position}
 
-    {:ok, %ConsumerPositionResponse{}} =
-      Operations.save_consumer_position(consumer, request, stream_options(connection))
+    case Operations.save_consumer_position(consumer, request, options) do
+      {:ok, %ConsumerPositionResponse{}} ->
+        :ok
 
-    :ok
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Saving the domain event stream's checkpoint of consumer #{consumer} " <>
+              "(position #{position})",
+          response: "ConsumerPositionResponse"
+        }
+
+        log_save_failure(reason, failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
+    end
   end
+
+  # The server refused the position as one of another database: saving it
+  # again would be refused again, so it is an error. Anything else is the
+  # server away or failing for a moment, and the stream saves again.
+  defp log_save_failure({:error_response, 400}, line), do: Logger.error(line)
+  defp log_save_failure(_reason, line), do: Logger.warning(line)
 
   # The options of a call the domain event stream makes: its own base URL
   # and API token, which it got when it started, and the timeout.
