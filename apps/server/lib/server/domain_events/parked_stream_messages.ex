@@ -291,6 +291,23 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   @doc """
+  Records the outcome of a replay the consumer handled: `:handled` closes
+  the record as `"replayed"` (a handler failure inside the consumer's
+  dispatcher is still a handled replay, as for the stream).
+  """
+  @spec report_replay(String.t(), Position.t(), :handled) :: :ok
+  def report_replay(consumer, %Position{} = position, :handled) do
+    now = DateTime.utc_now()
+
+    {1, _rows} =
+      Repo.update_all(at(consumer, position),
+        set: [status: "replayed", closed_at: now, updated_at: now]
+      )
+
+    :ok
+  end
+
+  @doc """
   Dismisses the parked stream message of `consumer` at `position`: closes
   its record as `"dismissed"`, with the name of the Janus admin who
   dismissed it and their `reason`. Nothing is deleted: the record stays
