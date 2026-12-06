@@ -319,6 +319,26 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
+  # The sweep never deletes the post recorded, so whether its status card
+  # carries the marker does not matter to it.
+  test "never reads the first message of the post recorded when it sweeps" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    recorded = post(@post_id, @bot_user_id, published.title)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, recorded} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, [recorded]} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :fetch_first_message, 0, fn _post_id -> {:ok, %{footer: nil}} end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+  end
+
   # The sweep deletes duplicates only: never the post recorded, never a
   # post the bot does not own (a member's titled as the event), never one
   # without this event's marker (another event of the same title, or a
