@@ -509,6 +509,44 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "report_stream_crash logs why it failed" do
+    # A server older than the bot has no crash reports: it cannot park, so
+    # the crash goes on as before, and the log says why.
+    for {status, label, expected_line} <- [
+          {503, "answers with status 503",
+           "[error] Reporting the crash of the domain event stream of consumer bot at position " <>
+             "742-18 at <base url> failed: it answered with status 503"},
+          {404, "parks no stream messages",
+           "[error] Reporting the crash of the domain event stream of consumer bot at position " <>
+             "742-18 at <base url> failed: it answered with status 404: the server parks no " <>
+             "stream messages, so it is older than the bot, or SERVER_BASE_URL is not the " <>
+             "Janus server"}
+        ] do
+      test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_line = String.replace(unquote(expected_line), "<base url>", base_url)
+
+        Bypass.expect_once(bypass, "POST", @crashes_path, fn conn ->
+          conn
+          |> Plug.Conn.put_resp_content_type("application/json")
+          |> Plug.Conn.resp(unquote(status), @error_body)
+        end)
+
+        log =
+          capture_log(fn ->
+            assert {:error, _reason} =
+                     ServerClient.report_stream_crash(
+                       "bot",
+                       "742-18",
+                       "** (RuntimeError)",
+                       stream_connection(base_url)
+                     )
+          end)
+
+        assert log =~ expected_line
+      end
+    end
+  end
+
   describe "report_replay" do
     for {label, outcome, expected_body} <- [
           {"handled", :handled, %{"outcome" => "handled"}},
