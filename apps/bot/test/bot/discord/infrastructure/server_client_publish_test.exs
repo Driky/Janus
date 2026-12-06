@@ -65,6 +65,51 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
     end
   end
 
+  describe "publish_event gives a coarse reason and logs why the server did not publish" do
+    for {label, status, body, expected_reason} <- [
+          {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+          {"an event that is not a draft", 409,
+           ~s({"errors":{"detail":"The event is not a draft.","reason":"not_a_draft"}}),
+           :not_a_draft},
+          {"a Discord server with no forum channel", 409,
+           ~s({"errors":{"detail":"No forum channel.","reason":"no_forum_channel"}}),
+           :no_forum_channel},
+          {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
+          {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
+          {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
+          {"a conflict it does not describe", 409, ~s({"errors":{"detail":"Conflict"}}),
+           :rejected}
+        ] do
+      test "when the server answers #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_reason = unquote(expected_reason)
+
+        expected_line =
+          "[warning] Publishing event #{@event_id} for Person #{@person_id} at #{base_url} failed: "
+
+        Bypass.expect_once(
+          bypass,
+          "POST",
+          "/api/events/#{@event_id}/publish",
+          &respond(&1, unquote(status), unquote(body))
+        )
+
+        {result, log} =
+          with_log(fn -> ServerClient.publish_event(@event_id, publish_request()) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+
+    test "when the server cannot be reached", %{bypass: bypass} do
+      Bypass.down(bypass)
+
+      {result, _log} =
+        with_log(fn -> ServerClient.publish_event(@event_id, publish_request()) end)
+
+      assert result == {:error, :unavailable}
+    end
+  end
+
   defp publish_request do
     %{
       person_id: @person_id,
