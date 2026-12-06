@@ -223,6 +223,7 @@ defmodule Janus.Client.Operations do
         {200, {Janus.Client.Event, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
         {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {409, {Janus.Client.ErrorResponse, :t}},
         {413, {Janus.Client.ErrorResponse, :t}}

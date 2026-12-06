@@ -372,6 +372,7 @@ defmodule ServerWeb.EventController do
       forbidden:
         {"The client is not the bot, which alone creates forum posts: nothing is recorded",
          "application/json", ErrorResponse},
+      not_found: {"No event has this ID", "application/json", ErrorResponse},
       conflict:
         {"Another post is recorded already, which stays (read the event to learn which), or the event is a draft, which has no post. Nothing is recorded",
          "application/json", ErrorResponse}
@@ -384,6 +385,11 @@ defmodule ServerWeb.EventController do
     case Server.EventPlanning.record_forum_post(%{event_id: event_id, post_id: request.post_id}) do
       {:ok, event} ->
         json(conn, event_body(event))
+
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
 
       {:error, reason} when reason in [:another_post_recorded, :not_published] ->
         conn

@@ -1891,6 +1891,16 @@
             },
             "description": "The client is not the bot, which alone creates forum posts: nothing is recorded"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID"
+          },
           "406": {
             "content": {
               "application/json": {
