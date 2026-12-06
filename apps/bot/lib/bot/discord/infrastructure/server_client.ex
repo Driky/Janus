@@ -60,6 +60,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   # the web app's.
   @timeout_ms 3_000
 
+  # The longest error a crash report or a failed replay's report may carry,
+  # as the server's API states it, and how a longer one ends once cut.
+  @max_error_length 8_000
+  @cut_mark "[cut]"
+
   # A new event's defaults prefill the form, which is the click's first
   # answer and must reach Discord within its 3 seconds: the server gets
   # half of them, and the form opens empty past that.
@@ -391,7 +396,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @impl Bot.Discord.Infrastructure.ParkedStreamMessages
   def report_stream_crash(consumer, position, error, connection) do
     options = stream_options(connection)
-    request = %ReportStreamCrashRequest{position: position, error: error}
+    request = %ReportStreamCrashRequest{position: position, error: within_error_limit(error)}
 
     case Operations.report_stream_crash(consumer, request, options) do
       {:ok, %StreamCrashResponse{crashes: crashes, parked: parked}} ->
@@ -436,6 +441,18 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
       _no_content ->
         :ok
+    end
+  end
+
+  # The server refuses an error past @max_error_length characters, which it
+  # counts as graphemes, as String.length/1 does: a longer one keeps its
+  # start, where the exception and the first frames are, and ends with
+  # @cut_mark, within the limit.
+  defp within_error_limit(error) do
+    if String.length(error) > @max_error_length do
+      String.slice(error, 0, @max_error_length - String.length(@cut_mark)) <> @cut_mark
+    else
+      error
     end
   end
 
