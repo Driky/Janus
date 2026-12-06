@@ -210,6 +210,30 @@ defmodule Server.ReleaseTest do
     assert output == expected_output
   end
 
+  test "replay_parked_stream_message asks for the replay and prints what happens next" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    position = Position.of(record!(WireEvent.roster_changed()))
+    token = Position.to_string(position)
+    _parked = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+
+    expected_output = """
+    Asked for replay 1 of the parked stream message at position #{token} of consumer bot. \
+    The consumer's stream sends it at its next poll, within seconds, and the consumer reports \
+    how it went: list the parked stream messages to see it replayed, or open again.
+    """
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn -> Release.replay_parked_stream_message(consumer, token, "ada") end)
+      end)
+
+    assert {output, hd(ParkedStreamMessages.list(consumer: consumer)).status} ==
+             {expected_output, "replaying"}
+  end
+
   defp record!(event) do
     {:ok, [published]} = Server.Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     published
