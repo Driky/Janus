@@ -243,6 +243,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # :parked] is the one to alert on.
   @crash_event [:bot, :domain_event_stream, :crash]
 
+  # What report_crash returns for a report that raised, which no client
+  # reason can be.
+  @report_crashed :report_crashed
+
   # Enough doublings for a delay of 1 ms to pass any timer's limit
   # (2^32 - 1 ms).
   @max_doublings 32
@@ -665,10 +669,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       crash_metadata(position, decoded, report, state)
     )
 
-    # Spaces the restarts out, so the stream supervisor never gives up while
-    # the server parks: see DomainEventStreamSupervisor.
-    Process.sleep(state.crash_restart_delay)
+    Process.sleep(restart_delay(report, state))
     :erlang.raise(kind, reason, stacktrace)
+  end
+
+  # Spaces the restarts out while the server counts the crashes, or may
+  # count the next one (it was away, timed out or asked to try later), so
+  # the stream supervisor never gives up while the server parks: see
+  # DomainEventStreamSupervisor. A report the server refused for good, or
+  # one that raised, would fail again at every restart: the stream message
+  # is never parked, so the restarts come at once and the supervisor gives
+  # up, rather than leave the bot up without the server's events.
+  defp restart_delay({:ok, _crash_report}, state), do: state.crash_restart_delay
+
+  defp restart_delay({:error, reason}, state) do
+    if StreamCheckpoints.refused?(reason), do: 0, else: state.crash_restart_delay
   end
 
   # The envelope ID and type are nil when the crash came before the stream
@@ -735,7 +750,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           Crash.format_without_arguments(kind, reason, __STACKTRACE__)
       )
 
-      {:error, :report_crashed}
+      {:error, @report_crashed}
   end
 
   # The value that did not match can be the whole envelope or its whole
