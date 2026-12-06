@@ -235,11 +235,11 @@ defmodule ServerWeb.EventController do
   # Publishing an event is not built yet.
   def publish(conn, _params), do: not_implemented(conn)
 
-  # The Event Planning context is not built yet, so every operation, once
-  # the request passed every check the web layer makes (the token, the
-  # bot-only Discord server, the spec's cast), records nothing and says so
-  # with a 501 and the body ServerWeb.ErrorJSON renders. The stories that
-  # build drafting and publishing replace it, and remove it from the spec.
+  # Only publishing uses it now: once the request passed every check the
+  # web layer makes (the token, the bot-only Discord server, the spec's
+  # cast), it records nothing and says so with a 501 and the body
+  # ServerWeb.ErrorJSON renders. The story that builds publishing replaces
+  # it, and removes it from the spec.
   defp not_implemented(conn) do
     conn
     |> put_status(:not_implemented)
