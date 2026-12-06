@@ -317,6 +317,20 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "report_replay/3, of no replay" do
+    # A Janus admin dismissed it while the consumer replayed it, or the
+    # consumer reports a position it was never sent as a replay.
+    test "refuses the outcome of a parked stream message that is not replaying, leaving it as it is" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+
+      refusal = ParkedStreamMessages.report_replay(consumer, position, :handled)
+
+      assert {refusal, hd(ParkedStreamMessages.list(consumer: consumer)).status} ==
+               {{:error, :not_replaying}, "open"}
+    end
+  end
+
   describe "list/1" do
     # What a Janus admin still has to act on.
     test "lists the open parked stream messages of the consumer, not the closed ones, in position order" do
