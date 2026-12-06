@@ -378,7 +378,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
 
     # The server away, failing for a moment or asking to try later may
-    # take the same position once it is back, so a retry waits for it.
+    # take the same position once it is back, so a retry waits for it, and
+    # the stop at the end of the test saves it.
     for {label, reason} <- [
           {"it did not answer in time", :timeout},
           {"it answered with a 5xx it lists", {:error_response, 503}},
@@ -392,9 +393,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         failure = unquote(Macro.escape(reason))
         test_process = self()
 
-        expect(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^position, _conn ->
+        Bot.StreamCheckpointsMock
+        |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
           send(test_process, {:save_failed, position})
           {:error, failure}
+        end)
+        |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+          send(test_process, {:saved_on_stop, position})
+          :ok
         end)
 
         serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
@@ -404,6 +410,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         assert_receive {:save_failed, ^position}, @network_wait
         finish(context)
         assert %DomainEventStream{checkpoint_timer: {_token, _timer}} = :sys.get_state(stream)
+        :ok = stop_supervised!(DomainEventStream)
+        assert_received {:saved_on_stop, ^position}
       end
     end
 
