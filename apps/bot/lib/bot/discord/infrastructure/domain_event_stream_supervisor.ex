@@ -31,6 +31,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
 
   use Supervisor
 
+  # The restart intensity, set here rather than left to the defaults, since
+  # the stream's :crash_restart_delay depends on it: see
+  # min_crash_restart_delay/0.
+  @max_restarts 3
+  @max_seconds 5
+
   alias Bot.Discord.Infrastructure.DomainEventHandlerSupervisor
   alias Bot.Discord.Infrastructure.DomainEventStream
 
@@ -49,6 +55,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
        Keyword.put(stream_options, :task_supervisor, DomainEventHandlerSupervisor)}
     ]
 
-    Supervisor.init(children, strategy: :rest_for_one)
+    Supervisor.init(children,
+      strategy: :rest_for_one,
+      max_restarts: @max_restarts,
+      max_seconds: @max_seconds
+    )
   end
+
+  @doc """
+  The shortest `:crash_restart_delay` that keeps this supervisor from
+  giving up while the stream crashes on stream messages, however many in a
+  row, in ms: the fewest whole seconds that, times `max_restarts`, pass
+  `max_seconds`. OTP stamps each restart in whole seconds and refuses one
+  when `max_restarts` restarts are stamped at most `max_seconds` before it;
+  restarts at least that many whole seconds apart never are.
+  """
+  @spec min_crash_restart_delay() :: pos_integer()
+  def min_crash_restart_delay, do: (div(@max_seconds, @max_restarts) + 1) * 1_000
 end
