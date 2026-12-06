@@ -74,6 +74,22 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   end
 
   @doc """
+  Runs the form submission `interaction`, on the form `modal_id`, through
+  its `handler`.
+  """
+  @spec run_modal(module(), Interaction.t(), ButtonId.t()) :: :ok
+  def run_modal(handler, interaction, modal_id) do
+    action = ButtonId.action(modal_id)
+
+    run(
+      interaction,
+      "form submission #{interaction.id} (action #{action})",
+      fn -> handler.acknowledgement(interaction, modal_id) end,
+      fn resolution -> handler.handle(interaction, modal_id, resolution) end
+    )
+  end
+
+  @doc """
   Runs the slash command `interaction`, of the command `name`, through its
   `handler`. The consumer finds the handler by the command it declares,
   reading each table handler's `definition/0` before anything is sent to
