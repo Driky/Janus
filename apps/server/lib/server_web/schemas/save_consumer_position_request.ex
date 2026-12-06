@@ -4,6 +4,7 @@ defmodule ServerWeb.Schemas.SaveConsumerPositionRequest do
   require OpenApiSpex
 
   alias OpenApiSpex.Schema
+  alias ServerWeb.StreamPosition
 
   OpenApiSpex.schema(
     %{
@@ -14,8 +15,9 @@ defmodule ServerWeb.Schemas.SaveConsumerPositionRequest do
       properties: %{
         position: %Schema{
           type: :string,
+          pattern: StreamPosition.pattern(),
           description:
-            "The opaque position token, the id of the last message the consumer dealt with, as the stream sent it."
+            "The opaque position token, the id of the last message the consumer dealt with, as the stream sent it, read as the stream reads Last-Event-ID: <transaction>-<sequence> in decimal digits (the transaction at most 18446744073709551615, the sequence at most 9223372036854775807), or a bare sequence an earlier server sent."
         }
       },
       required: [:position],

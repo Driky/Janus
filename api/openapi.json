@@ -284,7 +284,8 @@
         "description": "The checkpoint a consumer of the domain event stream saves: the position of the last message it dealt with.",
         "properties": {
           "position": {
-            "description": "The opaque position token, the id of the last message the consumer dealt with, as the stream sent it.",
+            "description": "The opaque position token, the id of the last message the consumer dealt with, as the stream sent it, read as the stream reads Last-Event-ID: <transaction>-<sequence> in decimal digits (the transaction at most 18446744073709551615, the sequence at most 9223372036854775807), or a bare sequence an earlier server sent.",
+            "pattern": "^[0-9]{1,20}(-[0-9]{1,19})?$",
             "type": "string"
           }
         },
@@ -668,6 +669,16 @@
             },
             "description": "The checkpoint is saved"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -706,6 +717,16 @@
               }
             },
             "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is saved: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID"
           }
         },
         "summary": "Save a consumer's checkpoint, replacing the one before",

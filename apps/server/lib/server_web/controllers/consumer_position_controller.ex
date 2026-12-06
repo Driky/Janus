@@ -5,7 +5,9 @@ defmodule ServerWeb.ConsumerPositionController do
   alias OpenApiSpex.Schema
   alias Server.DomainEvents.ConsumerPositions
   alias ServerWeb.Schemas.ConsumerPositionResponse
+  alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.SaveConsumerPositionRequest
+  alias ServerWeb.Schemas.ValidationErrorResponse
   alias ServerWeb.StreamPosition
 
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
@@ -38,16 +40,28 @@ defmodule ServerWeb.ConsumerPositionController do
       {"The position of the last message the consumer dealt with", "application/json",
        SaveConsumerPositionRequest, required: true},
     responses: [
-      ok: {"The checkpoint is saved", "application/json", ConsumerPositionResponse}
+      ok: {"The checkpoint is saved", "application/json", ConsumerPositionResponse},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      unprocessable_entity:
+        {"Nothing is saved: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID",
+         "application/json", ValidationErrorResponse}
     ]
 
   # CastAndValidate leaves the parameters, cast by the spec, in
   # conn.private.open_api_spex.params, and the body in body_params.
   def update(%{body_params: request} = conn, _params) do
     %{consumer: consumer} = conn.private.open_api_spex.params
-    {:ok, position} = StreamPosition.parse(request.position)
-    :ok = ConsumerPositions.save(consumer, position)
-    json(conn, checkpoint(consumer, {:ok, position}))
+
+    case StreamPosition.parse(request.position) do
+      {:ok, position} ->
+        :ok = ConsumerPositions.save(consumer, position)
+        json(conn, checkpoint(consumer, {:ok, position}))
+
+      # The spec's pattern lets through what is too large to be a position.
+      :error ->
+        message = ServerWeb.RenderValidationErrors.position_rule()
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/position", message: message}])
+    end
   end
 
   # A consumer without a checkpoint gets no position at all, rather than a

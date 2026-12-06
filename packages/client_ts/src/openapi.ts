@@ -250,7 +250,7 @@ export interface components {
      * @description The checkpoint a consumer of the domain event stream saves: the position of the last message it dealt with.
      */
     SaveConsumerPositionRequest: {
-      /** @description The opaque position token, the id of the last message the consumer dealt with, as the stream sent it. */
+      /** @description The opaque position token, the id of the last message the consumer dealt with, as the stream sent it, read as the stream reads Last-Event-ID: <transaction>-<sequence> in decimal digits (the transaction at most 18446744073709551615, the sequence at most 9223372036854775807), or a bare sequence an earlier server sent. */
       position: string;
     };
     /**
@@ -497,6 +497,15 @@ export interface operations {
           "application/json": components["schemas"]["ConsumerPositionResponse"];
         };
       };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
       /** @description The request has no valid API token */
       401: {
         headers: {
@@ -524,6 +533,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is saved: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
     };
