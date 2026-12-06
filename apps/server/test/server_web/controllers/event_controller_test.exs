@@ -97,6 +97,19 @@ defmodule ServerWeb.EventControllerTest do
     assert_error_body_described(body, :post, "/api/events", expected_status)
   end
 
+  # A client that drafts an event learns where to read it back.
+  test "the API spec gives a drafted event's 201 a Location header, the event's URL" do
+    header_name = "Location"
+    created_status = 201
+    expected_schema = %OpenApiSpex.Schema{type: :string}
+
+    response = ServerWeb.ApiSpec.spec().paths["/api/events"].post.responses[created_status]
+    header = (response.headers || %{})[header_name]
+
+    assert header.schema == expected_schema
+    assert header.description =~ "/api/events/{event_id}"
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
