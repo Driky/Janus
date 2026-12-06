@@ -504,12 +504,39 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   # Reports the crash, then crashes with it as it came, so the supervisor
   # restarts the process.
-  defp crash_on(position, _decoded, state, {kind, reason, stacktrace}) do
+  defp crash_on(position, decoded, state, {kind, reason, stacktrace}) do
     error = Crash.format_without_arguments(kind, reason, stacktrace)
+    report = report_crash(position, error, state)
 
-    _report = report_crash(position, error, state)
+    Logger.error(
+      "The domain event stream crashed on the stream message at position #{position}" <>
+        "#{stream_message(decoded)}: #{crash_outcome(report, state)}. #{error}"
+    )
+
     :erlang.raise(kind, reason, stacktrace)
   end
+
+  # What the stream message is, once it was decoded far enough to say.
+  defp stream_message({:ok, event}), do: " (#{event.type}, envelope ID #{event.id})"
+
+  defp stream_message({:unknown_type, envelope_id, type}),
+    do: " (#{type}, envelope ID #{envelope_id})"
+
+  defp stream_message(_undecoded), do: ""
+
+  defp crash_outcome({:ok, %{parked: true, crashes: crashes}}, state) do
+    "the server counted #{crashes} crashes in a row there and parked it: the stream moves " <>
+      "past it on its restart; list, replay or dismiss it with bin/server eval on the server " <>
+      ~s|('Server.Release.parked_stream_messages("#{state.consumer}")')|
+  end
+
+  defp crash_outcome({:ok, %{parked: false, crashes: crashes}}, _state) do
+    "the server counted #{crashes} #{if crashes == 1, do: "crash", else: "crashes"} in a row " <>
+      "there, so the stream restarts and meets it again"
+  end
+
+  defp crash_outcome({:error, _reason}, _state),
+    do: "the server could not count it, so the stream restarts and meets it again"
 
   # The port logs a report that failed; one that raises is caught here, so
   # it never takes the place of the crash it reports.
