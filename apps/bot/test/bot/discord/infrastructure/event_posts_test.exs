@@ -117,7 +117,10 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
         {{:no_status_tag, "took_place"},
          "the event has no post yet and its status, took_place, has no tag to create one with"},
         {{:create_post, :missing_permissions},
-         "Discord refused at create_post: :missing_permissions"}
+         "Discord refused at create_post: :missing_permissions"},
+        {:out_of_time, "it had no time left to run before the handler timeout"},
+        {{:no_time_to_retry, {:read_event, :unavailable}},
+         "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"}
       ] do
     test "says why a run failed: #{inspect(failure)}" do
       assert EventPosts.describe(unquote(Macro.escape(failure))) == unquote(expected)
