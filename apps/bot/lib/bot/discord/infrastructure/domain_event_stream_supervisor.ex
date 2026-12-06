@@ -25,6 +25,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   exceed it. The intensity and the delay are one invariant, which a test
   checks against `config/config.exs`.
 
+  The stream gets an explicit shutdown time, above the longest a stop can
+  wait on it: a crash report in flight (`ServerClient.stream_call_timeout/0`),
+  then the crash restart delay, then, on a graceful stop, the checkpoint
+  save (the same timeout), plus a second, 9 seconds with the configured
+  values. It is derived from those values when this module is compiled,
+  and a test fails if the delay or the timeout ever passes it; a shorter
+  one would kill the stream before its `terminate/2` saves.
+
   The stream waits that delay only while the server counts the crashes,
   or may count the next one: after a crash it counted, and after a report
   that failed for a reason that may pass (the server unreachable, a
