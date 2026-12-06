@@ -45,33 +45,82 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           schedule: schedule()
         }
 
+  @typedoc """
+  Which field of the input broke a rule, as the path of keys to it (the
+  Discord server under `:server`, as the request nests it), and the rule.
+  """
+  @type error :: {:invalid, field_path :: [atom(), ...], message :: String.t()}
+
   @doc """
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`, at `now`, the current
   instant, which a start may not be before.
   """
-  @spec run(module(), input(), DateTime.t()) :: {:ok, Event.t()}
+  @spec run(module(), input(), DateTime.t()) :: {:ok, Event.t()} | {:error, error()}
   def run(events, input, now) do
-    {:ok, acting_person_id} = PersonId.new(input.acting_person_id)
-    {:ok, idempotency_key} = IdempotencyKey.new(input.idempotency_key)
-    {:ok, discord_server_id} = DiscordServerId.new(input.discord_server_id)
-    {:ok, title} = Title.new(input.title)
-    {:ok, description} = Description.new(input.description)
-    {:ok, time_zone} = TimeZone.new(input.schedule.time_zone)
-    {:ok, duration} = EventDuration.new(input.schedule.duration_minutes)
-    {:ok, starts_at_local} = NaiveDateTime.from_iso8601(input.schedule.starts_at_local <> ":00")
-    {:ok, schedule} = Schedule.from_local(starts_at_local, time_zone, duration, now)
+    with {:ok, acting_person_id} <-
+           valid([:acting_person_id], PersonId.new(input.acting_person_id)),
+         {:ok, idempotency_key} <-
+           valid([:idempotency_key], IdempotencyKey.new(input.idempotency_key)),
+         {:ok, event} <- event(events, input, acting_person_id, now) do
+      add(events, input, event, acting_person_id, idempotency_key)
+    end
+  end
 
-    {event, event_drafted} =
-      Event.draft(
-        events.next_id(),
-        discord_server_id,
-        acting_person_id,
-        title,
-        description,
-        schedule
+  # The event the request describes, checked field by field, in the order
+  # of the request, stopping at the first that breaks a rule.
+  defp event(events, input, acting_person_id, now) do
+    with {:ok, discord_server_id} <-
+           valid([:server, :discord_server_id], DiscordServerId.new(input.discord_server_id)),
+         {:ok, title} <- valid([:title], Title.new(input.title)),
+         {:ok, description} <- valid([:description], Description.new(input.description)),
+         {:ok, schedule} <- schedule(input.schedule, now) do
+      {event, event_drafted} =
+        Event.draft(
+          events.next_id(),
+          discord_server_id,
+          acting_person_id,
+          title,
+          description,
+          schedule
+        )
+
+      {:ok, {event, event_drafted}}
+    end
+  end
+
+  defp schedule(schedule, now) do
+    with {:ok, starts_at_local} <- starts_at_local(schedule.starts_at_local),
+         {:ok, time_zone} <- valid([:schedule, :time_zone], TimeZone.new(schedule.time_zone)),
+         {:ok, duration} <-
+           valid([:schedule, :duration_minutes], EventDuration.new(schedule.duration_minutes)) do
+      valid(
+        [:schedule, :starts_at_local],
+        Schedule.from_local(starts_at_local, time_zone, duration, now)
       )
+    end
+  end
 
+  # The spec's pattern lets through a day the calendar does not have, such
+  # as February 30.
+  defp starts_at_local(starts_at_local) do
+    case NaiveDateTime.from_iso8601(starts_at_local <> ":00") do
+      {:ok, naive} ->
+        {:ok, naive}
+
+      {:error, _reason} ->
+        {:error,
+         {:invalid, [:schedule, :starts_at_local],
+          "the start is a day and time of the calendar, YYYY-MM-DDTHH:MM"}}
+    end
+  end
+
+  defp valid(_field_path, {:ok, value}), do: {:ok, value}
+
+  defp valid(field_path, {:error, {:invalid, message}}),
+    do: {:error, {:invalid, field_path, message}}
+
+  defp add(events, input, {event, event_drafted}, acting_person_id, idempotency_key) do
     request = %DraftRequest{
       acting_person_id: acting_person_id,
       idempotency_key: idempotency_key,
@@ -79,7 +128,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
       discord_server_id: input.discord_server_id,
       title: input.title,
       description: input.description,
-      starts_at: schedule.starts_at,
+      starts_at: event.schedule.starts_at,
       time_zone: input.schedule.time_zone,
       duration_minutes: input.schedule.duration_minutes
     }
