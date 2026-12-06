@@ -113,6 +113,15 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert StatusCard.card(event(%{schedule: nil})).fields == expected_fields
   end
 
+  # The server leaves out an organizer whose Person is gone (a merge of two
+  # Persons will leave one gone), so it can name none, and Discord refuses
+  # a field with an empty value.
+  test "says no organizer is known when the server names none" do
+    expected_field = %{name: "Organizers", value: "None known."}
+
+    assert List.last(StatusCard.card(event(%{organizers: []})).fields) == expected_field
+  end
+
   # A web-only Person has no Discord account to mention.
   test "names an organizer with no Discord account by their display name, after one it mentions" do
     organizers =
