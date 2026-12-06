@@ -288,6 +288,22 @@ defmodule Server.ReleaseTest do
              {expected_output, "dismissed", "ada", reason}
   end
 
+  test "parked_stream_messages prints those of every consumer, each line naming its consumer" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    bots = Position.of(record!(WireEvent.roster_changed()))
+    webs = Position.of(record!(WireEvent.roster_changed()))
+    _parked = ParkedStreamMessages.park("bot", bots, "** (RuntimeError) boom", 3)
+    _parked = ParkedStreamMessages.park("web", webs, "** (RuntimeError) boom", 3)
+    expected_header = "2 parked stream messages of every consumer, open or replaying:"
+
+    output = capture_io(fn -> Release.parked_stream_messages() end)
+
+    assert [^expected_header, "- bot " <> _bots_line, "- web " <> _webs_line] =
+             String.split(output, "\n", trim: true)
+  end
+
   defp record!(event) do
     {:ok, [published]} = Server.Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     published
