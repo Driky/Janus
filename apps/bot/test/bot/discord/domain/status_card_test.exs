@@ -27,6 +27,16 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert StatusCard.post_title(event(%{title: title})) == expected_title
   end
 
+  # Discord trims the whitespace ending a post's name, so a name the cut
+  # leaves ending in a space would never match the post's name as Discord
+  # stores it.
+  test "trims the whitespace a cut leaves at the end of the post title" do
+    words = String.duplicate("a", 99)
+    title = words <> " lake"
+
+    assert StatusCard.post_title(event(%{title: title})) == words
+  end
+
   # Paris is on UTC+1 in December. The footer is the post marker.
   test "shows the event's title, description, when, duration and organizers, with the post marker as its footer" do
     expected_card = %{
