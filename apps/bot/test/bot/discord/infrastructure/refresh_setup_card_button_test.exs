@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
   import Mox
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRouter
@@ -70,6 +71,81 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:edited, %{embeds: [%{footer: ^expected_footer}]}}
+  end
+
+  # The repair path: the EventPublished handler could not draw the post
+  # (it failed for good, or the bot was down past the event), so the
+  # organizer's Refresh draws it, then the card names it.
+  test "draws the forum post of a published event that has none, then names it on the card" do
+    interaction = button_interaction(@custom_id)
+    forum_id = "1578694137836732426"
+    post_id = "1578694137836750001"
+
+    without_post = %{
+      event()
+      | status: "scheduled",
+        discord_server_id: "1100000000000000001",
+        forum_post: %EventForumPost{forum_channel_id: forum_id, post_id: nil}
+    }
+
+    with_post = %{
+      without_post
+      | forum_post: %EventForumPost{forum_channel_id: forum_id, post_id: post_id}
+    }
+
+    expected_field = %{name: "Forum post", value: "<##{post_id}>"}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn
+      @event_id, @person_id ->
+        if Process.get(:recorded?), do: {:ok, with_post}, else: {:ok, without_post}
+
+      @event_id, nil ->
+        {:ok, without_post}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, "1578564390074974320"} end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn ^forum_id ->
+      {:ok,
+       %Bot.Discord.Domain.Forum{
+         id: forum_id,
+         guild_id: "1100000000000000001",
+         permission_overwrites: [],
+         available_tags: [
+           %Bot.Discord.Domain.ForumTag{
+             id: "1578694137836731003",
+             name: "Scheduled",
+             moderated: true,
+             emoji_id: nil,
+             emoji_name: nil
+           }
+         ],
+         flags: 16
+       }}
+    end)
+
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, ^forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn ^forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn ^forum_id, _title, _tag_ids, _message ->
+      {:ok, post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, ^post_id ->
+      Process.put(:recorded?, true)
+      {:ok, with_post}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, %{embeds: [%{fields: fields}]}}
+    assert List.last(fields) == expected_field
   end
 
   # The server does not tell a draft the Person may no longer see from a
