@@ -98,7 +98,8 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   def park(consumer, %Position{} = position, error, crashes) do
     now = DateTime.utc_now()
     {copied, outbox_notices} = copy_outbox_row(position)
-    notices = outbox_notices ++ dropped_replay(consumer, position)
+    parked_before = lock_parked(consumer, position)
+    notices = outbox_notices ++ dropped_replay(parked_before)
 
     row = %ParkedStreamMessageRow{
       consumer: consumer,
@@ -116,7 +117,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
     parked =
       Repo.insert!(row,
-        on_conflict: [set: reopened(row, copied)],
+        on_conflict: [set: reopened(row, copied, parked_before)],
         conflict_target: [:consumer, :transaction_id, :sequence],
         returning: true
       )
@@ -178,10 +179,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   # back before it, or it crashed again once dismissed) keeps its one
   # record, which opens again with the new crash; its history of replays
   # (their count and the last one's error) stays, while a dismissal no
-  # longer holds, nor does a replay still pending: no stream sends an open
-  # record's replay, and no outcome is expected for it. What the outbox row
-  # said is kept, should the row be gone now.
-  defp reopened(row, copied) do
+  # longer holds. A replay still pending is dropped (pending_replay_cleared/1):
+  # no stream sends an open record's replay, and no outcome is expected for
+  # it. What the outbox row said is kept, should the row be gone now.
+  defp reopened(row, copied, parked_before) do
     still_known = for {field, value} <- copied, value != nil, do: {field, value}
 
     [
@@ -192,12 +193,16 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       closed_at: nil,
       dismissed_by: nil,
       dismissal_reason: nil,
-      replay_requested_at: nil,
-      replay_requested_by: nil,
-      replay_sent_at: nil,
       updated_at: row.updated_at
-    ] ++ still_known
+    ] ++ pending_replay_cleared(parked_before) ++ still_known
   end
+
+  # Only a record replaying has a replay pending; any other keeps who asked
+  # for its last replay and when, for the audit trail.
+  defp pending_replay_cleared(%ParkedStreamMessageRow{status: "replaying"}),
+    do: [replay_requested_at: nil, replay_requested_by: nil, replay_sent_at: nil]
+
+  defp pending_replay_cleared(_not_replaying), do: []
 
   # Record, don't reconstruct: the outbox row can go once the record is
   # closed, so what it said is copied now. The consumer's checkpoint holds
@@ -215,18 +220,20 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     end
   end
 
-  # A record replaying loses its pending replay as it opens again: the
-  # Janus admin who asked for it must ask again. Locked, so a replay asked
-  # for meanwhile waits for this parking.
-  defp dropped_replay(consumer, position) do
-    case Repo.one(at(consumer, position) |> lock("FOR UPDATE")) do
-      %ParkedStreamMessageRow{status: "replaying", replay_requested_by: janus_admin} ->
-        [{:dropped_replay, janus_admin}]
+  # The record parked at the position before, if any, locked, so a replay
+  # asked for meanwhile waits for this parking.
+  defp lock_parked(consumer, position),
+    do: Repo.one(at(consumer, position) |> lock("FOR UPDATE"))
 
-      _not_replaying ->
-        []
-    end
-  end
+  # A record replaying loses its pending replay as it opens again: the
+  # Janus admin who asked for it must ask again.
+  defp dropped_replay(%ParkedStreamMessageRow{
+         status: "replaying",
+         replay_requested_by: janus_admin
+       }),
+       do: [{:dropped_replay, janus_admin}]
+
+  defp dropped_replay(_not_replaying), do: []
 
   defp warn_notice({:dropped_replay, janus_admin}, parked, token) do
     Logger.warning(
