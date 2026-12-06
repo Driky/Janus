@@ -1,8 +1,9 @@
 # Stand-ins for the ports and adapters the consumer reaches through the
 # application environment (see config/config.exs), for the gateway
 # sessions the health file process reads, for two buttons' handlers,
-# which the button router's tests put in its route table, and for a slash
-# command's handler, which the interaction handling's tests run.
+# which the button router's tests put in its route table, for a slash
+# command's handler, which the interaction handling's tests run, and for a
+# form's handler, which the form router's tests put in its route table.
 Mox.defmock(Bot.ServerMock, for: Bot.Discord.Application.Server)
 Mox.defmock(Bot.ForumsMock, for: Bot.Discord.Application.Forums)
 Mox.defmock(Bot.ForumPostsMock, for: Bot.Discord.Application.ForumPosts)
@@ -11,6 +12,7 @@ Mox.defmock(Bot.GatewaySessionsMock, for: Bot.Discord.Infrastructure.GatewaySess
 Mox.defmock(Bot.ButtonHandlerMock, for: Bot.Discord.Infrastructure.ButtonHandler)
 Mox.defmock(Bot.OtherButtonHandlerMock, for: Bot.Discord.Infrastructure.ButtonHandler)
 Mox.defmock(Bot.CommandHandlerMock, for: Bot.Discord.Infrastructure.CommandHandler)
+Mox.defmock(Bot.ModalHandlerMock, for: Bot.Discord.Infrastructure.ModalHandler)
 
 # Two handlers of the domain events the server streams, which the
 # dispatcher's and the event stream's tests configure.

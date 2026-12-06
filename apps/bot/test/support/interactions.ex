@@ -11,6 +11,7 @@ defmodule Bot.Test.Interactions do
   import ExUnit.CaptureLog
 
   alias Nostrum.Struct.ApplicationCommandInteractionData
+  alias Nostrum.Struct.Component
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.Member
   alias Nostrum.Struct.Guild.Role
@@ -24,6 +25,9 @@ defmodule Bot.Test.Interactions do
   @slash_command 1
   @message_component 3
   @button 2
+  @modal_submit 5
+  @action_row 1
+  @text_input 4
 
   @guild_id 1_100_000_000_000_000_001
   @user_id 80_351_110_224_678_912
@@ -46,6 +50,33 @@ defmodule Bot.Test.Interactions do
       token: "button-interaction-token",
       guild_id: @guild_id,
       data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: @button},
+      member: member(),
+      user: %User{id: @user_id, username: "ada", global_name: "Ada"}
+    }
+  end
+
+  @doc """
+  A form's submission whose custom ID is `custom_id`: a modal submit
+  interaction (type 5) by the member Ada, with what she typed in each of
+  its text inputs, `fields` by their custom IDs, each in an action row of
+  its own, as Discord hands them back.
+  """
+  def modal_submit_interaction(custom_id, fields \\ %{}) do
+    rows =
+      for {field_id, value} <- fields do
+        %Component{
+          type: @action_row,
+          components: [%Component{type: @text_input, custom_id: field_id, value: value}]
+        }
+      end
+
+    %Interaction{
+      id: 1_300_000_000_000_000_006,
+      application_id: 1_200_000_000_000_000_001,
+      type: @modal_submit,
+      token: "modal-submit-interaction-token",
+      guild_id: @guild_id,
+      data: %ApplicationCommandInteractionData{custom_id: custom_id, components: rows},
       member: member(),
       user: %User{id: @user_id, username: "ada", global_name: "Ada"}
     }
