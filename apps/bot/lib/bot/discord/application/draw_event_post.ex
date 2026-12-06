@@ -254,6 +254,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
         left =
           for post_id <- marked,
               {:error, reason} <- [ports.posts.delete_post(post_id)],
+              # Another run's sweep deleted it first.
+              reason != :unknown_channel,
               do: {post_id, reason}
 
         case left do
