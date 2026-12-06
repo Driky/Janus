@@ -121,6 +121,26 @@ defmodule Server.DomainEvents.RetentionTest do
       assert log =~ expected_line
     end
 
+    @tag :capture_log
+    test "emits a telemetry event naming the consumer and the position when an open parked stream message holds back rows past the window" do
+      parked_held_back_event = [:server, :domain_events, :retention, :parked_held_back]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [parked_held_back_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+
+      [_first, parked, _third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      _parked = ParkedStreamMessages.park(consumer, Position.of(parked), @crash_error, 3)
+      :ok = ConsumerPositions.save(consumer, Position.of(last))
+      expected_metadata = %{consumer: consumer, position: Position.to_string(Position.of(parked))}
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      _deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert_received {^parked_held_back_event, ^telemetry_ref, %{count: 1}, ^expected_metadata}
+    end
+
     # A large backlog is deleted a batch at a time, each its own statement,
     # so no one statement holds the outbox for long.
     test "deletes batch after batch until a batch deletes fewer rows than the batch size" do
