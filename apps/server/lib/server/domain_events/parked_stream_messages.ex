@@ -22,19 +22,45 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     now = DateTime.utc_now()
     copied = copy_outbox_row(consumer, position)
 
-    Repo.insert!(%ParkedStreamMessageRow{
+    row = %ParkedStreamMessageRow{
       consumer: consumer,
+      transaction_id: position.transaction_id,
+      sequence: position.sequence,
       type: copied.type,
       envelope_id: copied.envelope_id,
       event_id: copied.event_id,
-      transaction_id: position.transaction_id,
-      sequence: position.sequence,
       error: error,
       crashes: crashes,
       parked_at: now,
       status: "open",
       updated_at: now
-    })
+    }
+
+    Repo.insert!(row,
+      on_conflict: [set: reopened(row, copied)],
+      conflict_target: [:consumer, :transaction_id, :sequence],
+      returning: true
+    )
+  end
+
+  # A position parked before (a restore brought the consumer's checkpoint
+  # back before it, or it crashed again once dismissed) keeps its one
+  # record, which opens again with the new crash; its history of replays
+  # stays, while a dismissal no longer holds. What the outbox row said is
+  # kept, should the row be gone now.
+  defp reopened(row, copied) do
+    still_known = for {field, value} <- copied, value != nil, do: {field, value}
+
+    [
+      status: "open",
+      error: row.error,
+      crashes: row.crashes,
+      parked_at: row.parked_at,
+      closed_at: nil,
+      dismissed_by: nil,
+      dismissal_reason: nil,
+      updated_at: row.updated_at
+    ] ++ still_known
   end
 
   # Record, don't reconstruct: the outbox row can go once the record is
