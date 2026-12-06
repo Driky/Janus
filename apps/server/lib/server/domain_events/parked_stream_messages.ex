@@ -16,9 +16,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   Why a Janus admin's action on a parked stream message was refused:
   `:not_parked`, no parked stream message of that consumer at that
   position; `{:closed, status}`, one already closed, `"replayed"` or
-  `"dismissed"`.
+  `"dismissed"`; `:no_janus_admin` and `:no_reason`, an action without the
+  Janus admin's name, or a dismissal without a reason.
   """
-  @type refusal :: :not_parked | {:closed, String.t()}
+  @type refusal :: :not_parked | {:closed, String.t()} | :no_janus_admin | :no_reason
 
   @closed ["replayed", "dismissed"]
 
@@ -175,29 +176,37 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @spec dismiss(String.t(), Position.t(), String.t(), String.t()) ::
           {:ok, ParkedStreamMessageRow.t()} | {:error, refusal()}
   def dismiss(consumer, %Position{} = position, janus_admin, reason) do
+    with :ok <- require_text(janus_admin, :no_janus_admin),
+         :ok <- require_text(reason, :no_reason) do
+      Repo.transact(fn -> close_dismissed(consumer, position, janus_admin, reason) end)
+    end
+  end
+
+  defp close_dismissed(consumer, position, janus_admin, reason) do
     now = DateTime.utc_now()
 
-    case Repo.one(at(consumer, position)) do
+    case Repo.one(at(consumer, position) |> lock("FOR UPDATE")) do
       %ParkedStreamMessageRow{status: status} when status in @closed ->
         {:error, {:closed, status}}
 
       %ParkedStreamMessageRow{} = parked ->
-        dismissed =
-          parked
-          |> Ecto.Changeset.change(
-            status: "dismissed",
-            dismissed_by: janus_admin,
-            dismissal_reason: reason,
-            closed_at: now,
-            updated_at: now
-          )
-          |> Repo.update!()
-
-        {:ok, dismissed}
+        parked
+        |> Ecto.Changeset.change(
+          status: "dismissed",
+          dismissed_by: janus_admin,
+          dismissal_reason: reason,
+          closed_at: now,
+          updated_at: now
+        )
+        |> Repo.update()
 
       nil ->
         {:error, :not_parked}
     end
+  end
+
+  defp require_text(text, refusal) do
+    if String.trim(text) == "", do: {:error, refusal}, else: :ok
   end
 
   defp at(consumer, position) do
