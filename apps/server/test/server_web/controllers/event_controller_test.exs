@@ -50,6 +50,29 @@ defmodule ServerWeb.EventControllerTest do
              {:ok, expected_time_zone}
   end
 
+  # A late retry of an older draft must not put back the zone a newer
+  # draft remembered: only a request that drafts remembers its zone.
+  test "POST /api/events leaves the remembered time zone as it is when it answers a retried draft",
+       %{conn: conn} do
+    discord_user_id = "80351110224678913"
+    older = draft_request(register_person!(discord_user_id))
+
+    newer =
+      deep_merge(older, %{
+        "idempotency_key" => "discord-interaction:1300000000000000021",
+        "schedule" => %{"time_zone" => "America/New_York"}
+      })
+
+    expected_time_zone = newer["schedule"]["time_zone"]
+
+    _older = post_json(conn, ~p"/api/events", older)
+    _newer = post_json(conn, ~p"/api/events", newer)
+    _retried = post_json(conn, ~p"/api/events", older)
+
+    assert Server.Identity.time_zone_for_discord_user(discord_user_id) ==
+             {:ok, expected_time_zone}
+  end
+
   # The bot retries a draft whose first attempt timed out, with the same
   # key: it gets the event the first attempt drafted, as if it had come
   # through.
