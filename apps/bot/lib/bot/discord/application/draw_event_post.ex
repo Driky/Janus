@@ -110,10 +110,15 @@ defmodule Bot.Discord.Application.DrawEventPost do
       else: {:error, :out_of_time}
   end
 
-  # What a run learnt of the forum and keeps for the rest of it: whether
-  # the first message of each post it read carries the event's post
-  # marker, which never changes.
-  @unscanned %{read: %{}}
+  # What a run learnt of the forum and keeps for the rest of it, its retry
+  # included: whether the first message of each post it read carries the
+  # event's post marker, which never changes; and, once it looked for the
+  # event's post, the marked posts it found, or the post it created when
+  # it found none. A retry records what the first attempt found or
+  # created rather than look again; a post the first attempt's create made
+  # although Discord did not answer is then a duplicate, which the sweep
+  # deletes.
+  @unscanned %{read: %{}, looked: nil}
 
   defp run_with_retry(ports, event_id) do
     case attempt(ports, event_id, @unscanned) do
@@ -162,9 +167,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # No post recorded: Discord is looked in first, else the post is
   # created; either is then recorded.
   defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: nil}} = event, scan) do
-    case marked_posts(ports, event, nil, scan) do
-      {{:ok, [post_id | _more]}, scan} -> record(ports, event, post_id, :found, scan)
-      {{:ok, []}, scan} -> create_post(ports, event, scan)
+    case look(ports, event, scan) do
+      {{:ok, {:found, [post_id | _more]}}, scan} -> record(ports, event, post_id, :found, scan)
+      {{:ok, {:found, []}}, scan} -> create_post(ports, event, scan)
+      {{:ok, {:created, post_id}}, scan} -> record(ports, event, post_id, :created, scan)
       failed -> failed
     end
   end
@@ -331,6 +337,18 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
+  # What the run knows of the event's post while none is recorded: the
+  # marked posts it found, or the post it created. It looks in the forum
+  # once in a run.
+  defp look(ports, event, %{looked: nil} = scan) do
+    case marked_posts(ports, event, nil, scan) do
+      {{:ok, marked}, scan} -> {{:ok, {:found, marked}}, %{scan | looked: {:found, marked}}}
+      failed -> failed
+    end
+  end
+
+  defp look(_ports, _event, %{looked: looked} = scan), do: {{:ok, looked}, scan}
+
   defp create_post(ports, event, scan) do
     with {:ok, forum} <- fetch_forum(ports, event),
          {:ok, tag_id} <- tag_id(forum, event),
@@ -344,7 +362,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
                %{embed: StatusCard.card(event)}
              )
            ) do
-      record(ports, event, post_id, :created, scan)
+      record(ports, event, post_id, :created, %{scan | looked: {:created, post_id}})
     else
       failed -> {failed, scan}
     end
