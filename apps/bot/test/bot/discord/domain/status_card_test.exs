@@ -140,20 +140,24 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   end
 
   # Discord takes at most 1024 characters in a field's value; many
-  # organizers, or long display names, can write more.
-  test "cuts the organizers to the 1024 characters Discord takes in a field, ending them with an ellipsis" do
-    name = &("Organizer " <> String.pad_leading(Integer.to_string(&1), 2, "0"))
+  # organizers, or long display names, can write more. A mention cut in
+  # the middle would show as broken markup on the public card, so only
+  # the organizers that fit whole are listed, then how many more there are.
+  test "lists the organizers that fit whole in the 1024 characters Discord takes in a field, then how many more" do
+    organizer_count = 50
+    shown_count = 44
+    mention = &"<@803511102246781#{100 + &1}>"
 
     organizers =
-      for number <- 1..99 do
+      for number <- 1..organizer_count do
         %EventOrganizer{
           person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
-          display_name: name.(number),
-          discord_user_id: nil
+          display_name: "Organizer",
+          discord_user_id: "803511102246781#{100 + number}"
         }
       end
 
-    expected_value = Enum.map_join(1..73, ", ", name) <> ", O\u2026"
+    expected_value = Enum.map_join(1..shown_count, ", ", mention) <> " and 6 more"
 
     card = StatusCard.card(event(%{organizers: organizers}))
 
