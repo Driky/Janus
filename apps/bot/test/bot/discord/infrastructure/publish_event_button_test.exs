@@ -90,6 +90,31 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     assert_received {:edited, %{embeds: [%{footer: %{text: "Status: scheduled."}}]}}
   end
 
+  # No server admin ran /setup in this Discord server yet: the card stays
+  # a draft as it was, and a private message says what to do.
+  test "leaves the card as it is and says privately that the Discord server has no forum yet" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: SetupCard.publish_failure(:no_forum_channel), flags: 64}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request ->
+      {:error, :no_forum_channel}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+      {:ok, %{}}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+  end
+
   defp published do
     %Event{
       event_id: @event_id,
