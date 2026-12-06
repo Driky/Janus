@@ -3,7 +3,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
   import ExUnit.CaptureLog
 
-  alias Server.DomainEvents.{Outbox, ParkedStreamMessageRow, ParkedStreamMessages, Position}
+  alias Server.DomainEvents.{Feed, Outbox, ParkedStreamMessageRow, ParkedStreamMessages, Position}
   alias Server.DomainEventsFixture.WireEvent
 
   @error "** (RuntimeError) the stream could not get past it"
@@ -205,6 +205,23 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
       assert {refusal, hd(ParkedStreamMessages.list(consumer: consumer)).status} ==
                {{:error, :outbox_row_gone}, "open"}
+    end
+  end
+
+  describe "replay/4, waking the stream" do
+    # The consumer's stream checks for replays on every read: the wake-up
+    # it already listens to makes it read at once, rather than at its
+    # next poll.
+    test "wakes the readers of the outbox once the request has committed", %{test: test} do
+      _pid = start_supervised!({Phoenix.PubSub, name: test})
+      :ok = Feed.subscribe(pubsub: test)
+      consumer = unique_consumer()
+      position = park!(consumer)
+
+      {:ok, _replaying} =
+        ParkedStreamMessages.replay(consumer, position, @janus_admin, pubsub: test)
+
+      assert_receive {Feed, :appended}
     end
   end
 
