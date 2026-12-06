@@ -12,6 +12,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   alias Server.DomainEvents.{OutboxRow, ParkedStreamMessageRow, Position}
   alias Server.Repo
 
+  @typedoc """
+  Why a Janus admin's action on a parked stream message was refused:
+  `:not_parked`, no parked stream message of that consumer at that
+  position.
+  """
+  @type refusal :: :not_parked
+
   # Emitted once per stream message parked; ServerWeb.Telemetry counts it,
   # and it is the one to alert on.
   @parked_event [:server, :domain_events, :stream_message, :parked]
@@ -163,23 +170,28 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   holds it back.
   """
   @spec dismiss(String.t(), Position.t(), String.t(), String.t()) ::
-          {:ok, ParkedStreamMessageRow.t()}
+          {:ok, ParkedStreamMessageRow.t()} | {:error, refusal()}
   def dismiss(consumer, %Position{} = position, janus_admin, reason) do
     now = DateTime.utc_now()
-    parked = Repo.one!(at(consumer, position))
 
-    dismissed =
-      parked
-      |> Ecto.Changeset.change(
-        status: "dismissed",
-        dismissed_by: janus_admin,
-        dismissal_reason: reason,
-        closed_at: now,
-        updated_at: now
-      )
-      |> Repo.update!()
+    case Repo.one(at(consumer, position)) do
+      %ParkedStreamMessageRow{} = parked ->
+        dismissed =
+          parked
+          |> Ecto.Changeset.change(
+            status: "dismissed",
+            dismissed_by: janus_admin,
+            dismissal_reason: reason,
+            closed_at: now,
+            updated_at: now
+          )
+          |> Repo.update!()
 
-    {:ok, dismissed}
+        {:ok, dismissed}
+
+      nil ->
+        {:error, :not_parked}
+    end
   end
 
   defp at(consumer, position) do
