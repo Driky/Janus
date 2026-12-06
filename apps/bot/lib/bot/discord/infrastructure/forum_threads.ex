@@ -31,6 +31,16 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   @impl true
   def list_closed_posts(forum_id), do: list_closed_posts(String.to_integer(forum_id), nil, [])
 
+  # One page, the newest closed posts: reading the whole archive for a post
+  # closed long ago is not worth its requests.
+  @impl true
+  def list_recent_closed_posts(forum_id) do
+    case discord_api().list_public_archived_threads(String.to_integer(forum_id), nil) do
+      {:ok, %{"threads" => threads}} -> {:ok, Enum.map(threads, &to_post/1)}
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
   # Discord answers a page of at most 100, newest archived first, and says
   # whether older ones remain: the next page asks for those archived before
   # the last post of this one. An empty page ends the listing, whatever it

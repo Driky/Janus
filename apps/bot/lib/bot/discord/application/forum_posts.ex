@@ -35,6 +35,13 @@ defmodule Bot.Discord.Application.ForumPosts do
               {:ok, [ForumPost.t()]} | {:error, ForumSetup.refusal()}
 
   @doc """
+  The forum's most recently closed (archived) posts: the first page only,
+  newest first, at most 100.
+  """
+  @callback list_recent_closed_posts(forum_id :: String.t()) ::
+              {:ok, [ForumPost.t()]} | {:error, ForumSetup.refusal()}
+
+  @doc """
   Creates a post in the forum with the title, the tags and the first
   message given, and returns its ID.
   """
