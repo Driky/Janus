@@ -15,6 +15,7 @@ defmodule Server.EventPlanning.Domain do
       EventDuration,
       EventId,
       EventStatus,
+      IdempotencyKey,
       PersonId,
       Schedule,
       TimeZone,
