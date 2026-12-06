@@ -46,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         :ok
 
       {:ok, {:sweep_stopped, failure}} ->
-        why = describe(failure)
+        why = describe_stopped_sweep(failure)
 
         Logger.warning(
           "The sweep for duplicates of the post of event #{event_id} stopped: #{why}. " <>
@@ -87,6 +87,16 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
     do: "the server failed at #{step}: #{inspect(reason)}"
 
   def describe({step, reason}), do: "Discord refused at #{step}: #{inspect(reason)}"
+
+  @doc """
+  Why a sweep for duplicates stopped, in words for the log: the post is
+  drawn by then, so time running out only cut the sweep short.
+  """
+  @spec describe_stopped_sweep(DrawEventPost.failure()) :: String.t()
+  def describe_stopped_sweep(:out_of_time),
+    do: "too little time was left before the handler timeout to finish it"
+
+  def describe_stopped_sweep(failure), do: describe(failure)
 
   # The run's deadline is the stream's handler timeout from now: a run for
   # the EventPublished handler is killed then, and a setup card's repair
