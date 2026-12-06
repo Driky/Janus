@@ -52,6 +52,28 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # The bounds count graphemes, the characters people see: a decomposed
+  # "e" with its accent is one grapheme of two code points.
+  describe "POST /api/events with a draft at the edge of the API spec's bounds" do
+    for {label, changes} <- [
+          {"an empty description", %{"description" => ""}},
+          {"a title of 100 characters", %{"title" => String.duplicate("a", 100)}},
+          {"a title of 100 graphemes of two code points each",
+           %{"title" => String.duplicate("e\u0301", 100)}},
+          {"a description of 4000 characters", %{"description" => String.duplicate("a", 4000)}}
+        ] do
+      test "answers the 501 the API spec describes: #{label}", %{conn: conn} do
+        request = Map.merge(draft_request(), unquote(Macro.escape(changes)))
+        expected_status = 501
+
+        conn = post_json(conn, ~p"/api/events", request)
+
+        assert json_response(conn, expected_status)
+        assert_operation_response(conn, @draft_operation_id)
+      end
+    end
+  end
+
   describe "POST /api/events with a draft the API spec refuses" do
     for {label, changes, removed, pointer} <- [
           {"an acting Person ID that is not a UUID", %{"acting_person_id" => "80351110224678912"},
