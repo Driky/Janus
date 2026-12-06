@@ -8,25 +8,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   handler supervisor it dispatches to, never the other way round.
 
   It keeps the stream's restarts out of `Bot.Supervisor`'s own count: a
-  stream that keeps crashing is restarted here, with the default intensity
-  (3 restarts in 5 seconds), before this supervisor gives up and
-  `Bot.Supervisor` restarts it, which counts as one restart there. The
-  coupling that remains is deliberate: a stream that crashes within moments
-  of every start still exhausts `Bot.Supervisor` after four rounds and
-  stops the bot, Discord connection included, rather than leave the bot up
-  without the server's events. Each crash is logged.
+  stream that keeps crashing is restarted here, with an explicit intensity
+  of 3 restarts in 5 seconds, before this supervisor gives up and
+  `Bot.Supervisor` restarts it, which counts as one restart there.
 
-  Since the stream saves its checkpoint after every message, that holds
-  wherever in the outbox the event it cannot get past sits: a restart
-  loads the checkpoint saved just before that event, connects at once and
-  crashes on it again within about a second, so the restarts land within
-  the 5 seconds and the bot stops. Replaying the whole outbox on every
-  restart, which kept a stream that crashed deep in it running, is what
-  the checkpoint removes. Only a crash of the stream process itself does
-  this: a handler that fails on an event (raises, throws, exits, returns
-  an error or runs past its timeout) is caught by
-  `Bot.Discord.Infrastructure.DomainEventDispatcher`, logged, and the
-  stream moves past the event.
+  A crash of the stream process on one stream message no longer stops the
+  bot. Since the stream saves its checkpoint after every message, a
+  restart meets that stream message again at once; so the stream reports
+  the crash to the server, which parks the stream message at the third
+  crash in a row there and saves the checkpoint at it, and the restart
+  after that resumes past it. Three crashes per stream message, and
+  possibly several bad stream messages in a row (a decode bug for one
+  domain event type hits all of them), would exhaust the intensity, so
+  the stream waits `:crash_restart_delay` after such a crash before it
+  crashes: restarts at least `min_crash_restart_delay/0` apart never
+  exceed it. The intensity and the delay are one invariant, which a test
+  checks against `config/config.exs`.
+
+  The coupling that remains is deliberate: a crash the stream cannot tie
+  to a stream message (the parser, a timer), or one the server cannot
+  count (a server older than the bot, the server away), restarts the
+  stream without that delay, and one that comes within moments of every
+  start still exhausts `Bot.Supervisor` after four rounds and stops the
+  bot, Discord connection included, rather than leave it up without the
+  server's events. Each crash is logged. A handler that fails on an event
+  (raises, throws, exits, returns an error or runs past its timeout) never
+  crashes the stream: `Bot.Discord.Infrastructure.DomainEventDispatcher`
+  catches and logs it, and the stream moves past the event.
   """
 
   use Supervisor

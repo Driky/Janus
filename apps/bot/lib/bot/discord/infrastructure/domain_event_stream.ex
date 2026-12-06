@@ -133,6 +133,43 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   last save can overwrite a newer position, and a restart before the new
   one saves again hands those events on again.
 
+  ## Crashes on a stream message, and replays
+
+  Handling one stream message with a position (decoding it, the
+  deduplication, the dispatch and the checkpoint save that follows) runs
+  inside a catch. A raise, throw or exit there is a crash of this process
+  on that stream message, which a restart meets again at once, since the
+  checkpoint was saved just before it. So the process formats it with
+  `Bot.Discord.Infrastructure.Crash.format_without_arguments/3` (never
+  `Exception.format/3`, which prints arguments that can hold names and the
+  API token), reports it with its position through
+  `:parked_stream_messages` (`Bot.Discord.Infrastructure.ParkedStreamMessages`,
+  which `ServerClient` implements), logs an error naming the position, the
+  envelope ID and type when it decoded them, how many crashes the server
+  counted and whether it parked the stream message, emits
+  `[:bot, :domain_event_stream, :crash]` with `parked` in its metadata,
+  waits `:crash_restart_delay`, and crashes with the crash as it came, so
+  its supervisor restarts it. The report never takes the crash's place:
+  one that fails is logged by the port, one that raises is caught here. At
+  the third crash in a row at one position the server parks the stream
+  message and saves the checkpoint at it, so the restart resumes after it;
+  a Janus admin lists, replays or dismisses it on the server. The delay
+  keeps `Bot.Discord.Infrastructure.DomainEventStreamSupervisor` from
+  giving up meanwhile (see there). A crash outside any stream message, or
+  on a message without an `id`, is not reported and restarts the process
+  as it always did.
+
+  A replay of a parked stream message arrives as a message of event
+  `replay`, with no `id`, whose data holds its position and its envelope.
+  The process dispatches it as any stream message, whatever envelope IDs
+  it remembers (a Janus admin asked for it), moves no position and saves
+  no checkpoint (it is out of the stream's order), and reports the outcome
+  through the same port: handled (a handler failure, which the dispatcher
+  catches, included), or failed with why when it cannot be decoded or the
+  replay crashed. A replay never crashes the process; a report that fails
+  is logged and not tried again. A message of any other event is skipped
+  with a warning.
+
   ## Reconnecting
 
   The connection is made by a process of its own, linked to this one, so
