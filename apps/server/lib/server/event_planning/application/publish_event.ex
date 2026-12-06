@@ -14,6 +14,7 @@ defmodule Server.EventPlanning.Application.PublishEvent do
   """
 
   alias Server.EventPlanning.Domain.ChannelId
+  alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
@@ -34,14 +35,26 @@ defmodule Server.EventPlanning.Application.PublishEvent do
   `Server.EventPlanning.Domain.EventRepository`, and `forum_channels`, one
   of `Server.EventPlanning.Domain.ForumChannels`.
   """
-  @spec run(module(), module(), input()) :: {:ok, Event.t()}
+  @spec run(module(), module(), input()) :: {:ok, Event.t()} | {:error, :not_found}
   def run(events, forum_channels, input) do
-    {:ok, event} = events.fetch(EventId.new!(input.event_id))
-    {:ok, forum_channel_id} = forum_channels.forum_channel(event.discord_server_id.value)
-    _acting_person_id = PersonId.new!(input.acting_person_id)
+    acting_person_id = PersonId.new!(input.acting_person_id)
+    server_admin_of = input.server_admin_of && DiscordServerId.new!(input.server_admin_of)
 
-    {:ok, published, event_published} = Event.publish(event, ChannelId.new!(forum_channel_id))
-    :ok = events.publish(published, [event_published])
-    {:ok, published}
+    with {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
+         :ok <- may_see(event, acting_person_id, server_admin_of) do
+      {:ok, forum_channel_id} = forum_channels.forum_channel(event.discord_server_id.value)
+      {:ok, published, event_published} = Event.publish(event, ChannelId.new!(forum_channel_id))
+      :ok = events.publish(published, [event_published])
+      {:ok, published}
+    end
+  end
+
+  # A draft is private to its organizers, and a server admin of its
+  # Discord server acts as one: anyone else gets what a missing event
+  # gets, since telling them apart would reveal the draft.
+  defp may_see(%Event{status: :draft} = event, acting_person_id, server_admin_of) do
+    if Event.acts_as_organizer?(event, acting_person_id, server_admin_of),
+      do: :ok,
+      else: {:error, :not_found}
   end
 end
