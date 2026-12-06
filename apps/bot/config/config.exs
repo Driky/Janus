@@ -73,6 +73,23 @@ config :bot, :domain_event_stream,
   recent_event_ids: 10_000,
   max_pending_bytes: 1_048_576
 
+# How the bot draws an event's forum post (Bot.Discord.Infrastructure.
+# EventPosts): through the forums and forum posts ports, and, for the one
+# retry of a run a failure that may pass stopped (the server or Discord
+# away for a moment), after retry_delay milliseconds. The tests use the
+# mocks of test/test_helper.exs and retry at once.
+if config_env() == :test do
+  config :bot, :event_post,
+    forums: Bot.ForumsMock,
+    forum_posts: Bot.ForumPostsMock,
+    retry_delay: 0
+else
+  config :bot, :event_post,
+    forums: Bot.Discord.Infrastructure.ForumChannels,
+    forum_posts: Bot.Discord.Infrastructure.ForumThreads,
+    retry_delay: :timer.seconds(1)
+end
+
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler. None yet: the first come
 # with the status cards.
