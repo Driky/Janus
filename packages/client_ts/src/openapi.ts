@@ -544,6 +544,15 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
+      /** @description Nothing is saved: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer tries again. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
     };
   };
   resolveDiscordPerson: {

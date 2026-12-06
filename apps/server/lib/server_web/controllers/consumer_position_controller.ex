@@ -2,6 +2,8 @@ defmodule ServerWeb.ConsumerPositionController do
   use ServerWeb, :controller
   use OpenApiSpex.ControllerSpecs
 
+  require Logger
+
   alias OpenApiSpex.Schema
   alias Server.DomainEvents.{ConsumerPositions, Feed, Position}
   alias ServerWeb.Schemas.ConsumerPositionResponse
@@ -46,7 +48,10 @@ defmodule ServerWeb.ConsumerPositionController do
          "application/json", ErrorResponse},
       unprocessable_entity:
         {"Nothing is saved: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID",
-         "application/json", ValidationErrorResponse}
+         "application/json", ValidationErrorResponse},
+      service_unavailable:
+        {"Nothing is saved: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer tries again.",
+         "application/json", ErrorResponse}
     ]
 
   # CastAndValidate leaves the parameters, cast by the spec, in
@@ -75,6 +80,18 @@ defmodule ServerWeb.ConsumerPositionController do
                 "(was the database restored?), so read from the start of the stream"
           }
         })
+
+      {:unchecked, position, error} ->
+        detail =
+          "the server could not check whether position #{StreamPosition.event_id(position)} " <>
+            "is a position of another database, so it saved nothing: try again"
+
+        # The client hears what to do; the log adds why.
+        Logger.warning(detail <> " (" <> Exception.message(error) <> ")")
+
+        conn
+        |> put_status(:service_unavailable)
+        |> json(%{errors: %{detail: detail}})
     end
   end
 
@@ -82,10 +99,21 @@ defmodule ServerWeb.ConsumerPositionController do
   # either: loaded after a restart, it would only get the consumer a 400.
   # A position in transaction 0 is never another database's, since no
   # transaction has ID 0.
+  #
+  # The check reads the database, which can be away for a moment. The
+  # stream serves a position it could not check, since the stream waits
+  # for the database anyway and the next reconnect checks again; a save
+  # takes the other side: once saved, an unchecked position is what the
+  # consumer loads after a restart, so nothing is saved, and the consumer
+  # tries again. Any other failure raises, as the save would.
   defp refuse_foreign(%Position{transaction_id: 0}), do: :ok
 
   defp refuse_foreign(position) do
     if Feed.foreign?(position), do: {:foreign, position}, else: :ok
+  rescue
+    error ->
+      if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+      {:unchecked, position, error}
   end
 
   # A consumer without a checkpoint gets no position at all, rather than a

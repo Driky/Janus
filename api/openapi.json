@@ -727,6 +727,16 @@
               }
             },
             "description": "Nothing is saved: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is saved: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer tries again."
           }
         },
         "summary": "Save a consumer's checkpoint, replacing the one before",
