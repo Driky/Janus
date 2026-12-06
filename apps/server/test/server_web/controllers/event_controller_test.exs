@@ -325,6 +325,31 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # The bot writes the organizers on the status card: a mention for a
+  # Person with a Discord account, their display name otherwise.
+  test "GET /api/events/:event_id names the event's organizers with their display names and Discord accounts",
+       %{conn: conn} do
+    discord_user_id = "80351110224678912"
+    acting_person_id = register_person!(discord_user_id)
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    expected_organizers = [
+      %{
+        "person_id" => acting_person_id,
+        "display_name" => "Ada",
+        "discord_user_id" => discord_user_id
+      }
+    ]
+
+    conn =
+      get(conn, ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: acting_person_id]}")
+
+    assert json_response(conn, 200)["organizers"] == expected_organizers
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   # A draft is private to its organizers, and telling it apart from a
   # missing event would reveal it.
   test "GET /api/events/:event_id answers the 404 the API spec describes to a Person who does not organize the draft",
