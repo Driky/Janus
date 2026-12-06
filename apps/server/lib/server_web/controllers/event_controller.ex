@@ -92,6 +92,10 @@ defmodule ServerWeb.EventController do
     }
   end
 
+  # A reader acting for no Person names none.
+  defp acting_reader_exists(nil), do: :ok
+  defp acting_reader_exists(acting_person_id), do: acting_person_exists(acting_person_id)
+
   defp acting_person_exists(acting_person_id) do
     if Server.Identity.person_exists?(acting_person_id),
       do: :ok,
@@ -155,17 +159,23 @@ defmodule ServerWeb.EventController do
     params = conn.private.open_api_spex.params
     acting_person_id = Map.get(params, :acting_person_id)
 
-    case Server.EventPlanning.get_event(%{
-           event_id: params.event_id,
-           acting_person_id: acting_person_id
-         }) do
-      {:ok, event} ->
-        json(conn, event_body(event))
-
+    with :ok <- acting_reader_exists(acting_person_id),
+         {:ok, event} <-
+           Server.EventPlanning.get_event(%{
+             event_id: params.event_id,
+             acting_person_id: acting_person_id
+           }) do
+      json(conn, event_body(event))
+    else
       {:error, :not_found} ->
         conn
         |> put_status(:not_found)
         |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+
+      {:error, {:invalid, [:acting_person_id], message}} ->
+        ServerWeb.RenderValidationErrors.call(conn, [
+          %{pointer: "/acting_person_id", message: message}
+        ])
     end
   end
 
