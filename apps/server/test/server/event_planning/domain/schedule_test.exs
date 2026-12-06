@@ -45,4 +45,22 @@ defmodule Server.EventPlanning.Domain.ScheduleTest do
 
     assert schedule.starts_at == expected_starts_at
   end
+
+  # 13:01 in Paris, on UTC+1 in December, is 12:01 UTC: a minute ago.
+  test "rejects a start before now" do
+    now = ~U[2026-12-06 12:02:00Z]
+    starts_at_local = ~N[2026-12-06 13:01:00]
+    duration = EventDuration.new!(60)
+
+    assert {:error, {:invalid, _message}} = Schedule.new(starts_at_local, @paris, duration, now)
+  end
+
+  test "keeps a start at this very minute" do
+    now = ~U[2026-12-06 12:01:00Z]
+    starts_at_local = ~N[2026-12-06 13:01:00]
+    duration = EventDuration.new!(60)
+
+    assert {:ok, %Schedule{starts_at: ^now}} =
+             Schedule.new(starts_at_local, @paris, duration, now)
+  end
 end
