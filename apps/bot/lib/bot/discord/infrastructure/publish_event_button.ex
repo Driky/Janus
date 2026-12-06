@@ -12,10 +12,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
-  alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.SetupCardEvent
   alias Bot.Discord.Infrastructure.SetupCardMessage
 
   require Logger
@@ -69,11 +69,12 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   end
 
   # The event as published, or, when it is no longer a draft (a second
-  # click, or two clicks racing), as it is now, read for the Person.
+  # click, or two clicks racing), as it is now, read for the Person, its
+  # post drawn first when the server has none, as Refresh does.
   defp published(event_id, member, person) do
     case server().publish_event(event_id, %{person_id: person.person_id, member: member}) do
       {:ok, event} -> {:ok, event}
-      {:error, :not_a_draft} -> ReadEvent.run(server(), event_id, person)
+      {:error, :not_a_draft} -> SetupCardEvent.read(event_id, person)
       {:error, reason} -> {:error, reason}
     end
   end
