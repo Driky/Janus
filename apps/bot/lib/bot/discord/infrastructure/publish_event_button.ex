@@ -25,8 +25,20 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, member, person}) do
     case published(ButtonId.event_id(button_id), member, person) do
-      {:ok, event} -> edit_card(interaction, event |> SetupCard.card() |> SetupCardMessage.edit())
-      {:error, :no_forum_channel} -> say_not_published(interaction, :no_forum_channel)
+      {:ok, event} ->
+        edit_card(interaction, event |> SetupCard.card() |> SetupCardMessage.edit())
+
+      {:error, :no_forum_channel} ->
+        say_not_published(interaction, :no_forum_channel)
+
+      # No event the Person may see: the card says so, with nothing left
+      # to click.
+      {:error, :not_found} ->
+        edit_card(interaction, %{
+          content: SetupCard.no_longer_available(),
+          embeds: [],
+          components: []
+        })
     end
   end
 
