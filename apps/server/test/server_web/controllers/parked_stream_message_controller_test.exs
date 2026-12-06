@@ -1,0 +1,52 @@
+defmodule ServerWeb.ParkedStreamMessageControllerTest do
+  use ServerWeb.ConnCase, async: true
+
+  import OpenApiSpex.TestAssertions
+
+  alias Server.DomainEvents.{Outbox, ParkedStreamMessages, Position}
+  alias Server.DomainEventsFixture.WireEvent
+  alias Server.Repo
+
+  @error "** (RuntimeError) the stream could not get past it"
+  @janus_admin "ada"
+
+  setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
+
+  describe "PUT /api/domain-events/consumers/:consumer/parked/:position/replay" do
+    test "closes a handled replay and answers 204, as the API spec describes", %{conn: conn} do
+      consumer = "bot"
+      position = replaying!(consumer)
+      expected_status = 204
+
+      conn =
+        report_replay(conn, consumer, Position.to_string(position), %{"outcome" => "handled"})
+
+      assert response(conn, expected_status) == ""
+      assert_operation_response(conn, "reportParkedStreamMessageReplay")
+
+      assert [%{status: "replayed"}] =
+               ParkedStreamMessages.list(consumer: consumer, include_closed: true)
+    end
+  end
+
+  # Parks a stream message for the consumer, asks for its replay and
+  # returns its position.
+  defp replaying!(consumer) do
+    {:ok, [published]} =
+      Repo.transact(fn -> {:ok, Outbox.append([WireEvent.roster_changed()])} end)
+
+    position = Position.of(published)
+    _parked = ParkedStreamMessages.park(consumer, position, @error, 3)
+    {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+    position
+  end
+
+  defp report_replay(conn, consumer, position, body) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> put(
+      ~p"/api/domain-events/consumers/#{consumer}/parked/#{position}/replay",
+      Jason.encode!(body)
+    )
+  end
+end
