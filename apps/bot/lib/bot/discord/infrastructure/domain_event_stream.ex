@@ -507,15 +507,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp crash_on(position, _decoded, state, {kind, reason, stacktrace}) do
     error = Crash.format_without_arguments(kind, reason, stacktrace)
 
-    _report =
-      state.parked_stream_messages.report_stream_crash(
-        state.consumer,
-        position,
-        error,
-        connection(state)
+    _report = report_crash(position, error, state)
+    :erlang.raise(kind, reason, stacktrace)
+  end
+
+  # The port logs a report that failed; one that raises is caught here, so
+  # it never takes the place of the crash it reports.
+  defp report_crash(position, error, state) do
+    state.parked_stream_messages.report_stream_crash(
+      state.consumer,
+      position,
+      error,
+      connection(state)
+    )
+  catch
+    kind, reason ->
+      Logger.error(
+        "Reporting the crash of the domain event stream at position #{position} crashed: " <>
+          Crash.format_without_arguments(kind, reason, __STACKTRACE__)
       )
 
-    :erlang.raise(kind, reason, stacktrace)
+      {:error, :report_crashed}
   end
 
   # The value that did not match can be the whole envelope or its whole
