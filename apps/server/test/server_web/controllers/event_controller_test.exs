@@ -590,6 +590,28 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
+  for {label, acting_person_id} <- [
+        {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
+        {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
+      ] do
+    test "POST /api/events/:event_id/publish answers the 422 the API spec describes to an acting Person ID that #{label}",
+         %{conn: conn} do
+      drafted = draft!(conn)
+      expected_pointers = ["/acting_person_id"]
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{drafted["event_id"]}/publish",
+          publish_request(unquote(acting_person_id), nil)
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @publish_operation_id)
+    end
+  end
+
   # Only the bot reads Discord interactions, so only its token may state
   # where a member acts and their admin rights there.
   test "POST /api/events/:event_id/publish answers 403 to a client other than the bot stating a Discord server",
