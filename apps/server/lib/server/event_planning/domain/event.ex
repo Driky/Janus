@@ -87,18 +87,24 @@ defmodule Server.EventPlanning.Domain.Event do
   @doc """
   Publishes the draft `event` in the forum channel `forum_channel_id`,
   which its forum post reference keeps for good, and the `EventPublished`
-  it records.
+  it records. A draft with a schedule becomes scheduled, one without
+  gauges interest.
   """
   @spec publish(t(), ChannelId.t()) :: {:ok, t(), EventPublished.t()}
   def publish(%__MODULE__{status: :draft} = event, %ChannelId{} = forum_channel_id) do
     published = %{
       event
-      | status: :scheduled,
+      | status: published_status(event.schedule),
         forum_post: ForumPostReference.in_forum(forum_channel_id)
     }
 
     {:ok, published, %EventPublished{event_id: event.id}}
   end
+
+  # A draft with a start is scheduled; one without (a call for interest)
+  # gauges interest, as the lifecycle has it.
+  defp published_status(nil), do: :gauging_interest
+  defp published_status(%Schedule{}), do: :scheduled
 
   @doc """
   Whether `reader`, a Person or nil for a reader acting for no Person, may
