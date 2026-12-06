@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.Domain.Schedule do
   configured with (`config :elixir, :time_zone_database`).
   """
 
+  alias Server.EventPlanning.Domain.DomainError
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.TimeZone
 
@@ -28,23 +29,36 @@ defmodule Server.EventPlanning.Domain.Schedule do
   The schedule starting at `starts_at_local` on the wall clock of
   `time_zone`, lasting `duration`, given `now`, the current instant.
   """
-  @spec new(NaiveDateTime.t(), TimeZone.t(), EventDuration.t(), DateTime.t()) :: {:ok, t()}
+  @spec new(NaiveDateTime.t(), TimeZone.t(), EventDuration.t(), DateTime.t()) ::
+          {:ok, t()} | {:error, DomainError.reason()}
   def new(
         %NaiveDateTime{} = starts_at_local,
         %TimeZone{} = time_zone,
         %EventDuration{} = duration,
         %DateTime{} = _now
       ) do
-    {:ok, local_start} = DateTime.from_naive(starts_at_local, time_zone.name)
-    starts_at = DateTime.shift_zone!(local_start, "Etc/UTC")
+    with {:ok, starts_at} <- starts_at(starts_at_local, time_zone) do
+      {:ok,
+       %__MODULE__{
+         starts_at_local: starts_at_local,
+         time_zone: time_zone,
+         duration: duration,
+         starts_at: starts_at,
+         ends_at: DateTime.add(starts_at, duration.minutes, :minute)
+       }}
+    end
+  end
 
-    {:ok,
-     %__MODULE__{
-       starts_at_local: starts_at_local,
-       time_zone: time_zone,
-       duration: duration,
-       starts_at: starts_at,
-       ends_at: DateTime.add(starts_at, duration.minutes, :minute)
-     }}
+  # The instant the wall clock of the zone reads the local start. A time
+  # the zone skips when its clocks go forward is never read there.
+  defp starts_at(starts_at_local, %TimeZone{name: name}) do
+    case DateTime.from_naive(starts_at_local, name) do
+      {:ok, local_start} ->
+        {:ok, DateTime.shift_zone!(local_start, "Etc/UTC")}
+
+      {:gap, _just_before, _just_after} ->
+        {:error,
+         {:invalid, "the start does not exist in #{name}: its clocks skip that time that day"}}
+    end
   end
 end
