@@ -69,6 +69,23 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert StatusCard.card(event(%{schedule: nil})).fields == expected_fields
   end
 
+  # A web-only Person has no Discord account to mention.
+  test "names an organizer with no Discord account by their display name, after one it mentions" do
+    organizers =
+      event().organizers ++
+        [
+          %EventOrganizer{
+            person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+            display_name: "Grace",
+            discord_user_id: nil
+          }
+        ]
+
+    expected_field = %{name: "Organizers", value: "<@80351110224678912>, Grace"}
+
+    assert List.last(StatusCard.card(event(%{organizers: organizers})).fields) == expected_field
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
