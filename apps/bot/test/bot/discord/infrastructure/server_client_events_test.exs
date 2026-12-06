@@ -27,7 +27,15 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
                   "time_zone" => "Europe/Paris",
                   "duration_minutes" => 150
                 },
-                "organizer_ids" => [@person_id]
+                "forum_post" => nil,
+                "organizer_ids" => [@person_id],
+                "organizers" => [
+                  %{
+                    "person_id" => @person_id,
+                    "display_name" => "Ada",
+                    "discord_user_id" => "80351110224678912"
+                  }
+                ]
               })
 
   @expected_event %Event{
