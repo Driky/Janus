@@ -43,10 +43,12 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
       server_id: "1100000000000000001"
     }
 
+    expected_person = %{person_id: @person_id, created?: false, roles: []}
+
     expected_calls = [
       {:acknowledged, acknowledgement},
       {:resolved, expected_member},
-      {:handled, {:ok, expected_member}}
+      {:handled, {:resolved, expected_member, expected_person}}
     ]
 
     test_pid = self()
