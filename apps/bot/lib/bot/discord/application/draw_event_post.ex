@@ -38,16 +38,43 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
-  # No post recorded: the post is created in the forum fixed at publish,
-  # then recorded.
-  defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: nil} = forum_post} = event) do
-    {:ok, _bot_user_id} = ports.forums.bot_user_id()
+  # No post recorded: Discord is looked in first, for a post of the bot's
+  # that carries the event's post marker, which a run that crashed before
+  # recording it left; else the post is created in the forum fixed at
+  # publish. Either is then recorded.
+  defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: nil}} = event) do
+    {:ok, bot_user_id} = ports.forums.bot_user_id()
+
+    case find_post(ports, event, bot_user_id) do
+      {:ok, post_id} ->
+        {:ok, _recorded} = ports.server.record_forum_post(event.event_id, post_id)
+        {:ok, :drawn}
+
+      :none ->
+        create_post(ports, event)
+    end
+  end
+
+  # The bot's posts titled as the event, open or recently closed (one page
+  # of the closed ones, newest first: a post closed long ago is not looked
+  # for), whose first message carries the event's post marker.
+  defp find_post(ports, %Event{forum_post: forum_post} = event, bot_user_id) do
+    forum_id = forum_post.forum_channel_id
+    {:ok, open_posts} = ports.posts.list_open_posts(event.discord_server_id, forum_id)
+    {:ok, closed_posts} = ports.posts.list_recent_closed_posts(forum_id)
+    title = StatusCard.post_title(event)
+    marker = StatusCard.post_marker(event.event_id)
+
+    (open_posts ++ closed_posts)
+    |> Enum.filter(&(&1.owner_id == bot_user_id and &1.name == title))
+    |> Enum.find_value(:none, fn post ->
+      {:ok, first_message} = ports.posts.fetch_first_message(post.id)
+      if first_message.footer == marker, do: {:ok, post.id}
+    end)
+  end
+
+  defp create_post(ports, %Event{forum_post: forum_post} = event) do
     {:ok, forum} = ports.forums.fetch_forum(forum_post.forum_channel_id)
-
-    {:ok, _open_posts} =
-      ports.posts.list_open_posts(event.discord_server_id, forum_post.forum_channel_id)
-
-    {:ok, _closed_posts} = ports.posts.list_recent_closed_posts(forum_post.forum_channel_id)
     {:ok, tag_id} = tag_id(forum, event)
 
     {:ok, post_id} =
