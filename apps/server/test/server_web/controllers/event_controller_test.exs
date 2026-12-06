@@ -501,6 +501,25 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
+  # A draft is private to its organizers and the server admins of its
+  # Discord server; telling it apart from a missing event would reveal it.
+  test "POST /api/events/:event_id/publish answers the 404 the API spec describes to a Person who may not see the draft, publishing nothing",
+       %{conn: conn} do
+    drafted = draft!(conn)
+    set_forum_channel!("1100000000000000001")
+    other_person_id = register_person!("80351110224678913")
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/publish",
+        publish_request(other_person_id, nil)
+      )
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
   # Only the bot reads Discord interactions, so only its token may state
   # where a member acts and their admin rights there.
   test "POST /api/events/:event_id/publish answers 403 to a client other than the bot stating a Discord server",
