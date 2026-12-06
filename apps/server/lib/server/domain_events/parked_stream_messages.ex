@@ -7,6 +7,8 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   import Ecto.Query
 
+  require Logger
+
   alias Server.DomainEvents.{OutboxRow, ParkedStreamMessageRow, Position}
   alias Server.Repo
 
@@ -18,13 +20,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @spec park(String.t(), Position.t(), String.t(), pos_integer()) :: ParkedStreamMessageRow.t()
   def park(consumer, %Position{} = position, error, crashes) do
     now = DateTime.utc_now()
-    row = outbox_row(position)
+    copied = copy_outbox_row(consumer, position)
 
     Repo.insert!(%ParkedStreamMessageRow{
       consumer: consumer,
-      type: row.type,
-      envelope_id: row.event_id,
-      event_id: about_event(row.payload),
+      type: copied.type,
+      envelope_id: copied.envelope_id,
+      event_id: copied.event_id,
       transaction_id: position.transaction_id,
       sequence: position.sequence,
       error: error,
@@ -36,13 +38,30 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   # Record, don't reconstruct: the outbox row can go once the record is
-  # closed, so what it said is copied now.
+  # closed, so what it said is copied now. The consumer's checkpoint holds
+  # retention back from the row it handles, so a missing row means a
+  # consumer reported a position it was never sent, or read without a
+  # checkpoint while retention deleted the row: it is parked all the same,
+  # since the consumer must move past it, and the log says what is missing.
+  defp copy_outbox_row(consumer, position) do
+    case Repo.one(outbox_row(position)) do
+      %OutboxRow{} = row ->
+        %{type: row.type, envelope_id: row.event_id, event_id: about_event(row.payload)}
+
+      nil ->
+        Logger.warning(
+          "parked the stream message at position #{Position.to_string(position)} for " <>
+            "consumer #{consumer}, but the outbox holds no row there: its domain event type, " <>
+            "envelope ID and Event are unknown"
+        )
+
+        %{type: nil, envelope_id: nil, event_id: nil}
+    end
+  end
+
   defp outbox_row(position) do
-    Repo.one!(
-      from row in OutboxRow,
-        where:
-          row.transaction_id == ^position.transaction_id and row.sequence == ^position.sequence
-    )
+    from row in OutboxRow,
+      where: row.transaction_id == ^position.transaction_id and row.sequence == ^position.sequence
   end
 
   # Every payload about an Event names its EventId event_id, as a UUID
