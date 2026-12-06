@@ -117,4 +117,18 @@ defmodule Server.IdentityTest do
       assert Identity.actor(unquote(person_id), nil) == {:error, :person_not_found}
     end
   end
+
+  # The API spec's pattern lets an ID with a final newline through.
+  test "refuses a Discord server whose ID is no snowflake, naming the field" do
+    {:ok, %{person: person}} =
+      Identity.resolve_discord_person(%{
+        discord_user_id: "80351110224678912",
+        display_name: "Ada"
+      })
+
+    server = %{discord_server_id: "1100000000000000001\n", administrator: true}
+    expected_error = {:invalid, [:server, :discord_server_id], DiscordServerId.rule()}
+
+    assert Identity.actor(person.id.value, server) == {:error, expected_error}
+  end
 end
