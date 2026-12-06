@@ -7,12 +7,13 @@ defmodule Server.DomainEvents.RetentionTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{ConsumerPositions, Feed, Position, Retention}
+  alias Server.DomainEvents.{ConsumerPositions, Feed, ParkedStreamMessages, Position, Retention}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.Test.LogForwarder
 
   @window :timer.hours(24 * 30)
   @batch_size 100
+  @crash_error "** (RuntimeError) the stream could not get past it"
 
   describe "prune/1" do
     # A consumer without a checkpoint reads from the start of what is
@@ -45,6 +46,26 @@ defmodule Server.DomainEvents.RetentionTest do
 
       assert {deleted, remaining_sequences()} ==
                {1, [second.sequence, third.sequence, last.sequence]}
+    end
+
+    # A parked stream message is handed on again only by a replay, out of
+    # the stream's order, which needs its outbox row however far its
+    # consumer's checkpoint has moved past it.
+    @tag :capture_log
+    test "keeps the rows at and past the lowest open parked stream message, however old" do
+      consumer = unique_consumer()
+
+      [_first, parked, third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      _parked = ParkedStreamMessages.park(consumer, Position.of(parked), @crash_error, 3)
+      :ok = ConsumerPositions.save(consumer, Position.of(last))
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} ==
+               {1, [parked.sequence, third.sequence, last.sequence]}
     end
 
     # A large backlog is deleted a batch at a time, each its own statement,
