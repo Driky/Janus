@@ -61,6 +61,11 @@ config :janus_server, Server.DomainEvents.Retention,
   first_run: :timer.minutes(1),
   batch_size: 10_000
 
+# How many crashes in a row of a consumer's stream process at one stream
+# message park it (Server.DomainEvents.StreamCrashes): the consumer then
+# moves past it, and the operator lists, replays or dismisses it.
+config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
+
 # Configure the endpoint
 config :janus_server, ServerWeb.Endpoint,
   url: [host: "localhost"],

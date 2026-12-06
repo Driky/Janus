@@ -5,21 +5,48 @@ defmodule Server.DomainEvents.StreamCrashes do
   stream message at one position, as the consumer reports it.
   """
 
-  alias Server.DomainEvents.Position
+  import Ecto.Query
+
+  alias Server.DomainEvents.{ConsumerPositions, ParkedStreamMessages, Position, StreamCrashRow}
   alias Server.Repo
+
+  @default_park_after_crashes 3
 
   @typedoc "What a report did: the crashes counted in a row at the position, and whether it parked it."
   @type report :: %{crashes: pos_integer(), parked: boolean()}
 
   @doc """
   Counts a crash of `consumer`'s stream process at `position`, with its
-  `error`.
+  `error`. The crash that reaches `:park_after_crashes` in a row at one
+  position parks the stream message there
+  (`Server.DomainEvents.ParkedStreamMessages`), saves the consumer's
+  checkpoint at it, so the consumer resumes after it, and removes the
+  crash record, all in one transaction.
   """
   @spec report(String.t(), Position.t(), String.t()) :: {:ok, report()}
   def report(consumer, %Position{} = position, error)
       when is_binary(consumer) and is_binary(error) do
-    {:ok, crashes} = Repo.transact(fn -> {:ok, count(consumer, position, error)} end)
-    {:ok, %{crashes: crashes, parked: false}}
+    {:ok, report} = Repo.transact(fn -> {:ok, record(consumer, position, error)} end)
+    {:ok, report}
+  end
+
+  defp record(consumer, position, error) do
+    crashes = count(consumer, position, error)
+
+    if crashes >= park_after_crashes() do
+      _parked = ParkedStreamMessages.park(consumer, position, error, crashes)
+      :ok = ConsumerPositions.save(consumer, position)
+      _deleted = Repo.delete_all(from crash in StreamCrashRow, where: crash.consumer == ^consumer)
+      %{crashes: crashes, parked: true}
+    else
+      %{crashes: crashes, parked: false}
+    end
+  end
+
+  defp park_after_crashes do
+    :janus_server
+    |> Application.get_env(__MODULE__, [])
+    |> Keyword.get(:park_after_crashes, @default_park_after_crashes)
   end
 
   # One statement, so two reports at once cannot both start the count
