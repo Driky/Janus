@@ -21,10 +21,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.ForumSetup
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
+  alias Janus.Client.DraftEventRequest
+  alias Janus.Client.DraftEventSchedule
   alias Janus.Client.Error
+  alias Janus.Client.EventSchedule
   alias Janus.Client.ForumChannelResponse
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
@@ -134,6 +138,57 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
         {:error, save_failure(reason)}
     end
+  end
+
+  @impl true
+  def draft_event(request), do: draft_event(request, @timeout_ms)
+
+  @doc """
+  Drafts an event like `draft_event/1`, giving up on an attempt after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec draft_event(Server.draft_request(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.draft_failure()}
+  def draft_event(request, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    body = %DraftEventRequest{
+      acting_person_id: request.person_id,
+      server: server_context(request.member),
+      title: request.draft.title,
+      description: request.draft.description,
+      schedule: %DraftEventSchedule{
+        starts_at_local: request.draft.starts_at_local,
+        time_zone: request.draft.time_zone,
+        duration_minutes: request.draft.duration_minutes
+      },
+      idempotency_key: request.idempotency_key
+    }
+
+    {:ok, event} = Operations.draft_event(body, options)
+    {:ok, to_event(event)}
+  end
+
+  # The server's event as plain data, for the inner layers.
+  defp to_event(%Janus.Client.Event{} = event) do
+    %Event{
+      event_id: event.event_id,
+      title: event.title,
+      description: event.description,
+      status: event.status,
+      schedule: to_schedule(event.schedule)
+    }
+  end
+
+  defp to_schedule(nil), do: nil
+
+  defp to_schedule(%EventSchedule{} = schedule) do
+    %Bot.Discord.Domain.EventSchedule{
+      starts_at: schedule.starts_at,
+      ends_at: schedule.ends_at,
+      time_zone: schedule.time_zone,
+      duration_minutes: schedule.duration_minutes
+    }
   end
 
   # What a rerun of /setup can fix, the server not answering, failing on
