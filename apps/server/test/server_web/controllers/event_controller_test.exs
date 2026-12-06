@@ -520,6 +520,21 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
+  test "POST /api/events/:event_id/publish answers the 404 the API spec describes under an ID no event has",
+       %{conn: conn} do
+    acting_person_id = register_person!()
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{@event_id}/publish",
+        publish_request(acting_person_id, nil)
+      )
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
   # Only the bot reads Discord interactions, so only its token may state
   # where a member acts and their admin rights there.
   test "POST /api/events/:event_id/publish answers 403 to a client other than the bot stating a Discord server",
