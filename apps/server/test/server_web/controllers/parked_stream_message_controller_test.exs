@@ -104,6 +104,31 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
     end
   end
 
+  # A Janus admin asked again while the first replay was in flight: the
+  # first one's late outcome must not settle the second.
+  describe "PUT /api/domain-events/consumers/:consumer/parked/:position/replay of an earlier replay" do
+    test "answers the 409 the API spec describes, leaving the newer replay replaying", %{
+      conn: conn
+    } do
+      consumer = "bot"
+      position = replaying!(consumer)
+      earlier_replay = 1
+      expected_status = 409
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      conn =
+        report_replay(conn, consumer, Position.to_string(position), %{
+          "outcome" => "failed",
+          "error" => @error,
+          "replay" => earlier_replay
+        })
+
+      assert %{"errors" => %{"detail" => _detail}} = json_response(conn, expected_status)
+      assert_operation_response(conn, "reportParkedStreamMessageReplay")
+      assert [%{status: "replaying", replays: 2}] = ParkedStreamMessages.list(consumer: consumer)
+    end
+  end
+
   # The same rule as the checkpoint's: a client reports its own replays only.
   describe "PUT /api/domain-events/consumers/:consumer/parked/:position/replay for a consumer that is not the requesting client" do
     test "answers the 403 the API spec describes to the web app reporting the bot's replay, recording nothing",
