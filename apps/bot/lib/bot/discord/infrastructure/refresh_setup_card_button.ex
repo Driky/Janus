@@ -10,10 +10,10 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
-  alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.SetupCardEvent
   alias Bot.Discord.Infrastructure.SetupCardMessage
 
   require Logger
@@ -53,7 +53,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   # Reading the event and drawing its card are the risky steps: a crash of
   # either leaves the card as it was, with a private notice.
   defp redrawn(interaction, event_id, person) do
-    with {:ok, event} <- ReadEvent.run(server(), event_id, person),
+    with {:ok, event} <- SetupCardEvent.read(event_id, person),
          do: {:ok, event |> SetupCard.card() |> SetupCardMessage.edit()}
   catch
     kind, reason ->
@@ -102,8 +102,6 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
         )
     end
   end
-
-  defp server, do: Application.fetch_env!(:bot, :server)
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end
