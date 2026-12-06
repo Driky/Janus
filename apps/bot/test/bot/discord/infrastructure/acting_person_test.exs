@@ -46,8 +46,9 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
   end
 
   # A handler that gates on who acts, as /setup does, reads the member
-  # from here, so the member is read once per interaction.
-  test "returns the acting member it resolved the Person of" do
+  # from here, so the member is read once per interaction; one that acts
+  # for the Person, as drafting an event does, reads the Person.
+  test "returns the acting member with the Person it resolved" do
     interaction = guild_interaction()
 
     expected_member = %DiscordMember{
@@ -62,7 +63,7 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
     stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild_without_admins()} end)
     stub(Bot.ServerMock, :resolve_person, fn _member -> {:ok, resolved} end)
 
-    assert ActingPerson.resolve(interaction) == {:ok, expected_member}
+    assert ActingPerson.resolve(interaction) == {:resolved, expected_member, resolved}
   end
 
   # The handler still gets the member, to gate on or to answer, and knows
