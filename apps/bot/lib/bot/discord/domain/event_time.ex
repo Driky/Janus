@@ -43,6 +43,24 @@ defmodule Bot.Discord.Domain.EventTime do
     "<t:#{unix}:F> (<t:#{unix}:R>)"
   end
 
+  @doc """
+  A duration in minutes, in words: its days, hours and minutes, leaving
+  out those that are zero, such as `2 hours 30 minutes` or `1 day`.
+  """
+  @spec duration(pos_integer()) :: String.t()
+  def duration(minutes) when is_integer(minutes) and minutes > 0 do
+    [
+      {div(minutes, 1_440), "day"},
+      {minutes |> rem(1_440) |> div(60), "hour"},
+      {rem(minutes, 60), "minute"}
+    ]
+    |> Enum.reject(fn {count, _unit} -> count == 0 end)
+    |> Enum.map_join(" ", fn
+      {1, unit} -> "1 #{unit}"
+      {count, unit} -> "#{count} #{unit}s"
+    end)
+  end
+
   # The server's time zone database may know a zone the bot's does not yet,
   # when the server was built with a newer one: the instants then show in
   # UTC, saying so.
