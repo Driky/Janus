@@ -4,6 +4,8 @@ defmodule Server.DomainEvents.RetentionTest do
   # SQL sandbox must not lose theirs to it.
   use Server.DataCase, async: false
 
+  import ExUnit.CaptureLog
+
   alias Server.DomainEvents
   alias Server.DomainEvents.{ConsumerPositions, Position, Retention}
   alias Server.DomainEventsFixture, as: Fixture
@@ -72,12 +74,32 @@ defmodule Server.DomainEvents.RetentionTest do
     test "emits a telemetry event with how many rows it deleted" do
       deleted_event = [:server, :domain_events, :retention, :deleted]
       telemetry_ref = :telemetry_test.attach_event_handlers(self(), [deleted_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
       _published = record_notes!(["Bring the tent", "Bring the stove", "Bring the map"])
       past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
 
       _deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
 
       assert_received {^deleted_event, ^telemetry_ref, %{count: 2}, _metadata}
+    end
+
+    test "logs at info how many rows it deleted, and up to when" do
+      previous_level = Logger.level()
+      Logger.configure(level: :info)
+      on_exit(fn -> Logger.configure(level: previous_level) end)
+      _published = record_notes!(["Bring the tent", "Bring the stove", "Bring the map"])
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+      cutoff = DateTime.add(past_the_window, -@window, :millisecond)
+
+      expected_line =
+        "[info] outbox retention deleted 2 rows recorded before #{DateTime.to_iso8601(cutoff)}"
+
+      log =
+        capture_log([level: :info], fn ->
+          Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+        end)
+
+      assert log =~ expected_line
     end
   end
 
