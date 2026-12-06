@@ -11,6 +11,7 @@ defmodule Bot.Discord.Domain do
     exports: [
       ButtonId,
       DiscordMember,
+      DraftEventForm,
       Forum,
       ForumLock,
       ForumPost,
