@@ -133,6 +133,26 @@ defmodule Janus.Client.ClientTest do
     assert_received {:authorization, ^expected_authorization}
   end
 
+  # getEvent names the acting Person in a required query parameter, which
+  # the generated operation takes from its options.
+  test "sends an operation's query parameters in the URL", %{bypass: bypass, base_url: base_url} do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    acting_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+    expected_query = %{"acting_person_id" => acting_person_id}
+    not_implemented_body = ~s({"errors":{"detail":"Not Implemented"}})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/events/#{event_id}", fn conn ->
+      conn = Plug.Conn.fetch_query_params(conn)
+      send(test_process, {:query, conn.query_params})
+      Plug.Conn.resp(conn, 501, not_implemented_body)
+    end)
+
+    Operations.get_event(event_id, base_url: base_url, acting_person_id: acting_person_id)
+
+    assert_received {:query, ^expected_query}
+  end
+
   test "sends no Authorization header without an API token", %{bypass: bypass, base_url: base_url} do
     expected_authorization = []
     ping_body = ~s({"message":"pong"})
