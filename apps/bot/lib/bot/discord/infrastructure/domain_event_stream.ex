@@ -335,6 +335,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     {:noreply, state}
   end
 
+  # On a graceful stop, as on a deploy, a position whose save failed is
+  # saved once more, so the next start resumes after it. The process traps
+  # exits, so its supervisor's shutdown gets here; the save gives up within
+  # the port's timeout, shorter than the shutdown's 5 seconds.
+  @impl GenServer
+  def terminate(_reason, %{unsaved?: true} = state) do
+    _state = save_checkpoint(state)
+    :ok
+  end
+
+  def terminate(_reason, _state), do: :ok
+
   # A line or message that never ends would grow the parser without bound,
   # and cutting it short would hand on a truncated event: the connection is
   # dropped, and the next one reads it again from the position. A server
