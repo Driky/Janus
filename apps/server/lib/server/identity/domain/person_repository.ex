@@ -28,6 +28,12 @@ defmodule Server.Identity.Domain.PersonRepository do
   @doc "The Person with the ID, if any."
   @callback fetch(PersonId.t()) :: {:ok, Person.t()} | {:error, :not_found}
 
+  @doc """
+  The Persons with the IDs, in no given order, read in one go. An ID no
+  Person has is left out.
+  """
+  @callback fetch_all([PersonId.t()]) :: [Person.t()]
+
   @doc "Stores the preferences of a stored Person, such as their time zone."
   @callback save_preferences(Person.t()) :: :ok
 end
