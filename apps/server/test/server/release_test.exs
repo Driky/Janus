@@ -210,6 +210,33 @@ defmodule Server.ReleaseTest do
     assert output == expected_output
   end
 
+  # A dismissed stream message crashes the stream again after a restore:
+  # the Janus admin sees it was analyzed once, by whom and why.
+  @tag :capture_log
+  test "parked_stream_messages prints who dismissed a stream message parked again, and why" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    error = "** (RuntimeError) the stream could not get past it"
+    reason = "the roster is right already"
+    published = record!(WireEvent.new("EventPublished", %{}))
+    position = Position.of(published)
+    {_parked, _notices} = ParkedStreamMessages.park(consumer, position, error, 3)
+    {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, position, "ada", reason)
+    {reparked, _notices} = ParkedStreamMessages.park(consumer, position, error, 3)
+
+    expected_line =
+      "- bot #{Position.to_string(position)}: EventPublished, envelope ID " <>
+        "#{published.event_id}, about no Event; open (dismissed before by ada: #{reason}), " <>
+        "parked at #{DateTime.to_iso8601(reparked.parked_at)} after 3 crashes, 0 replays; " <>
+        "error: #{error}\n"
+
+    output = capture_io(fn -> Release.parked_stream_messages(consumer) end)
+
+    assert output =~ expected_line
+  end
+
   test "replay_parked_stream_message asks for the replay and prints what happens next" do
     owner = Sandbox.start_owner!(Server.Repo, shared: true)
     on_exit(fn -> Sandbox.stop_owner(owner) end)
