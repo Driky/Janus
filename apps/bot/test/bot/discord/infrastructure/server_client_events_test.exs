@@ -261,6 +261,34 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     end
   end
 
+  describe "new_event_defaults" do
+    test "reads the zone to prefill for the member in the Discord server they act in", %{
+      bypass: bypass
+    } do
+      user_id = "80351110224678912"
+      server_id = "1100000000000000001"
+      expected_query = %{"discord_server_id" => server_id}
+      expected_time_zone = "America/New_York"
+      test_process = self()
+
+      Bypass.expect_once(
+        bypass,
+        "GET",
+        "/api/persons/discord/#{user_id}/new-event-defaults",
+        fn conn ->
+          conn = Plug.Conn.fetch_query_params(conn)
+          send(test_process, {:query, conn.query_params})
+          respond(conn, 200, ~s({"time_zone":"America/New_York"}))
+        end
+      )
+
+      result = ServerClient.new_event_defaults(user_id, server_id)
+
+      assert_received {:query, ^expected_query}
+      assert result == {:ok, %{time_zone: expected_time_zone}}
+    end
+  end
+
   defp never_answer(bypass) do
     test_pid = self()
     Bypass.pass(bypass)
