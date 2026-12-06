@@ -229,11 +229,11 @@
             "type": "array"
           },
           "organizers": {
-            "description": "The Persons who organize the event, in the order of organizer_ids, with what a client writes them with.",
+            "description": "The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. An organizer whose Person is gone (a merge of two Persons will leave one gone while events still name it) stays in organizer_ids and is left out here, so this list can be shorter than organizer_ids, even empty.",
             "items": {
               "$ref": "#/components/schemas/EventOrganizer"
             },
-            "minItems": 1,
+            "minItems": 0,
             "type": "array"
           },
           "schedule": {

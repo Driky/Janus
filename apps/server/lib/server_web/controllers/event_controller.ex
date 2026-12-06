@@ -142,21 +142,36 @@ defmodule ServerWeb.EventController do
       schedule: schedule_body(event.schedule),
       forum_post: forum_post_body(event.forum_post),
       organizer_ids: Enum.map(event.organizer_ids, & &1.value),
-      organizers: organizers(event.organizer_ids)
+      organizers: organizers(event.id.value, event.organizer_ids)
     }
   end
 
   # Event Planning knows organizers by PersonId only: Identity says who
   # they are, in the same order. A Person has one Discord account at most
-  # so far; a web-only user has none.
-  defp organizers(organizer_ids) do
-    for person <- Server.Identity.persons(Enum.map(organizer_ids, & &1.value)) do
+  # so far; a web-only user has none. A PersonId no Person has any more (a
+  # merge of two Persons will leave one gone) stays in organizer_ids and is
+  # left out here, logged, so the event is still answered.
+  defp organizers(event_id, organizer_ids) do
+    person_ids = Enum.map(organizer_ids, & &1.value)
+    persons = Server.Identity.persons(person_ids)
+    warn_of_gone_organizers(event_id, person_ids -- Enum.map(persons, & &1.id.value))
+
+    for person <- persons do
       %{
         person_id: person.id.value,
         display_name: person.display_name.value,
         discord_user_id: discord_user_id(person.identities)
       }
     end
+  end
+
+  defp warn_of_gone_organizers(_event_id, []), do: :ok
+
+  defp warn_of_gone_organizers(event_id, gone) do
+    Logger.warning(
+      "Event #{event_id} names organizers no Person has any more, left out of its " <>
+        "organizers: " <> Enum.join(gone, ", ")
+    )
   end
 
   defp discord_user_id([%{user_id: user_id} | _more]), do: user_id.value

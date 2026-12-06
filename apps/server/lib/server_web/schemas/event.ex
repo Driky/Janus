@@ -58,10 +58,10 @@ defmodule ServerWeb.Schemas.Event do
         },
         organizers: %Schema{
           type: :array,
-          minItems: 1,
+          minItems: 0,
           items: ServerWeb.Schemas.EventOrganizer,
           description:
-            "The Persons who organize the event, in the order of organizer_ids, with what a client writes them with."
+            "The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. An organizer whose Person is gone (a merge of two Persons will leave one gone while events still name it) stays in organizer_ids and is left out here, so this list can be shorter than organizer_ids, even empty."
         }
       },
       required: [

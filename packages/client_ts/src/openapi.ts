@@ -343,7 +343,7 @@ export interface components {
       forum_post: components["schemas"]["EventForumPost"];
       /** @description The internal IDs (PersonId) of the Persons who organize the event, the one who drafted it first. */
       organizer_ids: string[];
-      /** @description The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. */
+      /** @description The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. An organizer whose Person is gone (a merge of two Persons will leave one gone while events still name it) stays in organizer_ids and is left out here, so this list can be shorter than organizer_ids, even empty. */
       organizers: components["schemas"]["EventOrganizer"][];
       schedule: components["schemas"]["EventSchedule"];
       /**
