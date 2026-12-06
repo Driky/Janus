@@ -53,6 +53,14 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.visible_to?(event, @drafter)
   end
 
+  test "hides a draft from a Person who does not organize it" do
+    other_person = PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+
+    {event, _event_drafted} = draft()
+
+    refute Event.visible_to?(event, other_person)
+  end
+
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
 end
