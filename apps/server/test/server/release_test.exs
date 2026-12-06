@@ -234,6 +234,36 @@ defmodule Server.ReleaseTest do
              {expected_output, "replaying"}
   end
 
+  # The consumer may still be handling the replay sent before.
+  test "replay_parked_stream_message prints that the replay sent before has no outcome yet" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    position = Position.of(record!(WireEvent.roster_changed()))
+    token = Position.to_string(position)
+    _parked = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+
+    {[sent], _log} =
+      with_log(fn ->
+        {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, "ada")
+        [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+        ParkedStreamMessages.list(consumer: consumer)
+      end)
+
+    expected_line =
+      "The previous request, replay 1, was sent at #{DateTime.to_iso8601(sent.replay_sent_at)} " <>
+        "and has no outcome yet: the consumer may still be handling it, so it may handle the " <>
+        "stream message at position #{token} twice.\n"
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn -> Release.replay_parked_stream_message(consumer, token, "ada") end)
+      end)
+
+    assert output =~ expected_line
+  end
+
   test "replay_parked_stream_message prints why it refused a replay" do
     owner = Sandbox.start_owner!(Server.Repo, shared: true)
     on_exit(fn -> Sandbox.stop_owner(owner) end)
