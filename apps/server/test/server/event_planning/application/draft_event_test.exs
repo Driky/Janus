@@ -54,6 +54,28 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     assert {retried, Repo.aggregate(EventRecord, :count)} == {{:ok, first}, expected_event_count}
   end
 
+  # A key names one draft: reusing it for another request is a client's
+  # mistake, which a replay would hide.
+  for {label, changes} <- [
+        {"another title", %{title: "Picnic by the river"}},
+        {"another description", %{description: ""}},
+        {"another Discord server", %{discord_server_id: "1100000000000000002"}},
+        {"another start", %{schedule: %{starts_at_local: "2027-06-12T19:00"}}},
+        {"another zone", %{schedule: %{time_zone: "Europe/London"}}},
+        {"another duration", %{schedule: %{duration_minutes: 120}}}
+      ] do
+    test "refuses a request with #{label} under a key the acting Person already used" do
+      expected_field_path = [:idempotency_key]
+      expected_event_count = 1
+      {:ok, _first} = DraftEvent.run(EctoEventRepository, request(), @now)
+
+      result = DraftEvent.run(EctoEventRepository, request(unquote(Macro.escape(changes))), @now)
+
+      assert {:error, {:invalid, ^expected_field_path, _message}} = result
+      assert Repo.aggregate(EventRecord, :count) == expected_event_count
+    end
+  end
+
   # Each rule the domain holds, named by the path to the field that broke
   # it, as the web layer turns it into a 422's JSON pointer. Paris moves
   # its clocks forward at 02:00 on March 28, 2027.
