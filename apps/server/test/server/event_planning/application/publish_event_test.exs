@@ -115,6 +115,19 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
              {{:error, :no_forum_channel}, {:ok, draft}, expected_outbox_count}
   end
 
+  # The event is published already, whatever forum its Discord server has
+  # now (a server admin may have run /setup on another one since): the
+  # second click learns it is published, not that a forum is missing.
+  test "says an event that is no longer a draft is not one, even once its Discord server has no forum channel" do
+    draft = draft!()
+    input = %{event_id: draft.id.value, acting_person_id: @organizer_id, server_admin_of: nil}
+    {:ok, _published} = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input)
+
+    result = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, input)
+
+    assert result == {:error, :not_a_draft}
+  end
+
   defp draft! do
     {:ok, event, :drafted} =
       DraftEvent.run(
