@@ -6,6 +6,9 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.StatusCard
   alias Bot.Discord.Infrastructure.EventPosts
 
   setup :verify_on_exit!
@@ -32,6 +35,69 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :unknown_channel} end)
+
+    {result, log} = with_log(fn -> EventPosts.draw(@event_id) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
+  # A duplicate whose delete Discord refused stays in the forum until the
+  # next run for the event; only the log says so meanwhile.
+  test "logs a warning naming the event and each duplicate it could not delete" do
+    duplicate_id = "1578694137836750002"
+    bot_user_id = "1578564390074974320"
+
+    published = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "took_place",
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    posts =
+      for id <- [@post_id, duplicate_id] do
+        %ForumPost{
+          id: id,
+          owner_id: bot_user_id,
+          name: published.title,
+          applied_tag_ids: [],
+          flags: 0,
+          archived?: false,
+          locked?: false
+        }
+      end
+
+    expected_line =
+      "[warning] The forum keeps duplicates of the post of event #{@event_id} that Discord " <>
+        "refused to delete: #{duplicate_id} (:missing_permissions)"
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, hd(posts)} end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id ->
+      {:ok,
+       %Forum{
+         id: @forum_id,
+         guild_id: "1100000000000000001",
+         permission_overwrites: [],
+         available_tags: [],
+         flags: 16
+       }}
+    end)
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, bot_user_id} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, posts} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn _post_id ->
+      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
+
+    stub(Bot.ForumPostsMock, :delete_post, fn ^duplicate_id -> {:error, :missing_permissions} end)
 
     {result, log} = with_log(fn -> EventPosts.draw(@event_id) end)
 
