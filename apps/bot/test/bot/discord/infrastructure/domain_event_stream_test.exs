@@ -337,6 +337,46 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       end
     end
 
+    # A save that failed for a moment armed a retry, then the next
+    # message's position was refused: neither the retry nor the stop may
+    # send the refused position again, since it would be refused again.
+    test "sends a refused position neither on the retry an earlier failure armed nor on its stop",
+         context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000002171")
+      second = roster_changed("0193f1a2-0000-7000-8000-000000002172")
+      refused_position = "7421-59"
+      test_process = self()
+
+      Bot.StreamCheckpointsMock
+      |> expect(:save_stream_checkpoint, fn "bot", "7421-58", _conn ->
+        {:error, {:error_response, 503}}
+      end)
+      |> expect(:save_stream_checkpoint, fn "bot", ^refused_position, _conn ->
+        send(test_process, :save_refused)
+        {:error, {:error_response, 400}}
+      end)
+      |> stub(:save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved_again, position})
+        :ok
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7421-58", roster_changed_json(first.id)),
+           message(refused_position, roster_changed_json(second.id))
+         ]}
+      ])
+
+      stream = start_stream(context, [])
+
+      assert_receive :save_refused, @network_wait
+      finish(context)
+      assert %DomainEventStream{checkpoint_timer: nil} = :sys.get_state(stream)
+      :ok = stop_supervised!(DomainEventStream)
+      refute_received {:saved_again, _position}
+    end
+
     # The server away, failing for a moment or asking to try later may
     # take the same position once it is back, so a retry waits for it.
     for {label, reason} <- [
