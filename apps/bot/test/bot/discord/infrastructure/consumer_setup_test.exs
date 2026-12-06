@@ -179,7 +179,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   # a refusal the reply does not detail.
   test "logs a setup Discord refused as a warning with Discord's error" do
     interaction = setup_interaction(@forum_channel)
-    refusal = %ApiError{status_code: 500, response: "upstream connect error"}
+    refusal = %ApiError{status_code: 400, response: %{code: 50_035, message: "Invalid Form Body"}}
 
     expected_line =
       "[warning] Setting up forum 1578694137836732426 for the /setup interaction " <>
@@ -201,7 +201,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   # and the log keeps what Discord said.
   test "logs a Start here post Discord refused as a warning with Discord's error" do
     interaction = setup_interaction(@forum_channel)
-    refusal = %ApiError{status_code: 500, response: "upstream connect error"}
+    refusal = %ApiError{status_code: 400, response: %{code: 50_035, message: "Invalid Form Body"}}
 
     expected_line =
       "[warning] Setting up forum 1578694137836732426 for the /setup interaction " <>

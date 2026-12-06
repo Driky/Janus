@@ -37,7 +37,8 @@ defmodule Bot.Discord.Domain.ForumSetup do
   @typedoc """
   Why Discord refused a step: the bot cannot see the channel, lacks a
   permission, the forum already has another post pinned, the message to
-  edit or the post no longer exists, or something else, which the reply does not
+  edit or the post no longer exists, Discord failed for a moment, or
+  something else, which the reply does not
   detail.
   """
   @type refusal ::
@@ -46,6 +47,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
           | :another_post_pinned
           | :unknown_message
           | :unknown_channel
+          | {:discord_unavailable, term()}
           | term()
 
   @typedoc """

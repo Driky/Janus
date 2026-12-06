@@ -20,8 +20,10 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusalTest do
         {"a connection that died", {:connection_died, :closed}},
         {"a timeout", :timeout}
       ] do
-    test "reads #{label} as Discord unavailable for a moment" do
-      assert DiscordRefusal.from_error(unquote(Macro.escape(error))) == :discord_unavailable
+    test "reads #{label} as Discord unavailable for a moment, keeping the error for the log" do
+      error = unquote(Macro.escape(error))
+
+      assert DiscordRefusal.from_error(error) == {:discord_unavailable, error}
     end
   end
 end

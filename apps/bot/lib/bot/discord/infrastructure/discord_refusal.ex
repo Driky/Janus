@@ -5,8 +5,11 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusal do
   for a channel the bot cannot see (50001), for a permission it lacks
   (50013), for a second pinned post in a forum (30047), for a message
   that no longer exists (10008) and for a channel, such as a forum post,
-  that no longer exists (10003) become refusals an admin or the use case
-  can act on; anything else comes back as it is, for the log.
+  that no longer exists (10003) become refusals, and a failure on
+  Discord's side that may pass (a 5xx, a 429 Nostrum did not wait out, a
+  connection that died, a timeout) becomes `{:discord_unavailable, error}`,
+  which a use case may try again, the error kept for the log; anything
+  else comes back as it is, for the log.
   """
 
   alias Nostrum.Error.ApiError
@@ -24,11 +27,18 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusal do
           | :another_post_pinned
           | :unknown_message
           | :unknown_channel
+          | {:discord_unavailable, term()}
           | term()
   def from_error(%ApiError{response: %{code: @missing_access}}), do: :missing_access
   def from_error(%ApiError{response: %{code: @missing_permissions}}), do: :missing_permissions
   def from_error(%ApiError{response: %{code: @another_post_pinned}}), do: :another_post_pinned
   def from_error(%ApiError{response: %{code: @unknown_message}}), do: :unknown_message
   def from_error(%ApiError{response: %{code: @unknown_channel}}), do: :unknown_channel
+
+  def from_error(%ApiError{status_code: status} = error) when status >= 500 or status == 429,
+    do: {:discord_unavailable, error}
+
+  def from_error({:connection_died, _reason} = error), do: {:discord_unavailable, error}
+  def from_error(:timeout = error), do: {:discord_unavailable, error}
   def from_error(error), do: error
 end
