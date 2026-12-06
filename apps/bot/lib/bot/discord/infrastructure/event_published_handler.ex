@@ -19,8 +19,19 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   alias Bot.Discord.Infrastructure.EventPosts
   alias Janus.Client.EventPublished
 
+  require Logger
+
   @impl true
-  def handle_event(%EventPublished{data: %{event_id: event_id}}), do: EventPosts.draw(event_id)
+  def handle_event(%EventPublished{data: %{event_id: event_id}}) do
+    with {:error, failure} = failed <- EventPosts.draw(event_id) do
+      Logger.error(
+        "Drawing the forum post of event #{event_id} failed: #{EventPosts.describe(failure)}. " <>
+          "The organizer's Refresh on the setup card draws it again."
+      )
+
+      failed
+    end
+  end
 
   def handle_event(_domain_event), do: :ok
 end
