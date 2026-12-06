@@ -38,7 +38,7 @@ defmodule Server.EventPlanning.Domain.Schedule do
         %EventDuration{} = duration,
         %DateTime{} = now
       ) do
-    with {:ok, starts_at} <- starts_at(starts_at_local, time_zone),
+    with {:ok, starts_at} <- instant(starts_at_local, time_zone),
          :ok <- not_past(starts_at, now) do
       {:ok, %__MODULE__{starts_at: starts_at, time_zone: time_zone, duration: duration}}
     end
@@ -55,12 +55,16 @@ defmodule Server.EventPlanning.Domain.Schedule do
       else: :ok
   end
 
-  # The instant the wall clock of the zone reads the local start. A time
-  # the zone skips when its clocks go forward is never read there; one it
-  # reads twice when they go back is taken the first time, so the event
-  # starts no later than any reading of the organizer's words.
-  defp starts_at(starts_at_local, %TimeZone{name: name}) do
-    case DateTime.from_naive(starts_at_local, name) do
+  @doc """
+  The instant the wall clock of `time_zone` reads `local`. A time the zone
+  skips when its clocks go forward is never read there, and is refused;
+  one it reads twice when they go back is taken the first time, so the
+  event starts no later than any reading of the organizer's words.
+  """
+  @spec instant(NaiveDateTime.t(), TimeZone.t()) ::
+          {:ok, DateTime.t()} | {:error, DomainError.reason()}
+  def instant(%NaiveDateTime{} = local, %TimeZone{name: name}) do
+    case DateTime.from_naive(local, name) do
       {:ok, local_start} ->
         {:ok, DateTime.shift_zone!(local_start, "Etc/UTC")}
 

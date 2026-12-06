@@ -63,7 +63,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
          {:ok, idempotency_key} <-
            valid([:idempotency_key], IdempotencyKey.new(input.idempotency_key)) do
       case events.find_draft_request(acting_person_id, idempotency_key) do
-        {:ok, drafted} -> replay(events, drafted)
+        {:ok, drafted} -> replay(events, drafted, input)
         {:error, :not_found} -> draft(events, input, acting_person_id, idempotency_key, now)
       end
     end
@@ -77,10 +77,42 @@ defmodule Server.EventPlanning.Application.DraftEvent do
 
   # A retry: the event its first request drafted, as it is now. The rules
   # are not checked again, since the request passed them when it drafted
-  # it, and a retry after the start passed still gets its event.
-  defp replay(events, %DraftRequest{event_id: event_id}) do
-    {:ok, event} = events.fetch(event_id)
-    {:ok, event}
+  # it, and a retry after the start passed still gets its event. Another
+  # request under the same key is refused: a key names one draft.
+  defp replay(events, %DraftRequest{event_id: event_id} = drafted, input) do
+    if DraftRequest.same_request?(drafted, asked(drafted, input)) do
+      {:ok, event} = events.fetch(event_id)
+      {:ok, event}
+    else
+      {:error,
+       {:invalid, [:idempotency_key],
+        "this idempotency key was used for another draft: send a new key for a new draft"}}
+    end
+  end
+
+  # The request as a DraftRequest under the same key, to compare with the
+  # one that drafted: its start as the instant the zone's rules give it,
+  # or nil when they give none, which no stored request has.
+  defp asked(drafted, input) do
+    %DraftRequest{
+      drafted
+      | discord_server_id: input.discord_server_id,
+        title: input.title,
+        description: input.description,
+        starts_at: instant(input.schedule),
+        time_zone: input.schedule.time_zone,
+        duration_minutes: input.schedule.duration_minutes
+    }
+  end
+
+  defp instant(schedule) do
+    with {:ok, local} <- starts_at_local(schedule.starts_at_local),
+         {:ok, time_zone} <- TimeZone.new(schedule.time_zone),
+         {:ok, instant} <- Schedule.instant(local, time_zone) do
+      instant
+    else
+      {:error, _reason} -> nil
+    end
   end
 
   # The event the request describes, checked field by field, in the order
