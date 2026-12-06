@@ -37,6 +37,35 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # The bot retries a draft whose first attempt timed out, with the same
+  # key: it gets the event the first attempt drafted, as if it had come
+  # through.
+  test "POST /api/events answers a retried draft with the same 201, body and Location",
+       %{conn: conn} do
+    request = draft_request(register_person!())
+
+    first = post_json(conn, ~p"/api/events", request)
+    retried = post_json(conn, ~p"/api/events", request)
+
+    assert {json_response(retried, 201), get_resp_header(retried, "location")} ==
+             {json_response(first, 201), get_resp_header(first, "location")}
+
+    assert_operation_response(retried, @draft_operation_id)
+  end
+
+  test "POST /api/events answers another draft under a used idempotency key with the 422 the API spec describes",
+       %{conn: conn} do
+    request = draft_request(register_person!())
+    expected_pointers = ["/idempotency_key"]
+
+    _first = post_json(conn, ~p"/api/events", request)
+    conn = post_json(conn, ~p"/api/events", %{request | "title" => "Picnic by the river"})
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
   # Paris moves its clocks forward at 02:00 on March 29, 2099.
   describe "POST /api/events with a draft the domain refuses" do
     for {label, changes, pointer} <- [
