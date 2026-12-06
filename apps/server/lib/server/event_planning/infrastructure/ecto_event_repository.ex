@@ -97,6 +97,19 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   @impl true
+  @spec record_forum_post(EventId.t(), ChannelId.t()) :: :ok
+  def record_forum_post(%EventId{value: event_id}, %ChannelId{value: post_id}) do
+    query =
+      from record in EventRecord,
+        where: record.id == ^event_id and not is_nil(record.forum_channel_id)
+
+    {_count, nil} =
+      Repo.update_all(query, set: [forum_post_id: post_id, updated_at: DateTime.utc_now()])
+
+    :ok
+  end
+
+  @impl true
   @spec fetch(EventId.t()) :: {:ok, Event.t()} | {:error, :not_found}
   def fetch(%EventId{value: event_id}) do
     case Repo.get(EventRecord, event_id) do

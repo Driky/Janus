@@ -5,6 +5,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   storage only through it.
   """
 
+  alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
@@ -33,6 +34,11 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   when two publishes of one draft race: nothing is stored then.
   """
   @callback publish(Event.t(), [EventPublished.t()]) :: :ok | {:error, :not_a_draft}
+
+  @doc """
+  Stores `post_id` as the forum post of the published event with the ID.
+  """
+  @callback record_forum_post(EventId.t(), ChannelId.t()) :: :ok
 
   @doc "The event with the ID, whoever may see it."
   @callback fetch(EventId.t()) :: {:ok, Event.t()} | {:error, :not_found}
