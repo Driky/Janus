@@ -154,6 +154,35 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
+  # A recurring event ("Board games night") has a post of the bot's with
+  # the same title for each earlier event. A post of this event can only
+  # have been created once the event existed: a post's snowflake and the
+  # EventId (a UUIDv7) both carry their creation time, so the older posts
+  # are passed over without reading their first message.
+  test "never reads the first message of the bot's posts titled as the event that were created before it" do
+    published = event()
+    title = StatusCard.post_title(published)
+
+    older_posts =
+      for id <- ["1246251869798400000", "1278967440998400000", "1299938960998400000"],
+          do: post(id, @bot_user_id, title)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, older_posts} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :fetch_first_message, 0, fn _post_id -> {:ok, %{footer: ""}} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn _forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, published} end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+  end
+
   # A post found was drawn by a run that stopped before recording it, from
   # the event as it was then: once recorded it is redrawn like any post
   # recorded, so its card, title and tag show the event as it is now.
