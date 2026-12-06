@@ -57,7 +57,19 @@ defmodule ServerWeb.ParkedStreamMessageController do
     {:ok, position} = StreamPosition.parse(position)
 
     case ParkedStreamMessages.report_replay(consumer, position, outcome(request)) do
-      :ok -> send_resp(conn, :no_content, "")
+      :ok ->
+        send_resp(conn, :no_content, "")
+
+      {:error, :not_replaying} ->
+        conn
+        |> put_status(:not_found)
+        |> json(%{
+          errors: %{
+            detail:
+              "no parked stream message of consumer #{consumer} at position " <>
+                "#{StreamPosition.event_id(position)} is replaying"
+          }
+        })
     end
   end
 
