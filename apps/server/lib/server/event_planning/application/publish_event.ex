@@ -35,7 +35,7 @@ defmodule Server.EventPlanning.Application.PublishEvent do
   `Server.EventPlanning.Domain.EventRepository`, and `forum_channels`, one
   of `Server.EventPlanning.Domain.ForumChannels`.
   """
-  @spec run(module(), module(), input()) :: {:ok, Event.t()} | {:error, :not_found}
+  @spec run(module(), module(), input()) :: {:ok, Event.t()} | {:error, :not_found | :not_a_draft}
   def run(events, forum_channels, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
     server_admin_of = input.server_admin_of && DiscordServerId.new!(input.server_admin_of)
@@ -44,9 +44,13 @@ defmodule Server.EventPlanning.Application.PublishEvent do
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id, server_admin_of) do
       {:ok, forum_channel_id} = forum_channels.forum_channel(event.discord_server_id.value)
-      {:ok, published, event_published} = Event.publish(event, ChannelId.new!(forum_channel_id))
-      :ok = events.publish(published, [event_published])
-      {:ok, published}
+
+      # The repository stores it only while the stored event is a draft:
+      # of two publishes racing, the second is refused there.
+      with {:ok, published, event_published} <-
+             Event.publish(event, ChannelId.new!(forum_channel_id)),
+           :ok <- events.publish(published, [event_published]),
+           do: {:ok, published}
     end
   end
 
@@ -66,4 +70,8 @@ defmodule Server.EventPlanning.Application.PublishEvent do
       do: :ok,
       else: {:error, :not_found}
   end
+
+  # Every reader sees a published event: publishing it again is refused
+  # as not a draft.
+  defp may_see(%Event{}, _acting_person_id, _server_admin_of), do: :ok
 end
