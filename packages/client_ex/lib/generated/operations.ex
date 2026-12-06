@@ -21,6 +21,7 @@ defmodule Janus.Client.Operations do
       response: [
         {200, {Janus.Client.ConsumerPositionResponse, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}}
       ],
       opts: opts
@@ -114,6 +115,7 @@ defmodule Janus.Client.Operations do
         {200, {Janus.Client.ConsumerPositionResponse, :t}},
         {400, {Janus.Client.ErrorResponse, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}},

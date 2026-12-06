@@ -619,6 +619,16 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is read or saved: the consumer is not the requesting client, which may use its own checkpoint only"
+          },
           "406": {
             "content": {
               "application/json": {
@@ -697,6 +707,16 @@
                 "style": "simple"
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is read or saved: the consumer is not the requesting client, which may use its own checkpoint only"
           },
           "406": {
             "content": {

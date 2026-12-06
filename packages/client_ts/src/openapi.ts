@@ -460,6 +460,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+      /** @description Nothing is read or saved: the consumer is not the requesting client, which may use its own checkpoint only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
       /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
       406: {
         headers: {
@@ -511,6 +520,15 @@ export interface operations {
         headers: {
           /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
           "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is read or saved: the consumer is not the requesting client, which may use its own checkpoint only */
+      403: {
+        headers: {
           [name: string]: unknown;
         };
         content: {

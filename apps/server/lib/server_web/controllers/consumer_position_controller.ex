@@ -12,7 +12,13 @@ defmodule ServerWeb.ConsumerPositionController do
   alias ServerWeb.Schemas.ValidationErrorResponse
   alias ServerWeb.StreamPosition
 
+  # Before the cast, so a client gets 403 for any consumer but its own,
+  # whatever its body.
+  plug :require_own_consumer
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
+
+  @forbidden {"Nothing is read or saved: the consumer is not the requesting client, which may use its own checkpoint only",
+              "application/json", ErrorResponse}
 
   @consumer_parameter [
     in: :path,
@@ -26,7 +32,8 @@ defmodule ServerWeb.ConsumerPositionController do
     summary: "Read the checkpoint a consumer of the domain event stream saved",
     parameters: [consumer: @consumer_parameter],
     responses: [
-      ok: {"The consumer's checkpoint", "application/json", ConsumerPositionResponse}
+      ok: {"The consumer's checkpoint", "application/json", ConsumerPositionResponse},
+      forbidden: @forbidden
     ]
 
   def show(conn, _params) do
@@ -46,6 +53,7 @@ defmodule ServerWeb.ConsumerPositionController do
       bad_request:
         {"Nothing is saved: the body is not valid JSON, or its position is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster), which the stream would refuse as Last-Event-ID. The consumer then reads from the start of the stream.",
          "application/json", ErrorResponse},
+      forbidden: @forbidden,
       unprocessable_entity:
         {"Nothing is saved: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID",
          "application/json", ValidationErrorResponse},
@@ -114,6 +122,20 @@ defmodule ServerWeb.ConsumerPositionController do
     error ->
       if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
       {:unchecked, position, error}
+  end
+
+  # The consumers are the API clients, each named after its client: the
+  # bot's checkpoint is "bot". The path's name is compared as a string, and
+  # never made an atom.
+  defp require_own_consumer(%{path_params: %{"consumer" => consumer}} = conn, _opts) do
+    if consumer == Atom.to_string(conn.assigns.api_client) do
+      conn
+    else
+      conn
+      |> put_status(:forbidden)
+      |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
+      |> halt()
+    end
   end
 
   # A consumer without a checkpoint gets no position at all, rather than a
