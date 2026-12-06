@@ -22,7 +22,8 @@ The words the project uses for its domain, one meaning each. Source of truth for
 | phase, status, tag | A timeline phase; an Event lifecycle status; a forum tag | **Phases** group the timeline (Kick-off, Date, Attendance, Preparation, Money, Closure). **Event lifecycle statuses** are the Event's state. **Tags** show most statuses on the post but are not the status. |
 | Done | An Event lifecycle status (and its tag); a Task status | Say "the event is Done" or "the task is Done"; never Done alone where both could apply. |
 | admin | Server admin; bot admin | Always "server admin" or "bot admin", never "admin" alone. |
-| member, user, Person, participant | A Discord member; a web-only user; the domain's person; a role in one event | **Person** is the domain's actor, independent of Discord. **Discord member** is the Discord side of a Person in a Discord server. **Web-only user** is a Person with no Discord identity. A **participant** is a Person with a **Participation** in one Event, whatever its status; the **roster** is the participants who are Interested or Going, the **attendees** those Going. |
+| member, user, Person, participant | A Discord member; a web-only Person; the domain's person; a Person's part in one Event | **Person** is the domain's actor, independent of Discord. **Discord member** is the Discord side of a Person in a Discord server. A **web-only Person** is a Person with no Discord identity; say that, never "web-only user" or "web-only guest". A **participant** is a Person with a **Participation** in one Event, whatever its status; the **roster** is the participants who are Interested or Going, the **attendees** those Going. |
+| guest | A web-only Person; a plus-one; someone who opened an invite link | There is no guest kind: say **web-only Person** for a Person with no Discord identity and **plus-one** for someone who comes with a participant. Someone who opens an invite link and does not sign in is not stored. |
 | identity | A linked identity of a Person; the Identity and Access context | "Identity" alone is a **linked identity** (Discord account, email, passkey). The context is always "Identity and Access". |
 | setup | The setup card of an event; the forum setup | The **setup card** is the private card after drafting an event. Forum setup is `/setup` (code `ForumSetup`). |
 | closed, archived | A closed Discord thread; the archived Event | A forum post is "closed" (Discord's API calls it archived, `ForumPost.archived?`). `EventArchived` is the domain event that makes the Event Done. |
@@ -66,7 +67,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Headcount:** the people counted for an Event: its **attendees** and their **plus-ones**.
 - **Host participant:** the participant a plus-one is attached to; the plus-one's shares fall on them.
 - **Idempotency key:** the key a client gives each draft it sends, unique per acting Person, so a request it retries drafts once. The bot sends `discord-interaction:` and the form submission's interaction ID. Code: `Server.EventPlanning.Domain.IdempotencyKey`, `idempotency_key`.
-- **Invite link:** a link an organizer creates so a web-only guest can join; it can be revoked. `InviteLinkCreated`. Expiry and limits are an open question.
+- **Invite link:** a link an organizer creates so a **web-only Person** can join (`JoinedByInviteLink`); it can be revoked. `InviteLinkCreated`. Expiry and limits are an open question.
 - **Mode:** how an Event starts, chosen in the creation form: call for interest, fixed date, or poll.
 - **Participation** (aggregate): one Person's part in one Event: status, number of plus-ones with optional names. Having one, whatever its status, makes the Person a **participant**. Re-entry is allowed (see [Open](#open) for a Removed participant). While Withdrawn or Removed, a participant no longer votes or claims tasks; one who withdrew or was removed after having been Going keeps their **shares** and still settles up. Statuses:
   - **Interested:** on the roster, not yet committed (`InterestDeclared`).
@@ -131,7 +132,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Person's time zone:** the IANA time zone a Person lives in, a preference, none until given. Each Event they draft remembers its zone as theirs (a retried draft only when they have none yet), and it prefills their next form. Not an Event's **event time zone**. Code: `Server.Identity.Domain.TimeZone`, `identity.persons.time_zone`.
 - **Role check:** Identity and Access answering which roles an actor holds; every other context asks it. Code: `Server.Identity.Domain.RoleCheck`.
 - **Server admin** (role, one Discord server): a Discord member with admin rights there. Configures server settings and acts as organizer on any Event in that Discord server. Outside any Discord server, as in a direct message, nobody is server admin.
-- **Web-only user:** a Person with no Discord identity, who joined by invite link and email sign-in. The design calls them a **web-only guest** when they arrive by invite link (`GuestJoined`).
+- **Web-only Person:** a Person with no Discord identity, who joined by invite link and email sign-in (`JoinedByInviteLink`). Sees only the Events they joined by invite link, while a Discord member sees the Events of their Discord server's forum: an access rule, not a kind of Person. Someone who opens an invite link and does not sign in is not stored. Never called a guest, nor a web-only user.
 
 ## Bounded contexts and layers
 
