@@ -153,6 +153,31 @@ defmodule Server.DomainEvents.RetentionTest do
     end
   end
 
+  describe "the retention process" do
+    # The tests run in shared sandbox mode (async: false), so the process
+    # reads and deletes through the test's own transaction. A window of 0
+    # makes every row recorded before the run old enough.
+    test "prunes once the first run is due, then again at every interval" do
+      deleted_event = [:server, :domain_events, :retention, :deleted]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [deleted_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      wait = 2_000
+      notebook = Fixture.create_notebook!()
+      _published = record_notes!(["Bring the tent", "Bring the stove"])
+
+      start_supervised!(
+        {Retention, window: 0, interval: 50, first_run: 0, batch_size: @batch_size}
+      )
+
+      assert_receive {^deleted_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+
+      {:ok, _note_ids, _published} =
+        DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the map"]))
+
+      assert_receive {^deleted_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+    end
+  end
+
   defp saved_at(consumer) do
     %{rows: [[saved_at]]} =
       Repo.query!(
