@@ -98,6 +98,21 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert List.last(card.fields) == expected_field
   end
 
+  # The bot creates the post from the stream once the event is published;
+  # until the server has its ID, the card says it is coming.
+  test "says the forum post of a published event is on its way until the server has its ID" do
+    forum_post = %EventForumPost{forum_channel_id: "1578694137836732426", post_id: nil}
+
+    expected_field = %{
+      name: "Forum post",
+      value: "On its way to <#1578694137836732426>. Refresh this card to see it."
+    }
+
+    card = SetupCard.card(event(%{status: "scheduled", forum_post: forum_post}))
+
+    assert List.last(card.fields) == expected_field
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
