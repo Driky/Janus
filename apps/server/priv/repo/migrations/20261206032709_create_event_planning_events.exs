@@ -18,7 +18,7 @@ defmodule Server.Repo.Migrations.CreateEventPlanningEvents do
       add :status, :text, null: false
       add :title, :text, null: false
       add :description, :text, null: false
-      add :starts_at, :utc_datetime
+      add :starts_at, :timestamptz
       add :time_zone, :text
       add :duration_minutes, :integer
       add :organizer_ids, {:array, :uuid}, null: false
@@ -79,7 +79,7 @@ defmodule Server.Repo.Migrations.CreateEventPlanningEvents do
       add :discord_server_id, :text, null: false
       add :title, :text, null: false
       add :description, :text, null: false
-      add :starts_at, :utc_datetime, null: false
+      add :starts_at, :timestamptz, null: false
       add :time_zone, :text, null: false
       add :duration_minutes, :integer, null: false
 
