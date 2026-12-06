@@ -38,6 +38,32 @@ defmodule Bot.Discord.Domain.ForumLock do
     "Start here"
   ]
 
+  # The tag an event post carries for each status of its event, by the
+  # names above. A draft has no post, and the design names no tag for Took
+  # place (an open point of the glossary), so its post keeps the tag it has.
+  @status_tags %{
+    "gauging_interest" => "Gauging interest",
+    "picking_a_date" => "Picking a date",
+    "scheduled" => "Scheduled",
+    "settling_up" => "Settling up",
+    "done" => "Done",
+    "cancelled" => "Cancelled"
+  }
+
+  @doc """
+  The name of the tag an event post carries while its event has the
+  status `status`, as the server names it, or `:none` for a status with no
+  tag (a draft, which has no post, or Took place, which the design gives
+  none).
+  """
+  @spec status_tag(String.t()) :: {:ok, String.t()} | :none
+  def status_tag(status) do
+    case Map.fetch(@status_tags, status) do
+      {:ok, name} -> {:ok, name}
+      :error -> :none
+    end
+  end
+
   # The pinned post's tag, the one left open to members until the forum
   # requires a tag.
   @start_here "Start here"
