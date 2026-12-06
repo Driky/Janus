@@ -160,6 +160,22 @@ defmodule Server.ReleaseTest do
              {consumers, [:none, :none]}
   end
 
+  # A consumer that is gone for good holds back retention at its
+  # checkpoint: the operator clears that one alone.
+  test "reset_consumer_positions clears the named consumer's checkpoint only" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    position = %Position{transaction_id: 742, sequence: 18}
+    :ok = ConsumerPositions.save("web", position)
+    :ok = ConsumerPositions.save("bot", position)
+
+    cleared = Release.reset_consumer_positions("web")
+
+    assert {cleared, ConsumerPositions.fetch("bot"), ConsumerPositions.fetch("web")} ==
+             {["web"], {:ok, position}, :none}
+  end
+
   defp migrated_versions do
     {:ok, versions, _started} =
       Ecto.Migrator.with_repo(ReleaseTestRepo, &Ecto.Migrator.migrated_versions/1)
