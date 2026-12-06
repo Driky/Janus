@@ -185,7 +185,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Slash command:** a Discord command: `/event new`, `/event view`, `/events`, `/me`, `/setup`.
 - **Snowflake:** Discord's 64-bit ID, carried as its decimal string with no leading zero.
 - **Start here post:** the forum post the bot pins in the forum channel, tagged Start here, with the New event and My to-do list buttons. A rerun of `/setup` leaves one per forum. Code: `Bot.Discord.Domain.StartHere`. Also called the pinned post.
-- **Status card:** the first message of an event post, public, edited in place: date or poll state, counts, open tasks, organizers, and the **post marker** as its footer. Never shows money. So far it shows the title, description, when, duration and organizers; counts and open tasks come with their stories. Code: `Bot.Discord.Domain.StatusCard`, drawn by `Bot.Discord.Application.DrawEventPost`.
+- **Status card:** the first message of an event post, public, edited in place: date or poll state, counts, open tasks, organizers, and the **post marker** as its footer. Never shows money. So far it shows the title, description, when, duration and organizers; counts and open tasks come with participation and tasks. Code: `Bot.Discord.Domain.StatusCard`, drawn by `Bot.Discord.Application.DrawEventPost`.
 - **Tabs:** the parts of the personal event view: Overview, Dates, Tasks, Money, and Organizer (organizers only).
 - **Tags:** the labels on forum posts: Gauging interest, Picking a date, Scheduled, Settling up, Done, Cancelled, and Start here for the pinned post. All are moderated, so only the bot and moderators set them.
 
