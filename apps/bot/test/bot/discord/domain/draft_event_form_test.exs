@@ -95,6 +95,27 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.read(submitted) == {:ok, expected_draft}
   end
 
+  for {label, changes, expected_error} <- [
+        {"a start in another order", %{"start" => "14/03/2027 19:30"}, :invalid_start},
+        {"a duration without units", %{"duration" => "150"}, :invalid_duration}
+      ] do
+    test "refuses a submitted form with #{label}" do
+      submitted =
+        Map.merge(
+          %{
+            "title" => "Picnic by the lake",
+            "description" => "",
+            "start" => "2027-03-14 19:30",
+            "duration" => "2h30",
+            "time_zone" => "Europe/Paris"
+          },
+          unquote(Macro.escape(changes))
+        )
+
+      assert DraftEventForm.read(submitted) == {:error, unquote(expected_error)}
+    end
+  end
+
   # Members type the start with a space, as people write it, or with the T
   # of ISO 8601; the server takes the T.
   for {typed, expected} <- [
