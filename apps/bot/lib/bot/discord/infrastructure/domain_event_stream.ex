@@ -681,6 +681,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # is never parked, so the restarts come at once and the supervisor gives
   # up, rather than leave the bot up without the server's events.
   defp restart_delay({:ok, _crash_report}, state), do: state.crash_restart_delay
+  defp restart_delay({:error, @report_crashed}, _state), do: 0
 
   defp restart_delay({:error, reason}, state) do
     if StreamCheckpoints.refused?(reason), do: 0, else: state.crash_restart_delay
