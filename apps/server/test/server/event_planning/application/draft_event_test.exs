@@ -5,6 +5,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
+  alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -76,6 +77,18 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       DraftEvent.run(EctoEventRepository, request(%{acting_person_id: other_person_id}), @now)
 
     assert Repo.aggregate(EventRecord, :count) == expected_event_count
+  end
+
+  # Two requests with one key raced: this one looked before the other
+  # committed, so it found no request, then met the key when it stored its
+  # draft, which rolled back.
+  test "answers the loser of a race between two requests with one key as a retry" do
+    expected_event_count = 1
+
+    {:ok, winner} = DraftEvent.run(EctoEventRepository, request(), @now)
+    loser = DraftEvent.run(LateEventRepository, request(), @now)
+
+    assert {loser, Repo.aggregate(EventRecord, :count)} == {{:ok, winner}, expected_event_count}
   end
 
   # A key names one draft: reusing it for another request is a client's
