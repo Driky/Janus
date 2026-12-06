@@ -222,6 +222,19 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "replay/3, without a name" do
+    test "refuses a replay without the Janus admin's name, leaving the record open" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      no_name = " "
+
+      refusal = ParkedStreamMessages.replay(consumer, position, no_name)
+
+      assert {refusal, hd(ParkedStreamMessages.list(consumer: consumer)).status} ==
+               {{:error, :no_janus_admin}, "open"}
+    end
+  end
+
   describe "list/1" do
     # What a Janus admin still has to act on.
     test "lists the open parked stream messages of the consumer, not the closed ones, in position order" do
