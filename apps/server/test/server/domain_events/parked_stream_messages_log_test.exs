@@ -95,6 +95,27 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
+  describe "report_replay/3, in the log" do
+    test "warns that a replay failed, with its error and what a Janus admin can do" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      token = Position.to_string(position)
+      replay_error = "the replay is not a DomainEvent envelope: unknown_event_type"
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      expected_line =
+        "[warning] consumer #{consumer} failed the replay of the parked stream message at " <>
+          "position #{token}: #{replay_error}. It is open again: replay it again or dismiss it"
+
+      log =
+        capture_log(fn ->
+          :ok = ParkedStreamMessages.report_replay(consumer, position, {:failed, replay_error})
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "list/1, in the log" do
     setup :log_at_info
 
