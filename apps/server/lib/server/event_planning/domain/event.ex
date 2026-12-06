@@ -108,9 +108,11 @@ defmodule Server.EventPlanning.Domain.Event do
   @doc """
   Records `post_id`, the forum post the bot created for the published
   `event`, in its forum post reference. The first post recorded wins (see
-  `Server.EventPlanning.Domain.ForumPostReference.record_post/2`).
+  `Server.EventPlanning.Domain.ForumPostReference.record_post/2`). A draft
+  has no post (`:not_published`).
   """
-  @spec record_forum_post(t(), ChannelId.t()) :: {:ok, t()} | {:error, :another_post_recorded}
+  @spec record_forum_post(t(), ChannelId.t()) ::
+          {:ok, t()} | {:error, :another_post_recorded | :not_published}
   def record_forum_post(
         %__MODULE__{forum_post: %ForumPostReference{} = forum_post} = event,
         post_id
@@ -118,6 +120,9 @@ defmodule Server.EventPlanning.Domain.Event do
     with {:ok, forum_post} <- ForumPostReference.record_post(forum_post, post_id),
          do: {:ok, %{event | forum_post: forum_post}}
   end
+
+  # A draft has no forum channel yet, so no post.
+  def record_forum_post(%__MODULE__{forum_post: nil}, %ChannelId{}), do: {:error, :not_published}
 
   # A draft with a start is scheduled; one without (a call for interest)
   # gauges interest, as the lifecycle has it.
