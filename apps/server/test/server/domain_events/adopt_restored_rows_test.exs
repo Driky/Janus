@@ -49,6 +49,18 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
       assert log =~ "cleared the stream checkpoints of #{consumer}"
     end
 
+    # It runs at every start of the server: a deploy must not send the bot
+    # back to the start of the outbox.
+    test "keeps every consumer's checkpoint when every row is this database's own" do
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      position = %Position{transaction_id: 742, sequence: 18}
+      :ok = ConsumerPositions.save(consumer, position)
+
+      _moved = DomainEvents.adopt_restored_rows()
+
+      assert ConsumerPositions.fetch(consumer) == {:ok, position}
+    end
+
     # It runs at every start of the server, so it must leave an outbox of
     # this database alone, and say nothing.
     test "changes nothing, and logs nothing, when every row is this database's own" do
