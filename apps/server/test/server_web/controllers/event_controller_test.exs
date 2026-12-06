@@ -80,6 +80,23 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # Plug.Parsers refuses a body that is not JSON before the controller runs,
+  # and Phoenix renders its 400 with ErrorJSON.
+  test "POST /api/events answers a malformed JSON body with the 400 the API spec describes",
+       %{conn: conn} do
+    malformed_json = ~s({"title": )
+    expected_status = 400
+
+    {_status, _headers, body} =
+      assert_error_sent(expected_status, fn ->
+        conn
+        |> put_req_header("content-type", "application/json")
+        |> post(~p"/api/events", malformed_json)
+      end)
+
+    assert_error_body_described(body, :post, "/api/events", expected_status)
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
