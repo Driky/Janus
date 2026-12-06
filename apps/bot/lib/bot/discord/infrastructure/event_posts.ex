@@ -59,7 +59,11 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
       "the forum has no #{name} tag (a server admin renamed or deleted it): run /setup " <>
         "again, which puts the tags back"
 
-  def describe(:out_of_time), do: "it had no time left to run before the handler timeout"
+  def describe(:out_of_time),
+    do:
+      "too little time was left before the handler timeout to start, or to go on looking for " <>
+        "the post and create it; the next run for the event, or a Refresh of its setup card, " <>
+        "draws it"
 
   def describe({:no_time_to_retry, failure}),
     do:
