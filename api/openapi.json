@@ -1001,6 +1001,16 @@
           "required": true
         },
         "responses": {
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
           "401": {
             "content": {
               "application/json": {

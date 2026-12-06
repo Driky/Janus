@@ -121,6 +121,7 @@ defmodule Janus.Client.Operations do
       method: :post,
       request: [{"application/json", {Janus.Client.PublishEventRequest, :t}}],
       response: [
+        {400, {Janus.Client.ErrorResponse, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
         {403, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
