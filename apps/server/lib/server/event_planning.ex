@@ -11,15 +11,25 @@ defmodule Server.EventPlanning do
   """
 
   # Interface code may use domain types, never the layers' modules that act
-  # on them. The web layer reads the Event this API returns, and asks its
-  # Schedule for the instant it ends.
+  # on them. The web layer reads the Event this API returns, with its
+  # forum post reference, asks its Schedule for the instant it ends, and
+  # implements the ForumChannels port publishing reads a Discord server's
+  # forum channel through.
   use Boundary,
     deps: [Server.Repo, Server.DomainEvents],
-    exports: [Domain.Event, Domain.Schedule]
+    exports: [
+      Domain.ChannelId,
+      Domain.Event,
+      Domain.ForumChannels,
+      Domain.ForumPostReference,
+      Domain.Schedule
+    ]
 
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetEvent
   alias Server.EventPlanning.Application.LatestTimeZone
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
@@ -41,6 +51,26 @@ defmodule Server.EventPlanning do
   """
   @spec get_event(GetEvent.input()) :: {:ok, Event.t()} | {:error, :not_found}
   def get_event(input), do: GetEvent.run(EctoEventRepository, input)
+
+  @doc """
+  Publishes a draft in the forum channel its Discord server has now, read
+  through `forum_channels`, an implementation of
+  `Server.EventPlanning.Domain.ForumChannels`, and records
+  `EventPublished`; see `Server.EventPlanning.Application.PublishEvent`.
+  """
+  @spec publish_event(PublishEvent.input(), module()) ::
+          {:ok, Event.t()} | {:error, :not_found | :not_a_draft | :no_forum_channel}
+  def publish_event(input, forum_channels),
+    do: PublishEvent.run(EctoEventRepository, forum_channels, input)
+
+  @doc """
+  Records the forum post the bot created for a published event, the first
+  one recorded winning; see
+  `Server.EventPlanning.Application.RecordForumPost`.
+  """
+  @spec record_forum_post(RecordForumPost.input()) ::
+          {:ok, Event.t()} | {:error, RecordForumPost.error()}
+  def record_forum_post(input), do: RecordForumPost.run(EctoEventRepository, input)
 
   @doc """
   The time zone of the event drafted last in the Discord server
