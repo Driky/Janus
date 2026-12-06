@@ -336,6 +336,35 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       finish(context)
     end
 
+    # The next save overwrites the checkpoint anyway, and a restart would
+    # get the same 400 and clear it again: a loop of resets buys nothing.
+    @tag :capture_log
+    test "does not try a failed reset of its checkpoint again", context do
+      checkpoint = "18446744073709551615-1"
+      reconnect_delay = 10
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn "bot", _conn ->
+        {:ok, checkpoint}
+      end)
+
+      stub(Bot.StreamCheckpointsMock, :reset_stream_checkpoint, fn "bot", _conn ->
+        send(test_process, :reset_failed)
+        {:error, :unreachable}
+      end)
+
+      serve_script(context, [{:status, 400}, {:end, []}])
+
+      start_stream(context, retry: reconnect_delay)
+
+      assert_receive {:request, _refused_headers}, @network_wait
+      assert_receive {:request, _from_the_start_headers}, @network_wait
+      assert_receive {:request, _again_headers}, @network_wait
+      finish(context)
+      assert_received :reset_failed
+      refute_received :reset_failed
+    end
+
     # The position in memory is newer than the checkpoint whenever a save
     # failed: a reconnect resumes from memory, as it always did.
     test "loads its checkpoint once, not on every reconnect", context do
