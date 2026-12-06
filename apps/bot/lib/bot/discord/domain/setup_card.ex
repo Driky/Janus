@@ -36,9 +36,13 @@ defmodule Bot.Discord.Domain.SetupCard do
   @spec refresh_action() :: String.t()
   def refresh_action, do: @refresh
 
-  @doc "The card of `event`, as the server lets its organizer see it."
+  @doc """
+  The card of `event`, as the server lets its organizer see it. A draft's
+  footer says only its organizers see it; a card still on screen once its
+  event moved on in its lifecycle says the event's status instead.
+  """
   @spec card(Event.t()) :: t()
-  def card(%Event{status: "draft"} = event) do
+  def card(%Event{} = event) do
     %{
       title: event.title,
       description: description(event.description),
@@ -51,7 +55,7 @@ defmodule Bot.Discord.Domain.SetupCard do
         },
         %{name: "Duration", value: EventTime.duration(event.schedule.duration_minutes)}
       ],
-      footer: "Draft: only its organizers see it until it is published.",
+      footer: footer(event.status),
       controls: controls(event)
     }
   end
@@ -85,6 +89,12 @@ defmodule Bot.Discord.Domain.SetupCard do
     do:
       "Could not refresh this card: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
+
+  defp footer("draft"), do: "Draft: only its organizers see it until it is published."
+
+  # The status as the server names it, in words: `gauging_interest` is
+  # "gauging interest".
+  defp footer(status), do: "Status: " <> String.replace(status, "_", " ") <> "."
 
   # The card's buttons, in order. Each is tied to the event, so the click
   # says which event it is about. Publishing comes as one more.
