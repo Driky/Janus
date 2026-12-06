@@ -17,7 +17,9 @@ defmodule Server.DomainEvents.Outbox do
 
   Gaps are expected: a transaction that appends and then rolls back has
   used its sequence numbers, and they are never handed out again. A
-  reader must not wait for a missing number.
+  reader must not wait for a missing number. So are rows missing at the
+  start of the outbox: `Server.DomainEvents.Retention` deletes the rows
+  past its window that every consumer with a checkpoint has read.
   """
 
   require Logger
@@ -41,8 +43,9 @@ defmodule Server.DomainEvents.Outbox do
   end
 
   @doc """
-  Folds the outbox into transaction 0 after a restore, and returns how
-  many rows it moved. See `Server.DomainEvents.adopt_restored_rows/0`.
+  Folds the outbox into transaction 0 after a restore, clearing every
+  consumer's checkpoint when it moves rows, and returns how many rows it
+  moved. See `Server.DomainEvents.adopt_restored_rows/0`.
   """
   @spec adopt_restored_rows() :: non_neg_integer()
   def adopt_restored_rows do

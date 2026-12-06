@@ -212,7 +212,9 @@ defmodule Server.DomainEvents.Feed do
   database's `xmax` passes as soon as a few transactions have run, and a
   point-in-time restore of the same cluster rewinds the IDs, leaving
   positions it cannot tell from its own. After a restore the operator
-  restarts the bot, which then reads from the start.
+  clears every consumer's checkpoint
+  (`Server.Release.reset_consumer_positions/0`) before the bot starts
+  again, so it reads from the start.
 
   The reading transaction's own ID can be at or above `xmax` too, while
   no later transaction has ended, so a position in it is not foreign: as

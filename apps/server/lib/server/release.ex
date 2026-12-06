@@ -6,8 +6,9 @@ defmodule Server.Release do
 
       bin/server eval "Server.Release.migrate()"
 
-  Both functions raise when the database cannot be reached or a migration
-  fails, so `bin/server eval` exits non-zero. The image's start command
+  Every function raises when the database cannot be reached, and
+  `migrate/0` and `rollback/2` when a migration fails, so `bin/server eval`
+  exits non-zero. The image's start command
   then stops before the server starts, the new container never turns
   healthy, and Coolify keeps the old one serving.
 

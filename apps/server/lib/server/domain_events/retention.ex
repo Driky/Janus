@@ -1,6 +1,52 @@
 defmodule Server.DomainEvents.Retention do
   @moduledoc """
-  Deletes the outbox rows no consumer needs any more.
+  Deletes the outbox rows no consumer needs any more, so the outbox does
+  not grow for ever.
+
+  A run deletes the rows recorded (`occurred_at`) before the window
+  (`:window`, 30 days in `config/config.exs`) that come strictly before a
+  bound in reading order, `(transaction_id, sequence)`: the lowest of every
+  consumer's checkpoint (`Server.DomainEvents.ConsumerPositions`) and the
+  outbox's last row. So:
+
+  - a consumer with a checkpoint never loses a row it has not read,
+    however old: its checkpoint holds back every row past it, and the row
+    at the lowest checkpoint stays too;
+  - the outbox's last row always stays, so a position the stream handed
+    out never lands past the end of the outbox because of a run (the
+    stream warns about a `Last-Event-ID` past it), and a checkpoint is
+    never above the last row;
+  - a consumer that never saved a checkpoint, or whose checkpoint was
+    cleared, holds nothing back: it reads from the start of what is
+    retained, as any new consumer does.
+
+  Each batch is one statement that computes the bound and deletes at most
+  `:batch_size` rows along the `(transaction_id, sequence)` index, so a
+  checkpoint saved between two batches is seen by the next one, and no
+  statement holds the outbox for long. Batches go on until one deletes
+  fewer rows than the batch size.
+
+  A run that deletes rows logs at info how many, and emits
+  `[:server, :domain_events, :retention, :deleted]` with that `count`.
+  When rows past the window stay because a checkpoint, not the window,
+  holds them back (rows past a consumer's checkpoint, recorded before the
+  window, other than the outbox's last row), the run logs a warning per
+  such consumer, naming it, its position and when it last saved, with the
+  command that clears a consumer that is gone for good
+  (`Server.Release.reset_consumer_positions/1`), and emits
+  `[:server, :domain_events, :retention, :held_back]` with the `consumer`
+  and its `position`. A consumer gone for good would otherwise keep every
+  row from its checkpoint on, silently.
+
+  The process runs once `:first_run` after it starts (a minute, so a
+  server that keeps restarting does not run it at every start), then every
+  `:interval` (an hour). A run that fails because the database is away
+  (`Server.DomainEvents.Feed.retryable?/1`) logs a warning; any other
+  failure, such as a missing table or grant, logs an error with the
+  exception. Either way the process lives on and runs again at the next
+  interval: crashing would only restart it and its first run, to fail the
+  same way. The tests turn the process off (`enabled: false` in
+  `config/test.exs`) and call `prune/1` themselves.
   """
 
   use GenServer
@@ -16,6 +62,10 @@ defmodule Server.DomainEvents.Retention do
   # rows past the window; ServerWeb.Telemetry counts it.
   @held_back_event [:server, :domain_events, :retention, :held_back]
 
+  # One statement computes the bound and deletes, so the bound and the rows
+  # agree: the lowest of every checkpoint and the outbox's last row, which
+  # the rows deleted come strictly before. The page walks the
+  # (transaction_id, sequence) index from its start, oldest rows first.
   @prune """
   WITH bound AS (
     SELECT transaction_id, sequence FROM (
@@ -114,17 +164,17 @@ defmodule Server.DomainEvents.Retention do
     end
   end
 
-  @doc "Deletes the rows older than the window, and returns how many it deleted."
+  @doc """
+  Runs retention once (see the moduledoc), and returns how many rows it
+  deleted. It raises when a statement fails.
+
+  Options: `:window` (ms), `:batch_size` and `:now`, the `DateTime` the
+  window counts back from.
+  """
   @spec prune(keyword()) :: non_neg_integer()
   def prune(options) do
     window = Keyword.fetch!(options, :window)
-    # A batch size of 0 or less never ends the loop below.
     batch_size = Keyword.fetch!(options, :batch_size)
-
-    if not (is_integer(batch_size) and batch_size > 0),
-      do:
-        raise(ArgumentError, "batch_size must be a positive integer, got: #{inspect(batch_size)}")
-
     now = Keyword.fetch!(options, :now)
     cutoff = DateTime.add(now, -window, :millisecond)
 
@@ -168,7 +218,9 @@ defmodule Server.DomainEvents.Retention do
   end
 
   # Each batch is a statement of its own, which computes its bound afresh.
-  defp delete_batches(cutoff, batch_size, deleted_before) do
+  # A batch size below 1 would never end the loop: it is refused.
+  defp delete_batches(cutoff, batch_size, deleted_before)
+       when is_integer(batch_size) and batch_size > 0 do
     %{num_rows: deleted} = Repo.query!(@prune, [cutoff, batch_size])
 
     if deleted < batch_size,
