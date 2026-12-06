@@ -729,8 +729,11 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
     stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
 
-    stub(Bot.ForumPostsMock, :fetch_first_message, fn _post_id ->
-      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    # Discord answers that a post another run deleted is gone.
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn post_id ->
+      if Enum.any?(Agent.get(discord, & &1.posts), &(&1.id == post_id)),
+        do: {:ok, %{footer: StatusCard.post_marker(@event_id)}},
+        else: {:error, :unknown_channel}
     end)
 
     # Each run, once it asks to create its post, waits until both have, so
@@ -753,13 +756,18 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     end)
 
     stub(Bot.ForumPostsMock, :delete_post, fn post_id ->
-      Agent.update(discord, fn state ->
-        %{state | posts: Enum.reject(state.posts, &(&1.id == post_id))}
+      Agent.get_and_update(discord, fn state ->
+        if Enum.any?(state.posts, &(&1.id == post_id)),
+          do: {:ok, %{state | posts: Enum.reject(state.posts, &(&1.id == post_id))}},
+          else: {{:error, :unknown_channel}, state}
       end)
     end)
 
     stub(Bot.ForumPostsMock, :fetch_post, fn post_id ->
-      {:ok, Enum.find(Agent.get(discord, & &1.posts), &(&1.id == post_id))}
+      case Enum.find(Agent.get(discord, & &1.posts), &(&1.id == post_id)) do
+        nil -> {:error, :unknown_channel}
+        post -> {:ok, post}
+      end
     end)
 
     stub(Bot.ForumPostsMock, :edit_first_message, fn _post_id, _message -> :ok end)
