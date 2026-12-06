@@ -3,8 +3,9 @@ defmodule ServerWeb.StreamCrashControllerTest do
 
   import OpenApiSpex.TestAssertions
 
-  alias Server.DomainEvents.{ConsumerPositions, Outbox, Position}
+  alias Server.DomainEvents.{ConsumerPositions, Outbox, Position, StreamCrashRow}
   alias Server.DomainEventsFixture.WireEvent
+  alias Server.Repo
 
   @error "** (RuntimeError) the stream could not get past it"
 
@@ -29,6 +30,99 @@ defmodule ServerWeb.StreamCrashControllerTest do
 
       assert json_response(conn, expected_status) == expected_body
       assert_operation_response(conn, "reportStreamCrash")
+    end
+  end
+
+  describe "POST /api/domain-events/consumers/:consumer/crashes, at the third crash in a row" do
+    @tag :capture_log
+    test "parks the stream message and answers 200 saying so, as the API spec describes", %{
+      conn: conn
+    } do
+      consumer = "bot"
+
+      {:ok, [published]} =
+        Repo.transact(fn -> {:ok, Outbox.append([WireEvent.roster_changed()])} end)
+
+      position = Position.of(published)
+      token = Position.to_string(position)
+      body = %{"position" => token, "error" => @error}
+      expected_status = 200
+
+      expected_body = %{
+        "consumer" => consumer,
+        "position" => token,
+        "crashes" => 3,
+        "parked" => true
+      }
+
+      _first = report_crash(conn, consumer, body)
+      _second = report_crash(conn, consumer, body)
+
+      conn = report_crash(conn, consumer, body)
+
+      assert json_response(conn, expected_status) == expected_body
+      assert_operation_response(conn, "reportStreamCrash")
+      assert ConsumerPositions.fetch(consumer) == {:ok, position}
+    end
+  end
+
+  # The same rule as the checkpoint's: a client reports its own crashes only.
+  describe "POST /api/domain-events/consumers/:consumer/crashes for a consumer that is not the requesting client" do
+    for {label, client, consumer} <- [
+          {"the web app reporting the bot's crash", :web, "bot"},
+          {"the bot reporting under another name", :bot, "bots"}
+        ] do
+      test "answers the 403 the API spec describes to #{label}", %{conn: conn} do
+        expected_status = 403
+        expected_body = %{"errors" => %{"detail" => "Forbidden"}}
+
+        conn =
+          conn
+          |> put_api_token(unquote(client))
+          |> report_crash(unquote(consumer), %{"position" => "742-18", "error" => @error})
+
+        assert json_response(conn, expected_status) == expected_body
+        assert_operation_response(conn, "reportStreamCrash")
+      end
+    end
+  end
+
+  describe "POST /api/domain-events/consumers/:consumer/crashes with a position of another database" do
+    test "answers the 400 the API spec describes, counting nothing", %{conn: conn} do
+      consumer = "bot"
+      foreign_position = "18446744073709551615-1"
+      expected_status = 400
+
+      expected_detail =
+        "position 18446744073709551615-1 is a position of another database: its transaction " <>
+          "ID is one this database has not handed out yet (was the database restored?), so " <>
+          "read from the start of the stream"
+
+      conn = report_crash(conn, consumer, %{"position" => foreign_position, "error" => @error})
+
+      assert json_response(conn, expected_status) == %{"errors" => %{"detail" => expected_detail}}
+      assert_operation_response(conn, "reportStreamCrash")
+      assert Repo.get(StreamCrashRow, consumer) == nil
+    end
+  end
+
+  describe "POST /api/domain-events/consumers/:consumer/crashes with a position it cannot read" do
+    for {label, position} <- [
+          {"letters", "latest"},
+          {"a transaction ID past the largest transaction ID", "18446744073709551616-1"}
+        ] do
+      test "answers the 422 the API spec describes to #{label}, counting nothing", %{conn: conn} do
+        consumer = "bot"
+        expected_status = 422
+
+        conn = report_crash(conn, consumer, %{"position" => unquote(position), "error" => @error})
+
+        assert %{"errors" => %{"fields" => [%{"pointer" => "/position"}]}} =
+                 json_response(conn, expected_status)
+
+        assert_operation_response(conn, "reportStreamCrash")
+        assert Repo.get(StreamCrashRow, consumer) == nil
+      end
     end
   end
 
