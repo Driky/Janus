@@ -15,7 +15,7 @@ defmodule ServerWeb.EventController do
   plug ServerWeb.RequireBotForDiscordServer
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
-  @not_implemented_description "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
+  @not_implemented_description "The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead"
 
   # A draft is private to its organizers until published: telling it apart
   # from a missing event would reveal that it exists.

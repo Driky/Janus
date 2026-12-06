@@ -95,7 +95,7 @@
             "type": "string"
           },
           "description": {
-            "description": "What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. May be empty.",
+            "description": "What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. The length bounds here count characters as people see them (graphemes), as the server counts them, while Discord counts its own way. May be empty.",
             "maxLength": 4000,
             "minLength": 0,
             "type": "string"
@@ -104,7 +104,7 @@
             "$ref": "#/components/schemas/DiscordServerContext"
           },
           "title": {
-            "description": "The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count the whole string, whitespace around it included; the server may refuse with a 422 a title that is only whitespace.",
+            "description": "The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count characters as people see them (graphemes), as the server counts them, over the whole string, whitespace around it included, while Discord counts its own way, so a title within these bounds can still be longer than Discord takes. The server may refuse with a 422 a title that is only whitespace.",
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -884,7 +884,7 @@
                 }
               }
             },
-            "description": "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
+            "description": "The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead"
           }
         },
         "summary": "Draft an event with a fixed date, private to its organizers until it is published",
@@ -986,7 +986,7 @@
                 }
               }
             },
-            "description": "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
+            "description": "The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead"
           }
         },
         "summary": "Read an event as the acting Person may see it, or as a reader acting for no Person",
@@ -1129,7 +1129,7 @@
                 }
               }
             },
-            "description": "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
+            "description": "The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead"
           }
         },
         "summary": "Publish a draft event, so that the bot posts it in the Discord server's forum",

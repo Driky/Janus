@@ -188,10 +188,10 @@ export interface components {
        * @description The fixed date the event takes place on: a calendar day, with no time.
        */
       date: string;
-      /** @description What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. May be empty. */
+      /** @description What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. The length bounds here count characters as people see them (graphemes), as the server counts them, while Discord counts its own way. May be empty. */
       description: string;
       server: components["schemas"]["DiscordServerContext"];
-      /** @description The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count the whole string, whitespace around it included; the server may refuse with a 422 a title that is only whitespace. */
+      /** @description The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count characters as people see them (graphemes), as the server counts them, over the whole string, whitespace around it included, while Discord counts its own way, so a title within these bounds can still be longer than Discord takes. The server may refuse with a 422 a title that is only whitespace. */
       title: string;
     };
     /**
@@ -673,7 +673,7 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
-      /** @description The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead. */
+      /** @description The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead */
       501: {
         headers: {
           [name: string]: unknown;
@@ -746,7 +746,7 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
-      /** @description The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead. */
+      /** @description The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead */
       501: {
         headers: {
           [name: string]: unknown;
@@ -857,7 +857,7 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
-      /** @description The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead. */
+      /** @description The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead */
       501: {
         headers: {
           [name: string]: unknown;

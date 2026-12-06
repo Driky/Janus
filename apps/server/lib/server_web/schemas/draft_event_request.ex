@@ -25,14 +25,14 @@ defmodule ServerWeb.Schemas.DraftEventRequest do
           minLength: 1,
           maxLength: 100,
           description:
-            "The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count the whole string, whitespace around it included; the server may refuse with a 422 a title that is only whitespace."
+            "The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count characters as people see them (graphemes), as the server counts them, over the whole string, whitespace around it included, while Discord counts its own way, so a title within these bounds can still be longer than Discord takes. The server may refuse with a 422 a title that is only whitespace."
         },
         description: %Schema{
           type: :string,
           minLength: 0,
           maxLength: 4000,
           description:
-            "What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. May be empty."
+            "What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. The length bounds here count characters as people see them (graphemes), as the server counts them, while Discord counts its own way. May be empty."
         },
         date: %Schema{
           type: :string,
