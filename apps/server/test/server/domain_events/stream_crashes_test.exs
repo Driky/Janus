@@ -1,7 +1,16 @@
 defmodule Server.DomainEvents.StreamCrashesTest do
   use Server.DataCase, async: true
 
-  alias Server.DomainEvents.{Position, StreamCrashes}
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    Outbox,
+    ParkedStreamMessages,
+    Position,
+    StreamCrashes,
+    StreamCrashRow
+  }
+
+  alias Server.DomainEventsFixture.WireEvent
 
   describe "report/3" do
     test "counts the crashes in a row at one position" do
@@ -31,6 +40,38 @@ defmodule Server.DomainEvents.StreamCrashesTest do
 
       assert report == expected_report
     end
+  end
+
+  describe "report/3, at the third crash in a row" do
+    # Parking, the checkpoint's move and the crash record's removal go
+    # together: the consumer resumes after the stream message it could not
+    # get past, and a later crash there counts afresh.
+    test "parks the stream message, saves the consumer's checkpoint at it and removes the crash record" do
+      consumer = unique_consumer()
+      position = record_stream_message!()
+      error = "** (RuntimeError) the stream could not get past it"
+      expected_report = {:ok, %{crashes: 3, parked: true}}
+      expected_parked = [{position, "open", error, 3}]
+      {:ok, %{crashes: 1}} = StreamCrashes.report(consumer, position, error)
+      {:ok, %{crashes: 2}} = StreamCrashes.report(consumer, position, error)
+
+      report = StreamCrashes.report(consumer, position, error)
+
+      parked =
+        for message <- ParkedStreamMessages.list(consumer: consumer),
+            do: {Position.of(message), message.status, message.error, message.crashes}
+
+      assert {report, ConsumerPositions.fetch(consumer), Repo.get(StreamCrashRow, consumer),
+              parked} == {expected_report, {:ok, position}, nil, expected_parked}
+    end
+  end
+
+  # Records one stream message in the outbox and returns its position.
+  defp record_stream_message! do
+    {:ok, [published]} =
+      Repo.transact(fn -> {:ok, Outbox.append([WireEvent.roster_changed()])} end)
+
+    Position.of(published)
   end
 
   # Each test reports under a consumer name of its own, so async tests
