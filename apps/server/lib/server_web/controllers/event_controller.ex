@@ -84,6 +84,9 @@ defmodule ServerWeb.EventController do
     request_body:
       {"The Person publishing the event", "application/json", PublishEventRequest, required: true},
     responses: [
+      forbidden:
+        {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
+         "application/json", ErrorResponse},
       not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
     ]
 

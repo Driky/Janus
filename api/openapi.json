@@ -1020,6 +1020,16 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The client is not the bot, which alone may state a Discord server (server): nothing is recorded"
+          },
           "406": {
             "content": {
               "application/json": {
