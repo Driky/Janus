@@ -51,7 +51,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   @spec card(Event.t()) :: t()
   def card(%Event{} = event) do
     %{
-      title: event.title,
+      title: EventCard.title(event.title),
       description: EventCard.description(event.description),
       fields: schedule_fields(event.schedule) ++ forum_post_fields(event.forum_post),
       footer: footer(event.status),
