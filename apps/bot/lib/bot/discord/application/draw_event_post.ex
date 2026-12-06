@@ -16,26 +16,42 @@ defmodule Bot.Discord.Application.DrawEventPost do
      reference is first writer wins, so no other post can be recorded
      (replacing a deleted event post is a later decision).
   3. With none recorded, it looks in Discord first: the bot's posts titled
-     as the event, open or among the most recently closed (one page,
-     newest first; a post closed long ago is not looked for), whose status
-     card carries the event's post marker. A run that created the post and
-     stopped before recording it left it there. Found, it is recorded,
-     then redrawn as in 2, since an earlier run drew it; else the post is
-     created in the forum fixed at publish, with the status's tag and the
-     status card as its first message, and recorded.
+     as the event and created since the event was, open or among the most
+     recently closed (one page, newest first; a post closed long ago is
+     not looked for), whose status card carries the event's post marker.
+     A post's snowflake and the EventId, a UUIDv7, both carry their
+     creation time, so a recurring event's earlier posts of the same title
+     are passed over without a read; a post that seems created up to a
+     minute before the event still counts, since Discord's clock and the
+     server's may differ. A run that created the post and stopped before
+     recording it left it there. Found, it is recorded, then redrawn as in
+     2, since an earlier run drew it; else the post is created in the
+     forum fixed at publish, with the status's tag and the status card as
+     its first message, and recorded.
   4. When the server recorded another post first, as when two bots of an
      overlapping deploy each created one, the event read again names it,
      and it is redrawn as in 2.
   5. Every run that reaches the recorded post (recorded before, by this
-     run, or by the run that won the record) then sweeps the forum: of
-     the posts it would look in for an unrecorded one, those the bot owns,
-     titled as the event and carrying its marker, other than the recorded
-     one, are duplicates, and it deletes them. The recorded post is never
-     deleted, nor one the bot does not own. A delete Discord refuses does
-     not undo the redraw: the run says which duplicates it left, and the
-     next run sweeps again. The sweep costs every run two list calls (the
-     open posts and a page of the closed ones) and one read of the first
-     message of each of the bot's posts titled as the event.
+     run, or by the run that won the record) then sweeps the forum, listed
+     again since another run may have created a post meanwhile: of the
+     posts it would look in for an unrecorded one, those the bot owns,
+     titled as the event, created since it and carrying its marker, other
+     than the recorded one, are duplicates, and it deletes them. The
+     recorded post is never read nor deleted, nor is a post the bot does
+     not own. A post Discord says is gone, when read or deleted, was
+     deleted by another run's sweep meanwhile: it carries no marker, or is
+     deleted. Neither a delete Discord refuses nor a sweep that stops
+     (Discord refusing to list or read, or the run out of time) undoes the
+     redraw: the run says what it left and why, and the next run sweeps
+     again.
+
+  A run lists the forum at most twice, once to look for an unrecorded
+  post and once to sweep, and reads the first message of a post at most
+  once, its retry included. It makes about eight Discord and server calls,
+  whether it creates the post or redraws it, and up to about fifteen when
+  another run's post won the record, plus a read for each of the bot's
+  posts titled as the event and created since it other than the recorded
+  one, normally none.
 
   A run stopped by a failure that may pass (the server away, timing out,
   failing or limiting the bot's rate; Discord failing for a moment) is run
@@ -44,7 +60,11 @@ defmodule Bot.Discord.Application.DrawEventPost do
   deadline, the handler timeout of the stream that kills it: an attempt,
   the first or the retry, starts only with `attempt_time` left before it,
   since a kill between creating a post and recording it leaves a post
-  only the next run finds.
+  only the next run finds. So does each read of a first message, which
+  Discord's rate limits can slow: a run that runs out of time while it
+  looks for the post creates none and fails, one that runs out while it
+  sweeps ends with the post drawn and the sweep stopped, and the next run
+  for the event goes on.
   """
 
   alias Bot.Discord.Domain.Event
@@ -90,7 +110,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   @typedoc """
   Why a run failed: the forum lacks the tag of the event's status, which
-  an admin renamed or deleted, and running `/setup` again puts back
+  a server admin renamed or deleted, and running `/setup` again puts back
   (`{:tag_missing, name}`); the event has no post and a status with no
   tag (Took place), while a locked forum requires one on every post
   (`{:no_status_tag, status}`); or the step the server or Discord
@@ -422,10 +442,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
     do: step(:fetch_forum, ports.forums.fetch_forum(forum_post.forum_channel_id))
 
   # The forum's tag of the event's status, found by the name the lock
-  # gives it. An admin may have renamed or deleted it since /setup, which
-  # puts it back.
-  # A status with no tag (Took place) has none to create a post with,
-  # which a locked forum requires.
+  # gives it. A server admin may have renamed or deleted it since /setup,
+  # which puts it back. A status with no tag (Took place) has none to
+  # create a post with, which a locked forum requires.
   defp tag_id(%Forum{available_tags: tags}, %Event{} = event) do
     case StatusCard.tag(event) do
       {:ok, name} -> find_tag(tags, name)
