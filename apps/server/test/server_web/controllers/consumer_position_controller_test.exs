@@ -40,12 +40,16 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
   end
 
   describe "PUT /api/domain-events/consumers/:consumer/position" do
+    # Transaction 3, the first one Postgres hands out, so the position is
+    # one this database has reached whatever ran before: the endpoint
+    # refuses a transaction ID it has not handed out yet, which a fresh
+    # database has not reached when this test runs early.
     test "saves the position and answers 200 with it, as the API spec describes", %{conn: conn} do
       consumer = "bot"
-      position = "742-18"
+      position = "3-18"
       expected_status = 200
       expected_body = %{"consumer" => consumer, "position" => position}
-      expected_checkpoint = {:ok, %Position{transaction_id: 742, sequence: 18}}
+      expected_checkpoint = {:ok, %Position{transaction_id: 3, sequence: 18}}
 
       conn = put_position(conn, consumer, %{"position" => position})
 
