@@ -33,6 +33,38 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  describe "POST /api/events with a draft the API spec refuses" do
+    for {label, changes, removed, pointer} <- [
+          {"an acting Person ID that is not a UUID", %{"acting_person_id" => "80351110224678912"},
+           [], "/acting_person_id"},
+          {"no acting Person ID", %{}, ["acting_person_id"], "/acting_person_id"},
+          {"no Discord server", %{}, ["server"], "/server"},
+          {"an empty title", %{"title" => ""}, [], "/title"},
+          {"a title over 100 characters", %{"title" => String.duplicate("a", 101)}, [], "/title"},
+          {"a description over 4000 characters", %{"description" => String.duplicate("a", 4001)},
+           [], "/description"},
+          {"a date with a time", %{"date" => "2027-06-12T18:00:00Z"}, [], "/date"},
+          {"no date", %{}, ["date"], "/date"},
+          {"a field the spec does not describe", %{"mode" => "poll"}, [], "/mode"}
+        ] do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+        request =
+          draft_request()
+          |> Map.merge(unquote(Macro.escape(changes)))
+          |> Map.drop(unquote(removed))
+
+        expected_status = 422
+        expected_pointers = [unquote(pointer)]
+
+        conn = post_json(conn, ~p"/api/events", request)
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @draft_operation_id)
+      end
+    end
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
