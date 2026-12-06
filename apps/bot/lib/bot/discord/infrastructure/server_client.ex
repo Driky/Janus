@@ -49,6 +49,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.PingResponse
   alias Janus.Client.PublishEventConflict
   alias Janus.Client.PublishEventRequest
+  alias Janus.Client.RecordEventForumPostRequest
   alias Janus.Client.ReportParkedStreamMessageReplayRequest
   alias Janus.Client.ReportStreamCrashRequest
   alias Janus.Client.ResolveDiscordPersonRequest
@@ -326,6 +327,21 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp conflict("not_a_draft"), do: :not_a_draft
   defp conflict("no_forum_channel"), do: :no_forum_channel
+
+  @impl true
+  def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)
+
+  @doc """
+  Records an event's forum post like `record_forum_post/2`, giving up
+  after `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec record_forum_post(String.t(), String.t(), pos_integer(), keyword()) :: {:ok, Event.t()}
+  def record_forum_post(event_id, post_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %RecordEventForumPostRequest{post_id: post_id}
+    {:ok, event} = Operations.record_event_forum_post(event_id, body, options)
+    {:ok, to_event(event)}
+  end
 
   @impl true
   def new_event_defaults(user_id, server_id),

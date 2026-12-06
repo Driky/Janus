@@ -127,6 +127,14 @@ defmodule Bot.Discord.Application.Server do
   @callback publish_event(event_id :: String.t(), publish_request()) ::
               {:ok, Event.t()} | {:error, publish_failure()}
 
+  @doc """
+  Records `post_id`, the forum post the bot created for the published
+  event `event_id`, the first post recorded winning. Returns the event
+  with its post.
+  """
+  @callback record_forum_post(event_id :: String.t(), post_id :: String.t()) ::
+              {:ok, Event.t()}
+
   @typedoc """
   What the form of a new event is prefilled with: the IANA time zone the
   server suggests for the member, or nil when it suggests none.
