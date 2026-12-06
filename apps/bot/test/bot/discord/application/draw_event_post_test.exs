@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Application.DrawEventPostTest do
   use ExUnit.Case, async: true
 
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Application.DrawEventPost
@@ -280,7 +281,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     end)
 
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
-    assert Bot.Test.Mailbox.received_in_order(2) == [{:deleted, @post_id}, {:redrawn, winner_id}]
+    assert received_in_order(2) == [{:deleted, @post_id}, {:redrawn, winner_id}]
   end
 
   # A post it found, created by a run that crashed before recording it, may
