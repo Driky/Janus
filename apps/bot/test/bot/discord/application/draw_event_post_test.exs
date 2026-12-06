@@ -51,10 +51,10 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     test_pid = self()
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
-    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
     expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
-    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
-    expect(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, 2, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, 2, fn @forum_id -> {:ok, []} end)
 
     expect(Bot.ForumPostsMock, :create_post, fn forum_id, title, tag_ids, message ->
       send(test_pid, {:create, forum_id, title, tag_ids, message})

@@ -115,7 +115,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: nil}} = event) do
     with {:ok, marked} <- marked_posts(ports, event) do
       case marked do
-        [post_id | _more] -> record(ports, event, post_id)
+        [post_id | _more] -> record(ports, event, post_id, :found)
         [] -> create_post(ports, event)
       end
     end
@@ -242,21 +242,32 @@ defmodule Bot.Discord.Application.DrawEventPost do
                %{embed: StatusCard.card(event)}
              )
            ) do
-      record(ports, event, post_id)
+      record(ports, event, post_id, :created)
     end
   end
 
-  # The server keeps the first post recorded. When another won, the event
-  # read again names the winner, which is redrawn, and the sweep that
-  # follows deletes the post this run recorded in vain, so the forum ends
-  # with one post.
-  defp record(ports, %Event{event_id: event_id}, post_id) do
+  # The server keeps the first post recorded. Once this run's is, the
+  # sweep deletes any other the bot left. When another won, the event read
+  # again names the winner, which is redrawn, and the sweep that follows
+  # deletes the post this run recorded in vain, so the forum ends with one
+  # post.
+  defp record(ports, %Event{event_id: event_id} = event, post_id, how) do
     case ports.server.record_forum_post(event_id, post_id) do
-      {:ok, _recorded} -> {:ok, :drawn}
+      {:ok, _recorded} -> recorded_post(ports, with_post(event, post_id), how)
       {:error, :conflict} -> another_post_won(ports, event_id)
       {:error, reason} -> {:error, {:record_post, reason}}
     end
   end
+
+  # The post it created was drawn from the event as read: only the sweep
+  # is left to do.
+  defp recorded_post(ports, recorded, :created), do: sweep(ports, recorded)
+  defp recorded_post(_ports, _recorded, :found), do: {:ok, :drawn}
+
+  # The event as read, with the post this run recorded: the sweep keeps
+  # the post it knows it recorded, whatever else the answer says.
+  defp with_post(%Event{forum_post: forum_post} = event, post_id),
+    do: %{event | forum_post: %{forum_post | post_id: post_id}}
 
   defp another_post_won(ports, event_id) do
     with {:ok, %Event{} = current} <- step(:read_event, ports.server.get_event(event_id, nil)),
