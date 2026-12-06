@@ -183,8 +183,8 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     assert log =~ expected_line
   end
 
-  # Discord edits a private card for about 15 minutes only; past that, or
-  # for any other refusal, nothing can answer, so the bot logs it.
+  # Discord can refuse the edit or the message, as when the card vanished;
+  # nothing can answer then, so the bot logs it.
   for {label, arrangement, expected_line} <- [
         {"the redrawn card", :edit_refused,
          "[error] Could not refresh the setup card of the button interaction 1300000000000000002: "},

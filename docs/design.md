@@ -178,7 +178,7 @@ One backend holds all the rules; the bot and the web app are thin clients of it,
 
 | Card | Visibility | Shows | Controls |
 | --- | --- | --- | --- |
-| Setup card | Private, the organizer who drafted or refreshed it | The draft's title and description, its start and end in its own zone and, with Discord timestamp markup, in the viewer's own (so an organizer who typed the wrong zone sees the two disagree), its duration, and that it is a draft only its organizers see | Refresh; Publish comes with publishing |
+| Setup card | Private, the organizer who drafted or refreshed it | The draft's title and description, its start and end in its own zone, and its start with Discord timestamp markup in the viewer's own (so an organizer who typed the wrong zone sees the two disagree), its duration, and that it is a draft only its organizers see (once the event is past the draft, its status instead) | Refresh; Publish comes with publishing |
 | Status card | Public, in the post | Date or poll state, counts (going, interested, declined), open tasks, organizers | Interested, Can't make it, Details, Open web app |
 | Overview tab | Private | Date, place, who is going, your status, your pending actions | Change RSVP, plus-ones, Refresh |
 | Dates tab | Private | Options with tallies and your votes | Multi-select dropdown; link to the web grid for "if needed" answers |
@@ -187,7 +187,7 @@ One backend holds all the rules; the bot and the web app are thin clients of it,
 | Organizer tab | Private, organizers only | People interested but not confirmed, unclaimed tasks, unanswered questions, people who left the post | Pick date, Set deadlines, Ask a question, Co-organizers, Invite link, Remove participants, Settle up, Reschedule, Cancel |
 | Action list | Private | One line per pending action | The matching button on each line |
 
-Private cards are snapshots: they can vanish and the bot can edit them only for about 15 minutes. Each has a Refresh button, and every click is checked against current state. Lists longer than a dropdown's 25 options are paged, and always carry a link to the same view in the web app. A pop-up form holds at most five fields and cannot page a list: its "shared by" is a dropdown of the participants with everyone selected, and past 25 participants it offers only "everyone going" and leaves other splits to the web app.
+Private cards are snapshots: they can vanish, and without a new click the bot can edit them only for 15 minutes. Each has a Refresh button, and every click is checked against current state. Lists longer than a dropdown's 25 options are paged, and always carry a link to the same view in the web app. A pop-up form holds at most five fields and cannot page a list: its "shared by" is a dropdown of the participants with everyone selected, and past 25 participants it offers only "everyone going" and leaves other splits to the web app.
 
 ### Notifications
 

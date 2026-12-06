@@ -88,7 +88,8 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
     end
   end
 
-  # Discord edits a private card for about 15 minutes only.
+  # The click is a new interaction, so Discord lets the bot edit the card
+  # for 15 minutes from now, however old the card is.
   defp edit_card(interaction, edit) do
     case discord_api().edit_interaction_response(interaction, edit) do
       {:ok, _message} ->
