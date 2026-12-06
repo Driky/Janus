@@ -60,10 +60,15 @@ defmodule Bot.Discord.Application.DrawEventPost do
   @typedoc """
   Why a run failed: the forum lacks the tag of the event's status, which
   an admin renamed or deleted, and running `/setup` again puts back
-  (`{:tag_missing, name}`), or the step the server or Discord refused, and
-  why.
+  (`{:tag_missing, name}`); the event has no post and a status with no
+  tag (Took place), while a locked forum requires one on every post
+  (`{:no_status_tag, status}`); or the step the server or Discord
+  refused, and why.
   """
-  @type failure :: {:tag_missing, tag_name :: String.t()} | {step :: atom(), reason :: term()}
+  @type failure ::
+          {:tag_missing, tag_name :: String.t()}
+          | {:no_status_tag, status :: String.t()}
+          | {step :: atom(), reason :: term()}
 
   @doc "Draws the post of the event `event_id` with `ports`."
   @spec run(ports(), String.t()) :: {:ok, outcome()} | {:error, failure()}
@@ -236,9 +241,16 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # The forum's tag of the event's status, found by the name the lock
   # gives it. An admin may have renamed or deleted it since /setup, which
   # puts it back.
+  # A status with no tag (Took place) has none to create a post with,
+  # which a locked forum requires.
   defp tag_id(%Forum{available_tags: tags}, %Event{} = event) do
-    {:ok, name} = StatusCard.tag(event)
+    case StatusCard.tag(event) do
+      {:ok, name} -> find_tag(tags, name)
+      :none -> {:error, {:no_status_tag, event.status}}
+    end
+  end
 
+  defp find_tag(tags, name) do
     case Enum.find(tags, &(&1.name == name)) do
       %{id: tag_id} -> {:ok, tag_id}
       nil -> {:error, {:tag_missing, name}}
