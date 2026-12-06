@@ -91,7 +91,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
   (`{:tag_missing, name}`); the event has no post and a status with no
   tag (Took place), while a locked forum requires one on every post
   (`{:no_status_tag, status}`); or the step the server or Discord
-  refused, and why. A run past its deadline before it started is
+  refused, and why. A run past its deadline before it started, or that
+  ran out of time while it looked for the post, before creating one, is
   `:out_of_time`; one whose retry would not have finished in time ends
   with `{:no_time_to_retry, failure}`, the failure that stopped it.
   """
@@ -316,24 +317,33 @@ defmodule Bot.Discord.Application.DrawEventPost do
   end
 
   # Whether the first message of the post `post_id` carries `marker`, as
-  # the run read it before, or else as Discord says now.
+  # the run read it before, or else as Discord says now. A read can be
+  # slow (Nostrum waits out Discord's rate limits), so one starts only with
+  # an attempt's time left, as an attempt does: a run that looks for the
+  # post must still have time to create and record it.
   defp marker_read(ports, post_id, marker, read) do
     case Map.fetch(read, post_id) do
       {:ok, marked?} ->
         {:ok, marked?, read}
 
       :error ->
-        case step(:fetch_first_message, ports.posts.fetch_first_message(post_id)) do
-          {:ok, %{footer: footer}} ->
-            {:ok, footer == marker, Map.put(read, post_id, footer == marker)}
+        if time_left(ports) >= ports.attempt_time,
+          do: read_marker(ports, post_id, marker, read),
+          else: {:error, :out_of_time, read}
+    end
+  end
 
-          # A post whose first message is gone carries no marker.
-          {:error, {_step, :unknown_message}} ->
-            {:ok, false, Map.put(read, post_id, false)}
+  defp read_marker(ports, post_id, marker, read) do
+    case step(:fetch_first_message, ports.posts.fetch_first_message(post_id)) do
+      {:ok, %{footer: footer}} ->
+        {:ok, footer == marker, Map.put(read, post_id, footer == marker)}
 
-          {:error, failure} ->
-            {:error, failure, read}
-        end
+      # A post whose first message is gone carries no marker.
+      {:error, {_step, :unknown_message}} ->
+        {:ok, false, Map.put(read, post_id, false)}
+
+      {:error, failure} ->
+        {:error, failure, read}
     end
   end
 
