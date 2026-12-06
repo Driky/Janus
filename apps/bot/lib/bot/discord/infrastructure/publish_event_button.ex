@@ -8,6 +8,16 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   the server returned: the click is acknowledged with a deferred update
   (type 6) of the message the button sits on. The server records
   `EventPublished`, from which the bot creates the forum post.
+
+  An event no longer a draft (a second click, or two clicks racing) is
+  read again and its card redrawn, its post drawn first when the server
+  has none (`Bot.Discord.Infrastructure.SetupCardEvent`); no event the
+  Person may see turns the card into a line saying so. Otherwise the card
+  stays as it was, still true, and a private follow-up says why the event
+  was not published (`Bot.Discord.Domain.SetupCard.publish_failure/1`):
+  the Discord server has no forum channel yet, the server failed or
+  refused, the Person could not be resolved, or the bot crashed, which is
+  logged without its arguments.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler

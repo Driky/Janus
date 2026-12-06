@@ -1,8 +1,9 @@
 defmodule Bot.Discord.Domain.SetupCard do
   @moduledoc """
   The private setup card an organizer sees once they drafted an event, and
-  each time they refresh it: the event as it is, and the controls to set
-  it up. Only the organizer sees it, so it is a snapshot. Discord lets the
+  each time they refresh or publish it: the event as it is, where its
+  forum post is once it is published, and the controls to set it up,
+  Publish while it is a draft, then Refresh. Only the organizer sees it, so it is a snapshot. Discord lets the
   bot edit it for 15 minutes after the interaction that drew it, and each
   Refresh click is a new one, so it stays refreshable for as long as the
   organizer still sees it.
