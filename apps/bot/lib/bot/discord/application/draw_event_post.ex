@@ -254,9 +254,13 @@ defmodule Bot.Discord.Application.DrawEventPost do
          {:ok, closed_posts} <-
            step(:list_closed_posts, ports.posts.list_recent_closed_posts(forum_id)) do
       title = StatusCard.post_title(event)
+      event_created_at = Event.created_at(event)
 
       (open_posts ++ closed_posts)
-      |> Enum.filter(&(&1.owner_id == bot_user_id and &1.name == title))
+      |> Enum.filter(
+        &(&1.owner_id == bot_user_id and &1.name == title and
+            ForumPost.created_at(&1) >= event_created_at)
+      )
       |> Enum.uniq_by(& &1.id)
       |> marked(ports, StatusCard.post_marker(event.event_id))
     end

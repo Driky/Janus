@@ -24,4 +24,14 @@ defmodule Bot.Discord.Domain.Event do
           forum_post: EventForumPost.t() | nil,
           organizers: [EventOrganizer.t()]
         }
+
+  @doc """
+  When the event was created, in Unix milliseconds: the server's EventId
+  is a UUIDv7, whose first 48 bits are its creation time.
+  """
+  @spec created_at(t()) :: integer()
+  def created_at(%__MODULE__{event_id: event_id}) do
+    <<high::binary-size(8), "-", low::binary-size(4), _rest::binary>> = event_id
+    String.to_integer(high <> low, 16)
+  end
 end
