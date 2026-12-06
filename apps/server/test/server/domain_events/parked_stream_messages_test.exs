@@ -3,7 +3,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
   import ExUnit.CaptureLog
 
-  alias Server.DomainEvents.{Outbox, ParkedStreamMessages, Position}
+  alias Server.DomainEvents.{Outbox, ParkedStreamMessageRow, ParkedStreamMessages, Position}
   alias Server.DomainEventsFixture.WireEvent
 
   @error "** (RuntimeError) the stream could not get past it"
@@ -39,6 +39,34 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
         assert parked.event_id == nil
       end
+    end
+  end
+
+  describe "park/4, at a position parked before" do
+    # A dismissed stream message crashes the stream again once a restore
+    # brought its consumer's checkpoint back before it: one record per
+    # consumer and position, reopened with the new crash.
+    test "reopens the record, with the new error and crash count, and keeps its count of replays" do
+      consumer = unique_consumer()
+      published = record!(WireEvent.roster_changed())
+      position = Position.of(published)
+      new_error = "** (KeyError) key :event_id not found"
+      new_crashes = 4
+      first = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+      closed_at = DateTime.utc_now()
+
+      {1, _rows} =
+        Repo.update_all(
+          from(parked in ParkedStreamMessageRow, where: parked.id == ^first.id),
+          set: [status: "dismissed", closed_at: closed_at, replays: 1]
+        )
+
+      reopened = ParkedStreamMessages.park(consumer, position, new_error, new_crashes)
+
+      assert {reopened.id, reopened.status, reopened.error, reopened.crashes, reopened.replays,
+              reopened.closed_at} == {first.id, "open", new_error, new_crashes, 1, nil}
+
+      assert DateTime.compare(reopened.parked_at, first.parked_at) == :gt
     end
   end
 
