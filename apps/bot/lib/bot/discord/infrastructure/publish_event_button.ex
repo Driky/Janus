@@ -24,8 +24,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, member, person}) do
-    {:ok, event} = published(ButtonId.event_id(button_id), member, person)
-    edit_card(interaction, event |> SetupCard.card() |> SetupCardMessage.edit())
+    case published(ButtonId.event_id(button_id), member, person) do
+      {:ok, event} -> edit_card(interaction, event |> SetupCard.card() |> SetupCardMessage.edit())
+      {:error, :no_forum_channel} -> say_not_published(interaction, :no_forum_channel)
+    end
   end
 
   # The event as published, or, when it is no longer a draft (a second
@@ -34,6 +36,28 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
     case server().publish_event(event_id, %{person_id: person.person_id, member: member}) do
       {:ok, event} -> {:ok, event}
       {:error, :not_a_draft} -> ReadEvent.run(server(), event_id, person)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # The card stays as it was, still true; a private message beside it says
+  # why the event was not published and what to do.
+  defp say_not_published(interaction, reason) do
+    message = %{content: SetupCard.publish_failure(reason), flags: 64}
+
+    # Nostrum answers {:ok} when it does not wait for the created message.
+    case discord_api().create_followup_message(interaction, message) do
+      {:ok} ->
+        :ok
+
+      {:ok, _message} ->
+        :ok
+
+      {:error, why} ->
+        Logger.error(
+          "Could not say that the event of the button interaction #{interaction.id} " <>
+            "was not published: #{inspect(why)}"
+        )
     end
   end
 
