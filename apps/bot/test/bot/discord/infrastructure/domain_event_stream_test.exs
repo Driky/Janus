@@ -551,6 +551,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   describe "a crash on a stream message" do
+    # The report must never raise in its place: the supervisor restarts
+    # the process for the crash it had, as it did before crashes were
+    # reported, and the log says why the report failed.
+    @tag :capture_log
+    test "crashes with its own crash when the report itself raises", context do
+      crashing_position = "7421-1"
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^crashing_position, _c ->
+        raise ArgumentError, "the checkpoint could not be saved"
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _position, _e, _c ->
+        raise RuntimeError, "the report crashed"
+      end)
+
+      serve_script(context, [
+        {:last,
+         [message(crashing_position, roster_changed_json("0193f1a2-0000-7000-8000-000000003101"))]}
+      ])
+
+      stream = start_temporary_stream(context, [])
+      monitor = Process.monitor(stream)
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%ArgumentError{}, _stack}},
+                     @network_wait
+    end
+
     # A crash of the stream process itself, not of a handler: the server
     # counts it, and parks the stream message at the third in a row.
     @tag :capture_log
