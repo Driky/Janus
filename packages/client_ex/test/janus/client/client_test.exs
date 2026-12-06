@@ -203,6 +203,25 @@ defmodule Janus.Client.ClientTest do
     assert_received {:query, ^expected_query}
   end
 
+  # A caller that has no Person passes nil, as for an optional body field
+  # left nil: it is not sent, rather than sent empty, which the server would
+  # refuse as a malformed acting Person ID.
+  test "sends no query parameter whose option is nil", %{bypass: bypass, base_url: base_url} do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    expected_query_string = ""
+    not_implemented_body = ~s({"errors":{"detail":"Not Implemented"}})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/events/#{event_id}", fn conn ->
+      send(test_process, {:query_string, conn.query_string})
+      Plug.Conn.resp(conn, 501, not_implemented_body)
+    end)
+
+    Operations.get_event(event_id, base_url: base_url, acting_person_id: nil)
+
+    assert_received {:query_string, ^expected_query_string}
+  end
+
   test "sends no Authorization header without an API token", %{bypass: bypass, base_url: base_url} do
     expected_authorization = []
     ping_body = ~s({"message":"pong"})
