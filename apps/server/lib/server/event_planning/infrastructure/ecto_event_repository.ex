@@ -63,6 +63,37 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # The status changes only from a draft, in one conditional statement: of
+  # two publishes of one draft at once, the second waits for the first
+  # one's row lock, then finds the row no longer a draft, updates nothing
+  # and rolls back, so exactly one EventPublished is recorded.
+  @impl true
+  @spec publish(Event.t(), [struct()]) :: :ok | {:error, :not_a_draft}
+  def publish(%Event{} = event, events) do
+    result =
+      DomainEvents.transact(fn ->
+        query =
+          from record in EventRecord,
+            where: record.id == ^event.id.value and record.status == ^:draft
+
+        case Repo.update_all(query,
+               set: [
+                 status: event.status,
+                 forum_channel_id: event.forum_post.forum_channel_id.value,
+                 updated_at: DateTime.utc_now()
+               ]
+             ) do
+          {1, nil} -> {:ok, :published, events}
+          {0, nil} -> {:error, :not_a_draft}
+        end
+      end)
+
+    case result do
+      {:ok, :published, _published} -> :ok
+      {:error, :not_a_draft} -> {:error, :not_a_draft}
+    end
+  end
+
   @impl true
   @spec fetch(EventId.t()) :: {:ok, Event.t()} | {:error, :not_found}
   def fetch(%EventId{value: event_id}) do
