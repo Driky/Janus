@@ -74,6 +74,39 @@ defmodule Bot.Discord.Domain.DraftEventForm do
     }
   end
 
+  @typedoc """
+  The draft a submitted form asks for: the title and description as typed
+  (the server trims the title and refuses one that is only whitespace),
+  the start as the server takes it, the duration in minutes and the time
+  zone's name, trimmed (the server says whether it knows it).
+  """
+  @type draft :: %{
+          title: String.t(),
+          description: String.t(),
+          starts_at_local: String.t(),
+          duration_minutes: pos_integer(),
+          time_zone: String.t()
+        }
+
+  @doc """
+  Reads the submitted fields, by their IDs, into the draft they ask for.
+  A field left empty may come back empty or not at all.
+  """
+  @spec read(%{String.t() => String.t()}) :: {:ok, draft()}
+  def read(submitted) do
+    {:ok, starts_at_local} = parse_start(Map.get(submitted, "start", ""))
+    {:ok, duration_minutes} = parse_duration(Map.get(submitted, "duration", ""))
+
+    {:ok,
+     %{
+       title: Map.get(submitted, "title", ""),
+       description: Map.get(submitted, "description", ""),
+       starts_at_local: starts_at_local,
+       duration_minutes: duration_minutes,
+       time_zone: submitted |> Map.get("time_zone", "") |> String.trim()
+     }}
+  end
+
   # ISO 8601's order only: a day and month in another order read
   # differently from one country to the next.
   @start_format ~r/\A(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})\z/
