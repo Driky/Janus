@@ -45,5 +45,8 @@ defmodule Server.EventPlanning.Domain.DraftRequest do
   would draft.
   """
   @spec same_request?(t(), t()) :: boolean()
-  def same_request?(%__MODULE__{}, %__MODULE__{}), do: true
+  def same_request?(%__MODULE__{} = request, %__MODULE__{} = other),
+    do: asked(request) == asked(other)
+
+  defp asked(request), do: Map.delete(request, :event_id)
 end
