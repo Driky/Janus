@@ -26,7 +26,7 @@ The words the project uses for its domain, one meaning each. Source of truth for
 | guest | A web-only Person; a plus-one; someone who opened an invite link | There is no guest kind: say **web-only Person** for a Person with no Discord identity and **plus-one** for someone who comes with a participant. Someone who opens an invite link and does not sign in is not stored. |
 | identity | A linked identity of a Person; the Identity and Access context | "Identity" alone is a **linked identity** (Discord account, email, passkey). The context is always "Identity and Access". |
 | setup | The setup card of an event; the forum setup | The **setup card** is the private card after drafting an event. Forum setup is `/setup` (code `ForumSetup`). |
-| closed, archived | A closed Discord thread; the archived Event | A forum post is "closed" (Discord's API calls it archived, `ForumPost.archived?`). `EventArchived` is the domain event that makes the Event Done. |
+| closed, archived | A closed Discord thread; a closed transfer; the archived Event | A forum post is "closed" (Discord's API calls it archived, `ForumPost.archived?`). A transfer is **closed** when Confirmed or Waived, or Sent when the Event does not require payment confirmation: say "closed transfer" where a closed forum post could be meant. `EventArchived` is the domain event that makes the Event Done. |
 | time zone | The zone an Event's start is stated in; the zone a Person lives in; the zone a viewer's Discord shows times in | An Event's is its **event time zone**, part of its schedule. A Person's is the **Person's time zone**, a preference that prefills their next form. The viewer's zone is never known to the bot: Discord timestamp markup shows a time in it. |
 
 ## Shared kernel
