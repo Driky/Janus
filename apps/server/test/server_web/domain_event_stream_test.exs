@@ -407,6 +407,64 @@ defmodule ServerWeb.DomainEventStreamTest do
       assert message == expected
       assert_schema(message["data"], "ParkedStreamMessageReplay", spec)
     end
+
+    # The web app's stream never hands on the bot's parked stream messages.
+    @tag :capture_log
+    test "sends no replay asked for another consumer", %{pubsub: pubsub, tasks: tasks} do
+      {:ok, _result, [parked]} = record([WireEvent.roster_changed()], pubsub)
+      position = Position.of(parked)
+      _record = ParkedStreamMessages.park("bot", position, "** (RuntimeError) boom", 3)
+      {:ok, _replaying} = ParkedStreamMessages.replay("bot", position, "ada", pubsub: pubsub)
+      {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+
+      _stream = start_stream(tasks, position, pubsub: pubsub, consumer: "web")
+
+      assert [%{"id" => id_of(later)}] ==
+               Enum.map(
+                 receive_messages(1, &Map.has_key?(&1, "data")),
+                 &Map.take(&1, ["id", "event"])
+               )
+    end
+
+    # Each request is sent once: a later read finds it claimed.
+    @tag :capture_log
+    test "sends a replay once, however often the stream reads again", %{
+      pubsub: pubsub,
+      tasks: tasks
+    } do
+      consumer = "bot"
+      {:ok, _result, [parked]} = record([WireEvent.roster_changed()], pubsub)
+      position = Position.of(parked)
+      _record = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
+      _stream = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+      [%{"event" => "replay"}] = receive_events(1)
+
+      :ok = Announcer.announce(pubsub: pubsub)
+      {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+
+      assert [%{"id" => id_of(later)}] ==
+               Enum.map(receive_events(1), &Map.take(&1, ["id", "event"]))
+    end
+
+    # The old and the new bot of a deploy overlap: one of them gets it.
+    @tag :capture_log
+    test "sends a replay to one of two streams of its consumer", %{pubsub: pubsub, tasks: tasks} do
+      consumer = "bot"
+      {:ok, _result, [parked]} = record([WireEvent.roster_changed()], pubsub)
+      position = Position.of(parked)
+      _record = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+      _first = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+      _second = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
+      {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+      expected_replays = 1
+
+      messages = receive_events(3)
+
+      assert Enum.count(messages, &(&1["event"] == "replay")) == expected_replays
+      assert Enum.count(messages, &(&1["id"] == id_of(later))) == 2
+    end
   end
 
   # A PubSub of the test's own, named after the test, so no other command
