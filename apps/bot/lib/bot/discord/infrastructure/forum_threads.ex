@@ -149,6 +149,23 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   defp written({:ok, _answer}), do: :ok
   defp written({:error, error}), do: {:error, DiscordRefusal.from_error(error)}
 
+  # An embed, such as a status card, with no text and no buttons: an
+  # edit to it clears whatever text and buttons the message had.
+  defp discord_message(%{embed: embed}) do
+    %{
+      content: "",
+      embeds: [
+        %{
+          title: embed.title,
+          description: embed.description,
+          fields: Enum.map(embed.fields, &%{name: &1.name, value: &1.value}),
+          footer: %{text: embed.footer}
+        }
+      ],
+      components: []
+    }
+  end
+
   # The buttons sit in one action row (component type 1), each a primary
   # (style 1) button (component type 2).
   defp discord_message(%{content: content, buttons: buttons}) do
