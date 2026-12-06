@@ -23,6 +23,9 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @type refusal ::
           :not_parked | {:closed, String.t()} | :no_janus_admin | :no_reason | :outbox_row_gone
 
+  @typedoc "How a consumer's replay went: handled, or failed with an error."
+  @type replay_outcome :: :handled | {:failed, String.t()}
+
   @closed ["replayed", "dismissed"]
 
   # Emitted once per stream message parked; ServerWeb.Telemetry counts it,
@@ -293,19 +296,24 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @doc """
   Records the outcome of a replay the consumer handled: `:handled` closes
   the record as `"replayed"` (a handler failure inside the consumer's
-  dispatcher is still a handled replay, as for the stream).
+  dispatcher is still a handled replay, as for the stream); `{:failed,
+  error}` puts it back `"open"`, with the error, for a Janus admin to
+  replay again or dismiss.
   """
-  @spec report_replay(String.t(), Position.t(), :handled) :: :ok
-  def report_replay(consumer, %Position{} = position, :handled) do
+  @spec report_replay(String.t(), Position.t(), replay_outcome()) :: :ok
+  def report_replay(consumer, %Position{} = position, outcome) do
     now = DateTime.utc_now()
 
     {1, _rows} =
       Repo.update_all(at(consumer, position),
-        set: [status: "replayed", closed_at: now, updated_at: now]
+        set: [updated_at: now] ++ outcome_fields(outcome, now)
       )
 
     :ok
   end
+
+  defp outcome_fields(:handled, now), do: [status: "replayed", closed_at: now]
+  defp outcome_fields({:failed, error}, _now), do: [status: "open", last_replay_error: error]
 
   @doc """
   Dismisses the parked stream message of `consumer` at `position`: closes
