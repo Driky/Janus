@@ -33,8 +33,26 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
       {:ok, _outcome} ->
         :ok
+
+      {:error, _failure} = failed ->
+        failed
     end
   end
+
+  @doc "Why a run failed, in words for the log, saying what fixes it where something does."
+  @spec describe(DrawEventPost.failure()) :: String.t()
+  def describe({:tag_missing, name}),
+    do:
+      "the forum has no #{name} tag (a server admin renamed or deleted it): run /setup " <>
+        "again, which puts the tags back"
+
+  def describe({:no_status_tag, status}),
+    do: "the event has no post yet and its status, #{status}, has no tag to create one with"
+
+  def describe({step, reason}) when step in [:read_event, :record_post],
+    do: "the server failed at #{step}: #{inspect(reason)}"
+
+  def describe({step, reason}), do: "Discord refused at #{step}: #{inspect(reason)}"
 
   defp ports do
     config = Application.fetch_env!(:bot, :event_post)
