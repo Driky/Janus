@@ -1,0 +1,41 @@
+defmodule ServerWeb.EventControllerTest do
+  use ServerWeb.ConnCase, async: true
+
+  import OpenApiSpex.TestAssertions
+
+  setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
+
+  @draft_operation_id "draftEvent"
+
+  # Drafting is not built yet: the server checks the request, records
+  # nothing and says so.
+  test "POST /api/events answers a valid draft from the bot with the 501 the API spec describes",
+       %{conn: conn} do
+    expected_status = 501
+    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+
+    conn = post_json(conn, ~p"/api/events", draft_request())
+
+    assert json_response(conn, expected_status) == expected_body
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
+  # As the clients send it: a JSON body, said to be one.
+  defp post_json(conn, path, request) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> post(path, Jason.encode!(request))
+  end
+
+  # A draft the spec takes, as the bot sends it for a member of the Discord
+  # server it names.
+  defp draft_request do
+    %{
+      "acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+      "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
+      "title" => "Picnic by the lake",
+      "description" => "Bring something to share.",
+      "date" => "2027-06-12"
+    }
+  end
+end
