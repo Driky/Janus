@@ -111,6 +111,18 @@ defmodule Server.EventPlanning.Domain.Event do
   defp published_status(%Schedule{}), do: :scheduled
 
   @doc """
+  Whether `acting_person_id` acts as organizer of `event`: one of its
+  organizers, or a server admin of its Discord server. `server_admin_of`
+  is the Discord server the acting Person is server admin of, as the
+  Identity and Access context's role check says it for the Discord server
+  they act in, or nil when they are server admin of none. This context
+  takes it as a fact and never asks that context itself.
+  """
+  @spec acts_as_organizer?(t(), PersonId.t(), DiscordServerId.t() | nil) :: boolean()
+  def acts_as_organizer?(%__MODULE__{} = event, %PersonId{} = acting_person_id, server_admin_of),
+    do: acting_person_id in event.organizer_ids or server_admin_of == event.discord_server_id
+
+  @doc """
   Whether `reader`, a Person or nil for a reader acting for no Person, may
   see `event`. A draft is private to its organizers until it is
   published; once published, every reader sees it.
