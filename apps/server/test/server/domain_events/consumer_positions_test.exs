@@ -35,6 +35,21 @@ defmodule Server.DomainEvents.ConsumerPositionsTest do
     end
   end
 
+  describe "reset/1" do
+    test "clears the consumer's checkpoint and returns its name, leaving the others" do
+      consumer = unique_consumer()
+      other_consumer = unique_consumer()
+      position = %Position{transaction_id: 742, sequence: 18}
+      :ok = ConsumerPositions.save(consumer, position)
+      :ok = ConsumerPositions.save(other_consumer, position)
+
+      cleared = ConsumerPositions.reset(consumer)
+
+      assert {cleared, ConsumerPositions.fetch(consumer), ConsumerPositions.fetch(other_consumer)} ==
+               {[consumer], :none, {:ok, position}}
+    end
+  end
+
   # Each test saves under a consumer name of its own, so async tests never
   # wait on each other's rows.
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
