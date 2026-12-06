@@ -182,6 +182,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 - **Mention:** naming a Person in the event post, which notifies them and makes them follow it.
 - **Message:** one Discord message, in a channel or a forum post.
 - **New event defaults:** what the server suggests to prefill a member's New event form: so far the time zone, the **Person's time zone**, else that of the Event drafted last in the Discord server, else none. Code: `getNewEventDefaults`, the `NewEventDefaults` API schema.
+- **Notice channel:** the optional channel a Discord server admin chooses for the **chat-channel notice**, part of the **server settings**. No code yet.
 - **Personal event view:** see [Notifications and read models](#notifications-and-read-models).
 - **Post marker:** the footer of an event post's status card, `Event ID <event_id>`, by which the bot, which holds no state, recognises the post of an Event it created but could not record, and the duplicates of the recorded post it deletes (its own posts titled as the Event that carry the marker). Code: `StatusCard.post_marker/1`.
 - **Private card:** a card in a private reply. A snapshot: it can vanish, without a new click the bot can edit it only for 15 minutes, and it has a Refresh button.
