@@ -8,6 +8,8 @@ defmodule ServerWeb.EventControllerTest do
   @draft_operation_id "draftEvent"
   @get_operation_id "getEvent"
   @publish_operation_id "publishEvent"
+  @record_post_operation_id "recordEventForumPost"
+  @post_id "1578694137836732500"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
   @not_found_body %{"errors" => %{"detail" => "Not Found"}}
@@ -684,6 +686,22 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # The bot records the post it created for a published event.
+  test "PUT /api/events/:event_id/forum-post records the post of a published event and answers it, as the API spec describes",
+       %{conn: conn} do
+    published = publish!(conn)
+
+    conn =
+      put_json(conn, ~p"/api/events/#{published["event_id"]}/forum-post", %{"post_id" => @post_id})
+
+    assert json_response(conn, 200)["forum_post"] == %{
+             "forum_channel_id" => published["forum_post"]["forum_channel_id"],
+             "post_id" => @post_id
+           }
+
+    assert_operation_response(conn, @record_post_operation_id)
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
@@ -746,6 +764,30 @@ defmodule ServerWeb.EventControllerTest do
       assert operation.operationId == unquote(operation_id)
       assert actual_responses == expected_responses
     end
+  end
+
+  defp put_json(conn, path, request) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> put(path, Jason.encode!(request))
+  end
+
+  # A draft by a newly registered Person, published in the forum channel
+  # of its Discord server, as the API answered it.
+  defp publish!(conn) do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    set_forum_channel!("1100000000000000001")
+
+    conn
+    |> post_json(
+      ~p"/api/events/#{drafted["event_id"]}/publish",
+      publish_request(acting_person_id, nil)
+    )
+    |> json_response(200)
   end
 
   # As the clients send it: a JSON body, said to be one.
