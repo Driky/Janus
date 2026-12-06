@@ -12,9 +12,4 @@ defmodule Server.EventPlanning.Domain.DomainError do
 
   @impl true
   def exception({_tag, message} = reason), do: %__MODULE__{reason: reason, message: message}
-
-  @doc "The value of `{:ok, value}`; raises the reason of `{:error, reason}`."
-  @spec unwrap!({:ok, value} | {:error, reason()}) :: value when value: term()
-  def unwrap!({:ok, value}), do: value
-  def unwrap!({:error, reason}), do: raise(__MODULE__, reason)
 end

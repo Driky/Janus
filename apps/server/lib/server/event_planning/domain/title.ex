@@ -30,7 +30,12 @@ defmodule Server.EventPlanning.Domain.Title do
 
   @doc "Like `new/1`, for trusted input: raises `DomainError` when the value breaks the rule."
   @spec new!(String.t()) :: t()
-  def new!(value), do: value |> new() |> DomainError.unwrap!()
+  def new!(value) do
+    case new(value) do
+      {:ok, valid} -> valid
+      {:error, reason} -> raise DomainError, reason
+    end
+  end
 
   defp too_long, do: "a title has at most #{@max_length} characters"
 end

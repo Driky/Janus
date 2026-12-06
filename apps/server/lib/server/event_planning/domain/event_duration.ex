@@ -22,5 +22,10 @@ defmodule Server.EventPlanning.Domain.EventDuration do
 
   @doc "Like `new/1`, for trusted input: raises `DomainError` when the value breaks the rule."
   @spec new!(pos_integer()) :: t()
-  def new!(minutes), do: minutes |> new() |> DomainError.unwrap!()
+  def new!(minutes) do
+    case new(minutes) do
+      {:ok, valid} -> valid
+      {:error, reason} -> raise DomainError, reason
+    end
+  end
 end

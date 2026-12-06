@@ -29,7 +29,12 @@ defmodule Server.EventPlanning.Domain.TimeZone do
 
   @doc "Like `new/1`, for trusted input: raises `DomainError` when the value breaks the rule."
   @spec new!(String.t()) :: t()
-  def new!(name), do: name |> new() |> DomainError.unwrap!()
+  def new!(name) do
+    case new(name) do
+      {:ok, valid} -> valid
+      {:error, reason} -> raise DomainError, reason
+    end
+  end
 
   defp invalid,
     do: {:error, {:invalid, "a time zone is an IANA time zone name, such as Europe/Paris"}}
