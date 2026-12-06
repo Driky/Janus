@@ -467,6 +467,35 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "reset_stream_checkpoint" do
+    test "clears the consumer's checkpoint with a DELETE", %{bypass: bypass, base_url: base_url} do
+      Bypass.expect_once(bypass, "DELETE", @checkpoint_path, &Plug.Conn.resp(&1, 204, ""))
+
+      assert ServerClient.reset_stream_checkpoint("bot", stream_connection(base_url)) == :ok
+    end
+
+    test "logs why it failed", %{bypass: bypass, base_url: base_url} do
+      expected_line =
+        "[warning] Clearing the domain event stream's checkpoint of consumer bot at " <>
+          "#{base_url} failed: it answered with status 503"
+
+      Bypass.expect_once(
+        bypass,
+        "DELETE",
+        @checkpoint_path,
+        &Plug.Conn.resp(&1, 503, @error_body)
+      )
+
+      log =
+        capture_log(fn ->
+          assert {:error, _reason} =
+                   ServerClient.reset_stream_checkpoint("bot", stream_connection(base_url))
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "set_forum_channel" do
     # The server saves the forum only for a server admin of the Discord
     # server, so the request carries the member who picked it, as
