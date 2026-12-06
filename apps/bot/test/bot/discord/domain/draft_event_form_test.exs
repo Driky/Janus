@@ -50,4 +50,12 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
       assert DraftEventForm.parse_duration(unquote(typed)) == {:ok, unquote(expected_minutes)}
     end
   end
+
+  # A bare number could mean minutes or hours; the units say which. The
+  # server takes 1 minute to 30 days.
+  for typed <- ["", "90", "0m", "0h0m", "30d1m", "31d", "2 hours", "h", "1.5h", "2m30h", "-1h"] do
+    test "refuses the duration #{inspect(typed)}" do
+      assert DraftEventForm.parse_duration(unquote(typed)) == {:error, :invalid_duration}
+    end
+  end
 end
