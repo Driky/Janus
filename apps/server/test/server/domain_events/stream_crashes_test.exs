@@ -66,12 +66,46 @@ defmodule Server.DomainEvents.StreamCrashesTest do
     end
   end
 
-  # Records one stream message in the outbox and returns its position.
-  defp record_stream_message! do
-    {:ok, [published]} =
-      Repo.transact(fn -> {:ok, Outbox.append([WireEvent.roster_changed()])} end)
+  describe "report/3, once it parks" do
+    # An alert is wired to it once alerting exists.
+    @tag :capture_log
+    test "emits a telemetry event with the crash count, the consumer, the position and what the stream message is" do
+      parked_event = [:server, :domain_events, :stream_message, :parked]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [parked_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      published = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+      position = Position.of(published)
+      error = "** (RuntimeError) the stream could not get past it"
 
-    Position.of(published)
+      expected_metadata = %{
+        consumer: consumer,
+        position: Position.to_string(position),
+        type: "RosterChanged",
+        envelope_id: published.event_id,
+        event_id: gathering_id
+      }
+
+      crash_three_times(consumer, position, error)
+
+      assert_received {^parked_event, ^telemetry_ref, %{count: 1, crashes: 3}, ^expected_metadata}
+    end
+  end
+
+  defp crash_three_times(consumer, position, error) do
+    {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
+    {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
+    {:ok, %{parked: true}} = StreamCrashes.report(consumer, position, error)
+    :ok
+  end
+
+  # Records one stream message in the outbox and returns its position.
+  defp record_stream_message!, do: Position.of(record!(WireEvent.roster_changed()))
+
+  defp record!(event) do
+    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    published
   end
 
   # Each test reports under a consumer name of its own, so async tests
