@@ -6,8 +6,8 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   Person who clicked (`Bot.Discord.Infrastructure.SetupCardEvent`, which
   also draws the forum post of a published event that has none, the
   repair path of a post the `EventPublished` handler could not draw), and
-  redraws the card in place: the click is acknowledged with a deferred update (type 6)
-  of the message the button sits on.
+  redraws the card in place: the click is acknowledged with a deferred
+  update (type 6) of the message the button sits on.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
