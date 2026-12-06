@@ -124,6 +124,23 @@ defmodule ServerWeb.ConsumerPositionController do
       {:unchecked, position, error}
   end
 
+  operation :delete,
+    operation_id: "resetConsumerPosition",
+    summary: "Clear a consumer's checkpoint, so that it reads the stream from the start",
+    description:
+      "Clearing a consumer that has no checkpoint is no error: the answer is the same.",
+    parameters: [consumer: @consumer_parameter],
+    responses: [
+      no_content: "The consumer has no checkpoint any more",
+      forbidden: @forbidden
+    ]
+
+  def delete(conn, _params) do
+    %{consumer: consumer} = conn.private.open_api_spex.params
+    _cleared = ConsumerPositions.reset(consumer)
+    send_resp(conn, :no_content, "")
+  end
+
   # The consumers are the API clients, each named after its client: the
   # bot's checkpoint is "bot". The path's name is compared as a string, and
   # never made an atom.

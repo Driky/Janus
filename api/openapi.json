@@ -575,6 +575,68 @@
       }
     },
     "/api/domain-events/consumers/{consumer}/position": {
+      "delete": {
+        "callbacks": {},
+        "description": "Clearing a consumer that has no checkpoint is no error: the answer is the same.",
+        "operationId": "resetConsumerPosition",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The consumer has no checkpoint any more"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is read or saved: the consumer is not the requesting client, which may use its own checkpoint only"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in"
+          }
+        },
+        "summary": "Clear a consumer's checkpoint, so that it reads the stream from the start",
+        "tags": []
+      },
       "get": {
         "callbacks": {},
         "operationId": "getConsumerPosition",

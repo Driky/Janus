@@ -74,5 +74,6 @@ defmodule ServerWeb.Router do
 
     get "/domain-events/consumers/:consumer/position", ConsumerPositionController, :show
     put "/domain-events/consumers/:consumer/position", ConsumerPositionController, :update
+    delete "/domain-events/consumers/:consumer/position", ConsumerPositionController, :delete
   end
 end

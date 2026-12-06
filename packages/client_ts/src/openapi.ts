@@ -53,7 +53,11 @@ export interface paths {
     /** Save a consumer's checkpoint, replacing the one before */
     put: operations["saveConsumerPosition"];
     post?: never;
-    delete?: never;
+    /**
+     * Clear a consumer's checkpoint, so that it reads the stream from the start
+     * @description Clearing a consumer that has no checkpoint is no error: the answer is the same.
+     */
+    delete: operations["resetConsumerPosition"];
     options?: never;
     head?: never;
     patch?: never;
@@ -564,6 +568,56 @@ export interface operations {
       };
       /** @description Nothing is saved: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer tries again. */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  resetConsumerPosition: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The consumer, named after the API client that reads the stream, such as bot. */
+        consumer: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The consumer has no checkpoint any more */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is read or saved: the consumer is not the requesting client, which may use its own checkpoint only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in */
+      406: {
         headers: {
           [name: string]: unknown;
         };

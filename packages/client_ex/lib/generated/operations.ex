@@ -51,6 +51,31 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Clear a consumer's checkpoint, so that it reads the stream from the start
+
+  Clearing a consumer that has no checkpoint is no error: the answer is the same.
+  """
+  @spec reset_consumer_position(consumer :: String.t(), opts :: keyword) ::
+          :ok | {:error, Janus.Client.Error.t()}
+  def reset_consumer_position(consumer, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer],
+      call: {Janus.Client.Operations, :reset_consumer_position},
+      url: "/api/domain-events/consumers/#{consumer}/position",
+      method: :delete,
+      response: [
+        {204, :null},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Resolve the Person behind a Discord account, creating it on first sight
 
   ## Request Body
