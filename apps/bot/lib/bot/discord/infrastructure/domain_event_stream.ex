@@ -606,6 +606,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   # Reports the crash, then crashes with it as it came, so the supervisor
   # restarts the process.
+  @spec crash_on(
+          String.t(),
+          term(),
+          %__MODULE__{},
+          {Exception.kind(), term(), Exception.stacktrace()}
+        ) ::
+          no_return()
   defp crash_on(position, decoded, state, {kind, reason, stacktrace}) do
     error = Crash.format_without_arguments(kind, reason, stacktrace)
     report = report_crash(position, error, state)

@@ -70,6 +70,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   when `max_restarts` restarts are stamped at most `max_seconds` before it;
   restarts at least that many whole seconds apart never are.
   """
+  # Its value follows from the two constants, which the spec does not pin.
+  @dialyzer {:no_underspecs, min_crash_restart_delay: 0}
   @spec min_crash_restart_delay() :: pos_integer()
   def min_crash_restart_delay, do: (div(@max_seconds, @max_restarts) + 1) * 1_000
 end
