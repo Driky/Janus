@@ -3,6 +3,8 @@ defmodule Server.DomainEvents.Retention do
   Deletes the outbox rows no consumer needs any more.
   """
 
+  use GenServer
+
   require Logger
 
   alias Server.DomainEvents.Position
@@ -56,6 +58,34 @@ defmodule Server.DomainEvents.Retention do
   )
   ORDER BY checkpoint.consumer
   """
+
+  @typedoc """
+  - `:window`: how long a row is kept at least, in ms.
+  - `:interval`: the time between two runs, in ms.
+  - `:first_run`: the time from the start to the first run, in ms.
+  - `:batch_size`: the most rows one statement deletes.
+  """
+  @type option ::
+          {:window, non_neg_integer()}
+          | {:interval, pos_integer()}
+          | {:first_run, non_neg_integer()}
+          | {:batch_size, pos_integer()}
+
+  @spec start_link([option()]) :: GenServer.on_start()
+  def start_link(options), do: GenServer.start_link(__MODULE__, options)
+
+  @impl GenServer
+  def init(options) do
+    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :first_run))
+    {:ok, Keyword.take(options, [:window, :interval, :batch_size])}
+  end
+
+  @impl GenServer
+  def handle_info(:run, options) do
+    _deleted = prune([now: DateTime.utc_now()] ++ options)
+    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :interval))
+    {:noreply, options}
+  end
 
   @doc "Deletes the rows older than the window, and returns how many it deleted."
   @spec prune(keyword()) :: non_neg_integer()
