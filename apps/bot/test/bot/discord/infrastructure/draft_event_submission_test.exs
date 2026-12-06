@@ -84,6 +84,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
         %{
           type: 1,
           components: [
+            %{type: 2, style: 2, label: "Publish", custom_id: "publish_event:#{@event_id}"},
             %{type: 2, style: 2, label: "Refresh", custom_id: "refresh_setup_card:#{@event_id}"}
           ]
         }

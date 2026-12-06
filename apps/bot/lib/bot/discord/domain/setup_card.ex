@@ -34,10 +34,15 @@ defmodule Bot.Discord.Domain.SetupCard do
   # Never renamed: the cards already posted carry it (see the README's
   # "Buttons").
   @refresh "refresh_setup_card"
+  @publish "publish_event"
 
   @doc "The action of the Refresh button, tied to the event. Never renamed."
   @spec refresh_action() :: String.t()
   def refresh_action, do: @refresh
+
+  @doc "The action of the Publish button, tied to the event. Never renamed."
+  @spec publish_action() :: String.t()
+  def publish_action, do: @publish
 
   @doc """
   The card of `event`, as the server lets its organizer see it. A draft's
@@ -108,9 +113,9 @@ defmodule Bot.Discord.Domain.SetupCard do
   defp footer(status), do: "Status: " <> String.replace(status, "_", " ") <> "."
 
   # The card's buttons, in order. Each is tied to the event, so the click
-  # says which event it is about. Publishing comes as one more.
+  # says which event it is about.
   defp controls(%Event{event_id: event_id}) do
-    [control("Refresh", @refresh, event_id)]
+    [control("Publish", @publish, event_id), control("Refresh", @refresh, event_id)]
   end
 
   defp control(label, action, event_id) do
