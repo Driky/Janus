@@ -110,6 +110,25 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
     end
   end
 
+  describe "record_forum_post" do
+    test "puts the post the bot created and returns the event with it", %{bypass: bypass} do
+      post_id = "1578694137836732500"
+      expected_body = %{"post_id" => post_id}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "PUT", "/api/events/#{@event_id}/forum-post", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:sent, JSON.decode!(body)})
+        respond(conn, 200, event_body(post_id))
+      end)
+
+      {:ok, event} = ServerClient.record_forum_post(@event_id, post_id)
+
+      assert_received {:sent, ^expected_body}
+      assert event.forum_post.post_id == post_id
+    end
+  end
+
   defp publish_request do
     %{
       person_id: @person_id,
