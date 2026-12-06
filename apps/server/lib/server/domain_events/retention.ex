@@ -3,6 +3,8 @@ defmodule Server.DomainEvents.Retention do
   Deletes the outbox rows no consumer needs any more.
   """
 
+  require Logger
+
   alias Server.Repo
 
   # Emitted once per run that deleted rows; ServerWeb.Telemetry sums it.
@@ -39,8 +41,17 @@ defmodule Server.DomainEvents.Retention do
     cutoff = DateTime.add(now, -window, :millisecond)
 
     deleted = delete_batches(cutoff, batch_size, 0)
-    if deleted > 0, do: :telemetry.execute(@deleted_event, %{count: deleted}, %{})
+    if deleted > 0, do: report_deleted(deleted, cutoff)
     deleted
+  end
+
+  defp report_deleted(deleted, cutoff) do
+    Logger.info(
+      "outbox retention deleted #{deleted} rows recorded before " <>
+        "#{DateTime.to_iso8601(cutoff)}, which every consumer with a checkpoint had read"
+    )
+
+    :telemetry.execute(@deleted_event, %{count: deleted}, %{})
   end
 
   # Each batch is a statement of its own, which computes its bound afresh.
