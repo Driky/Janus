@@ -100,11 +100,20 @@ defmodule Server.DomainEvents.ConsumerPositions do
 
   @doc """
   Clears the checkpoint of every consumer, so that each reads the outbox
-  from the start, and returns the consumers it cleared, in name order.
+  from the start, and returns the consumers it cleared, in name order. It
+  removes every crash record too, in the same transaction.
   """
   @spec reset_all() :: [String.t()]
   def reset_all do
-    {_count, cleared} = Repo.delete_all(from row in ConsumerPositionRow, select: row.consumer)
+    {:ok, cleared} =
+      Repo.transact(fn ->
+        {_count, cleared} =
+          Repo.delete_all(from row in ConsumerPositionRow, select: row.consumer)
+
+        _deleted = Repo.delete_all(StreamCrashRow)
+        {:ok, cleared}
+      end)
+
     Enum.sort(cleared)
   end
 end
