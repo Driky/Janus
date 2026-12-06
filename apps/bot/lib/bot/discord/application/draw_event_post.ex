@@ -77,13 +77,14 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   defp redraw(ports, event, %ForumPost{id: post_id} = post) do
     {:ok, forum} = ports.forums.fetch_forum(event.forum_post.forum_channel_id)
-    {:ok, tag_ids} = tag_ids(forum, event, post)
 
-    case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
-      :ok -> retitle(ports, event, post, tag_ids)
-      # A moderator deleted the status card, which can never be edited
-      # again: the post is left as it is.
-      {:error, :unknown_message} -> {:ok, {:post_gone, post_id}}
+    with {:ok, tag_ids} <- tag_ids(forum, event, post) do
+      case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
+        :ok -> retitle(ports, event, post, tag_ids)
+        # A moderator deleted the status card, which can never be edited
+        # again: the post is left as it is.
+        {:error, :unknown_message} -> {:ok, {:post_gone, post_id}}
+      end
     end
   end
 
@@ -104,8 +105,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp tag_ids(forum, event, post) do
     case StatusCard.tag(event) do
       {:ok, _name} ->
-        {:ok, tag_id} = tag_id(forum, event)
-        {:ok, [tag_id]}
+        with {:ok, tag_id} <- tag_id(forum, event), do: {:ok, [tag_id]}
 
       :none ->
         {:ok, post.applied_tag_ids}
