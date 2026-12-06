@@ -64,6 +64,28 @@ defmodule Bot.Discord.Domain.SetupCard do
   @spec no_longer_available() :: String.t()
   def no_longer_available, do: "This event is no longer available to you."
 
+  @doc """
+  What the member is told, privately, when a refresh failed and the card
+  was left as it was: the server could not be reached, failed, or could
+  not say who acts (`:unavailable`), refused (`:rejected`), or the bot
+  crashed (`:crashed`).
+  """
+  @spec refresh_failure(:unavailable | :rejected | :crashed) :: String.t()
+  def refresh_failure(:unavailable),
+    do:
+      "Could not refresh this card: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def refresh_failure(:rejected),
+    do:
+      "Could not refresh this card: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def refresh_failure(:crashed),
+    do:
+      "Could not refresh this card: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
   # The card's buttons, in order. Each is tied to the event, so the click
   # says which event it is about. Publishing comes as one more.
   defp controls(%Event{event_id: event_id}) do
