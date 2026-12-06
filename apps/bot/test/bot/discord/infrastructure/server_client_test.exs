@@ -494,6 +494,33 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       assert log =~ expected_line
     end
+
+    # A server rolled back past the checkpoints answers their path with
+    # 404, as it does the load.
+    test "logs a 404 as a server that serves no checkpoints", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      expected_line =
+        "[warning] Clearing the domain event stream's checkpoint of consumer bot at " <>
+          "#{base_url} failed: it answered with status 404: the server serves no stream " <>
+          "checkpoints, so it is older than the bot, or SERVER_BASE_URL is not the Janus server"
+
+      Bypass.expect_once(
+        bypass,
+        "DELETE",
+        @checkpoint_path,
+        &Plug.Conn.resp(&1, 404, @error_body)
+      )
+
+      log =
+        capture_log(fn ->
+          assert {:error, _reason} =
+                   ServerClient.reset_stream_checkpoint("bot", stream_connection(base_url))
+        end)
+
+      assert log =~ expected_line
+    end
   end
 
   describe "set_forum_channel" do
