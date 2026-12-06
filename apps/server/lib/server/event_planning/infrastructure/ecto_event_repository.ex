@@ -16,6 +16,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
@@ -46,6 +47,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  @impl true
+  @spec find_draft_request(PersonId.t(), IdempotencyKey.t()) :: {:ok, DraftRequest.t()}
+  def find_draft_request(%PersonId{value: person_id}, %IdempotencyKey{value: key}) do
+    record = Repo.get_by(DraftRequestRecord, acting_person_id: person_id, idempotency_key: key)
+    {:ok, to_domain(record)}
+  end
+
   # Stored values passed the domain's rules when they were written, so they
   # are trusted here.
   defp to_domain(%EventRecord{} = record) do
@@ -57,6 +65,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       description: Description.new!(record.description),
       schedule: schedule(record),
       organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1)
+    }
+  end
+
+  defp to_domain(%DraftRequestRecord{} = record) do
+    %DraftRequest{
+      acting_person_id: PersonId.new!(record.acting_person_id),
+      idempotency_key: IdempotencyKey.new!(record.idempotency_key),
+      event_id: EventId.new!(record.event_id),
+      discord_server_id: record.discord_server_id,
+      title: record.title,
+      description: record.description,
+      starts_at: record.starts_at,
+      time_zone: record.time_zone,
+      duration_minutes: record.duration_minutes
     }
   end
 

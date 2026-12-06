@@ -9,6 +9,8 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.IdempotencyKey
+  alias Server.EventPlanning.Domain.PersonId
 
   @doc """
   Stores a new draft, the request that drafted it and the domain events
@@ -21,4 +23,8 @@ defmodule Server.EventPlanning.Domain.EventRepository do
 
   @doc "The event with the ID, whoever may see it."
   @callback fetch(EventId.t()) :: {:ok, Event.t()} | {:error, :not_found}
+
+  @doc "The request the acting Person made under the idempotency key, if any."
+  @callback find_draft_request(PersonId.t(), IdempotencyKey.t()) ::
+              {:ok, DraftRequest.t()} | {:error, :not_found}
 end
