@@ -78,6 +78,28 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "park/4, at a position replayed" do
+    # A restore brings the consumer's checkpoint back before a stream
+    # message a Janus admin replayed, and it crashes there again: who asked
+    # for that replay, and when, stays on the record.
+    test "keeps who asked for the last replay, when, and when it was sent" do
+      consumer = unique_consumer()
+      published = record!(WireEvent.roster_changed())
+      position = Position.of(published)
+      {_parked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+      :ok = ParkedStreamMessages.report_replay(consumer, position, :handled)
+      replayed = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      {reparked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+
+      assert {reparked.status, reparked.replay_requested_at, reparked.replay_requested_by,
+              reparked.replay_sent_at} ==
+               {"open", replayed.replay_requested_at, @janus_admin, replayed.replay_sent_at}
+    end
+  end
+
   describe "park/4, at a position replaying" do
     # A restore or a checkpoint reset sends the consumer back before a
     # stream message a Janus admin asked to replay, and it crashes there
