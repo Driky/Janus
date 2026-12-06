@@ -403,7 +403,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp move_position(state, nil = _position), do: state
 
   defp move_position(state, position) do
-    :ok = state.checkpoints.save_stream_checkpoint(state.consumer, position, connection(state))
+    # The port logged a failed save. The position stays in memory, and the
+    # next message's save carries a newer one.
+    _saved = state.checkpoints.save_stream_checkpoint(state.consumer, position, connection(state))
     %{state | position: position}
   end
 
