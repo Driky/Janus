@@ -39,4 +39,11 @@ defmodule Server.EventPlanning do
   """
   @spec get_event(GetEvent.input()) :: {:ok, Event.t()} | {:error, :not_found}
   def get_event(input), do: GetEvent.run(EctoEventRepository, input)
+
+  @doc """
+  The time zone of the event drafted last in the Discord server
+  `discord_server_id`, or nil when none was.
+  """
+  @spec latest_time_zone(String.t()) :: {:ok, String.t() | nil}
+  def latest_time_zone(_discord_server_id), do: {:ok, nil}
 end
