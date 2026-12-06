@@ -4,5 +4,5 @@ defmodule Server.DiscordIntegration.Application do
   may use the domain layer only; see `Server.Layer`.
   """
 
-  use Server.Layer, layer: :application, exports: [SetForumChannel]
+  use Server.Layer, layer: :application, exports: [ForumChannel, SetForumChannel]
 end
