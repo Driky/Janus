@@ -59,6 +59,22 @@ defmodule Server.DomainEvents.ConsumerPositionsTest do
     end
   end
 
+  describe "save/2, before a crash record" do
+    # The overlapping old bot of a deploy can save an older position while
+    # the new one crashes: the crashes still come in a row.
+    test "keeps the consumer's crash record when it saves a position before it" do
+      consumer = unique_consumer()
+      crash_position = %Position{transaction_id: 742, sequence: 18}
+      earlier_position = %Position{transaction_id: 742, sequence: 17}
+      expected_crashes = 1
+      {:ok, %{crashes: 1}} = StreamCrashes.report(consumer, crash_position, @crash_error)
+
+      :ok = ConsumerPositions.save(consumer, earlier_position)
+
+      assert %StreamCrashRow{crashes: ^expected_crashes} = Repo.get(StreamCrashRow, consumer)
+    end
+  end
+
   describe "reset/1" do
     test "clears the consumer's checkpoint and returns its name, leaving the others" do
       consumer = unique_consumer()
