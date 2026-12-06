@@ -3,6 +3,8 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
 
   import OpenApiSpex.TestAssertions
 
+  alias Server.DomainEvents.{ConsumerPositions, Position}
+
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
   describe "GET /api/domain-events/consumers/:consumer/position" do
@@ -19,5 +21,27 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
       assert json_response(conn, expected_status) == expected_body
       assert_operation_response(conn, "getConsumerPosition")
     end
+  end
+
+  describe "PUT /api/domain-events/consumers/:consumer/position" do
+    test "saves the position and answers 200 with it, as the API spec describes", %{conn: conn} do
+      consumer = "bot"
+      position = "742-18"
+      expected_status = 200
+      expected_body = %{"consumer" => consumer, "position" => position}
+      expected_checkpoint = {:ok, %Position{transaction_id: 742, sequence: 18}}
+
+      conn = put_position(conn, consumer, %{"position" => position})
+
+      assert json_response(conn, expected_status) == expected_body
+      assert_operation_response(conn, "saveConsumerPosition")
+      assert ConsumerPositions.fetch(consumer) == expected_checkpoint
+    end
+  end
+
+  defp put_position(conn, consumer, body) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> put(~p"/api/domain-events/consumers/#{consumer}/position", Jason.encode!(body))
   end
 end
