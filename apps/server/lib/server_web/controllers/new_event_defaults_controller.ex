@@ -42,9 +42,24 @@ defmodule ServerWeb.NewEventDefaultsController do
          ValidationErrorResponse}
     ]
 
+  # The web layer asks the two contexts in turn: the member's own zone from
+  # Identity, else the Discord server's last one from Event Planning.
+  # Neither calls the other.
   def show(conn, _params) do
-    %{discord_user_id: discord_user_id} = conn.private.open_api_spex.params
-    {:ok, time_zone} = Server.Identity.time_zone_for_discord_user(discord_user_id)
+    params = conn.private.open_api_spex.params
+    discord_server_id = Map.get(params, :discord_server_id)
+
+    {:ok, time_zone} =
+      case Server.Identity.time_zone_for_discord_user(params.discord_user_id) do
+        {:ok, nil} -> server_time_zone(discord_server_id)
+        {:ok, time_zone} -> {:ok, time_zone}
+      end
+
     json(conn, %{time_zone: time_zone})
   end
+
+  defp server_time_zone(nil = _outside_any_server), do: {:ok, nil}
+
+  defp server_time_zone(discord_server_id),
+    do: Server.EventPlanning.latest_time_zone(discord_server_id)
 end
