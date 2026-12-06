@@ -31,6 +31,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
   alias Janus.Client.ResolveDiscordPersonRequest
+  alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
 
   @ping_call %{action: "Ping to the server", response: "PingResponse"}
@@ -155,6 +156,16 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
         {:error, reason}
     end
+  end
+
+  @impl Bot.Discord.Infrastructure.StreamCheckpoints
+  def save_stream_checkpoint(consumer, position, connection) do
+    request = %SaveConsumerPositionRequest{position: position}
+
+    {:ok, %ConsumerPositionResponse{}} =
+      Operations.save_consumer_position(consumer, request, stream_options(connection))
+
+    :ok
   end
 
   # The options of a call the domain event stream makes: its own base URL

@@ -350,7 +350,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   # No data: the server moves the position past rows it skipped.
   defp handle_item({:message, position, nil = _data}, state) when is_binary(position),
-    do: %{state | position: position}
+    do: move_position(state, position)
 
   defp handle_item({:message, position, data}, state) when is_binary(data) do
     state =
@@ -398,8 +398,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp why_invalid({error, offset, _bytes}), do: "it is not JSON (#{error} at byte #{offset})"
 
   # A message without an ID keeps the position, as SSE keeps the last ID.
+  # Any other is dealt with once it gets here, so its position is saved as
+  # the checkpoint before the next message is handled.
   defp move_position(state, nil = _position), do: state
-  defp move_position(state, position), do: %{state | position: position}
+
+  defp move_position(state, position) do
+    :ok = state.checkpoints.save_stream_checkpoint(state.consumer, position, connection(state))
+    %{state | position: position}
+  end
 
   defp decode(data) do
     case JSON.decode(data) do

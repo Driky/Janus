@@ -21,4 +21,8 @@ defmodule Bot.Discord.Infrastructure.StreamCheckpoints do
   @doc "The checkpoint `consumer` saved, or `nil` when it saved none, or it was cleared."
   @callback load_stream_checkpoint(consumer :: String.t(), connection()) ::
               {:ok, String.t() | nil} | {:error, Error.reason()}
+
+  @doc "Saves `position` as the checkpoint of `consumer`, replacing the one before."
+  @callback save_stream_checkpoint(consumer :: String.t(), position :: String.t(), connection()) ::
+              :ok | {:error, Error.reason()}
 end

@@ -30,10 +30,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # The server keeps the stream's checkpoint, which the tests reach
   # through a mock of the port: unless a test says otherwise, there is
-  # none.
+  # none, and every save succeeds.
   setup do
     stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn _consumer, _connection ->
       {:ok, nil}
+    end)
+
+    stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn _consumer, _position, _conn ->
+      :ok
     end)
 
     {:ok, bypass: Bypass.open(), task_supervisor: start_supervised!(Task.Supervisor)}
@@ -112,9 +116,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
       start_stream(context, handlers: [Bot.DomainEventHandlerMock])
 
+      assert checkpoint_order(length(expected_order)) == expected_order
       finish(context)
-      assert_receive {:saved, "7421-2"}, @network_wait
-      assert checkpoint_order() == expected_order
     end
 
     # The position in memory is newer than the checkpoint whenever a save
@@ -1189,13 +1192,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     :ok
   end
 
-  # The events handled and positions saved so far, in the order they came.
-  defp checkpoint_order do
+  # The next `count` events handled and positions saved, in the order they
+  # came.
+  defp checkpoint_order(0), do: []
+
+  defp checkpoint_order(count) do
     receive do
-      {:handled, _event} = handled -> [handled | checkpoint_order()]
-      {:saved, _position} = saved -> [saved | checkpoint_order()]
+      {:handled, _event} = handled -> [handled | checkpoint_order(count - 1)]
+      {:saved, _position} = saved -> [saved | checkpoint_order(count - 1)]
     after
-      0 -> []
+      @network_wait -> []
     end
   end
 
