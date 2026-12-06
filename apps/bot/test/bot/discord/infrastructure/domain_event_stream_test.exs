@@ -304,15 +304,22 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
 
     # The server refused the position (one of another database, a consumer
-    # that is not the bot's, a malformed one): it would refuse it again, so
-    # a retry would only log the same error every retry delay. The next
-    # message's save still tries the newer position. The state is read
-    # because what is checked is that no retry waits.
-    for status <- [400, 403, 422] do
-      test "does not try again a position the server refused with #{status}", context do
+    # that is not the bot's, a malformed one, or a path it does not serve):
+    # it would refuse it again, so a retry would only log the same error
+    # every retry delay. The next message's save still tries the newer
+    # position. The state is read because what is checked is that no retry
+    # waits. The client returns a status the operation lists as
+    # {:error_response, status}, any other as {:unexpected_status, status}.
+    for {label, reason} <- [
+          {"400", {:error_response, 400}},
+          {"403", {:error_response, 403}},
+          {"422", {:error_response, 422}},
+          {"404, which the operation does not list", {:unexpected_status, 404}}
+        ] do
+      test "does not try again a position the server refused with #{label}", context do
         event = roster_changed("0193f1a2-0000-7000-8000-000000002151")
         position = "7421-56"
-        refusal = {:error_response, unquote(status)}
+        refusal = unquote(Macro.escape(reason))
         test_process = self()
 
         expect(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^position, _conn ->
