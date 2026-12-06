@@ -23,19 +23,12 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
   @scheduled_tag_id "1578694137836731003"
   @post_id "1578694137836750001"
 
-  @ports %{
-    server: Bot.ServerMock,
-    forums: Bot.ForumsMock,
-    posts: Bot.ForumPostsMock,
-    retry_delay: 0
-  }
-
   # A draft, or an event no longer there: a reader acting for no Person
   # sees neither, and there is no post to draw.
   test "draws nothing for an event the server does not show a reader acting for no Person" do
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :not_published}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :not_published}
   end
 
   # No post recorded, and none of the bot's in the forum carries the
@@ -66,7 +59,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
        %{published | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}}}
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
     assert_received ^expected_create
   end
 
@@ -109,7 +102,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       :ok
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
     assert_received {:deleted, ^other_id}
   end
 
@@ -158,7 +151,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     stub(Bot.ForumPostsMock, :fetch_post, fn ^found_id -> {:ok, hd(closed_posts)} end)
     stub(Bot.ForumPostsMock, :edit_first_message, fn ^found_id, _message -> :ok end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
   # A post found was drawn by a run that stopped before recording it, from
@@ -202,7 +195,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       :ok
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
     assert received_in_order(2) == [:card_redrawn, :retagged]
   end
 
@@ -226,7 +219,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, ^expected_message -> :ok end)
     expect(Bot.ForumPostsMock, :edit_post, 0, fn _post_id, _title, _tag_ids -> :ok end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
   # The sweep deletes duplicates only: never the post recorded, never a
@@ -276,7 +269,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
     expect(Bot.ForumPostsMock, :delete_post, 0, fn _post_id -> :ok end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
   # Discord closes a quiet post on its own, and refuses an edit to a closed
@@ -305,7 +298,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       :ok
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
     assert received_in_order(2) == [:reopened, :card_redrawn]
   end
 
@@ -335,7 +328,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
         :ok
       end)
 
-      assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+      assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
     end
   end
 
@@ -354,7 +347,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       {:ok, @post_id}
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, {:post_gone, @post_id}}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, {:post_gone, @post_id}}
   end
 
   # A moderator deleted the post's first message, the status card, which
@@ -375,7 +368,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       {:error, :unknown_message}
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, {:post_gone, @post_id}}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, {:post_gone, @post_id}}
   end
 
   # A server admin renamed or deleted the status's tag after /setup; the
@@ -394,7 +387,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       {:ok, @post_id}
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:error, {:tag_missing, "Scheduled"}}
+    assert DrawEventPost.run(ports(), @event_id) == {:error, {:tag_missing, "Scheduled"}}
   end
 
   test "fails, naming the tag, when the forum has no tag of the event's status for the post recorded" do
@@ -413,7 +406,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
     expect(Bot.ForumPostsMock, :edit_post, 0, fn _post_id, _title, _tag_ids -> :ok end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:error, {:tag_missing, "Scheduled"}}
+    assert DrawEventPost.run(ports(), @event_id) == {:error, {:tag_missing, "Scheduled"}}
   end
 
   # Two bots running at once during an overlapping deploy each created a
@@ -469,7 +462,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       :ok
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
     assert received_in_order(2) == [{:redrawn, winner_id}, {:deleted, @post_id}]
   end
 
@@ -525,7 +518,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       :ok
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
     assert received_in_order(2) == [{:redrawn, winner_id}, {:deleted, found_id}]
   end
 
@@ -578,8 +571,8 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       end)
     end)
 
-    first = DrawEventPost.run(@ports, @event_id)
-    later = DrawEventPost.run(@ports, @event_id)
+    first = DrawEventPost.run(ports(), @event_id)
+    later = DrawEventPost.run(ports(), @event_id)
 
     assert {first, later, Enum.map(Agent.get(discord, & &1.posts), & &1.id)} ==
              {{:ok, {:duplicates_left, [{@post_id, :missing_permissions}]}}, {:ok, :drawn},
@@ -654,7 +647,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
     stub(Bot.ForumPostsMock, :edit_first_message, fn _post_id, _message -> :ok end)
 
-    runs = for _bot <- 1..2, do: Task.async(fn -> DrawEventPost.run(@ports, @event_id) end)
+    runs = for _bot <- 1..2, do: Task.async(fn -> DrawEventPost.run(ports(), @event_id) end)
     assert_receive {:created, first}
     assert_receive {:created, second}
     for run <- [first, second], do: send(run, :go)
@@ -671,7 +664,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       if Process.put(:read_once?, true), do: {:error, :not_found}, else: {:error, :unavailable}
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :not_published}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :not_published}
   end
 
   test "runs again once when Discord failed for a moment" do
@@ -691,14 +684,14 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
     expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, published} end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
   # Retried once only: a failure that lasts ends the run, with its step.
   test "fails with the step and why when the failure lasts past the one retry" do
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:error, :unavailable} end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:error, {:read_event, :unavailable}}
+    assert DrawEventPost.run(ports(), @event_id) == {:error, {:read_event, :unavailable}}
   end
 
   # A permission the bot lacks will be lacking a moment later too.
@@ -715,7 +708,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       {:error, :missing_permissions}
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:error, {:create_post, :missing_permissions}}
+    assert DrawEventPost.run(ports(), @event_id) == {:error, {:create_post, :missing_permissions}}
   end
 
   # The design gives Took place no tag, and a locked forum requires one on
@@ -734,7 +727,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       {:ok, @post_id}
     end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:error, {:no_status_tag, "took_place"}}
+    assert DrawEventPost.run(ports(), @event_id) == {:error, {:no_status_tag, "took_place"}}
   end
 
   # The design gives Took place no tag: its post keeps the one it has.
@@ -756,7 +749,21 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
     expect(Bot.ForumPostsMock, :edit_post, 0, fn _post_id, _title, _tag_ids -> :ok end)
 
-    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+  end
+
+  # The ports a run takes, the mocks and no wait before its one retry,
+  # with `changes`.
+  defp ports(changes \\ %{}) do
+    Map.merge(
+      %{
+        server: Bot.ServerMock,
+        forums: Bot.ForumsMock,
+        posts: Bot.ForumPostsMock,
+        retry_delay: 0
+      },
+      changes
+    )
   end
 
   # The forum holds no other post of the bot's titled as the event, so the
