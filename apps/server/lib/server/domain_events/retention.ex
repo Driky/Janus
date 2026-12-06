@@ -35,7 +35,15 @@ defmodule Server.DomainEvents.Retention do
     now = Keyword.fetch!(options, :now)
     cutoff = DateTime.add(now, -window, :millisecond)
 
+    delete_batches(cutoff, batch_size, 0)
+  end
+
+  # Each batch is a statement of its own, which computes its bound afresh.
+  defp delete_batches(cutoff, batch_size, deleted_before) do
     %{num_rows: deleted} = Repo.query!(@prune, [cutoff, batch_size])
-    deleted
+
+    if deleted < batch_size,
+      do: deleted_before + deleted,
+      else: delete_batches(cutoff, batch_size, deleted_before + deleted)
   end
 end
