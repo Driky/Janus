@@ -47,6 +47,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
+  alias Janus.Client.PublishEventRequest
   alias Janus.Client.ReportParkedStreamMessageReplayRequest
   alias Janus.Client.ReportStreamCrashRequest
   alias Janus.Client.ResolveDiscordPersonRequest
@@ -282,6 +283,27 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
        do: :unavailable
 
   defp read_failure(_reason), do: :rejected
+
+  @impl true
+  def publish_event(event_id, request), do: publish_event(event_id, request, @timeout_ms)
+
+  @doc """
+  Publishes an event like `publish_event/2`, giving up after `timeout_ms`
+  milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec publish_event(String.t(), Server.publish_request(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.publish_failure()}
+  def publish_event(event_id, request, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    body = %PublishEventRequest{
+      acting_person_id: request.person_id,
+      server: server_context(request.member)
+    }
+
+    {:ok, event} = Operations.publish_event(event_id, body, options)
+    {:ok, to_event(event)}
+  end
 
   @impl true
   def new_event_defaults(user_id, server_id),

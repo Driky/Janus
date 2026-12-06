@@ -101,6 +101,33 @@ defmodule Bot.Discord.Application.Server do
               {:ok, Event.t()} | {:error, read_failure()}
 
   @typedoc """
+  Who publishes: the acting Person, and the member (the Discord server they
+  act in and their admin rights there), so a server admin of the event's
+  Discord server may publish it as organizer.
+  """
+  @type publish_request :: %{person_id: String.t(), member: DiscordMember.t()}
+
+  @typedoc """
+  Why the server did not publish: no event the Person may see
+  (`:not_found`); the event is not a draft, already published or
+  cancelled (`:not_a_draft`); its Discord server has no forum channel yet
+  (`:no_forum_channel`); the server could not be reached, timed out,
+  failed or limited the bot's rate (`:unavailable`); or it refused the
+  request otherwise (`:rejected`).
+  """
+  @type publish_failure ::
+          :not_found | :not_a_draft | :no_forum_channel | :unavailable | :rejected
+
+  @doc """
+  Publishes the draft `event_id`. Returns the event as the server
+  published it, or a coarse reason, the implementation having logged the
+  whole cause. It is not tried again: a publish that reached the server
+  is refused as not a draft the second time.
+  """
+  @callback publish_event(event_id :: String.t(), publish_request()) ::
+              {:ok, Event.t()} | {:error, publish_failure()}
+
+  @typedoc """
   What the form of a new event is prefilled with: the IANA time zone the
   server suggests for the member, or nil when it suggests none.
   """
