@@ -6,11 +6,10 @@ defmodule Bot.Discord.Infrastructure.StartHereButtons do
   button has its own handler, `Bot.Discord.Infrastructure.NewEventButton`.
   Its acknowledgement is the whole answer: a private message, honest that
   what the button opens is not ready yet, rather than that the button no
-  longer works. Then, like every
-  interaction, the click resolves the acting Person (see
-  `Bot.Discord.Infrastructure.InteractionHandling`), and the handler has
-  nothing left to do. An answer Discord refuses is logged as an error, and
-  the click goes no further.
+  longer works. Then, like every interaction, the click resolves the
+  acting Person (see `Bot.Discord.Infrastructure.InteractionHandling`),
+  and the handler has nothing left to do. An answer Discord refuses is
+  logged as an error, and the click goes no further.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
