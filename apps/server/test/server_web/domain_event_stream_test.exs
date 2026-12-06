@@ -447,6 +447,45 @@ defmodule ServerWeb.DomainEventStreamTest do
                Enum.map(receive_events(1), &Map.take(&1, ["id", "event"]))
     end
 
+    # The stream claims its replays before it writes them: once the client
+    # has gone, the ones not written go back unsent, so the consumer's next
+    # stream sends them.
+    @tag :capture_log
+    test "gives back the replays it claimed but could not write once the client has gone", %{
+      pubsub: pubsub,
+      tasks: tasks
+    } do
+      consumer = "bot"
+
+      {:ok, _result, [first, second]} =
+        record([WireEvent.roster_changed(), WireEvent.roster_changed()], pubsub)
+
+      positions = [Position.of(first), Position.of(second)]
+      expected = [{"replaying", nil}, {"replaying", nil}]
+
+      for position <- positions,
+          do: {_record, _notices} = ParkedStreamMessages.park(consumer, position, "boom", 3)
+
+      %{spy: spy, task: task} =
+        start_stream(tasks, Position.of(second), pubsub: pubsub, consumer: consumer)
+
+      assert_receive {:chunk_spy, :chunk, _retry}, @receive_wait
+      :ok = ChunkSpy.close(spy)
+
+      for position <- positions,
+          do:
+            {:ok, _replaying} =
+              ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
+
+      assert {:ok, %Plug.Conn{}} = Task.yield(task, @receive_wait)
+
+      assert Enum.map(
+               ParkedStreamMessages.list(consumer: consumer),
+               &{&1.status, &1.replay_sent_at}
+             ) ==
+               expected
+    end
+
     # The old and the new bot of a deploy overlap: one of them gets it.
     @tag :capture_log
     test "sends a replay to one of two streams of its consumer", %{pubsub: pubsub, tasks: tasks} do
