@@ -39,6 +39,18 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
     assert_received {:created, %{embed: %{footer: "Event ID " <> @event_id}}}
   end
 
+  # The stream hands every domain event to every handler.
+  test "leaves every other domain event alone" do
+    drafted = %Janus.Client.EventDrafted{
+      id: "0193f1a2-7b3c-7def-8123-000000000002",
+      type: "EventDrafted",
+      occurred_at: ~U[2026-12-06 10:00:00Z],
+      data: %Janus.Client.EventDraftedData{event_id: @event_id}
+    }
+
+    assert EventPublishedHandler.handle_event(drafted) == :ok
+  end
+
   defp event_published do
     %EventPublished{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
