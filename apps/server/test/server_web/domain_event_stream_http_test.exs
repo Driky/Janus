@@ -7,7 +7,7 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.Position
+  alias Server.DomainEvents.{ParkedStreamMessages, Position}
   alias Server.DomainEventsFixture.WireEvent
   alias ServerWeb.{SseClient, StreamPosition}
 
@@ -299,6 +299,24 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
       )
 
     sequence
+  end
+
+  # The stream sends the replays of the requesting client, the consumer
+  # named after it.
+  @tag :capture_log
+  test "sends the requesting client its replays", %{port: port} do
+    {:ok, _result, [parked]} = record([WireEvent.roster_changed()])
+    position = Position.of(parked)
+    _record = ParkedStreamMessages.park("bot", position, "** (RuntimeError) boom", 3)
+    {:ok, _replaying} = ParkedStreamMessages.replay("bot", position, "ada")
+    headers = request_headers([{"last-event-id", id_of(parked)}])
+
+    client = SseClient.get(port, @path, headers, @wait)
+    {[message], client} = SseClient.receive_messages(client, 1, &Map.has_key?(&1, "data"), @wait)
+    :ok = SseClient.close(client)
+
+    assert {message["event"], JSON.decode!(message["data"])["position"]} ==
+             {"replay", id_of(parked)}
   end
 
   defp id_of(published), do: StreamPosition.event_id(Position.of(published))
