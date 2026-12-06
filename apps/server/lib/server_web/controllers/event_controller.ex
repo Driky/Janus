@@ -266,15 +266,39 @@ defmodule ServerWeb.EventController do
   # neither context calls the other.
   def publish(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
-    {:ok, actor} = Server.Identity.actor(request.acting_person_id, acting_in(request))
 
-    input = %{
-      event_id: event_id,
-      acting_person_id: request.acting_person_id,
-      server_admin_of: server_admin_of(actor)
-    }
+    with {:ok, actor} <- actor(request) do
+      input = %{
+        event_id: event_id,
+        acting_person_id: request.acting_person_id,
+        server_admin_of: server_admin_of(actor)
+      }
 
-    case Server.EventPlanning.publish_event(input, ServerWeb.ForumChannelOfDiscordServer) do
+      published(
+        conn,
+        Server.EventPlanning.publish_event(input, ServerWeb.ForumChannelOfDiscordServer)
+      )
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+    end
+  end
+
+  # Who acts, as Identity says it: a Person who does not exist is refused
+  # as the other event operations refuse one.
+  defp actor(request) do
+    case Server.Identity.actor(request.acting_person_id, acting_in(request)) do
+      {:ok, actor} ->
+        {:ok, actor}
+
+      {:error, :person_not_found} ->
+        {:error, {:invalid, [:acting_person_id], "no Person has this ID"}}
+    end
+  end
+
+  defp published(conn, result) do
+    case result do
       {:ok, event} ->
         json(conn, event_body(event))
 
