@@ -88,9 +88,9 @@ defmodule Server.EventPlanning.Domain.Event do
   Publishes the draft `event` in the forum channel `forum_channel_id`,
   which its forum post reference keeps for good, and the `EventPublished`
   it records. A draft with a schedule becomes scheduled, one without
-  gauges interest.
+  gauges interest. Anything but a draft is refused (`:not_a_draft`).
   """
-  @spec publish(t(), ChannelId.t()) :: {:ok, t(), EventPublished.t()}
+  @spec publish(t(), ChannelId.t()) :: {:ok, t(), EventPublished.t()} | {:error, :not_a_draft}
   def publish(%__MODULE__{status: :draft} = event, %ChannelId{} = forum_channel_id) do
     published = %{
       event
@@ -100,6 +100,10 @@ defmodule Server.EventPlanning.Domain.Event do
 
     {:ok, published, %EventPublished{event_id: event.id}}
   end
+
+  # Only a draft is published: one already published, or cancelled, is
+  # refused, and nothing is recorded.
+  def publish(%__MODULE__{}, %ChannelId{}), do: {:error, :not_a_draft}
 
   # A draft with a start is scheduled; one without (a call for interest)
   # gauges interest, as the lifecycle has it.
