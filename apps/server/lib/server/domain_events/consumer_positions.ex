@@ -77,14 +77,24 @@ defmodule Server.DomainEvents.ConsumerPositions do
   @doc """
   Clears the checkpoint of `consumer`, so that it reads the outbox from
   the start, and returns the consumers it cleared: `[consumer]`, or `[]`
-  when it had none. Clearing one that is already clear is no error.
+  when it had none. Clearing one that is already clear is no error. It
+  removes the consumer's crash record too, in the same transaction: a
+  consumer sent back to the start counts its crashes afresh.
   """
   @spec reset(String.t()) :: [String.t()]
   def reset(consumer) when is_binary(consumer) do
     query =
       from row in ConsumerPositionRow, where: row.consumer == ^consumer, select: row.consumer
 
-    {_count, cleared} = Repo.delete_all(query)
+    crashes = from crash in StreamCrashRow, where: crash.consumer == ^consumer
+
+    {:ok, cleared} =
+      Repo.transact(fn ->
+        {_count, cleared} = Repo.delete_all(query)
+        _deleted = Repo.delete_all(crashes)
+        {:ok, cleared}
+      end)
+
     cleared
   end
 
