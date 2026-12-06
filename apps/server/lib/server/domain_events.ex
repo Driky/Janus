@@ -12,7 +12,12 @@ defmodule Server.DomainEvents do
   durable consumers, such as the event stream the bot reads
   (`ServerWeb.DomainEventStream`), read it through
   `Server.DomainEvents.Feed`, which `transact/2` wakes once a command has
-  committed new events. The in-process handlers of
+  committed new events. Each consumer saves its checkpoint, the position of
+  the last row it dealt with, in `domain_events.consumer_positions`
+  (`Server.DomainEvents.ConsumerPositions`), so that it resumes after it
+  once it restarts, and `Server.DomainEvents.Retention` deletes the rows
+  past the retention window that every consumer with a checkpoint has
+  read. The in-process handlers of
   `Server.DomainEvents.Bus` are best effort: they run after the commit, the
   command's process waits for them (so they add to its latency), and they
   are lost if the node dies between the commit and the dispatch.
@@ -20,7 +25,7 @@ defmodule Server.DomainEvents do
 
   use Boundary,
     deps: [Server.Repo],
-    exports: [Contract, Feed, Handler, Position, Published, StoredEvent]
+    exports: [ConsumerPositions, Contract, Feed, Handler, Position, Published, StoredEvent]
 
   require Logger
 
@@ -111,14 +116,19 @@ defmodule Server.DomainEvents do
   migrations. A restore done any other way (a development `mix ecto`
   flow) needs it run by hand, with `bin/server eval` or `mix run -e`.
 
-  It is what makes a restored outbox readable at all, not what keeps a
-  reader from skipping events: the fold reorders the restored history
-  against every position the old database handed out with a transaction
-  ID above 0, so a reader holding one skips the restored rows it had not
-  read yet. And it sees only rows whose transaction ID this database has
-  not reached, which a point-in-time restore of the same cluster never
-  leaves. So after a restore the operator restarts the bot, which then
-  reads from the start.
+  The fold reorders the restored history against every position the old
+  database handed out with a transaction ID above 0, so a reader resuming
+  from one would skip the restored rows it had not read yet: when it moves
+  rows, it also clears every consumer's checkpoint, in the same
+  transaction, and its warning names the consumers it cleared. It is what
+  makes a restored outbox readable at all, not what keeps a reader from
+  skipping events, though: it sees only rows whose transaction ID this
+  database has not reached, which a point-in-time restore of the same
+  cluster never leaves, and a bot still running holds its position in
+  memory, which it saves again. So a restore stops the bot first, and
+  clears every checkpoint with `Server.Release.reset_consumer_positions/0`
+  before the bot starts again, which then reads from the start of the
+  outbox (see "Backups and restore" in the server's README).
   """
   @spec adopt_restored_rows() :: non_neg_integer()
   defdelegate adopt_restored_rows, to: Outbox

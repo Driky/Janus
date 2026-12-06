@@ -16,22 +16,32 @@ defmodule Server.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [
-      ServerWeb.Telemetry,
-      Server.Repo,
-      # Runs the in-process handlers of domain events after commit.
-      {Server.DomainEvents.Bus, handlers: DomainEventHandlers.wiring()},
-      {Phoenix.PubSub, name: Server.PubSub},
-      # Start a worker by calling: Server.Worker.start_link(arg)
-      # {Server.Worker, arg},
-      # Start to serve requests, typically the last entry
-      ServerWeb.Endpoint
-    ]
+    children =
+      [
+        ServerWeb.Telemetry,
+        Server.Repo,
+        # Runs the in-process handlers of domain events after commit.
+        {Server.DomainEvents.Bus, handlers: DomainEventHandlers.wiring()},
+        {Phoenix.PubSub, name: Server.PubSub}
+      ] ++
+        retention() ++
+        [
+          # Start to serve requests, typically the last entry
+          ServerWeb.Endpoint
+        ]
 
     # See https://elixir.hexdocs.pm/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: Server.Supervisor]
     Supervisor.start_link(children, opts)
+  end
+
+  # Deletes the outbox rows past the window that every consumer with a
+  # checkpoint has read. The tests run it themselves.
+  defp retention do
+    options = Application.fetch_env!(:janus_server, Server.DomainEvents.Retention)
+    {enabled?, options} = Keyword.pop!(options, :enabled)
+    if enabled?, do: [{Server.DomainEvents.Retention, options}], else: []
   end
 
   # Tell Phoenix to update the endpoint configuration

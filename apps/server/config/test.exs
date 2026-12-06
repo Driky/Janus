@@ -20,6 +20,10 @@ config :janus_server, ServerWeb.Endpoint,
 # connection to the domain event stream see both quickly.
 config :janus_server, ServerWeb.DomainEventStream, poll_interval: 200, keep_alive_interval: 100
 
+# The tests run the outbox's retention themselves, with the options they
+# need: a run of the application's own would delete their rows.
+config :janus_server, Server.DomainEvents.Retention, enabled: false
+
 # The API tokens of the two clients, fixed so tests never read them from the
 # environment.
 config :janus_server, :api_tokens,

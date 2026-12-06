@@ -79,9 +79,12 @@ defmodule ServerWeb.DomainEventStream do
   missing grant) raises, which ends the stream with the error in the log,
   rather than keep a stream open that looks healthy and sends nothing. A
   client that resumes past the outbox's last position is still served,
-  and a warning names both positions. (A position of another database is
-  refused before the stream starts, by
-  `ServerWeb.DomainEventStreamController`.)
+  and a warning names both positions. The outbox's retention
+  (`Server.DomainEvents.Retention`) always keeps the last row, so a
+  position the stream handed out never lands past the end because rows
+  were deleted, and a client that sends no `Last-Event-ID` starts at the
+  first row retained. (A position of another database is refused before
+  the stream starts, by `ServerWeb.DomainEventStreamController`.)
 
   An outbox row whose type has no `DomainEvent` variant is an event no
   client could decode: it is never sent, a warning names its type, event ID

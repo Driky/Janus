@@ -1,0 +1,233 @@
+# Event planner: ubiquitous language
+
+The words the project uses for its domain, one meaning each. Source of truth for the rules behind them: [Event planner: Discord bot and web app design](design.md).
+
+## How to use this file
+
+- Use these words, in these meanings, in code, docs, commit messages and conversation. When a word here has a code name, the code uses that name.
+- This file holds vocabulary only. For rules, architecture and decisions, follow the link on each term to the design section.
+- Read [Words to keep apart](#words-to-keep-apart) first: it lists the words that are easy to mix up and the wording to use instead.
+- Sections go by area, terms alphabetically within a section. A term in **bold** inside a definition is defined in this file.
+- Where the design is silent or unclear, the term says so, and [Open](#open) lists the question. Do not settle an open point by picking a meaning: ask.
+
+## Words to keep apart
+
+| Word | Meanings to tell apart | Wording to use |
+| --- | --- | --- |
+| event | The gathering being planned; a recorded fact; one item on the bot's stream | "event" alone means the gathering (**Event**) and nothing else. A recorded fact is a **domain event**, always written in full. One domain event as it travels on the stream is a **stream message**. Also keep apart: the `Event` API schema (the gathering) and the `DomainEvent` schema (the envelope), an SSE "event" (say stream message), a telemetry event (say telemetry event), and the "event stream" (say domain event stream, or the stream). |
+| event ID | An Event's ID; a domain event's UUID; the SSE event ID | **EventId** (`event_id` in the API and in a **button ID**) is the Event's. The domain event's UUID is its **envelope ID** (the envelope's `id`; `event_id` in `Server.DomainEvents.Published` and `StoredEvent`). The SSE event ID is a **position**. Say "envelope ID" and "position" for the last two. |
+| server | A Discord server (a guild); the Janus server application; the machine it runs on | A Discord server is always "Discord server", never bare "server", and "guild" only when quoting Discord's API or Nostrum. "The server" is the Janus server application (`apps/server`, release `server`). The machine is the host. **Server settings** and **server admin** are about a Discord server; Discord's own "Server Settings" menu is Discord's UI. In code, the `server` request field is the **Discord server context**, and the bot's `Bot.Discord.Application.Server` is its port to the server application. |
+| post, message | A forum post; a Discord message; a stream message; a direct message | A **forum post** is a thread in the forum channel; it holds **messages**. Its first message is the status card (or the Start here message). "Message" alone means a Discord message in a channel or post. A direct message is always "direct message". A **stream message** is never a Discord message. A **private reply** is not a message in the post. |
+| command | A slash command; a domain command | A Discord command is a **slash command** (`/event new`). What the bot asks of the server is a **domain command**, or command when the context is the server. |
+| phase, status, tag | A timeline phase; an Event lifecycle status; a forum tag | **Phases** group the timeline (Kick-off, Date, Attendance, Preparation, Money, Closure). **Event lifecycle statuses** are the Event's state. **Tags** show most statuses on the post but are not the status. |
+| Done | An Event lifecycle status (and its tag); a Task status | Say "the event is Done" or "the task is Done"; never Done alone where both could apply. |
+| admin | Server admin; bot admin | Always "server admin" or "bot admin", never "admin" alone. |
+| member, user, Person, participant | A Discord member; a web-only user; the domain's person; a role in one event | **Person** is the domain's actor, independent of Discord. **Discord member** is the Discord side of a Person in a Discord server. **Web-only user** is a Person with no Discord identity. **Participant** is a role in one event. |
+| identity | A linked identity of a Person; the Identity and Access context | "Identity" alone is a **linked identity** (Discord account, email, passkey). The context is always "Identity and Access". |
+| setup | The setup card of an event; the forum setup | The **setup card** is the private card after drafting an event. Forum setup is `/setup` (code `ForumSetup`). |
+| closed, archived | A closed Discord thread; the archived Event | A forum post is "closed" (Discord's API calls it archived, `ForumPost.archived?`). `EventArchived` is the domain event that makes the Event Done. |
+
+## Shared kernel
+
+The value types every context shares. [Design: Domain model](design.md#domain-model)
+
+- **EventId:** the internal ID of an **Event**, a UUIDv7. In the API: `event_id` (the `Event` schema, `/api/events/{event_id}`). Not the envelope ID of a domain event.
+- **Money:** an amount and its currency. No code yet. One currency per event is the suggested default of an open question ([Hotspots and open questions](design.md#hotspots-and-open-questions)).
+- **PersonId:** the internal ID of a **Person**, a UUIDv7, never a Discord ID. Code: `Server.Identity.Domain.PersonId`; in the API `acting_person_id` and `organizer_ids`.
+
+## Event Planning
+
+[Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline), [Event lifecycle](design.md#event-lifecycle)
+
+- **Auto-accept:** a setting by which, at the poll deadline, a date poll's clear leading option becomes the chosen date. A tie is never auto-accepted and goes to the organizer. The design lists it both on the Event's settings and on the Date poll (see [Open](#open)).
+- **Availability:** a participant's answers to a date poll's options: yes or no in Discord, yes, if needed or no in the web grid. Domain events `AvailabilitySubmitted`, `AvailabilityChanged`.
+- **Ballot:** one Person's availability in one date poll; a date poll holds one per Person. Casting it is voting.
+- **Call for interest:** an Event published with no date yet, to see who would come. Its status is Gauging interest.
+- **Commitment deadline:** the date by which people who are only Interested should confirm Going. Once it passes (`CommitmentDeadlinePassed`) they stay listed but are left out of headcount and splits.
+- **Date option:** one candidate date of a date poll. The chosen date is always one of them.
+- **Date poll** (aggregate): options, deadline, auto-accept flag, one ballot per Person. Votes count only while it is open. Domain events `DatePollOpened`, `DatePollClosed`, `DateChosen`.
+- **Draft:** an Event before it is published, private to its organizers. `EventDrafted`. Also the first lifecycle status.
+- **Event** (aggregate): the gathering people plan together, identified by its **EventId**. Holds organizers, title, description, schedule, place, status, commitment deadline, settings (auto-accept, require payment confirmation), invite links and its forum post reference; it belongs to the Discord server whose forum it is posted in. In prose, "event" alone always means this. Code: the `Event` API schema; no Event Planning module exists yet.
+- **Event lifecycle statuses:** where an Event is. API values in brackets.
+  - **Draft** (`draft`): private to its organizers until published.
+  - **Gauging interest** (`gauging_interest`, optional): a call for interest, no date yet.
+  - **Picking a date** (`picking_a_date`, optional): a date poll is open.
+  - **Scheduled** (`scheduled`): the date is fixed; confirmations, commitment deadline, preparation, expenses.
+  - **Took place** (`took_place`): the date has passed; remaining expenses are recorded.
+  - **Settling up** (`settling_up`, only if expenses exist): transfers are proposed, sent and confirmed.
+  - **Done** (`done`): the post is closed and locked (`EventArchived`).
+  - **Cancelled** (`cancelled`): reachable from any status before Took place.
+- **Headcount:** the people counted for an Event: those Going and their plus-ones.
+- **Host participant:** the participant a plus-one is attached to; the plus-one's shares fall on them.
+- **Invite link:** a link an organizer creates so a web-only guest can join; it can be revoked. `InviteLinkCreated`. Expiry and limits are an open question.
+- **Mode:** how an Event starts, chosen in the creation form: call for interest, fixed date, or poll.
+- **Participation** (aggregate): one Person's part in one Event: status, number of plus-ones with optional names. Re-entry is allowed. Statuses:
+  - **Interested:** on the roster, not yet committed (`InterestDeclared`).
+  - **Going:** committed, counted in headcount and cost splits; possible only once the Event is Scheduled (`AttendanceConfirmed`).
+  - **Declined:** answered Can't make it (`ParticipationDeclined`).
+  - **Withdrawn:** withdrew from the Event (`ParticipantWithdrew`).
+  - **Removed:** taken off by an organizer (`ParticipantRemoved`).
+- **Plus-one:** a guest attached to a participant, held as a count (with optional names) on the host's Participation, not as a Person. Counted in headcount. `PlusOnesChanged`.
+- **Publish:** making a draft visible: it creates the event post with its status card and a tag. `EventPublished`.
+- **Roster:** the people taking part in an Event. It starts when someone clicks Interested; there is no invited list. Event Planning publishes it to the other core contexts. Domain event `RosterChanged`.
+- **RSVP:** a participant's answer about attending: Interested, Going, or Can't make it.
+
+## Preparation
+
+[Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline)
+
+- **Assignee:** the Person a task is assigned to or who claimed it.
+- **Claim:** a participant taking an open task; only people Interested or Going can. `TaskClaimed`. An organizer assigns instead (`TaskAssigned`).
+- **Info request** (aggregate): a question an organizer asks every participant (diet, car seats, arrival time), with an answer type and one answer per Person, editable until the Event takes place. `InfoRequested`, `InfoProvided`.
+- **Task** (aggregate): something to prepare, of a kind (**item**, **booking** or **chore**), with quantity, assignee, due date, status and an optional linked expense. Statuses: **Open**, **Claimed**, **Done**. `TaskAdded`, `TaskCompleted`.
+- **Unclaimed task:** an Open task near its due date, flagged to the organizer and in the digest. `UnclaimedTaskFlagged`.
+
+## Expenses and Settlement
+
+[Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline)
+
+- **Amendment:** a change to an expense, recorded with who, when, before and after. Expenses are never edited in place. `ExpenseAmended`.
+- **Audit log:** the append-only record of an Event's expense changes, held by its ledger. The audit view shows it with the roster changes.
+- **Balance:** how much a Person is up or down in an Event. Derived from the ledger, never stored; balances always sum to zero.
+- **Beneficiary:** a Person an expense is shared by, with their head count.
+- **Creditor:** the Person a transfer is owed to. Only they confirm or dispute it.
+- **Debtor:** the Person who owes a transfer. Only they mark it sent.
+- **Expense** (in the ledger): what a payer spent for others: payer, amount, split method, beneficiaries and their head counts. Shares sum to the amount. `ExpenseRecorded`.
+- **Ledger** (aggregate): one per Event: expenses, transfers, audit log.
+- **Payer:** the Person who paid an expense.
+- **Reassign shares:** an organizer moving a removed Person's shares to others. `ExpenseSharesReassigned`.
+- **Require payment confirmation:** an Event setting: a transfer is done only once the creditor confirms it. Off by default: marking it sent is enough.
+- **Settle up:** the organizer's action that proposes the transfers. `SettlementProposed`. The Event is settled when every transfer is closed (`EventSettled`).
+- **Share:** the part of an expense a beneficiary owes. A dropout keeps their shares by default.
+- **Split method:** how an expense is divided: **equal**, **by shares** or **exact**. Uneven splits are done in the web app.
+- **Transfer** (in the ledger): a payment from a debtor to a creditor, with an amount. Statuses: **Proposed**, **Sent**, then **Confirmed** or **Disputed**. `TransferMarkedSent`, `TransferConfirmed`, `TransferDisputed`.
+- **Void:** cancelling an expense, kept in the audit log. `ExpenseVoided`.
+
+## People, identities and roles
+
+[Design: Aggregates](design.md#aggregates), [Roles](design.md#roles), [Bot and server communication](design.md#bot-and-server-communication) (Acting Person)
+
+- **Acting Person:** the Person a request acts for, named by PersonId (`acting_person_id`). The bot sends the Person its interaction runner resolved, the web app the Person of its signed-in session. A request may act for no Person (the bot's domain event handlers); it then sees published events only. Code: `Server.Identity.Domain.Actor` is the acting Person with the Discord server they act in and their admin rights, built per request and never stored; the bot resolves it with `Bot.Discord.Application.ResolveActingPerson`.
+- **Admin rights:** the fact that a Discord member holds the Administrator permission in the Discord server they act in (the owner always does). Read by the bot from each interaction, never stored; only the bot's API token may state it. Code: `DiscordServerContext.administrator`, `Actor.administrator?`, `DiscordMember.server_admin?`.
+- **Bot admin** (role): last line of moderation across everything; not involved in normal operation, audited like anyone.
+- **Co-organizer:** an organizer named by another organizer (`CoOrganizerNamed`), with the same rights.
+- **Discord member:** a Discord user acting in a Discord server, or in a direct message. The Discord side of a Person. Code: `Bot.Discord.Domain.DiscordMember`.
+- **Discord user ID:** a Discord user's snowflake, carried as its decimal string. Code: `Server.Identity.Domain.DiscordUserId`; stored on `identity.discord_accounts`.
+- **Display name:** the name a Person goes by. A Discord member's Person starts with their Discord global display name, or their username when they set none. Code: `Server.Identity.Domain.DisplayName`.
+- **Linked identity:** a way a Person signs in or is recognized: a Discord account, an email with sign-in link, or a passkey. A Person has at least one, and none is linked twice. Code: `Server.Identity.Domain.DiscordAccount`.
+- **Merge:** linking a second identity that belongs to another Person, which merges the two Persons into one and keeps both histories. `IdentityLinked`, `PersonsMerged`.
+- **Organizer** (role, one event): runs an Event: picks the date, sets deadlines and settings, assigns tasks, removes participants, edits any expense, reassigns shares, settles up, cancels. An Event has at least one; the first is the Person who drafted it (`organizer_ids`).
+- **Participant** (role, one event): a Person taking part in an Event: RSVP, vote, claim tasks, answer questions, add and edit their own expenses, mark and confirm their transfers.
+- **Person** (aggregate): someone using the app, independent of Discord: internal ID, display name, linked identities, notification preferences. Registered on a Discord member's first interaction with the bot. Code: `Server.Identity.Domain.Person`, table `identity.persons`.
+- **Role check:** Identity and Access answering which roles an actor holds; every other context asks it. Code: `Server.Identity.Domain.RoleCheck`.
+- **Server admin** (role, one Discord server): a Discord member with admin rights there. Configures server settings and acts as organizer on any Event in that Discord server. Outside any Discord server, as in a direct message, nobody is server admin.
+- **Web-only user:** a Person with no Discord identity, who joined by invite link and email sign-in. The design calls them a **web-only guest** when they arrive by invite link (`GuestJoined`).
+
+## Bounded contexts and layers
+
+[Design: Bounded contexts](design.md#bounded-contexts), [Architecture](design.md#architecture), [Code quality](design.md#code-quality)
+
+- **Action Inbox and Notifications** (supporting): action list, digest schedule, notification preferences, delivery. Consumes domain events; decides nothing. No code yet.
+- **Bounded context:** one of the six contexts below; each is one module of the server, with one Postgres schema named after it.
+- **Core context:** one that holds the rules: Event Planning, Preparation, Expenses and Settlement. The other three are supporting.
+- **Discord Integration** (supporting, anti-corruption layer): forum posts, tags, status card rendering, buttons and forms, button-ID routing, server settings, post-membership sync. Turns interactions into domain commands and domain events into Discord messages. Code: `Bot.Discord` in the bot; `Server.DiscordIntegration` in the server, schema `discord_integration`.
+- **Event Planning** (core): Event, date poll, participation, plus-ones, invite links. No module yet.
+- **Expenses and Settlement** (core): ledger, expenses, transfers, audit log. No module yet.
+- **Identity and Access** (supporting): Persons, sign-in, identity linking and merging, role checks. Code: `Server.Identity`, schema `identity`.
+- **Layers:** each context's `Domain`, `Application` and `Infrastructure` boundaries, checked by the `boundary` library.
+- **Preparation** (core): tasks, info requests. No module yet.
+- Not a context: the **domain events platform** (`Server.DomainEvents`, schema `domain_events`), a platform boundary beside the repository; the **web app**, a second client of the same application layer.
+
+## Applications
+
+[Design: Tech stack and quality](design.md#tech-stack-and-quality), [Deployment](design.md#deployment)
+
+- **API token:** the secret each client sends to the server; the bot and the web app each have their own. Only the bot's may state a Discord server context.
+- **Bot:** the Discord bot process (`apps/bot`, release `bot`). The only part that talks to Discord; holds no state of its own; reaches the server only over HTTP through the generated client.
+- **Client:** an application that calls the server's API: the bot or the web app.
+- **Scheduler:** the server's timed jobs: poll and commitment deadlines, digests, "event took place".
+- **Server:** the Janus server application (`apps/server`, release `server`): holds every rule, serves the HTTP API and the domain event stream. Never a Discord server.
+- **Web app:** the SvelteKit app (`apps/web`), the second client of the server, for what does not fit Discord.
+
+## Discord side
+
+[Design: Forum layout](design.md#forum-layout), [Commands](design.md#commands), [Cards and controls](design.md#cards-and-controls), [Architecture](design.md#architecture) (Button IDs, Interactions)
+
+- **Action** (of a button): the lowercase snake case name a button carries, such as `new_event`. Once posted, never renamed, removed or given another meaning.
+- **Button ID:** what a button stands for, encoded in its Discord custom ID: `<action>`, or `<action>:<event_id>` for a button tied to an Event. Code: `Bot.Discord.Domain.ButtonId`.
+- **Chat-channel notice:** the optional one-line "new event" message with a link, posted in the **notice channel** a server admin chooses.
+- **Discord server:** a Discord guild where the bot is installed. Code: `DiscordServerId`, `discord_server_id`; `guild_id` in Nostrum's terms; `server_id` on `DiscordMember`.
+- **Discord server context:** the Discord server a member acts in and their admin rights, as the bot states them with a request. Code: the `DiscordServerContext` schema, the `server` request field.
+- **Event post:** the forum post of one Event. Title is the event's title; first message is the status card; replies are milestones, digests, mentions and chat.
+- **Following:** a Person following a forum post, so mentions reach them. Clicking Interested or Going makes them follow it.
+- **Forum channel:** the Discord forum channel the bot posts events in, one per Discord server, set with `/setup` and locked so only the bot creates posts and sets tags. Code: `ServerSettings.forum_channel`, `ChannelId`, `Bot.Discord.Domain.Forum`; the lock is `ForumLock`.
+- **Forum post:** a post of the forum channel, which Discord's API calls a thread. It has a title, tags and messages, and can be closed or locked. Code: `Bot.Discord.Domain.ForumPost`.
+- **Interaction:** a click or a slash command the bot handles: acknowledged first, then the acting Person is resolved, then the work is done. The **interaction runner** calls those steps in that order.
+- **Mention:** naming a Person in the event post, which notifies them and makes them follow it.
+- **Message:** one Discord message, in a channel or a forum post.
+- **Personal event view:** see [Notifications and read models](#notifications-and-read-models).
+- **Private card:** a card in a private reply. A snapshot: it can vanish, the bot can edit it for about 15 minutes, and it has a Refresh button.
+- **Private reply:** a reply visible only to the Person who clicked or ran the command.
+- **Server settings** (aggregate): how one Discord server is set up for the bot: forum channel, optional notice channel, defaults for new events (so far the forum channel only). One per Discord server, owned by Discord Integration and stored by the server. Code: `Server.DiscordIntegration.Domain.ServerSettings`, table `discord_integration.server_settings`.
+- **Setup card:** the private card the organizer gets after drafting an Event (`EventDrafted`), from which they publish it. The design does not detail its contents.
+- **Slash command:** a Discord command: `/event new`, `/event view`, `/events`, `/me`, `/setup`.
+- **Snowflake:** Discord's 64-bit ID, carried as its decimal string with no leading zero.
+- **Start here post:** the forum post the bot pins in the forum channel, tagged Start here, with the New event and My to-do list buttons. A rerun of `/setup` leaves one per forum. Code: `Bot.Discord.Domain.StartHere`. Also called the pinned post.
+- **Status card:** the first message of an event post, public, edited in place: date or poll state, counts, open tasks, organizers. Never shows money.
+- **Tabs:** the parts of the personal event view: Overview, Dates, Tasks, Money, and Organizer (organizers only).
+- **Tags:** the labels on forum posts: Gauging interest, Picking a date, Scheduled, Settling up, Done, Cancelled, and Start here for the pinned post. All are moderated, so only the bot and moderators set them.
+
+## Notifications and read models
+
+[Design: Read models](design.md#read-models), [Notifications](design.md#notifications)
+
+- **Action list:** per Person, everything waiting on them (pending votes, answers, tasks, transfers). Opened with `/me` or the My to-do list button; feeds digests, direct messages and emails. Say "action list" in prose; "My to-do list" is the button's label.
+- **Audit view:** per Event, the ordered list of expense and roster changes, visible to participants.
+- **Balance sheet:** per Event, who is up or down and by how much.
+- **Digest:** a summary in the event post, at most once a day per Event, only when something changed or a deadline is near.
+- **Direct message:** a private Discord message from the bot to one Person; opt-in for most notifications.
+- **Event list:** the Events in a Discord server with the viewer's status in each (`/events`).
+- **Pending action:** one thing waiting on a Person, one line of their action list.
+- **Personal event view:** the private card one Person sees for one Event, with the tabs their role allows (`/event view`).
+- **Read model:** a view computed from the domain's state; the ones above and the status card.
+
+## Domain events and the stream
+
+[Design: Architecture](design.md#architecture) (Domain events), [Bot and server communication](design.md#bot-and-server-communication) (Envelope, Delivery, At-least-once, Handler failures)
+
+- **At-least-once:** the stream's guarantee: the bot may see a domain event twice, so every handler is idempotent.
+- **Checkpoint:** a consumer's saved position, the position of the last stream message it dealt with, kept by the server so the consumer resumes after it on restart. Code: `Server.DomainEvents.ConsumerPositions`, table `domain_events.consumer_positions`, `/api/domain-events/consumers/{consumer}/position`; in the bot `StreamCheckpoints`. Also called the consumer position.
+- **Consumer:** a durable reader of the outbox, named after the API client that reads (the bot is `bot`).
+- **Domain command:** a request to change the domain's state, sent to the server over HTTP. Discord Integration turns interactions into domain commands.
+- **Domain event:** a recorded fact about the domain, such as `EventDrafted`, `EventPublished`, `InterestDeclared`. Always written in full, never shortened to "event". The [Event timeline](design.md#event-timeline) lists them.
+- **Domain event handler:** code that reacts to a domain event: in the server, an in-process handler (`Server.DomainEvents.Handler`), best effort; in the bot, a `DomainEventHandler` run for each stream message.
+- **Domain event stream:** `GET /api/domain-events`, the server-sent events stream the bot reads, fed by the outbox. Code: `ServerWeb.DomainEventStream` in the server, `Bot.Discord.Infrastructure.DomainEventStream` in the bot. "The stream" for short.
+- **Envelope:** the `DomainEvent` schema, a `oneOf` keyed by `type`, wrapping each domain event on the wire with `type`, `id`, `occurred_at` and `data`.
+- **Envelope ID:** the envelope's `id`, the domain event's UUIDv7, the same on every delivery; consumers deduplicate on it.
+- **Fold:** the server's start-up step that moves outbox rows carrying transaction IDs from another Postgres cluster into transaction 0, in sequence order, and clears every checkpoint.
+- **Handler failure:** a domain event handler that raised, threw, exited, returned an error or timed out. Logged and counted, not retried; the position moves on.
+- **Horizon:** the oldest transaction still open on the Postgres cluster. The stream serves only rows of transactions below it.
+- **Keep-alive:** a comment the stream sends after 15 seconds without a write.
+- **Outbox:** the `domain_events.outbox` table: one row per domain event, written in the command's transaction, with its transaction ID, sequence number, envelope ID, type, time and payload. Code: `Server.DomainEvents.Outbox`, `StoredEvent`.
+- **Payload:** the `data` of an envelope, the domain event's own schema (`RosterChangedData`): IDs and plain facts only.
+- **Policy:** the automatic reaction to a domain event, as the Event timeline lists it.
+- **Position:** where a stream message sits in the outbox, written `<transaction>-<sequence>` and sent as the SSE event ID. Opaque to the bot, which sends it back unparsed. Code: `Server.DomainEvents.Position`.
+- **Retention:** the hourly job that deletes outbox rows older than 30 days that every checkpoint has passed, always keeping the last row. Code: `Server.DomainEvents.Retention`.
+- **Stall:** one transaction holding the stream back behind the horizon; warned about after 30 seconds by default.
+- **Stream message:** one domain event as it travels on the domain event stream, with its position. The unit the bot handles, checkpoints, and can park or skip. A stream message with an `id` and no data moves the position past rows the server skipped.
+- **Unknown event type:** a domain event type the bot's generated client does not know yet; the bot skips it (`:unknown_event_type`). The server likewise skips, for good, an outbox row with no `DomainEvent` variant.
+
+## Open
+
+Points the design leaves unclear. Ask before settling one.
+
+- **Parking a stream message:** the agreed meaning of a stream message says the bot can park it, but `docs/design.md` and the code describe skipping only (unknown types, already handled envelope IDs, messages with no data). What parking does, and where a parked message goes, is not designed yet.
+- **"Event" in the design's older prose:** the Architecture section and Bot and server communication still say "event" for a domain event or a stream message ("Event contract", "Unknown events", "event stream"). Read them with this glossary until they are reworded.
+- **Which organizer:** rules say "the organizer" in the singular (a tie goes to the organizer, notify the organizer), while an Event has several. Whether that means any organizer, all of them, or the first is not stated.
+- **Plus-ones as participants:** the Overview lists plus-ones among participants, while the Participation aggregate holds them as a count on the host's Participation, not as Persons.
+- **Who is a participant:** whether a Person who is Declined, Withdrawn or Removed is still a participant, or on the roster, is not stated.
+- **Auto-accept's owner:** it is listed both in the Event's settings and as the Date poll's flag, and called a per-poll setting.
+- **A closed transfer:** `EventSettled` comes "when every transfer is closed"; which statuses count as closed (Sent without required confirmation, Disputed) is not stated.
+- **Tag while Took place:** there is a tag for every lifecycle status but Draft (which has no post) and Took place; which tag the post carries while the Event is Took place is not stated.
+- **"Admin" alone:** the design writes "admin" without a qualifier in a few places (an expense edited by "payer, organizer or admin"; the chat channel "the admin configured"). Server admin is the likely meaning, but it is not stated.
+- **Web-only guest and web-only user:** the design uses both; whether they differ (for example, a guest only until they sign in) is not stated.

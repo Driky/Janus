@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   import Mox
 
   alias Bot.Discord.Infrastructure.DomainEventStream
+  alias Bot.Discord.Infrastructure.ServerClient
   alias Bot.Test.LogForwarder
 
   setup :set_mox_global
@@ -28,8 +29,525 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # fail a test that only waits.
   @network_wait 2_000
 
+  # The server keeps the stream's checkpoint, which the tests reach
+  # through a mock of the port: unless a test says otherwise, there is
+  # none, and every save and reset succeeds.
   setup do
+    stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn _consumer, _connection ->
+      {:ok, nil}
+    end)
+
+    stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn _consumer, _position, _conn ->
+      :ok
+    end)
+
+    stub(Bot.StreamCheckpointsMock, :reset_stream_checkpoint, fn _consumer, _conn -> :ok end)
+
     {:ok, bypass: Bypass.open(), task_supervisor: start_supervised!(Task.Supervisor)}
+  end
+
+  describe "its checkpoint" do
+    test "resumes after the checkpoint it loads before its first connect", context do
+      checkpoint = "742-18"
+
+      stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn "bot", _connection ->
+        {:ok, checkpoint}
+      end)
+
+      serve_script(context, [])
+
+      start_stream(context, [])
+
+      assert_receive {:request, headers}, @network_wait
+      assert {"last-event-id", checkpoint} in headers
+      finish(context)
+    end
+
+    # Reading from the start would replay the whole outbox, the very thing
+    # the checkpoint prevents: until the load succeeds, the stream does not
+    # connect, and it tries the load again as it would a failed connect.
+    test "connects only once its checkpoint loaded, trying the load again after a failed one",
+         context do
+      checkpoint = "742-18"
+      reconnect_delay = 10
+
+      Bot.StreamCheckpointsMock
+      |> expect(:load_stream_checkpoint, fn "bot", _connection -> {:error, :unreachable} end)
+      |> expect(:load_stream_checkpoint, fn "bot", _connection -> {:ok, checkpoint} end)
+
+      serve_script(context, [])
+
+      stream = start_stream(context, retry: reconnect_delay)
+      # A monitor of a process that is gone already gets its DOWN at once.
+      monitor = Process.monitor(stream)
+
+      assert_receive {:request, first_headers}, @network_wait
+      assert {"last-event-id", checkpoint} in first_headers
+      finish(context)
+      refute_received {:DOWN, ^monitor, :process, ^stream, _reason}
+    end
+
+    # A restart then resumes after the last message the stream dealt with,
+    # whatever happens after: a crash between a handler's effect and its
+    # save replays that one event only.
+    test "saves its position after each event, before it handles the next", context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000001501")
+      second = roster_changed("0193f1a2-0000-7000-8000-000000001502")
+      test_process = self()
+
+      expected_order = [
+        {:handled, first},
+        {:saved, "7421-1"},
+        {:handled, second},
+        {:saved, "7421-2"}
+      ]
+
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _connection ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7421-1", roster_changed_json(first.id)),
+           message("7421-2", roster_changed_json(second.id))
+         ]}
+      ])
+
+      start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert checkpoint_order(length(expected_order)) == expected_order
+      finish(context)
+    end
+
+    # Whatever happened to a message, once it is dealt with its position
+    # moves, and so does the checkpoint: a restart does not read it again.
+    for {label, chunks} <- [
+          {"a message with an id and no data", ["id: 7421-21\n\n"]},
+          {"an event of a type it does not know",
+           [
+             "id: 7421-21\ndata: " <>
+               ~s({"type":"EventRescheduled","id":"0193f1a2-0000-7000-8000-000000001701",) <>
+               ~s("occurred_at":"2026-12-01T18:30:00Z","data":{}}\n\n)
+           ]},
+          {"a message whose data is not an envelope", ["id: 7421-21\ndata: {not json\n\n"]},
+          {"an event it skips as already handled",
+           [
+             "id: 7421-20\ndata: " <>
+               roster_changed_json("0193f1a2-0000-7000-8000-000000001702") <> "\n\n",
+             "id: 7421-21\ndata: " <>
+               roster_changed_json("0193f1a2-0000-7000-8000-000000001702") <> "\n\n"
+           ]}
+        ] do
+      @tag :capture_log
+      test "saves its position after #{label}", context do
+        expected_position = "7421-21"
+        test_process = self()
+
+        stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+          send(test_process, {:saved, position})
+          :ok
+        end)
+
+        serve_script(context, [{:last, unquote(chunks)}])
+
+        start_stream(context, [])
+
+        assert_receive {:saved, ^expected_position}, @network_wait
+        finish(context)
+      end
+    end
+
+    # A failed handler is logged and not retried: its event is dealt with,
+    # so a restart does not hand it on again either.
+    @tag :capture_log
+    test "saves its position after an event whose handler failed", context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000002401")
+      position = "7421-81"
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", saved, _conn ->
+        send(test_process, {:saved, saved})
+        :ok
+      end)
+
+      stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> raise "the handler broke" end)
+      serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+      start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {:saved, ^position}, @network_wait
+      finish(context)
+    end
+
+    # SSE keeps the last ID for a message without one: the position does
+    # not move, so there is nothing to save.
+    test "saves nothing after an event without an id", context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000001801")
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      expect_handled(Bot.DomainEventHandlerMock)
+      serve_script(context, [{:last, ["data: #{roster_changed_json(event.id)}\n\n"]}])
+
+      stream = start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {:handled, Bot.DomainEventHandlerMock, ^event}, @network_wait
+      finish(context)
+      _state = :sys.get_state(stream)
+      refute_received {:saved, _position}
+    end
+
+    # The server away for a moment must not stop the stream: the position
+    # stays in memory, and the next save carries a newer one.
+    test "goes on streaming from its position in memory when a save fails", context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000001901")
+      second = roster_changed("0193f1a2-0000-7000-8000-000000001902")
+      last_position = "7421-32"
+      reconnect_delay = 10
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", _position, _conn ->
+        {:error, :unreachable}
+      end)
+
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      serve_script(context, [
+        {:end,
+         [
+           message("7421-31", roster_changed_json(first.id)),
+           message(last_position, roster_changed_json(second.id))
+         ]}
+      ])
+
+      stream =
+        start_stream(context, handlers: [Bot.DomainEventHandlerMock], retry: reconnect_delay)
+
+      monitor = Process.monitor(stream)
+
+      assert_receive {:request, _first_headers}, @network_wait
+      assert_receive {:request, second_headers}, @network_wait
+      assert {"last-event-id", last_position} in second_headers
+      finish(context)
+      assert handled_events() == [first, second]
+      refute_received {:DOWN, ^monitor, :process, ^stream, _reason}
+    end
+
+    # With no next message to carry a newer position, a stream gone quiet
+    # would keep its checkpoint behind for as long as it stays quiet.
+    test "tries an unsaved position again after the checkpoint retry delay", context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000002001")
+      position = "7421-41"
+      checkpoint_retry = 50
+      test_process = self()
+
+      Bot.StreamCheckpointsMock
+      |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+        send(test_process, {:save_failed, position})
+        {:error, :unreachable}
+      end)
+      |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+      start_stream(context, checkpoint_retry: checkpoint_retry)
+
+      assert_receive {:save_failed, ^position}, @network_wait
+      assert_receive {:saved, ^position}, @network_wait
+      finish(context)
+    end
+
+    # Every failed save would otherwise arm a timer of its own, and a burst
+    # of failures would turn into a burst of retries.
+    test "tries an unsaved position again once, however many saves failed before", context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000002101")
+      second = roster_changed("0193f1a2-0000-7000-8000-000000002102")
+      last_position = "7421-52"
+      checkpoint_retry = 50
+      # Several retry delays: a second timer would have fired by then.
+      quiet_time = 300
+      test_process = self()
+
+      Bot.StreamCheckpointsMock
+      |> expect(:save_stream_checkpoint, 2, fn "bot", _position, _conn ->
+        {:error, :unreachable}
+      end)
+      |> stub(:save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7421-51", roster_changed_json(first.id)),
+           message(last_position, roster_changed_json(second.id))
+         ]}
+      ])
+
+      start_stream(context, checkpoint_retry: checkpoint_retry)
+
+      assert_receive {:saved, ^last_position}, @network_wait
+      refute_receive {:saved, _position}, quiet_time
+      finish(context)
+    end
+
+    # The server refused the position (one of another database, a consumer
+    # that is not the bot's, a malformed one, or a path it does not serve):
+    # it would refuse it again, so a retry would only log the same error
+    # every retry delay. The next message's save still tries the newer
+    # position. The state is read because what is checked is that no retry
+    # waits. The client returns a status the operation lists as
+    # {:error_response, status}, any other as {:unexpected_status, status}.
+    for {label, reason} <- [
+          {"400", {:error_response, 400}},
+          {"403", {:error_response, 403}},
+          {"422", {:error_response, 422}},
+          {"404, which the operation does not list", {:unexpected_status, 404}}
+        ] do
+      test "does not try again a position the server refused with #{label}", context do
+        event = roster_changed("0193f1a2-0000-7000-8000-000000002151")
+        position = "7421-56"
+        refusal = unquote(Macro.escape(reason))
+        test_process = self()
+
+        expect(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^position, _conn ->
+          send(test_process, {:save_refused, position})
+          {:error, refusal}
+        end)
+
+        serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+        stream = start_stream(context, [])
+
+        assert_receive {:save_refused, ^position}, @network_wait
+        finish(context)
+        assert %DomainEventStream{checkpoint_timer: nil} = :sys.get_state(stream)
+      end
+    end
+
+    # A save that failed for a moment armed a retry, then the next
+    # message's position was refused: neither the retry nor the stop may
+    # send the refused position again, since it would be refused again.
+    test "sends a refused position neither on the retry an earlier failure armed nor on its stop",
+         context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000002171")
+      second = roster_changed("0193f1a2-0000-7000-8000-000000002172")
+      refused_position = "7421-59"
+      test_process = self()
+
+      Bot.StreamCheckpointsMock
+      |> expect(:save_stream_checkpoint, fn "bot", "7421-58", _conn ->
+        {:error, {:error_response, 503}}
+      end)
+      |> expect(:save_stream_checkpoint, fn "bot", ^refused_position, _conn ->
+        send(test_process, :save_refused)
+        {:error, {:error_response, 400}}
+      end)
+      |> stub(:save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved_again, position})
+        :ok
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7421-58", roster_changed_json(first.id)),
+           message(refused_position, roster_changed_json(second.id))
+         ]}
+      ])
+
+      stream = start_stream(context, [])
+
+      assert_receive :save_refused, @network_wait
+      finish(context)
+      assert %DomainEventStream{checkpoint_timer: nil} = :sys.get_state(stream)
+      :ok = stop_supervised!(DomainEventStream)
+      refute_received {:saved_again, _position}
+    end
+
+    # The server away, failing for a moment or asking to try later may
+    # take the same position once it is back, so a retry waits for it, and
+    # the stop at the end of the test saves it.
+    for {label, reason} <- [
+          {"it did not answer in time", :timeout},
+          {"it answered with a 5xx it lists", {:error_response, 503}},
+          {"it answered with a 5xx it does not list", {:unexpected_status, 502}},
+          {"it timed the request out with 408", {:unexpected_status, 408}},
+          {"it limited the rate with 429", {:unexpected_status, 429}}
+        ] do
+      test "waits to try an unsaved position again when #{label}", context do
+        event = roster_changed("0193f1a2-0000-7000-8000-000000002161")
+        position = "7421-57"
+        failure = unquote(Macro.escape(reason))
+        test_process = self()
+
+        Bot.StreamCheckpointsMock
+        |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+          send(test_process, {:save_failed, position})
+          {:error, failure}
+        end)
+        |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+          send(test_process, {:saved_on_stop, position})
+          :ok
+        end)
+
+        serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+        stream = start_stream(context, [])
+
+        assert_receive {:save_failed, ^position}, @network_wait
+        finish(context)
+        assert %DomainEventStream{checkpoint_timer: {_token, _timer}} = :sys.get_state(stream)
+        :ok = stop_supervised!(DomainEventStream)
+        assert_received {:saved_on_stop, ^position}
+      end
+    end
+
+    # A deploy stops the bot (the supervisor shuts the stream down) right
+    # after a failed save: the stream saves on its way out, so the new
+    # container resumes where this one stopped.
+    test "saves an unsaved position when it is shut down", context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000002201")
+      position = "7421-61"
+      test_process = self()
+
+      Bot.StreamCheckpointsMock
+      |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+        send(test_process, {:save_failed, position})
+        {:error, :unreachable}
+      end)
+      |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+      start_stream(context, [])
+
+      assert_receive {:save_failed, ^position}, @network_wait
+      finish(context)
+      :ok = stop_supervised!(DomainEventStream)
+      assert_received {:saved, ^position}
+    end
+
+    # The stream refused the position: a restart before the next save would
+    # load it again, and be refused again.
+    @tag :capture_log
+    test "clears its checkpoint once the server refuses its position with 400", context do
+      checkpoint = "18446744073709551615-1"
+      reconnect_delay = 10
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn "bot", _conn ->
+        {:ok, checkpoint}
+      end)
+
+      expect(Bot.StreamCheckpointsMock, :reset_stream_checkpoint, fn "bot", _conn ->
+        send(test_process, :reset)
+        :ok
+      end)
+
+      serve_script(context, [{:status, 400}])
+
+      start_stream(context, retry: reconnect_delay)
+
+      assert_receive :reset, @network_wait
+      assert_receive {:request, _refused_headers}, @network_wait
+      assert_receive {:request, from_the_start_headers}, @network_wait
+      refute List.keymember?(from_the_start_headers, "last-event-id", 0)
+      finish(context)
+    end
+
+    # The next save overwrites the checkpoint anyway, and a restart would
+    # get the same 400 and clear it again: a loop of resets buys nothing.
+    @tag :capture_log
+    test "does not try a failed reset of its checkpoint again", context do
+      checkpoint = "18446744073709551615-1"
+      reconnect_delay = 10
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn "bot", _conn ->
+        {:ok, checkpoint}
+      end)
+
+      stub(Bot.StreamCheckpointsMock, :reset_stream_checkpoint, fn "bot", _conn ->
+        send(test_process, :reset_failed)
+        {:error, :unreachable}
+      end)
+
+      serve_script(context, [{:status, 400}, {:end, []}])
+
+      start_stream(context, retry: reconnect_delay)
+
+      assert_receive {:request, _refused_headers}, @network_wait
+      assert_receive {:request, _from_the_start_headers}, @network_wait
+      assert_receive {:request, _again_headers}, @network_wait
+      finish(context)
+      assert_received :reset_failed
+      refute_received :reset_failed
+    end
+
+    # A redeploy restarts the stream process. Against a server that keeps
+    # the checkpoint and serves what is past Last-Event-ID, as the real
+    # one does, the new process resumes after the last event the old one
+    # handled, and no handler sees an event at or below it again.
+    test "resumes after the events it handled before a restart, handing none of them on again",
+         context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000002301")
+      second = roster_changed("0193f1a2-0000-7000-8000-000000002302")
+      third = roster_changed("0193f1a2-0000-7000-8000-000000002303")
+      handled_up_to = "7421-72"
+      test_process = self()
+      server = start_fake_server(context, [{"7421-71", first}, {handled_up_to, second}])
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+      options = [handlers: [Bot.DomainEventHandlerMock], checkpoints: ServerClient]
+
+      start_stream(context, options)
+      assert_receive {:checkpoint_saved, ^handled_up_to}, @network_wait
+      :ok = stop_supervised!(DomainEventStream)
+      Agent.update(server, &%{&1 | events: &1.events ++ [{"7421-73", third}]})
+      start_stream(context, options)
+
+      assert_receive {:stream_requested, ^handled_up_to}, @network_wait
+      assert_receive {:handled, ^third}, @network_wait
+      assert handled_events() == [first, second]
+      refute_received {:handled, _event}
+    end
+
+    # The position in memory is newer than the checkpoint whenever a save
+    # failed: a reconnect resumes from memory, as it always did.
+    test "loads its checkpoint once, not on every reconnect", context do
+      reconnect_delay = 10
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn "bot", _connection ->
+        send(test_process, :loaded)
+        {:ok, nil}
+      end)
+
+      serve_script(context, [{:end, []}])
+
+      start_stream(context, retry: reconnect_delay)
+
+      assert_receive {:request, _first_headers}, @network_wait
+      assert_receive {:request, _second_headers}, @network_wait
+      finish(context)
+      assert_received :loaded
+      refute_received :loaded
+    end
   end
 
   test "asks the server for its event stream with the API token and no position on first connect",
@@ -358,7 +876,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   # A retry past what a timer can hold would crash the stream, and a crash
-  # replays the whole outbox.
+  # replays what it had not saved, at the least.
   test "never waits more than the backoff cap before it reconnects", context do
     max_backoff = 50
     first_response = {:end, ["retry: 99999999999\n\n"]}
@@ -915,7 +1433,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   # No process sends the stream anything else today, but a crash would cost
-  # a replay of the whole outbox, so a stray message must not cause one.
+  # a restart and a replay of what it had not saved, so a stray message
+  # must not cause one.
   # The server here takes the request and never answers, so the stream's
   # state holds still while the test compares it.
   test "logs at debug a message it does not expect and keeps going", context do
@@ -935,7 +1454,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert log =~ "[debug] The domain event stream ignored an unexpected message:"
   end
 
-  # After a restart the server replays the whole outbox at network speed,
+  # When the bot reads from the start (no checkpoint, or after a 400), the
+  # server replays the whole outbox at network speed,
   # while handlers paced by Discord's rate limits take their time: the
   # socket is read only as fast as the stream handles what it read, so the
   # rest waits in the server, not in the stream's memory.
@@ -1100,6 +1620,59 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
+  # A server as the bot sees it: it keeps the stream's checkpoint, and
+  # streams the events past the Last-Event-ID it gets, in order, each with
+  # its position, then a retry field that keeps the stream from
+  # reconnecting during the test. It tells the test process of every
+  # stream request, with its Last-Event-ID, and of every checkpoint saved.
+  defp start_fake_server(context, events) do
+    test_process = self()
+    server = start_supervised!({Agent, fn -> %{checkpoint: nil, events: events} end})
+
+    Bypass.stub(context.bypass, "GET", "/api/domain-events/consumers/bot/position", fn conn ->
+      body = checkpoint_body(Agent.get(server, & &1.checkpoint))
+
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.send_resp(200, JSON.encode!(body))
+    end)
+
+    Bypass.stub(context.bypass, "PUT", "/api/domain-events/consumers/bot/position", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      %{"position" => position} = JSON.decode!(body)
+      Agent.update(server, &%{&1 | checkpoint: position})
+      send(test_process, {:checkpoint_saved, position})
+
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.send_resp(200, JSON.encode!(%{"consumer" => "bot", "position" => position}))
+    end)
+
+    Bypass.stub(context.bypass, "GET", @stream_path, fn conn ->
+      last_event_id = List.first(Plug.Conn.get_req_header(conn, "last-event-id"))
+      send(test_process, {:stream_requested, last_event_id})
+      past = events_past(Agent.get(server, & &1.events), last_event_id)
+
+      chunks =
+        for {position, event} <- past, do: message(position, roster_changed_json(event.id))
+
+      write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
+    end)
+
+    server
+  end
+
+  defp checkpoint_body(nil = _checkpoint), do: %{"consumer" => "bot"}
+  defp checkpoint_body(checkpoint), do: %{"consumer" => "bot", "position" => checkpoint}
+
+  # The events after the one at `last_event_id`, or all of them without it.
+  defp events_past(events, last_event_id) do
+    case Enum.find_index(events, fn {position, _event} -> position == last_event_id end) do
+      nil -> events
+      index -> Enum.drop(events, index + 1)
+    end
+  end
+
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
   # when it reconnects.
   defp reconnect_position(context, first_response) do
@@ -1116,6 +1689,19 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   defp report_handled(event, test_process) do
     send(test_process, {:handled, event})
     :ok
+  end
+
+  # The next `count` events handled and positions saved, in the order they
+  # came.
+  defp checkpoint_order(0), do: []
+
+  defp checkpoint_order(count) do
+    receive do
+      {:handled, _event} = handled -> [handled | checkpoint_order(count - 1)]
+      {:saved, _position} = saved -> [saved | checkpoint_order(count - 1)]
+    after
+      @network_wait -> []
+    end
   end
 
   # The events handled so far, in the order they were handled.
@@ -1277,7 +1863,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       max_backoff: @never,
       stall_timeout: @never,
       recent_event_ids: 100,
-      max_pending_bytes: 1_048_576
+      max_pending_bytes: 1_048_576,
+      consumer: "bot",
+      checkpoints: Bot.StreamCheckpointsMock,
+      checkpoint_retry: @never
     ]
 
     start_supervised!({DomainEventStream, Keyword.merge(defaults, options)})

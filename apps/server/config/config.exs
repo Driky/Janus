@@ -46,6 +46,21 @@ if config_env() in [:dev, :test] do
   config :janus_server, Server.Repo, database: "janus_#{env}_#{folder}_#{path_hash}#{partition}"
 end
 
+# The retention of the outbox (Server.DomainEvents.Retention), in
+# milliseconds unless said otherwise:
+# - window: how long a row is kept at least; a row older than that goes
+#   once every consumer with a checkpoint has read it;
+# - interval: the time between two runs;
+# - first_run: the time from the server's start to the first run, so a
+#   server that keeps restarting does not run it on every start;
+# - batch_size: the most rows one delete statement takes, in rows.
+config :janus_server, Server.DomainEvents.Retention,
+  enabled: true,
+  window: :timer.hours(24 * 30),
+  interval: :timer.hours(1),
+  first_run: :timer.minutes(1),
+  batch_size: 10_000
+
 # Configure the endpoint
 config :janus_server, ServerWeb.Endpoint,
   url: [host: "localhost"],

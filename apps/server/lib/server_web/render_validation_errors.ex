@@ -16,6 +16,7 @@ defmodule ServerWeb.RenderValidationErrors do
   alias Server.DiscordIntegration.Domain.DiscordServerId
   alias Server.Identity.Domain.DiscordServerId, as: ActingServerId
   alias Server.Identity.Domain.DiscordUserId
+  alias ServerWeb.StreamPosition
 
   # The fields checked with a Discord ID's generated pattern, each with the
   # domain type whose rule/0 says in words what the pattern means.
@@ -59,8 +60,20 @@ defmodule ServerWeb.RenderValidationErrors do
        }),
        do: %{pointer: "/server/discord_server_id", message: ActingServerId.rule()}
 
+  # A stream position's pattern says its digit counts only: the client
+  # reads every form the stream takes, in words.
+  defp field_error(%OpenApiSpex.Cast.Error{reason: :invalid_format, path: [:position]}),
+    do: %{pointer: "/position", message: position_rule()}
+
   defp field_error(%OpenApiSpex.Cast.Error{} = error),
     do: %{pointer: OpenApiSpex.path_to_string(error), message: to_string(error)}
 
   defp field_error(%{pointer: _pointer, message: _message} = error), do: error
+
+  @doc """
+  What a stream position must be, in words, for the `message` of a refused
+  one.
+  """
+  @spec position_rule() :: String.t()
+  def position_rule, do: "a position is " <> StreamPosition.accepted_forms()
 end

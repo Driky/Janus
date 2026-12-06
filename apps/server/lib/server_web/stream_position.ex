@@ -39,6 +39,15 @@ defmodule ServerWeb.StreamPosition do
   end
 
   @doc """
+  The form `parse/1` reads, as a regular expression for the API spec: one
+  `<transaction>-<sequence>` token or a bare sequence, with at most as
+  many digits as the largest value has. `parse/1` also refuses a value
+  past the largest transaction ID or sequence, which no pattern can say.
+  """
+  @spec pattern() :: String.t()
+  def pattern, do: "^[0-9]{1,20}(-[0-9]{1,19})?$"
+
+  @doc """
   What `parse/1` accepts, in words, for the answer to a client whose
   `Last-Event-ID` it refused.
   """

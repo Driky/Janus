@@ -6,16 +6,25 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   `config/runtime.exs`), with the API token in its `:server_api_token` (from
   `SERVER_API_TOKEN`).
 
-  A failed call (a ping, resolving a member's Person, or saving a Discord
-  server's forum channel) is logged here once, with its cause, as a
-  warning, and only its reason goes back to the use case: members never
-  see why it failed. The line names the Discord
-  user ID of a member whose Person could not be resolved, never their
+  It also implements `Bot.Discord.Infrastructure.StreamCheckpoints`, the
+  domain event stream's checkpoint, which the server keeps per consumer:
+  those calls take the stream's own base URL and API token.
+
+  A failed call (a ping, resolving a member's Person, saving a Discord
+  server's forum channel, or loading, saving or clearing the stream's
+  checkpoint) is logged here once, with its cause, as a warning, and only
+  its reason goes back to the caller. A save of the checkpoint the server
+  refused (a `4xx` other than `408` and `429`, see
+  `Bot.Discord.Infrastructure.StreamCheckpoints.refused?/1`) is an error
+  instead: the stream does not try that position again, so the checkpoint
+  stays behind until a later save, of a newer position, succeeds. Members
+  never see why a call failed. The line names the Discord user ID of a member whose Person could not be resolved, never their
   display name. A body in the log line is cut short: its first 500
   characters, or the first 50 entries of a decoded one.
   """
 
   @behaviour Bot.Discord.Application.Server
+  @behaviour Bot.Discord.Infrastructure.StreamCheckpoints
 
   require Logger
 
@@ -23,6 +32,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.ForumSetup
+  alias Bot.Discord.Infrastructure.StreamCheckpoints
+  alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
   alias Janus.Client.DraftEventRequest
@@ -34,6 +45,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
   alias Janus.Client.ResolveDiscordPersonRequest
+  alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
   alias Janus.Client.ValidationErrorResponse
 
@@ -285,6 +297,26 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
+  @impl Bot.Discord.Infrastructure.StreamCheckpoints
+  def load_stream_checkpoint(consumer, connection) do
+    options = stream_options(connection)
+
+    case Operations.get_consumer_position(consumer, options) do
+      {:ok, %ConsumerPositionResponse{position: position}} ->
+        {:ok, position}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Loading the domain event stream's checkpoint of consumer #{consumer}",
+          response: "ConsumerPositionResponse",
+          checkpoint?: true
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
+    end
+  end
+
   # The server's event as plain data, for the inner layers.
   defp to_event(%Janus.Client.Event{} = event) do
     %Event{
@@ -305,6 +337,71 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       time_zone: schedule.time_zone,
       duration_minutes: schedule.duration_minutes
     }
+  end
+
+  @impl Bot.Discord.Infrastructure.StreamCheckpoints
+  def save_stream_checkpoint(consumer, position, connection) do
+    options = stream_options(connection)
+    request = %SaveConsumerPositionRequest{position: position}
+
+    case Operations.save_consumer_position(consumer, request, options) do
+      {:ok, %ConsumerPositionResponse{}} ->
+        :ok
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Saving the domain event stream's checkpoint of consumer #{consumer} " <>
+              "(position #{position})",
+          response: "ConsumerPositionResponse",
+          checkpoint?: true
+        }
+
+        log_save_failure(reason, failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
+    end
+  end
+
+  @impl Bot.Discord.Infrastructure.StreamCheckpoints
+  def reset_stream_checkpoint(consumer, connection) do
+    options = stream_options(connection)
+
+    # The generated spec types a 204 as :ok, while the transport returns
+    # {:ok, nil} for its empty body: anything but an error is the 204.
+    case Operations.reset_consumer_position(consumer, options) do
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Clearing the domain event stream's checkpoint of consumer #{consumer}",
+          response: "empty answer",
+          checkpoint?: true
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
+
+      _no_content ->
+        :ok
+    end
+  end
+
+  # A refused save (a 4xx other than 408 and 429, whether the operation
+  # lists it or not: another database's position, a consumer not the
+  # token's, a server that serves no checkpoints) is not tried again, and
+  # the checkpoint stays behind until a later save succeeds, so it is an
+  # error. Anything else is the server away, failing for a moment or
+  # asking to try later, and the stream saves again: a warning.
+  defp log_save_failure(reason, line) do
+    if StreamCheckpoints.refused?(reason), do: Logger.error(line), else: Logger.warning(line)
+  end
+
+  # The options of a call the domain event stream makes: its own base URL
+  # and API token, which it got when it started, and the timeout.
+  defp stream_options(connection) do
+    [
+      base_url: Keyword.fetch!(connection, :base_url),
+      api_token: Keyword.fetch!(connection, :api_token),
+      timeout: @timeout_ms
+    ]
   end
 
   # What a rerun of /setup can fix, the server not answering, failing on
@@ -368,6 +465,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp cause(_call, %Error{reason: :timeout}, timeout_ms),
     do: "it did not answer within #{timeout_ms} ms"
+
+  # A server that serves no checkpoints answers their path with 404, to
+  # every one of the checkpoint's calls: one older than the bot, or not the
+  # Janus server at all.
+  defp cause(%{checkpoint?: true}, %Error{reason: {:unexpected_status, 404}}, _timeout_ms) do
+    "it answered with status 404: the server serves no stream checkpoints, so it is older " <>
+      "than the bot, or SERVER_BASE_URL is not the Janus server"
+  end
 
   defp cause(_call, %Error{reason: {:unexpected_status, status}}, _timeout_ms),
     do: "it answered with status #{status}"

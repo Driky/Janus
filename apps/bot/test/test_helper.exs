@@ -19,4 +19,8 @@ Mox.defmock(Bot.ModalHandlerMock, for: Bot.Discord.Infrastructure.ModalHandler)
 Mox.defmock(Bot.DomainEventHandlerMock, for: Bot.Discord.Infrastructure.DomainEventHandler)
 Mox.defmock(Bot.OtherDomainEventHandlerMock, for: Bot.Discord.Infrastructure.DomainEventHandler)
 
+# The server's keeping of the domain event stream's checkpoint, which the
+# event stream's tests configure.
+Mox.defmock(Bot.StreamCheckpointsMock, for: Bot.Discord.Infrastructure.StreamCheckpoints)
+
 ExUnit.start()
