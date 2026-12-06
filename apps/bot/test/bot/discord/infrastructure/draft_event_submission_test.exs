@@ -175,6 +175,34 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     assert log =~ expected_line
   end
 
+  # Drawing the card is guarded like the drafting. A server that breaks
+  # the contract, answering a duration of 0 minutes, which the generated
+  # client does not check, makes the card refuse the event.
+  test "edits the reply into the crash reply, and logs the crash, when drawing the card crashes" do
+    unwritable = %{drafted_event() | schedule: %{drafted_event().schedule | duration_minutes: 0}}
+    expected_content = DraftEventReply.failure(:crashed)
+
+    expected_line =
+      "[error] Drafting the event of the form submission 1300000000000000006 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, unwritable} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit.content})
+      {:ok, %{}}
+    end)
+
+    log =
+      capture_click_log(fn ->
+        ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
+      end)
+
+    assert_received {:edited, ^expected_content}
+    assert log =~ expected_line
+  end
+
   # Nothing can answer once the edit itself fails: the member sees the bot
   # thinking until Discord gives up on the interaction.
   test "logs an edit of the reply that Discord refuses" do
