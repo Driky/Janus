@@ -110,9 +110,14 @@ defmodule Bot.Discord.Application.DrawEventPost do
       else: {:error, :out_of_time}
   end
 
+  # What a run learnt of the forum and keeps for the rest of it: whether
+  # the first message of each post it read carries the event's post
+  # marker, which never changes.
+  @unscanned %{read: %{}}
+
   defp run_with_retry(ports, event_id) do
-    case attempt(ports, event_id) do
-      {:error, {_step, reason} = failure} ->
+    case attempt(ports, event_id, @unscanned) do
+      {{:error, {_step, reason} = failure}, scan} ->
         cond do
           not passing?(reason) ->
             {:error, failure}
@@ -122,11 +127,12 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
           true ->
             Process.sleep(ports.retry_delay)
-            attempt(ports, event_id)
+            {result, _scan} = attempt(ports, event_id, scan)
+            result
         end
 
-      outcome ->
-        outcome
+      {result, _scan} ->
+        result
     end
   end
 
@@ -143,34 +149,43 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp passing?(:bot_user_unknown), do: true
   defp passing?(_reason), do: false
 
-  defp attempt(%{server: server} = ports, event_id) do
+  # Each step from here takes what the run learnt of the forum and gives
+  # back its result with what it learnt.
+  defp attempt(%{server: server} = ports, event_id, scan) do
     case server.get_event(event_id, nil) do
-      {:ok, %Event{} = event} -> ensure_post(ports, event)
-      {:error, :not_found} -> {:ok, :not_published}
-      {:error, reason} -> {:error, {:read_event, reason}}
+      {:ok, %Event{} = event} -> ensure_post(ports, event, scan)
+      {:error, :not_found} -> {{:ok, :not_published}, scan}
+      {:error, reason} -> {{:error, {:read_event, reason}}, scan}
     end
   end
 
   # No post recorded: Discord is looked in first, else the post is
   # created; either is then recorded.
-  defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: nil}} = event) do
-    with {:ok, marked} <- marked_posts(ports, event) do
-      case marked do
-        [post_id | _more] -> record(ports, event, post_id, :found)
-        [] -> create_post(ports, event)
-      end
+  defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: nil}} = event, scan) do
+    case marked_posts(ports, event, scan) do
+      {{:ok, [post_id | _more]}, scan} -> record(ports, event, post_id, :found, scan)
+      {{:ok, []}, scan} -> create_post(ports, event, scan)
+      failed -> failed
     end
   end
 
   # A post recorded: redrawn in place, then the bot's other posts of the
   # event swept away.
-  defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: post_id}} = event) do
+  defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: post_id}} = event, scan) do
     case ports.posts.fetch_post(post_id) do
-      {:ok, post} -> with {:ok, :drawn} <- redraw(ports, event, post), do: sweep(ports, event)
+      {:ok, post} ->
+        case redraw(ports, event, post) do
+          {:ok, :drawn} -> sweep(ports, event, scan)
+          other -> {other, scan}
+        end
+
       # A moderator deleted it. The reference is first writer wins, so no
       # other post could be recorded: none is created.
-      {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
-      {:error, reason} -> {:error, {:fetch_post, reason}}
+      {:error, :unknown_channel} ->
+        {{:ok, {:post_gone, post_id}}, scan}
+
+      {:error, reason} ->
+        {{:error, {:fetch_post, reason}}, scan}
     end
   end
 
@@ -226,18 +241,22 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # cleans up what any run left. A delete Discord refuses does not undo
   # the redraw: the run says which duplicates it left, and the next run
   # tries them again.
-  defp sweep(ports, %Event{forum_post: %EventForumPost{post_id: recorded_id}} = event) do
-    with {:ok, marked} <- marked_posts(ports, event) do
-      left =
-        for post_id <- marked,
-            post_id != recorded_id,
-            {:error, reason} <- [ports.posts.delete_post(post_id)],
-            do: {post_id, reason}
+  defp sweep(ports, %Event{forum_post: %EventForumPost{post_id: recorded_id}} = event, scan) do
+    case marked_posts(ports, event, scan) do
+      {{:ok, marked}, scan} ->
+        left =
+          for post_id <- marked,
+              post_id != recorded_id,
+              {:error, reason} <- [ports.posts.delete_post(post_id)],
+              do: {post_id, reason}
 
-      case left do
-        [] -> {:ok, :drawn}
-        [_ | _] -> {:ok, {:duplicates_left, left}}
-      end
+        case left do
+          [] -> {{:ok, :drawn}, scan}
+          [_ | _] -> {{:ok, {:duplicates_left, left}}, scan}
+        end
+
+      failed ->
+        failed
     end
   end
 
@@ -248,9 +267,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   # The IDs of the bot's posts titled as the event, open or recently closed
   # (one page of the closed ones, newest first: a post closed long ago is
-  # not looked for), whose first message carries the event's post marker,
-  # in the order listed.
-  defp marked_posts(ports, %Event{forum_post: forum_post} = event) do
+  # not looked for), created since the event was, whose first message
+  # carries the event's post marker, in the order listed.
+  defp marked_posts(ports, %Event{forum_post: forum_post} = event, scan) do
     forum_id = forum_post.forum_channel_id
 
     with {:ok, bot_user_id} <- step(:bot_user, ports.forums.bot_user_id()),
@@ -267,29 +286,52 @@ defmodule Bot.Discord.Application.DrawEventPost do
             ForumPost.created_at(&1) >= created_since)
       )
       |> Enum.uniq_by(& &1.id)
-      |> marked(ports, StatusCard.post_marker(event.event_id))
+      |> marked(ports, StatusCard.post_marker(event.event_id), scan)
+    else
+      failed -> {failed, scan}
     end
   end
 
-  # The IDs of those of `posts` whose status card carries `marker`.
-  defp marked(posts, ports, marker) do
+  # The IDs of those of `posts` whose status card carries `marker`, each
+  # first message read once in a run.
+  defp marked(posts, ports, marker, %{read: read} = scan) do
     posts
-    |> Enum.reduce_while({:ok, []}, fn post, {:ok, marked} ->
-      case step(:fetch_first_message, ports.posts.fetch_first_message(post.id)) do
-        {:ok, %{footer: ^marker}} -> {:cont, {:ok, [post.id | marked]}}
-        # A post whose first message is gone carries no marker.
-        {:error, {_step, :unknown_message}} -> {:cont, {:ok, marked}}
-        {:ok, _first_message} -> {:cont, {:ok, marked}}
-        {:error, _failure} = failed -> {:halt, failed}
+    |> Enum.reduce_while({:ok, [], read}, fn post, {:ok, marked, read} ->
+      case marker_read(ports, post.id, marker, read) do
+        {:ok, true, read} -> {:cont, {:ok, [post.id | marked], read}}
+        {:ok, false, read} -> {:cont, {:ok, marked, read}}
+        {:error, failure, read} -> {:halt, {:error, failure, read}}
       end
     end)
     |> case do
-      {:ok, marked} -> {:ok, Enum.reverse(marked)}
-      failed -> failed
+      {:ok, marked, read} -> {{:ok, Enum.reverse(marked)}, %{scan | read: read}}
+      {:error, failure, read} -> {{:error, failure}, %{scan | read: read}}
     end
   end
 
-  defp create_post(ports, event) do
+  # Whether the first message of the post `post_id` carries `marker`, as
+  # the run read it before, or else as Discord says now.
+  defp marker_read(ports, post_id, marker, read) do
+    case Map.fetch(read, post_id) do
+      {:ok, marked?} ->
+        {:ok, marked?, read}
+
+      :error ->
+        case step(:fetch_first_message, ports.posts.fetch_first_message(post_id)) do
+          {:ok, %{footer: footer}} ->
+            {:ok, footer == marker, Map.put(read, post_id, footer == marker)}
+
+          # A post whose first message is gone carries no marker.
+          {:error, {_step, :unknown_message}} ->
+            {:ok, false, Map.put(read, post_id, false)}
+
+          {:error, failure} ->
+            {:error, failure, read}
+        end
+    end
+  end
+
+  defp create_post(ports, event, scan) do
     with {:ok, forum} <- fetch_forum(ports, event),
          {:ok, tag_id} <- tag_id(forum, event),
          {:ok, post_id} <-
@@ -302,7 +344,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
                %{embed: StatusCard.card(event)}
              )
            ) do
-      record(ports, event, post_id, :created)
+      record(ports, event, post_id, :created, scan)
+    else
+      failed -> {failed, scan}
     end
   end
 
@@ -311,28 +355,30 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # again names the winner, which is redrawn, and the sweep that follows
   # deletes the post this run recorded in vain, so the forum ends with one
   # post.
-  defp record(ports, %Event{event_id: event_id} = event, post_id, how) do
+  defp record(ports, %Event{event_id: event_id} = event, post_id, how, scan) do
     case ports.server.record_forum_post(event_id, post_id) do
-      {:ok, _recorded} -> recorded_post(ports, with_post(event, post_id), how)
-      {:error, :conflict} -> another_post_won(ports, event_id)
-      {:error, reason} -> {:error, {:record_post, reason}}
+      {:ok, _recorded} -> recorded_post(ports, with_post(event, post_id), how, scan)
+      {:error, :conflict} -> another_post_won(ports, event_id, scan)
+      {:error, reason} -> {{:error, {:record_post, reason}}, scan}
     end
   end
 
   # The post it created was drawn from the event as read: only the sweep
   # is left to do. One it found was drawn by an earlier run, from the
   # event as it was then, and is redrawn as any post recorded.
-  defp recorded_post(ports, recorded, :created), do: sweep(ports, recorded)
-  defp recorded_post(ports, recorded, :found), do: ensure_post(ports, recorded)
+  defp recorded_post(ports, recorded, :created, scan), do: sweep(ports, recorded, scan)
+  defp recorded_post(ports, recorded, :found, scan), do: ensure_post(ports, recorded, scan)
 
   # The event as read, with the post this run recorded: the sweep keeps
   # the post it knows it recorded, whatever else the answer says.
   defp with_post(%Event{forum_post: forum_post} = event, post_id),
     do: %{event | forum_post: %{forum_post | post_id: post_id}}
 
-  defp another_post_won(ports, event_id) do
-    with {:ok, %Event{} = current} <- step(:read_event, ports.server.get_event(event_id, nil)),
-         do: ensure_post(ports, current)
+  defp another_post_won(ports, event_id, scan) do
+    case step(:read_event, ports.server.get_event(event_id, nil)) do
+      {:ok, %Event{} = current} -> ensure_post(ports, current, scan)
+      failed -> {failed, scan}
+    end
   end
 
   defp fetch_forum(ports, %Event{forum_post: forum_post}),
