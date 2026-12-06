@@ -105,7 +105,9 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
         {"the Person could not be resolved", :person_unresolved,
          "Could not refresh this card: the server could not be reached or failed. Try again in a moment."},
         {"the server refuses", :server_rejects,
-         "Could not refresh this card: the server refused. Ask whoever runs the bot, whose log says why."}
+         "Could not refresh this card: the server refused. Ask whoever runs the bot, whose log says why."},
+        {"resolving the Person crashed", :resolution_crashed,
+         "Could not refresh this card: something went wrong in the bot. Try again, and if it happens again, ask whoever runs the bot."}
       ] do
     test "leaves the card as it is and says privately that it could not refresh when #{label}" do
       interaction = button_interaction(@custom_id)
@@ -213,6 +215,9 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
   defp arrange(:server_rejects),
     do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :rejected} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
 
   defp arrange(:person_unresolved),
     do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
