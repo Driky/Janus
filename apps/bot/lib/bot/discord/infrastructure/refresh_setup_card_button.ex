@@ -70,14 +70,32 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
 
     # Nostrum answers {:ok} when it does not wait for the created message.
     case discord_api().create_followup_message(interaction, message) do
-      {:ok} -> :ok
-      {:ok, _message} -> :ok
+      {:ok} ->
+        :ok
+
+      {:ok, _message} ->
+        :ok
+
+      {:error, why} ->
+        Logger.error(
+          "Could not say that the setup card of the button interaction #{interaction.id} " <>
+            "was not refreshed: #{inspect(why)}"
+        )
     end
   end
 
+  # Discord edits a private card for about 15 minutes only.
   defp edit_card(interaction, edit) do
-    {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-    :ok
+    case discord_api().edit_interaction_response(interaction, edit) do
+      {:ok, _message} ->
+        :ok
+
+      {:error, why} ->
+        Logger.error(
+          "Could not refresh the setup card of the button interaction #{interaction.id}: " <>
+            inspect(why)
+        )
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
