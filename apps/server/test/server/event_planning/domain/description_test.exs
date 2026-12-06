@@ -12,6 +12,19 @@ defmodule Server.EventPlanning.Domain.DescriptionTest do
     end
   end
 
+  property "rejects a description over 4000 characters, and anything that is not a string" do
+    invalid =
+      one_of([
+        string(:alphanumeric, min_length: @max_length + 1, max_length: @max_length + 50),
+        integer(),
+        constant(nil)
+      ])
+
+    check all value <- invalid do
+      assert {:error, {:invalid, _message}} = Description.new(value)
+    end
+  end
+
   # A description of a length in `lengths`, counted in characters as
   # people see them (graphemes), whitespace around it included.
   defp description(lengths) do
