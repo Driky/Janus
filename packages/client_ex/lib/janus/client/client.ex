@@ -87,8 +87,15 @@ defmodule Janus.Client.Client do
 
   # The generated operation takes its query parameters from its options and
   # passes the ones given, such as getEvent's acting_person_id; Req writes
-  # them into the URL, percent-encoded.
-  defp query_options(%{query: [_ | _] = query}), do: [params: query]
+  # them into the URL, percent-encoded. A nil option counts as not given, as
+  # an optional body field left nil is not sent: Req would send it empty.
+  defp query_options(%{query: query}) when is_list(query) do
+    case Enum.reject(query, fn {_name, value} -> is_nil(value) end) do
+      [] -> []
+      given -> [params: given]
+    end
+  end
+
   defp query_options(_operation), do: []
 
   defp send_request(
