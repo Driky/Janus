@@ -306,6 +306,34 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert_received {:saved, ^position}
     end
 
+    # The stream refused the position: a restart before the next save would
+    # load it again, and be refused again.
+    @tag :capture_log
+    test "clears its checkpoint once the server refuses its position with 400", context do
+      checkpoint = "18446744073709551615-1"
+      reconnect_delay = 10
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn "bot", _conn ->
+        {:ok, checkpoint}
+      end)
+
+      expect(Bot.StreamCheckpointsMock, :reset_stream_checkpoint, fn "bot", _conn ->
+        send(test_process, :reset)
+        :ok
+      end)
+
+      serve_script(context, [{:status, 400}])
+
+      start_stream(context, retry: reconnect_delay)
+
+      assert_receive :reset, @network_wait
+      assert_receive {:request, _refused_headers}, @network_wait
+      assert_receive {:request, from_the_start_headers}, @network_wait
+      refute List.keymember?(from_the_start_headers, "last-event-id", 0)
+      finish(context)
+    end
+
     # The position in memory is newer than the checkpoint whenever a save
     # failed: a reconnect resumes from memory, as it always did.
     test "loads its checkpoint once, not on every reconnect", context do
