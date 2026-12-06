@@ -80,7 +80,7 @@ defmodule Bot.Discord.Domain.StatusCard do
     names = Enum.map(organizers, &organizer/1)
     all = Enum.join(names, ", ")
 
-    if fits?(all),
+    if EventCard.fits_in_field?(all),
       do: all,
       else: first_that_fit(names, length(names))
   end
@@ -92,15 +92,13 @@ defmodule Bot.Discord.Domain.StatusCard do
     |> Enum.reduce_while([], fn name, shown ->
       more = [name | shown]
 
-      if fits?(listed(Enum.reverse(more), total)),
+      if EventCard.fits_in_field?(listed(Enum.reverse(more), total)),
         do: {:cont, more},
         else: {:halt, shown}
     end)
     |> Enum.reverse()
     |> listed(total)
   end
-
-  defp fits?(value), do: DiscordText.character_count(value) <= EventCard.max_field_value()
 
   # `shown` of `total` names, then how many more there are.
   defp listed(shown, total) do

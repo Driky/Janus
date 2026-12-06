@@ -40,9 +40,9 @@ defmodule Bot.Discord.Domain.EventCard do
       else: DiscordText.cut(description, @max_description)
   end
 
-  @doc "The most characters Discord takes in a field's value."
-  @spec max_field_value() :: pos_integer()
-  def max_field_value, do: @max_field_value
+  @doc "Whether `value` fits whole in a field: Discord takes 1024 characters."
+  @spec fits_in_field?(String.t()) :: boolean()
+  def fits_in_field?(value), do: DiscordText.character_count(value) <= @max_field_value
 
   @doc """
   A field of a card named `name`, its value cut to the 1024 characters

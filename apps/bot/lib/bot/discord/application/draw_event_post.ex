@@ -206,7 +206,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
       {:ok, post} ->
         case redraw(ports, event, post) do
           {:ok, :drawn} -> sweep(ports, event, scan)
-          other -> {other, scan}
+          {:ok, {:post_gone, _post_id}} = gone -> {gone, scan}
+          {:error, _failure} = failed -> {failed, scan}
         end
 
       # A moderator deleted it. The reference is first writer wins, so no
@@ -322,7 +323,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
       |> Enum.uniq_by(& &1.id)
       |> marked(ports, StatusCard.post_marker(event.event_id), scan)
     else
-      failed -> {failed, scan}
+      {:error, _failure} = failed -> {failed, scan}
     end
   end
 
@@ -403,7 +404,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
            ) do
       record(ports, event, post_id, :created, %{scan | looked: {:created, post_id}})
     else
-      failed -> {failed, scan}
+      {:error, _failure} = failed -> {failed, scan}
     end
   end
 
@@ -434,7 +435,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp another_post_won(ports, event_id, scan) do
     case step(:read_event, ports.server.get_event(event_id, nil)) do
       {:ok, %Event{} = current} -> ensure_post(ports, current, scan)
-      failed -> {failed, scan}
+      {:error, _failure} = failed -> {failed, scan}
     end
   end
 
