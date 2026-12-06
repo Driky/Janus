@@ -116,6 +116,27 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
+  describe "report_replay/3, handled, in the log" do
+    setup :log_at_info
+
+    test "logs at info that a replay was handled and the parked stream message is closed" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      expected_line =
+        "[info] consumer #{consumer} handled the replay of the parked stream message at " <>
+          "position #{Position.to_string(position)}, which is closed as replayed"
+
+      log =
+        capture_log([level: :info], fn ->
+          :ok = ParkedStreamMessages.report_replay(consumer, position, :handled)
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "list/1, in the log" do
     setup :log_at_info
 
