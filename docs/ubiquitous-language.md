@@ -22,7 +22,7 @@ The words the project uses for its domain, one meaning each. Source of truth for
 | phase, status, tag | A timeline phase; an Event lifecycle status; a forum tag | **Phases** group the timeline (Kick-off, Date, Attendance, Preparation, Money, Closure). **Event lifecycle statuses** are the Event's state. **Tags** show most statuses on the post but are not the status. |
 | Done | An Event lifecycle status (and its tag); a Task status | Say "the event is Done" or "the task is Done"; never Done alone where both could apply. |
 | admin | Server admin; bot admin | Always "server admin" or "bot admin", never "admin" alone. |
-| member, user, Person, participant | A Discord member; a web-only user; the domain's person; a role in one event | **Person** is the domain's actor, independent of Discord. **Discord member** is the Discord side of a Person in a Discord server. **Web-only user** is a Person with no Discord identity. **Participant** is a role in one event. |
+| member, user, Person, participant | A Discord member; a web-only user; the domain's person; a role in one event | **Person** is the domain's actor, independent of Discord. **Discord member** is the Discord side of a Person in a Discord server. **Web-only user** is a Person with no Discord identity. A **participant** is a Person with a **Participation** in one Event, whatever its status; the **roster** is the participants who are Interested or Going, the **attendees** those Going. |
 | identity | A linked identity of a Person; the Identity and Access context | "Identity" alone is a **linked identity** (Discord account, email, passkey). The context is always "Identity and Access". |
 | setup | The setup card of an event; the forum setup | The **setup card** is the private card after drafting an event. Forum setup is `/setup` (code `ForumSetup`). |
 | closed, archived | A closed Discord thread; the archived Event | A forum post is "closed" (Discord's API calls it archived, `ForumPost.archived?`). `EventArchived` is the domain event that makes the Event Done. |
@@ -40,6 +40,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 
 [Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline), [Event lifecycle](design.md#event-lifecycle)
 
+- **Attendee:** a participant who is Going: counted in **headcount** and in cost splits. The **roster** also holds the participants who are only Interested.
 - **Auto-accept:** a setting by which, at the poll deadline, a date poll's clear leading option becomes the chosen date. A tie is never auto-accepted and goes to the organizers. The design lists it both on the Event's settings and on the Date poll (see [Open](#open)).
 - **Availability:** a participant's answers to a date poll's options: yes or no in Discord, yes, if needed or no in the web grid. Domain events `AvailabilitySubmitted`, `AvailabilityChanged`.
 - **Ballot:** one Person's availability in one date poll; a date poll holds one per Person. Casting it is voting.
@@ -62,20 +63,20 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
   - **Done** (`done`): the post is closed and locked (`EventArchived`).
   - **Cancelled** (`cancelled`): reachable from any status before Took place.
 - **Event time zone:** the IANA time zone (such as `Europe/Paris`) the organizer stated an Event's start in; part of its **schedule**. Code: `Server.EventPlanning.Domain.TimeZone`, `time_zone`.
-- **Headcount:** the people counted for an Event: those Going and their plus-ones.
+- **Headcount:** the people counted for an Event: its **attendees** and their **plus-ones**.
 - **Host participant:** the participant a plus-one is attached to; the plus-one's shares fall on them.
 - **Idempotency key:** the key a client gives each draft it sends, unique per acting Person, so a request it retries drafts once. The bot sends `discord-interaction:` and the form submission's interaction ID. Code: `Server.EventPlanning.Domain.IdempotencyKey`, `idempotency_key`.
 - **Invite link:** a link an organizer creates so a web-only guest can join; it can be revoked. `InviteLinkCreated`. Expiry and limits are an open question.
 - **Mode:** how an Event starts, chosen in the creation form: call for interest, fixed date, or poll.
-- **Participation** (aggregate): one Person's part in one Event: status, number of plus-ones with optional names. Re-entry is allowed. Statuses:
+- **Participation** (aggregate): one Person's part in one Event: status, number of plus-ones with optional names. Having one, whatever its status, makes the Person a **participant**. Re-entry is allowed (see [Open](#open) for a Removed participant). While Withdrawn or Removed, a participant no longer votes or claims tasks; one who withdrew or was removed after having been Going keeps their **shares** and still settles up. Statuses:
   - **Interested:** on the roster, not yet committed (`InterestDeclared`).
   - **Going:** committed, counted in headcount and cost splits; possible only once the Event is Scheduled (`AttendanceConfirmed`).
   - **Declined:** answered Can't make it (`ParticipationDeclined`).
   - **Withdrawn:** withdrew from the Event (`ParticipantWithdrew`).
   - **Removed:** taken off by an organizer (`ParticipantRemoved`).
-- **Plus-one:** a guest attached to a participant, held as a count (with optional names) on the host's Participation, not as a Person. Counted in headcount. `PlusOnesChanged`.
+- **Plus-one:** someone who comes with a participant, held as a count (with optional names) on the host's Participation: not a Person, so not a participant. Counted in headcount. `PlusOnesChanged`.
 - **Publish:** making a draft visible to everyone, by an organizer or a server admin of its Discord server: it fixes the forum channel of its **forum post reference**, records `EventPublished`, from which the bot creates the event post with its status card and a tag. A draft with a start becomes Scheduled, one without Gauging interest. Code: `Server.EventPlanning.Application.PublishEvent`, `publishEvent`; the setup card's Publish button (`publish_event`), `Bot.Discord.Infrastructure.PublishEventButton`.
-- **Roster:** the people taking part in an Event. It starts when someone clicks Interested; there is no invited list. Event Planning publishes it to the other core contexts. Domain event `RosterChanged`.
+- **Roster:** the participants of an Event who are Interested or Going. It starts when someone clicks Interested; there is no invited list. Event Planning publishes it to the other core contexts. Domain event `RosterChanged`.
 - **RSVP:** a participant's answer about attending: Interested, Going, or Can't make it.
 - **Schedule:** when an Event takes place: its **start**, its **duration** and its **event time zone**, or none while it has no start yet (a call for interest, a date poll). Code: `Server.EventPlanning.Domain.Schedule`; the `EventSchedule` API schema; in the bot `Bot.Discord.Domain.EventSchedule`.
 - **Start:** when an Event begins: stated on the wall clock of its **event time zone**, kept as a UTC instant. A start the zone's clocks skip, or one in the past, is refused. Code: `starts_at` (the instant), `starts_at_local` (as stated).
@@ -85,8 +86,8 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 [Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline)
 
 - **Assignee:** the Person a task is assigned to or who claimed it.
-- **Claim:** a participant taking an open task; only people Interested or Going can. `TaskClaimed`. An organizer assigns instead (`TaskAssigned`).
-- **Info request** (aggregate): a question an organizer asks every participant (diet, car seats, arrival time), with an answer type and one answer per Person, editable until the Event takes place. `InfoRequested`, `InfoProvided`.
+- **Claim:** a participant on the **roster** taking an open task; only people Interested or Going can. `TaskClaimed`. An organizer assigns instead (`TaskAssigned`).
+- **Info request** (aggregate): a question an organizer asks everyone on the **roster** (diet, car seats, arrival time), with an answer type and one answer per Person, editable until the Event takes place. `InfoRequested`, `InfoProvided`.
 - **Task** (aggregate): something to prepare, of a kind (**item**, **booking** or **chore**), with quantity, assignee, due date, status and an optional linked expense. Statuses: **Open**, **Claimed**, **Done**. `TaskAdded`, `TaskCompleted`.
 - **Unclaimed task:** an Open task near its due date, flagged to the organizers and in the digest. `UnclaimedTaskFlagged`.
 
@@ -103,10 +104,10 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Expense** (in the ledger): what a payer spent for others: payer, amount, split method, beneficiaries and their head counts. Shares sum to the amount. `ExpenseRecorded`.
 - **Ledger** (aggregate): one per Event: expenses, transfers, audit log.
 - **Payer:** the Person who paid an expense.
-- **Reassign shares:** an organizer moving a removed Person's shares to others. `ExpenseSharesReassigned`.
+- **Reassign shares:** the organizers changing who owes a share, any share and not only a removed Person's, every change kept in the audit log. `ExpenseSharesReassigned`.
 - **Require payment confirmation:** an Event setting: a transfer is done only once the creditor confirms it. Off by default: marking it sent is enough.
 - **Settle up:** the organizer's action that proposes the transfers. `SettlementProposed`. The Event is settled when every transfer is closed (`EventSettled`).
-- **Share:** the part of an expense a beneficiary owes. A dropout keeps their shares by default.
+- **Share:** the part of an expense a beneficiary owes. A participant who withdrew or was removed after having been Going keeps their shares and still settles up, until the organizers **reassign shares**.
 - **Split method:** how an expense is divided: **equal**, **by shares** or **exact**. Uneven splits are done in the web app.
 - **Transfer** (in the ledger): a payment from a debtor to a creditor, with an amount. Statuses: **Proposed**, **Sent**, then **Confirmed** or **Disputed**. `TransferMarkedSent`, `TransferConfirmed`, `TransferDisputed`.
 - **Void:** cancelling an expense, kept in the audit log. `ExpenseVoided`.
@@ -125,7 +126,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 - **Linked identity:** a way a Person signs in or is recognized: a Discord account, an email with sign-in link, or a passkey. A Person has at least one, and none is linked twice. Code: `Server.Identity.Domain.DiscordAccount`.
 - **Merge:** linking a second identity that belongs to another Person, which merges the two Persons into one and keeps both histories. `IdentityLinked`, `PersonsMerged`.
 - **Organizer** (role, one event): runs an Event: picks the date, sets deadlines and settings, assigns tasks, removes participants, edits any expense, reassigns shares, settles up, cancels. An Event has at least one; the first is the Person who drafted it (`organizer_ids`).
-- **Participant** (role, one event): a Person taking part in an Event: RSVP, vote, claim tasks, answer questions, add and edit their own expenses, mark and confirm their transfers.
+- **Participant** (role, one event): a Person with a **Participation** in an Event, whatever its status: RSVP, vote, claim tasks (only while on the **roster**), answer questions, add and edit their own expenses, mark and confirm their transfers. While Withdrawn or Removed, they no longer vote or claim tasks; one who had been Going keeps their shares and still settles up.
 - **Person** (aggregate): someone using the app, independent of Discord: internal ID, display name, linked identities, notification preferences. Registered on a Discord member's first interaction with the bot. Code: `Server.Identity.Domain.Person`, table `identity.persons`.
 - **Person's time zone:** the IANA time zone a Person lives in, a preference, none until given. Each Event they draft remembers its zone as theirs (a retried draft only when they have none yet), and it prefills their next form. Not an Event's **event time zone**. Code: `Server.Identity.Domain.TimeZone`, `identity.persons.time_zone`.
 - **Role check:** Identity and Access answering which roles an actor holds; every other context asks it. Code: `Server.Identity.Domain.RoleCheck`.
@@ -243,6 +244,7 @@ Points the design leaves unclear. Ask before settling one.
 - **Who is a participant:** whether a Person who is Declined, Withdrawn or Removed is still a participant, or on the roster, is not stated.
 - **Auto-accept's owner:** it is listed both in the Event's settings and as the Date poll's flag, and called a per-poll setting.
 - **A closed transfer:** `EventSettled` comes "when every transfer is closed"; which statuses count as closed (Sent without required confirmation, Disputed) is not stated.
+- **A Removed participant's re-entry:** re-entry is allowed, but whether a participant an organizer removed may re-enter by RSVP is not stated.
 - **Tag while Took place:** there is a tag for every lifecycle status but Draft (which has no post) and Took place; which tag the post carries while the Event is Took place is not stated.
 - **"Admin" alone:** the design writes "admin" without a qualifier in a few places (an expense edited by "payer, organizer or admin"; the chat channel "the admin configured"). Server admin is the likely meaning, but it is not stated.
 - **Web-only guest and web-only user:** the design uses both; whether they differ (for example, a guest only until they sign in) is not stated.

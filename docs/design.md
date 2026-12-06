@@ -16,10 +16,10 @@ A Discord bot and a web app let a group of friends plan an event together: find 
 | Notifications | Mentions in the event post first, direct messages as opt-in, email for web-only users. At most one digest a day per event, and only when something changed. |
 | Web app | Always linked, with a line saying it offers more control: full availability grid, uneven splits, long lists. |
 | Roster | Starts when someone clicks Interested. There is no "invited" list. |
-| Participants | Discord members, web-only users who joined by invite link, and plus-ones attached to a participant. |
+| Participants | A participant is a person with a participation in the event, whatever its status: a Discord member, or a web-only user who joined by invite link. The roster is the participants who are Interested or Going; the attendees are those Going. A plus-one is not a participant: it is a count on its host's participation. |
 | Commitment | Interested and Going are separate steps, with a commitment deadline. An event can start as a call for interest before anything is organised. |
 | Date choice | The organizers pick by default. Auto-accepting the leading option is a per-poll setting; a tie falls back to the organizers. |
-| Money | One ledger per event. Dropouts owe their share by default; the organizers can remove people and reassign shares. Every expense change is audited. |
+| Money | One ledger per event. A participant who withdraws or is removed after having been Going keeps their shares and still settles up; the organizers can remove people and change who owes any share. Every expense change is audited. |
 | Payment confirmation | Marking a transfer as sent is enough by default. An event can require the creditor to confirm. |
 | Roles | Organizer plus named co-organizers, server admins, and the bot admin as last resort. |
 | Install permissions | The bot's invite link asks for `292326296592`: View Channel, Send Messages, Embed Links, Manage Threads and Send Messages in Threads, which the bot gives itself on the forum (Discord lets a bot give, in an overwrite, only what it holds in the server), plus Manage Channels and Manage Roles to lock the forum ([finding](spikes/forum-bot-only-posts.md)), and Read Message History to list the forum's closed posts when it looks for its Start here post. The bot does not give itself Read Message History on the forum: a role that lacks it could not grant it, and setup would break. |
@@ -45,19 +45,19 @@ An event moves through six phases, from a call for interest to an archived post.
 | Attendance | Participant | Add or remove plus-ones | `PlusOnesChanged` | Adjust headcount; shares fall on the host participant |
 | Attendance | Organizer | Set commitment deadline | `CommitmentDeadlineSet` | Remind people who are only interested before it passes |
 | Attendance | System | Deadline passes | `CommitmentDeadlinePassed` | People still only interested stay listed but are excluded from headcount and splits; flag them to the organizers |
-| Attendance | Participant | Can't make it, or Withdraw | `ParticipationDeclined`, `ParticipantWithdrew` | Release their tasks; keep their expense shares; notify the organizers |
+| Attendance | Participant | Can't make it, or Withdraw | `ParticipationDeclined`, `ParticipantWithdrew` | Release their tasks; keep their expense shares, which one who was Going still settles up; notify the organizers |
 | Attendance | Organizer | Remove one person, or everyone not going | `ParticipantRemoved` | Offer to reassign their expense shares |
-| Attendance | System | Someone leaves the event post | `PostLeft` | Message them: withdraw or stay in; no answer means they stay a participant |
+| Attendance | System | Someone leaves the event post | `PostLeft` | Message them: withdraw or stay in; no answer means they stay in, their status unchanged |
 | Preparation | Organizer or participant | Add task (item, booking, chore) | `TaskAdded` | Show in open tasks |
-| Preparation | Participant | Claim from a dropdown | `TaskClaimed` | Add to their action list |
+| Preparation | Participant on the roster | Claim from a dropdown | `TaskClaimed` | Add to their action list |
 | Preparation | Organizer | Assign | `TaskAssigned` | Notify the assignee |
 | Preparation | Participant | Mark done, with optional cost | `TaskCompleted` | If a cost is given, prompt to record an expense |
-| Preparation | Organizer | Ask a question (diet, car seats, arrival time) | `InfoRequested` | Add to every participant's action list |
+| Preparation | Organizer | Ask a question (diet, car seats, arrival time) | `InfoRequested` | Add to the action list of everyone on the roster |
 | Preparation | Participant | Answer | `InfoProvided` | Clear from their list |
 | Preparation | System | Task unclaimed near its due date | `UnclaimedTaskFlagged` | Include in the digest; flag to the organizers |
 | Money | Participant | Add expense: amount, what for, shared by | `ExpenseRecorded` | Recompute balances |
 | Money | Payer, organizer or admin | Edit or void | `ExpenseAmended`, `ExpenseVoided` | Keep before and after in the audit log; recompute |
-| Money | Organizer | Reassign a removed person's share | `ExpenseSharesReassigned` | Audit; recompute |
+| Money | Organizer | Change who owes a share, any share, not only a removed person's | `ExpenseSharesReassigned` | Audit; recompute |
 | Money | Organizer | Settle up | `SettlementProposed` | Tell each debtor privately what they owe and to whom |
 | Money | Debtor | I've paid | `TransferMarkedSent` | Notify the creditor; done unless the event requires confirmation |
 | Money | Creditor | Confirm or dispute | `TransferConfirmed`, `TransferDisputed` | When every transfer is closed: `EventSettled` |
@@ -79,10 +79,10 @@ The model rests on a person who is independent of Discord, an event with its ros
 | Server settings | Forum channel, optional notice channel, defaults for new events | One per Discord server; setting the forum channel again replaces it. Owned by Discord Integration and stored by the server (the bot holds no state), in `Server.DiscordIntegration`. So far it holds the forum channel only; the other fields come with the stories that use them. |
 | Event | Organizers, title, description, schedule, place, status, commitment deadline, settings (auto-accept, require payment confirmation), invite links, forum post reference | At least one organizer, the one who drafted it first. Status follows the lifecycle in the design model. The schedule is a start, a duration and the IANA time zone the organizer stated the start in, or none while the event has no start yet (a call for interest, a date poll). The organizer states the start on the wall clock of the zone; it is converted to a UTC instant once, with the zone's rules, and stored as that instant, with the zone and the duration, every date and time being stored in UTC. A start the zone's clocks skip (the gap of a daylight saving change) is refused, one they read twice takes the earlier instant, and a start before the current instant is refused. Should the zone's rules change before the event, the instant keeps its UTC moment, and the local time it shows moves. Drafting is idempotent: the client gives each draft a key, unique per acting Person, so a retried request drafts once. Only a draft is published, by an organizer or a server admin of its Discord server; a draft with a start becomes Scheduled, one without Gauging interest, and publishing does not check whether the start has passed (that rule is drafting's). Publishing fixes the event's forum post reference: the forum channel its Discord server has then, for good, so a later `/setup` that picks another forum does not move it, and a Discord server with no forum channel yet refuses the publish. The post's ID joins the reference once the bot records the post it created there, the first post recorded winning; recording it records no domain event, since nothing reacts to it. The forum channel is set exactly when the event is past the draft, which a check constraint on the events table enforces: a draft cancelled before it is published has no forum channel, so the feature that lets a draft be cancelled must revisit that constraint. Owned by Event Planning, in `Server.EventPlanning`. |
 | Date poll | Options, deadline, auto-accept flag, one ballot per person | Votes only while open. The chosen date is one of the options. A tie is never auto-accepted. |
-| Participation | Person, event, status (Interested, Going, Declined, Withdrawn, Removed), number of plus-ones with optional names | Going is possible only once the event is scheduled. Plus-ones count in headcount and their shares belong to the host participant. |
+| Participation | Person, event, status (Interested, Going, Declined, Withdrawn, Removed), number of plus-ones with optional names | A participant is the Person of a participation, whatever its status; the roster is the participants who are Interested or Going, and the attendees are those Going. Going is possible only once the event is scheduled. Plus-ones are not participants: they count in headcount (the attendees and their plus-ones) and their shares belong to the host participant. Re-entry is allowed. While Withdrawn or Removed, a participant no longer votes or claims tasks; one who withdrew or was removed after having been Going keeps their expense shares and still settles up. |
 | Task | Kind (item, booking, chore), quantity, assignee, due date, status, optional linked expense | Only people who are Interested or Going can claim. |
 | Info request | Question, answer type, one answer per person | Answers stay editable until the event takes place. |
-| Ledger | Expenses, transfers, audit log, for one event | Balances are derived, never stored, and always sum to zero. |
+| Ledger | Expenses, transfers, audit log, for one event | Balances are derived, never stored, and always sum to zero. A participant who withdrew or was removed after having been Going keeps their shares and still settles up. The organizers can change who owes which share, any share and not only a removed person's; every change is kept in the audit log. |
 | Expense (in ledger) | Payer, amount, split method (equal, by shares, exact), beneficiaries and their head counts | Shares sum to the amount. Never edited in place: each change is an amendment recording who, when, before and after. |
 | Transfer (in ledger) | From, to, amount, status (Proposed, Sent, Confirmed, Disputed) | Only the debtor marks it sent. Only the creditor confirms or disputes. Confirmation is required only if the event says so. |
 
@@ -90,8 +90,8 @@ The model rests on a person who is independent of Discord, an event with its ros
 
 | Role | Scope | Can do |
 | --- | --- | --- |
-| Participant | One event | RSVP, vote, claim tasks, answer questions, add expenses, edit their own expenses, mark and confirm their transfers |
-| Organizer or co-organizer | One event | Everything a participant can, plus: pick the date, set deadlines and settings, assign tasks, remove participants, edit any expense, reassign shares, settle up, cancel |
+| Participant | One event | RSVP, vote, claim tasks (only while on the roster), answer questions, add expenses, edit their own expenses, mark and confirm their transfers. While Withdrawn or Removed, no longer vote or claim tasks; one who had been Going keeps their shares and still settles up |
+| Organizer or co-organizer | One event | Everything a participant can, plus: pick the date, set deadlines and settings, assign tasks, remove participants, edit any expense, change who owes any share, settle up, cancel |
 | Server admin | One Discord server | Configure server settings; act as organizer on any event in the server |
 | Bot admin | Everything | Last line of moderation; not involved in normal operation. Every action is audited like any other. |
 
@@ -187,7 +187,7 @@ One backend holds all the rules; the bot and the web app are thin clients of it,
 | Organizer tab | Private, organizers only | People interested but not confirmed, unclaimed tasks, unanswered questions, people who left the post | Pick date, Set deadlines, Ask a question, Co-organizers, Invite link, Remove participants, Settle up, Reschedule, Cancel |
 | Action list | Private | One line per pending action | The matching button on each line |
 
-Private cards are snapshots: they can vanish, and without a new click the bot can edit them only for 15 minutes. Each has a Refresh button, and every click is checked against current state. Lists longer than a dropdown's 25 options are paged, and always carry a link to the same view in the web app. A pop-up form holds at most five fields and cannot page a list: its "shared by" is a dropdown of the participants with everyone selected, and past 25 participants it offers only "everyone going" and leaves other splits to the web app.
+Private cards are snapshots: they can vanish, and without a new click the bot can edit them only for 15 minutes. Each has a Refresh button, and every click is checked against current state. Lists longer than a dropdown's 25 options are paged, and always carry a link to the same view in the web app. A pop-up form holds at most five fields and cannot page a list: its "shared by" is a dropdown of the attendees with everyone selected, and past 25 attendees it offers only "everyone going" and leaves other splits to the web app.
 
 ### Notifications
 
@@ -406,7 +406,7 @@ The decisions taken so far are in the Overview table; these are the questions st
 - [x] Whether Discord posts a visible system line each time the bot makes someone follow a post. It does for the add-member call, and the line cannot be deleted; a mention added to the status card by an edit, then removed, makes the person follow with no trace ([finding](spikes/forum-follow-system-line.md)).
 - [x] The exact server count at which Discord reviews the Server Members permission: none since June 10, 2026; review starts at 10,000 unique users who can see the app, with a yearly reapplication ([finding](spikes/server-members-intent-review.md)).
 - [x] That the forum can be locked so only the bot creates posts and sets tags while members still reply ([finding](spikes/forum-bot-only-posts.md)).
-- [x] Dropdowns and user pickers inside pop-up forms, for the expense form's "shared by" field: [finding](spikes/modal-user-picker.md). A user picker works but offers the whole server, so "shared by" is a dropdown of the event's participants.
+- [x] Dropdowns and user pickers inside pop-up forms, for the expense form's "shared by" field: [finding](spikes/modal-user-picker.md). A user picker works but offers the whole server, so "shared by" is a dropdown of the event's attendees.
 - [x] Rate limits when the status card is edited often during a busy poll: [finding](spikes/status-card-edit-rate.md).
 
 ## Suggested build order
