@@ -61,8 +61,16 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   end
 
   defp edit_reply(interaction, outcome) do
-    {:ok, _message} = discord_api().edit_interaction_response(interaction, reply(outcome))
-    :ok
+    case discord_api().edit_interaction_response(interaction, reply(outcome)) do
+      {:ok, _message} ->
+        :ok
+
+      {:error, reason} ->
+        Logger.error(
+          "Could not edit the reply to the form submission #{interaction.id}: " <>
+            inspect(reason)
+        )
+    end
   end
 
   defp reply({:ok, event}), do: event |> SetupCard.card() |> SetupCardMessage.edit()
