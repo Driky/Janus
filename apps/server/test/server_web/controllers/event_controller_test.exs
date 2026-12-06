@@ -7,6 +7,7 @@ defmodule ServerWeb.EventControllerTest do
 
   @draft_operation_id "draftEvent"
   @get_operation_id "getEvent"
+  @publish_operation_id "publishEvent"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
 
@@ -151,6 +152,33 @@ defmodule ServerWeb.EventControllerTest do
         assert Enum.map(fields, & &1["pointer"]) == expected_pointers
         assert_operation_response(conn, @get_operation_id)
       end
+    end
+  end
+
+  # Both clients may publish; only the bot may add the Discord server the
+  # member acts in, so that a server admin there may publish as organizer.
+  for {label, client, request} <- [
+        {"the web app, stating no Discord server", :web,
+         %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"}},
+        {"the bot, stating the Discord server the member acts in", :bot,
+         %{
+           "acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+           "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+         }}
+      ] do
+    test "POST /api/events/:event_id/publish answers a valid request from #{label} with the 501 the API spec describes",
+         %{conn: conn} do
+      request = unquote(Macro.escape(request))
+      expected_status = 501
+      expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(~p"/api/events/#{@event_id}/publish", request)
+
+      assert json_response(conn, expected_status) == expected_body
+      assert_operation_response(conn, @publish_operation_id)
     end
   end
 
