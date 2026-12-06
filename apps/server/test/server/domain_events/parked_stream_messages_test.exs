@@ -20,6 +20,24 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
       assert {parked.type, parked.envelope_id, parked.event_id} == expected
     end
+
+    # Every payload about an Event names it event_id, as a UUID; a domain
+    # event about none, or one whose event_id is something else, is about
+    # no Event.
+    for {label, payload} <- [
+          {"no event_id", %{"forum_channel_id" => "1234"}},
+          {"an event_id that is no UUID", %{"event_id" => 42}},
+          {"an event_id string that is no UUID", %{"event_id" => "the summer party"}}
+        ] do
+      test "records no Event for a payload with #{label}" do
+        consumer = unique_consumer()
+        published = record!(WireEvent.new("ForumChannelSet", unquote(Macro.escape(payload))))
+
+        parked = ParkedStreamMessages.park(consumer, Position.of(published), @error, @crashes)
+
+        assert parked.event_id == nil
+      end
+    end
   end
 
   # Records one domain event in the outbox and returns it as published.
