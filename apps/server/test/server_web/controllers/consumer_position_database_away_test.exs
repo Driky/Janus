@@ -7,7 +7,7 @@ defmodule ServerWeb.ConsumerPositionDatabaseAwayTest do
 
   import ExUnit.CaptureLog
 
-  alias Server.DomainEvents.ConsumerPositions
+  alias Server.DomainEvents.{ConsumerPositions, StreamCrashRow}
   alias Server.Repo
 
   @wait 5_000
@@ -47,6 +47,42 @@ defmodule ServerWeb.ConsumerPositionDatabaseAwayTest do
     assert json_response(conn, expected_status) == %{"errors" => %{"detail" => expected_detail}}
     OpenApiSpex.TestAssertions.assert_operation_response(conn, "saveConsumerPosition")
     assert ConsumerPositions.fetch(consumer) == :none
+    assert log =~ "[warning] " <> expected_detail
+  end
+
+  # A crash counted at a position of another database would park, and
+  # move the checkpoint to, a position the stream refuses: refused too.
+  test "answers 503 to a crash report and counts nothing when the database cannot say whether its position is another database's",
+       %{conn: conn} do
+    consumer = "bot"
+    position = "742-18"
+    error = "** (RuntimeError) the stream could not get past it"
+    expected_status = 503
+
+    expected_detail =
+      "the server could not check whether position 742-18 is a position of another " <>
+        "database, so it counted nothing: try again"
+
+    {conn, log} =
+      with_log(fn ->
+        release = hold_connection()
+
+        conn =
+          conn
+          |> put_api_token(:bot)
+          |> put_req_header("content-type", "application/json")
+          |> post(
+            ~p"/api/domain-events/consumers/#{consumer}/crashes",
+            Jason.encode!(%{"position" => position, "error" => error})
+          )
+
+        :ok = release.()
+        conn
+      end)
+
+    assert json_response(conn, expected_status) == %{"errors" => %{"detail" => expected_detail}}
+    OpenApiSpex.TestAssertions.assert_operation_response(conn, "reportStreamCrash")
+    assert Repo.get(StreamCrashRow, consumer) == nil
     assert log =~ "[warning] " <> expected_detail
   end
 
