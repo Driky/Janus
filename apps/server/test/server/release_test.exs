@@ -234,6 +234,32 @@ defmodule Server.ReleaseTest do
              {expected_output, "replaying"}
   end
 
+  test "replay_parked_stream_message prints why it refused a replay" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    expected_output = "Refused: no stream message of that consumer is parked there.\n"
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn -> Release.replay_parked_stream_message("bot", "742-18", "ada") end)
+      end)
+
+    assert output == expected_output
+  end
+
+  # The Janus admin copies the token from a listing or a log line.
+  test "replay_parked_stream_message prints how to write a position it cannot read" do
+    expected_output =
+      ~s|Refused: "latest" is not a position: give it as a listing or a log line writes it, | <>
+        "<transaction>-<sequence>, such as 742-18.\n"
+
+    output =
+      capture_io(fn -> Release.replay_parked_stream_message("bot", "latest", "ada") end)
+
+    assert output == expected_output
+  end
+
   defp record!(event) do
     {:ok, [published]} = Server.Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     published
