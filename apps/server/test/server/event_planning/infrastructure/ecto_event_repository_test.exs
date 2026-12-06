@@ -1,0 +1,64 @@
+defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
+  use Server.DataCase, async: true
+
+  alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Domain.Description
+  alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.DraftRequest
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventDuration
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.IdempotencyKey
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Schedule
+  alias Server.EventPlanning.Domain.TimeZone
+  alias Server.EventPlanning.Domain.Title
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+
+  @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
+  @idempotency_key IdempotencyKey.new!("discord-interaction:1300000000000000020")
+
+  # The outbox row is the durable record the bot's event stream reads.
+  test "records the EventDrafted of an added draft in the outbox, naming the event" do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    {event, event_drafted} = draft(event_id)
+    expected_rows = [{"EventDrafted", %{"event_id" => event_id}}]
+
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+    rows = Repo.all(from row in OutboxRow, select: {row.type, row.payload})
+    assert rows == expected_rows
+  end
+
+  defp draft(event_id) do
+    schedule = %Schedule{
+      starts_at: ~U[2027-06-12 16:00:00Z],
+      time_zone: TimeZone.new!("Europe/Paris"),
+      duration: EventDuration.new!(180)
+    }
+
+    Event.draft(
+      EventId.new!(event_id),
+      DiscordServerId.new!("1100000000000000001"),
+      @drafter,
+      Title.new!("Picnic by the lake"),
+      Description.new!("Bring something to share."),
+      schedule
+    )
+  end
+
+  # The request that drafted `event`, as the use case keeps it.
+  defp request(%Event{} = event, idempotency_key \\ @idempotency_key) do
+    %DraftRequest{
+      acting_person_id: @drafter,
+      idempotency_key: idempotency_key,
+      event_id: event.id,
+      discord_server_id: event.discord_server_id.value,
+      title: event.title.value,
+      description: event.description.value,
+      starts_at: event.schedule.starts_at,
+      time_zone: event.schedule.time_zone.name,
+      duration_minutes: event.schedule.duration.minutes
+    }
+  end
+end
