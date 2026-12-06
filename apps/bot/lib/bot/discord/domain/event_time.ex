@@ -30,6 +30,19 @@ defmodule Bot.Discord.Domain.EventTime do
       " to " <> Calendar.strftime(ends_at, end_format) <> ", " <> zone_label
   end
 
+  @doc """
+  The start as Discord timestamp markup, which each viewer's Discord
+  writes in their own zone and language: the full date and time, then how
+  long from now, such as `<t:1765562400:F> (<t:1765562400:R>)`. Discord
+  renders it in a message's content, an embed's description and its
+  fields' values, not in titles, labels or form fields.
+  """
+  @spec start_for_viewer(EventSchedule.t()) :: String.t()
+  def start_for_viewer(%EventSchedule{starts_at: starts_at}) do
+    unix = DateTime.to_unix(starts_at)
+    "<t:#{unix}:F> (<t:#{unix}:R>)"
+  end
+
   # The server's time zone database may know a zone the bot's does not yet,
   # when the server was built with a newer one: the instants then show in
   # UTC, saying so.
