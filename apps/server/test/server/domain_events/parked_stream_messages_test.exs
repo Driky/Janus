@@ -129,7 +129,9 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
       refusal = ParkedStreamMessages.dismiss(consumer, position, other_janus_admin, @reason)
 
-      assert {refusal, hd(ParkedStreamMessages.list(consumer: consumer)).dismissed_by} ==
+      [record] = ParkedStreamMessages.list(consumer: consumer, include_closed: true)
+
+      assert {refusal, record.dismissed_by} ==
                {{:error, {:closed, "dismissed"}}, @janus_admin}
     end
   end

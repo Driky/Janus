@@ -246,11 +246,14 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   @doc """
-  The parked stream messages, in the order of their positions.
+  The parked stream messages a Janus admin still has to act on, `"open"`
+  and `"replaying"` ones, in the order of their consumers and positions.
 
   Options:
 
     * `:consumer`: only that consumer's.
+    * `:include_closed`: `true` lists the closed ones too, `"replayed"`
+      and `"dismissed"`, for the audit trail.
   """
   @spec list(keyword()) :: [ParkedStreamMessageRow.t()]
   def list(options \\ []) do
@@ -263,6 +266,11 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         {:ok, consumer} -> where(query, [parked], parked.consumer == ^consumer)
         :error -> query
       end
+
+    query =
+      if Keyword.get(options, :include_closed, false),
+        do: query,
+        else: where(query, [parked], parked.status not in @closed)
 
     Repo.all(query)
   end
