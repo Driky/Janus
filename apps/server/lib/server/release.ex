@@ -245,7 +245,8 @@ defmodule Server.Release do
 
   defp parked_line(%ParkedStreamMessageRow{} = parked) do
     "- #{parked.consumer} #{Position.to_string(Position.of(parked))}: " <>
-      "#{ParkedStreamMessages.describe(parked)}; #{status_text(parked)}, parked at " <>
+      "#{ParkedStreamMessages.describe(parked)}; #{status_text(parked)}" <>
+      "#{dismissed_before(parked)}, parked at " <>
       "#{DateTime.to_iso8601(parked.parked_at)} after #{parked.crashes} crashes, " <>
       "#{parked.replays} replays; error: #{error_preview(parked.error)}"
   end
@@ -261,6 +262,15 @@ defmodule Server.Release do
   end
 
   defp status_text(%ParkedStreamMessageRow{status: status}), do: status
+
+  # A record parked again after a dismissal keeps it, for the audit trail.
+  defp dismissed_before(
+         %ParkedStreamMessageRow{status: status, dismissed_by: janus_admin} = parked
+       )
+       when status != "dismissed" and is_binary(janus_admin),
+       do: " (dismissed before by #{janus_admin}: #{parked.dismissal_reason})"
+
+  defp dismissed_before(_parked), do: ""
 
   defp error_preview(error) do
     [first_line | _rest] = String.split(error, "\n", parts: 2)
