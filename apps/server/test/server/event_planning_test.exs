@@ -34,4 +34,29 @@ defmodule Server.EventPlanningTest do
   test "knows no time zone of a Discord server where no event was drafted" do
     assert EventPlanning.latest_time_zone("1100000000000000001") == {:ok, nil}
   end
+
+  test "knows the time zone of the event drafted last in a Discord server" do
+    discord_server_id = "1100000000000000001"
+    {:ok, _first} = EventPlanning.draft_event(draft_input("first", "Europe/Paris"))
+    {:ok, _last} = EventPlanning.draft_event(draft_input("last", "America/New_York"))
+
+    {:ok, _elsewhere} =
+      EventPlanning.draft_event(%{
+        draft_input("elsewhere", "Asia/Tokyo")
+        | discord_server_id: "1100000000000000002"
+      })
+
+    assert EventPlanning.latest_time_zone(discord_server_id) == {:ok, "America/New_York"}
+  end
+
+  defp draft_input(idempotency_key, time_zone) do
+    %{
+      acting_person_id: @acting_person_id,
+      idempotency_key: idempotency_key,
+      discord_server_id: "1100000000000000001",
+      title: "Picnic by the lake",
+      description: "",
+      schedule: %{starts_at_local: "2999-06-12T18:00", time_zone: time_zone, duration_minutes: 60}
+    }
+  end
 end
