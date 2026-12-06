@@ -18,6 +18,9 @@ defmodule ServerWeb.EventController do
   # Before the cast, so a client other than the bot gets 403 for any
   # Discord server it states, whatever the spec would make of it.
   plug ServerWeb.RequireBotForDiscordServer
+  # Before the cast too: only the bot creates forum posts, so any other
+  # client gets 403 whatever it sends.
+  plug :require_bot when action in [:record_forum_post]
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
   # A draft is private to its organizers until published: telling it apart
@@ -365,7 +368,10 @@ defmodule ServerWeb.EventController do
       {"The forum post the bot created", "application/json", RecordEventForumPostRequest,
        required: true},
     responses: [
-      ok: {"The event, with the post recorded", "application/json", Event}
+      ok: {"The event, with the post recorded", "application/json", Event},
+      forbidden:
+        {"The client is not the bot, which alone creates forum posts: nothing is recorded",
+         "application/json", ErrorResponse}
     ]
 
   # The bot alone creates forum posts.
@@ -376,5 +382,15 @@ defmodule ServerWeb.EventController do
       Server.EventPlanning.record_forum_post(%{event_id: event_id, post_id: request.post_id})
 
     json(conn, event_body(event))
+  end
+
+  # ServerWeb.RequireApiToken assigned the client.
+  defp require_bot(%{assigns: %{api_client: :bot}} = conn, _opts), do: conn
+
+  defp require_bot(conn, _opts) do
+    conn
+    |> put_status(:forbidden)
+    |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
+    |> halt()
   end
 end

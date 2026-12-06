@@ -1421,6 +1421,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+      /** @description The client is not the bot, which alone creates forum posts: nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
       /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
       406: {
         headers: {

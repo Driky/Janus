@@ -1881,6 +1881,16 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The client is not the bot, which alone creates forum posts: nothing is recorded"
+          },
           "406": {
             "content": {
               "application/json": {
