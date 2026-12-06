@@ -24,9 +24,6 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
     case read_event(interaction, ButtonId.event_id(button_id), person) do
-      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
-        say_not_refreshed(interaction, reason)
-
       {:ok, event} ->
         edit_card(interaction, event |> SetupCard.card() |> SetupCardMessage.edit())
 
@@ -38,8 +35,19 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
           embeds: [],
           components: []
         })
+
+      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
+        say_not_refreshed(interaction, reason)
     end
   end
+
+  # Without the Person, the event cannot be read for them; the server
+  # client and ActingPerson logged why.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: say_not_refreshed(interaction, :unavailable)
+
+  def handle(interaction, _button_id, :error),
+    do: say_not_refreshed(interaction, :unavailable)
 
   defp read_event(interaction, event_id, person) do
     ReadEvent.run(server(), event_id, person)
@@ -53,14 +61,6 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
 
       {:error, :crashed}
   end
-
-  # Without the Person, the event cannot be read for them; the server
-  # client and ActingPerson logged why.
-  def handle(interaction, _button_id, {:unresolved, _member}),
-    do: say_not_refreshed(interaction, :unavailable)
-
-  def handle(interaction, _button_id, :error),
-    do: say_not_refreshed(interaction, :unavailable)
 
   # The card stays as it was, still true as of its last refresh: a private
   # message beside it says the refresh failed. Editing the card instead
