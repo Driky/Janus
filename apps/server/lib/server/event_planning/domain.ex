@@ -4,5 +4,7 @@ defmodule Server.EventPlanning.Domain do
   value objects. It uses nothing outside itself; see `Server.Layer`.
   """
 
-  use Server.Layer, layer: :domain, exports: [Description, DomainError, EventDate, EventId, Title]
+  use Server.Layer,
+    layer: :domain,
+    exports: [Description, DiscordServerId, DomainError, EventDate, EventId, Title]
 end
