@@ -300,6 +300,23 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "report_replay/3, failed" do
+    test "puts the record back open with the replay's error once the consumer failed the replay" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      replay_error = "the replay is not a DomainEvent envelope: unknown_event_type"
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, position, {:failed, replay_error})
+
+      [record] = ParkedStreamMessages.list(consumer: consumer)
+
+      assert {record.status, record.last_replay_error, record.closed_at} ==
+               {"open", replay_error, nil}
+    end
+  end
+
   describe "list/1" do
     # What a Janus admin still has to act on.
     test "lists the open parked stream messages of the consumer, not the closed ones, in position order" do
