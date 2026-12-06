@@ -59,6 +59,25 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
     end
   end
 
+  describe "PUT /api/domain-events/consumers/:consumer/parked/:position/replay at a position it cannot read" do
+    for {label, position} <- [
+          {"letters", "latest"},
+          {"a transaction ID past the largest transaction ID", "18446744073709551616-1"}
+        ] do
+      test "answers the 422 the API spec describes to #{label}", %{conn: conn} do
+        consumer = "bot"
+        expected_status = 422
+
+        conn = report_replay(conn, consumer, unquote(position), %{"outcome" => "handled"})
+
+        assert %{"errors" => %{"fields" => [%{"pointer" => "/position"}]}} =
+                 json_response(conn, expected_status)
+
+        assert_operation_response(conn, "reportParkedStreamMessageReplay")
+      end
+    end
+  end
+
   # Parks a stream message for the consumer, asks for its replay and
   # returns its position.
   defp replaying!(consumer) do
