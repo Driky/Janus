@@ -611,6 +611,39 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "report_replay with a long error" do
+    # The server refuses a failed replay's error past 8,000 characters, so
+    # the record would stay replaying with no outcome.
+    test "cuts a failed replay's error past 8,000 characters short, keeping its start and marking the cut",
+         %{bypass: bypass, base_url: base_url} do
+      position = "742-18"
+      max_length = 8_000
+      cut_mark = "[cut]"
+      error_start = "** (RuntimeError) é"
+      error = error_start <> String.duplicate("é", max_length)
+      test_process = self()
+
+      Bypass.expect_once(bypass, "PUT", "#{@parked_path}/#{position}/replay", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:reported, JSON.decode!(body)})
+        Plug.Conn.resp(conn, 204, "")
+      end)
+
+      :ok =
+        ServerClient.report_replay(
+          "bot",
+          position,
+          {:failed, error},
+          stream_connection(base_url)
+        )
+
+      assert_received {:reported, %{"error" => sent_error}}
+      assert String.length(sent_error) == max_length
+      assert String.starts_with?(sent_error, error_start)
+      assert String.ends_with?(sent_error, cut_mark)
+    end
+  end
+
   describe "report_replay logs why it failed" do
     # A Janus admin dismissed the parked stream message meanwhile.
     test "when the server finds nothing replaying there", %{bypass: bypass, base_url: base_url} do
