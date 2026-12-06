@@ -149,6 +149,39 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {{:error, :not_a_draft}, expected_outbox_count}
   end
 
+  # The table holds the forum post reference's rules too, should anything
+  # write past the repository: a forum channel exactly when the event is
+  # past the draft, a post only with a forum channel, both snowflakes.
+  for {label, status, forum_channel_id, forum_post_id} <- [
+        {"a draft with a forum channel", :draft, "1578694137836732426", nil},
+        {"a published event with no forum channel", :scheduled, nil, nil},
+        {"a post with no forum channel", :draft, nil, "1578694137836732500"},
+        {"a forum channel that is no snowflake", :scheduled, "01578694137836732426", nil},
+        {"a post that is no snowflake", :scheduled, "1578694137836732426", "forum-post"}
+      ] do
+    test "the table refuses #{label}" do
+      row = %{
+        id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+        discord_server_id: "1100000000000000001",
+        status: unquote(status),
+        title: "Picnic by the lake",
+        description: "",
+        organizer_ids: [@drafter.value],
+        forum_channel_id: unquote(forum_channel_id),
+        forum_post_id: unquote(forum_post_id),
+        inserted_at: DateTime.utc_now(),
+        updated_at: DateTime.utc_now()
+      }
+
+      error =
+        assert_raise Postgrex.Error, fn ->
+          Repo.insert_all({"events", EventRecord}, [row], prefix: "event_planning")
+        end
+
+      assert error.postgres.code == :check_violation
+    end
+  end
+
   # The version nibble is the first character of the third group, and the
   # RFC 9562 variant puts 8, 9, a or b first in the fourth.
   test "gives new EventIds that are distinct UUIDv7s" do
