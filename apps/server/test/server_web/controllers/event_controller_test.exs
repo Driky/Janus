@@ -37,6 +37,44 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # Paris moves its clocks forward at 02:00 on March 29, 2099.
+  describe "POST /api/events with a draft the domain refuses" do
+    for {label, changes, pointer} <- [
+          {"an acting Person who does not exist",
+           %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"}, "/acting_person_id"},
+          {"a title that is only whitespace", %{"title" => "   "}, "/title"},
+          {"a start in the past", %{"schedule" => %{"starts_at_local" => "2020-06-12T18:00"}},
+           "/schedule/starts_at_local"},
+          {"a start the zone's clocks skip",
+           %{"schedule" => %{"starts_at_local" => "2099-03-29T02:30"}},
+           "/schedule/starts_at_local"},
+          {"a day the calendar does not have",
+           %{"schedule" => %{"starts_at_local" => "2099-02-30T18:00"}},
+           "/schedule/starts_at_local"},
+          {"a time zone the server does not know",
+           %{"schedule" => %{"time_zone" => "Europe/Pariss"}}, "/schedule/time_zone"},
+          {"a Discord server ID with a final newline",
+           %{
+             "server" => %{
+               "discord_server_id" => "1100000000000000001\n",
+               "administrator" => false
+             }
+           }, "/server/discord_server_id"}
+        ] do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+        changes = unquote(Macro.escape(changes))
+        expected_pointers = [unquote(pointer)]
+        request = deep_merge(draft_request(register_person!()), changes)
+
+        conn = post_json(conn, ~p"/api/events", request)
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @draft_operation_id)
+      end
+    end
+  end
+
   # Only the bot reads Discord interactions, so only its token may state
   # where a member acts and their admin rights there.
   test "POST /api/events answers 403 to a client other than the bot stating a Discord server",
@@ -390,6 +428,13 @@ defmodule ServerWeb.EventControllerTest do
       },
       "idempotency_key" => "discord-interaction:1300000000000000020"
     }
+  end
+
+  defp deep_merge(map, changes) do
+    Map.merge(map, changes, fn
+      _key, %{} = value, %{} = change -> deep_merge(value, change)
+      _key, _value, change -> change
+    end)
   end
 
   # A Person, as the bot's first interaction for a member registers them,
