@@ -137,6 +137,56 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
   end
 
+  # The sweep deletes duplicates only: never the post recorded, never a
+  # post the bot does not own (a member's titled as the event), never one
+  # without this event's marker (another event of the same title, or a
+  # post whose status card a moderator deleted).
+  test "keeps, when it sweeps, the post recorded and the posts not the bot's or not carrying the event's marker" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    title = published.title
+    members_id = "1578694137836750002"
+    other_event_post_id = "1578694137836750003"
+    card_gone_id = "1578694137836750004"
+
+    open_posts = [
+      post(@post_id, @bot_user_id, title),
+      post(members_id, "80351110224678912", title),
+      post(other_event_post_id, @bot_user_id, title)
+    ]
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, open_posts} end)
+
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id ->
+      {:ok, [post(card_gone_id, @bot_user_id, title)]}
+    end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn
+      @post_id ->
+        {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+
+      ^other_event_post_id ->
+        {:ok, %{footer: StatusCard.post_marker("0193f1a2-7b3c-7def-8123-000000000000")}}
+
+      ^card_gone_id ->
+        {:error, :unknown_message}
+    end)
+
+    expect(Bot.ForumPostsMock, :delete_post, 0, fn _post_id -> :ok end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+  end
+
   # An event retitled, or whose status moved on, since the post was drawn.
   for {label, post_title, post_tag_ids} <- [
         {"a title that changed", "Picnic", ["1578694137836731003"]},
