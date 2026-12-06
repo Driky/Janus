@@ -760,6 +760,33 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @record_post_operation_id)
   end
 
+  describe "PUT /api/events/:event_id/forum-post with a request the API spec refuses" do
+    for {label, event_id, request, pointer} <- [
+          {"an event ID that is not a UUID", "picnic", %{"post_id" => "1578694137836732500"},
+           "/event_id"},
+          {"a post ID that is no snowflake", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           %{"post_id" => "01578694137836732500"}, "/post_id"},
+          {"no post ID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c", %{}, "/post_id"},
+          {"a field the spec does not describe", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           %{"post_id" => "1578694137836732500", "message_id" => "1"}, "/message_id"}
+        ] do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+        expected_pointers = [unquote(pointer)]
+
+        conn =
+          put_json(
+            conn,
+            ~p"/api/events/#{unquote(event_id)}/forum-post",
+            unquote(Macro.escape(request))
+          )
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @record_post_operation_id)
+      end
+    end
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
