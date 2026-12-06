@@ -203,6 +203,25 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, {:post_gone, @post_id}}
   end
 
+  # A server admin renamed or deleted the status's tag after /setup; the
+  # locked forum requires a tag on every post, and /setup puts it back.
+  test "fails, naming the tag, when the forum has no tag of the event's status, creating nothing" do
+    published = event()
+    untagged_forum = %{forum() | available_tags: []}
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, 0, fn _forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:error, {:tag_missing, "Scheduled"}}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
