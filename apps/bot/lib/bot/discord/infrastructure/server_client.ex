@@ -459,7 +459,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp replay_request(:handled), do: %ReportParkedStreamMessageReplayRequest{outcome: "handled"}
 
   defp replay_request({:failed, error}),
-    do: %ReportParkedStreamMessageReplayRequest{outcome: "failed", error: error}
+    do: %ReportParkedStreamMessageReplayRequest{
+      outcome: "failed",
+      error: within_error_limit(error)
+    }
 
   # A refused save (a 4xx other than 408 and 429, whether the operation
   # lists it or not: another database's position, a consumer not the
