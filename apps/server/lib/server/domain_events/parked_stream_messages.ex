@@ -46,8 +46,9 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   # Every payload about an Event names its EventId event_id, as a UUID
-  # string (see the *Data schemas of ServerWeb.Schemas).
-  defp about_event(%{"event_id" => event_id}) when is_binary(event_id) do
+  # string (see the *Data schemas of ServerWeb.Schemas). Only the written
+  # form counts: Ecto.UUID.cast/1 would take any 16 bytes as a raw UUID.
+  defp about_event(%{"event_id" => event_id}) when byte_size(event_id) == 36 do
     case Ecto.UUID.cast(event_id) do
       {:ok, event_id} -> event_id
       :error -> nil
