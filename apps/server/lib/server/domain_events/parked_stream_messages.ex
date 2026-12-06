@@ -178,8 +178,11 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   # A position parked before (a restore brought the consumer's checkpoint
   # back before it, or it crashed again once dismissed) keeps its one
   # record, which opens again with the new crash; its history of replays
-  # (their count and the last one's error) stays, while a dismissal no
-  # longer holds. A replay still pending is dropped (pending_replay_cleared/1):
+  # (their count and the last one's error) stays, and so does the last
+  # dismissal (who dismissed it and why), for the audit trail: status
+  # "open" already says it no longer holds, and whoever looks at the record
+  # again sees it was analyzed once. A replay still pending is dropped
+  # (pending_replay_cleared/1):
   # no stream sends an open record's replay, and no outcome is expected for
   # it. What the outbox row said is kept, should the row be gone now.
   defp reopened(row, copied, parked_before) do
@@ -191,8 +194,6 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       crashes: row.crashes,
       parked_at: row.parked_at,
       closed_at: nil,
-      dismissed_by: nil,
-      dismissal_reason: nil,
       updated_at: row.updated_at
     ] ++ pending_replay_cleared(parked_before) ++ still_known
   end
