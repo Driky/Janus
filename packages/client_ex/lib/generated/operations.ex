@@ -194,6 +194,42 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Record the forum post the bot created for a published event
+
+  The first post recorded wins: the same post again changes nothing, another is refused. Nothing reacts to it, so no domain event is recorded.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The forum post the bot created
+  """
+  @spec record_event_forum_post(
+          event_id :: String.t(),
+          body :: Janus.Client.RecordEventForumPostRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def record_event_forum_post(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :record_event_forum_post},
+      url: "/api/events/#{event_id}/forum-post",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.RecordEventForumPostRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Event, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Report how the replay of a parked stream message went
 
   A Janus admin asked for the replay of a parked stream message, and the consumer's stream sent it as an `event: replay` message (see `streamDomainEvents`). The consumer reports here how handling it went: handled closes the parked stream message as replayed, failed opens it again, with the error, for the Janus admin to replay again or dismiss.

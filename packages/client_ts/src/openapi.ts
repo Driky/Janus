@@ -143,6 +143,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/forum-post": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Record the forum post the bot created for a published event
+     * @description The first post recorded wins: the same post again changes nothing, another is refused. Nothing reacts to it, so no domain event is recorded.
+     */
+    put: operations["recordEventForumPost"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/publish": {
     parameters: {
       query?: never;
@@ -552,6 +572,14 @@ export interface components {
        */
       acting_person_id: string;
       server?: components["schemas"]["DiscordServerContext"];
+    };
+    /**
+     * RecordEventForumPostRequest
+     * @description The forum post the bot created for a published event.
+     */
+    RecordEventForumPostRequest: {
+      /** @description The forum post's ID, a thread of the event's forum channel: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+      post_id: string;
     };
     /**
      * ReportParkedStreamMessageReplayRequest
@@ -1352,6 +1380,63 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  recordEventForumPost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The forum post the bot created */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RecordEventForumPostRequest"];
+      };
+    };
+    responses: {
+      /** @description The event, with the post recorded */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };

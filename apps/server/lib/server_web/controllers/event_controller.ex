@@ -12,6 +12,7 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.Event
   alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
+  alias ServerWeb.Schemas.RecordEventForumPostRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
   # Before the cast, so a client other than the bot gets 403 for any
@@ -352,5 +353,28 @@ defmodule ServerWeb.EventController do
       server ->
         %{discord_server_id: server.discord_server_id, administrator: server.administrator}
     end
+  end
+
+  operation :record_forum_post,
+    operation_id: "recordEventForumPost",
+    summary: "Record the forum post the bot created for a published event",
+    description:
+      "The first post recorded wins: the same post again changes nothing, another is refused. Nothing reacts to it, so no domain event is recorded.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The forum post the bot created", "application/json", RecordEventForumPostRequest,
+       required: true},
+    responses: [
+      ok: {"The event, with the post recorded", "application/json", Event}
+    ]
+
+  # The bot alone creates forum posts.
+  def record_forum_post(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    {:ok, event} =
+      Server.EventPlanning.record_forum_post(%{event_id: event_id, post_id: request.post_id})
+
+    json(conn, event_body(event))
   end
 end
