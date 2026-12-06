@@ -273,18 +273,19 @@ defmodule ServerWeb.EventController do
   def publish(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
 
-    with {:ok, actor} <- actor(request) do
-      input = %{
-        event_id: event_id,
-        acting_person_id: request.acting_person_id,
-        server_admin_of: server_admin_of(actor)
-      }
+    case actor(request) do
+      {:ok, actor} ->
+        input = %{
+          event_id: event_id,
+          acting_person_id: request.acting_person_id,
+          server_admin_of: server_admin_of(actor)
+        }
 
-      published(
-        conn,
-        Server.EventPlanning.publish_event(input, ServerWeb.ForumChannelOfDiscordServer)
-      )
-    else
+        published(
+          conn,
+          Server.EventPlanning.publish_event(input, ServerWeb.ForumChannelOfDiscordServer)
+        )
+
       {:error, {:invalid, field_path, message}} ->
         pointer = "/" <> Enum.join(field_path, "/")
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])

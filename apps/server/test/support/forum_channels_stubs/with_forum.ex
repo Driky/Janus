@@ -5,7 +5,8 @@ defmodule Server.EventPlanning.ForumChannelsStubs.WithForum do
 
   @behaviour Server.EventPlanning.Domain.ForumChannels
 
+  alias Server.EventPlanning.ForumChannelsStubs
+
   @impl true
-  def forum_channel(_discord_server_id),
-    do: {:ok, Server.EventPlanning.ForumChannelsStubs.forum_channel_id()}
+  def forum_channel(_discord_server_id), do: {:ok, ForumChannelsStubs.forum_channel_id()}
 end

@@ -12,17 +12,25 @@ defmodule Server.Repo.Migrations.AddForumPostReferenceToEventPlanningEvents do
       add :forum_post_id, :text
     end
 
-    for column <- [:forum_channel_id, :forum_post_id] do
-      create constraint(:events, :"#{column}_is_a_snowflake",
-               prefix: "event_planning",
-               check: """
-               #{column} IS NULL OR CASE WHEN #{column} ~ '^[1-9][0-9]{0,19}$'
-                 THEN #{column}::numeric <= 18446744073709551615
-                 ELSE false
-               END
-               """
-             )
-    end
+    create constraint(:events, :forum_channel_id_is_a_snowflake,
+             prefix: "event_planning",
+             check: """
+             forum_channel_id IS NULL OR CASE WHEN forum_channel_id ~ '^[1-9][0-9]{0,19}$'
+               THEN forum_channel_id::numeric <= 18446744073709551615
+               ELSE false
+             END
+             """
+           )
+
+    create constraint(:events, :forum_post_id_is_a_snowflake,
+             prefix: "event_planning",
+             check: """
+             forum_post_id IS NULL OR CASE WHEN forum_post_id ~ '^[1-9][0-9]{0,19}$'
+               THEN forum_post_id::numeric <= 18446744073709551615
+               ELSE false
+             END
+             """
+           )
 
     create constraint(:events, :has_a_forum_channel_exactly_once_published,
              prefix: "event_planning",
