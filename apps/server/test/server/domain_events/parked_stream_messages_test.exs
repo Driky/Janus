@@ -78,6 +78,30 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "park/4, at a position replaying" do
+    # A restore or a checkpoint reset sends the consumer back before a
+    # stream message a Janus admin asked to replay, and it crashes there
+    # again: the record opens again, and the pending replay is dropped, so
+    # no stream sends it and no outcome is expected.
+    test "clears the pending replay and keeps the history of replays" do
+      consumer = unique_consumer()
+      published = record!(WireEvent.roster_changed())
+      position = Position.of(published)
+      replay_error = "the replay is of type RosterChanged, which this bot does not know yet"
+      {_parked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      :ok = ParkedStreamMessages.report_replay(consumer, position, {:failed, replay_error})
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+
+      {reparked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+
+      assert {reparked.status, reparked.replay_requested_at, reparked.replay_requested_by,
+              reparked.replay_sent_at, reparked.replays, reparked.last_replay_error} ==
+               {"open", nil, nil, nil, 2, replay_error}
+    end
+  end
+
   describe "park/4, with no outbox row at the position" do
     # The consumer's checkpoint holds retention back from the row it is
     # handling, so this takes a consumer that reports a position it was
