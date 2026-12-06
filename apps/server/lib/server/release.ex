@@ -130,6 +130,63 @@ defmodule Server.Release do
   def parked_stream_messages(consumer) when is_binary(consumer),
     do: print_parked([consumer: consumer], "of consumer #{consumer}")
 
+  @doc """
+  Asks for the replay of the parked stream message of `consumer` at
+  `position`, the token a listing or a log line names, for the Janus admin
+  `janus_admin`, and prints what happens next, or why it was refused:
+
+      bin/server eval 'Server.Release.replay_parked_stream_message("bot", "742-18", "ada")'
+
+  The consumer's stream sends it once, out of the stream's order and
+  without moving any checkpoint, at its next poll (this VM's wake-up
+  reaches no running server), and the consumer reports how it went. A
+  replay may repeat an effect the stream message had before it crashed.
+  Returns what `Server.DomainEvents.ParkedStreamMessages.replay/4` returns,
+  or `{:error, :unreadable_position}`.
+  """
+  @spec replay_parked_stream_message(String.t(), String.t(), String.t()) ::
+          {:ok, ParkedStreamMessageRow.t()} | {:error, term()}
+  def replay_parked_stream_message(consumer, position, janus_admin) do
+    with_position(position, fn position ->
+      case with_repo(fn ->
+             ParkedStreamMessages.replay(consumer, position, janus_admin, wake: false)
+           end) do
+        {:ok, replaying} ->
+          IO.puts(
+            "Asked for replay #{replaying.replays} of the parked stream message at position " <>
+              "#{Position.to_string(position)} of consumer #{consumer}. The consumer's stream " <>
+              "sends it at its next poll, within seconds, and the consumer reports how it " <>
+              "went: list the parked stream messages to see it replayed, or open again."
+          )
+
+          {:ok, replaying}
+
+        {:error, refusal} ->
+          print_refusal(refusal)
+      end
+    end)
+  end
+
+  defp with_position(text, fun) do
+    case Position.parse(text) do
+      {:ok, position} ->
+        fun.(position)
+
+      :error ->
+        IO.puts(
+          "Refused: #{inspect(text)} is not a position: give it as a listing or a log line " <>
+            "writes it, <transaction>-<sequence>, such as 742-18."
+        )
+
+        {:error, :unreadable_position}
+    end
+  end
+
+  defp print_refusal(refusal) do
+    IO.puts("Refused: #{ParkedStreamMessages.why_refused(refusal)}.")
+    {:error, refusal}
+  end
+
   defp print_parked(options, whose) do
     parked = with_repo(fn -> ParkedStreamMessages.list(options) end)
     IO.puts("#{length(parked)} parked stream messages #{whose}, open or replaying:")

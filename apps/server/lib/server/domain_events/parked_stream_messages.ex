@@ -395,11 +395,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   defp log_refusal(done, _action, _janus_admin, _consumer, _position), do: done
 
-  defp why_refused(:not_parked), do: "no stream message of that consumer is parked there"
-  defp why_refused({:closed, status}), do: "it is closed already, #{status}"
-  defp why_refused(:no_janus_admin), do: "no Janus admin's name was given"
-  defp why_refused(:no_reason), do: "no reason was given"
-  defp why_refused(:outbox_row_gone), do: "its outbox row is gone, so there is nothing to hand on"
+  @doc "Why a Janus admin's action was refused, in words."
+  @spec why_refused(refusal()) :: String.t()
+  def why_refused(:not_parked), do: "no stream message of that consumer is parked there"
+  def why_refused({:closed, status}), do: "it is closed already, #{status}"
+  def why_refused(:no_janus_admin), do: "no Janus admin's name was given"
+  def why_refused(:no_reason), do: "no reason was given"
+  def why_refused(:outbox_row_gone), do: "its outbox row is gone, so there is nothing to hand on"
 
   defp close_dismissed(consumer, position, janus_admin, reason) do
     now = DateTime.utc_now()
