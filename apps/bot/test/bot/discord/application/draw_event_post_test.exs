@@ -395,6 +395,16 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert {results, Enum.map(posts, & &1.id)} == {[{:ok, :drawn}, {:ok, :drawn}], [recorded]}
   end
 
+  # Every step is idempotent, so a run a passing failure stopped (the
+  # server away, failing or limiting the bot) is run again once, whole.
+  test "runs again once when the server could not be reached" do
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil ->
+      if Process.put(:read_once?, true), do: {:error, :not_found}, else: {:error, :unavailable}
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, :not_published}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
