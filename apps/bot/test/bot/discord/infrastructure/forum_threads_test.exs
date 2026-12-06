@@ -403,6 +403,44 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert Enum.map(posts, & &1.id) == [@post_id]
   end
 
+  # A status card is an embed, whose description and field values Discord
+  # renders timestamp and mention markup in; it has no buttons yet.
+  test "create_post sends a first message that is an embed, with no text and no buttons" do
+    title = "Picnic by the lake"
+    scheduled_tag_id = "1578694137836731003"
+
+    embed = %{
+      title: title,
+      description: "Bring something to share.",
+      fields: [%{name: "Organizers", value: "<@80351110224678912>"}],
+      footer: "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef"
+    }
+
+    expected_thread = %{
+      name: title,
+      applied_tags: [scheduled_tag_id],
+      message: %{
+        content: "",
+        embeds: [
+          %{
+            title: title,
+            description: "Bring something to share.",
+            fields: [%{name: "Organizers", value: "<@80351110224678912>"}],
+            footer: %{text: "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef"}
+          }
+        ],
+        components: []
+      }
+    }
+
+    expect(Bot.DiscordApiMock, :create_forum_thread, fn
+      1_578_694_137_836_732_426, ^expected_thread -> {:ok, %{"id" => @post_id}}
+    end)
+
+    assert ForumThreads.create_post(@forum_id, title, [scheduled_tag_id], %{embed: embed}) ==
+             {:ok, @post_id}
+  end
+
   # An open post of the channel `parent_id`, with no flags and no tags.
   defp open_thread(id, parent_id) do
     %{
