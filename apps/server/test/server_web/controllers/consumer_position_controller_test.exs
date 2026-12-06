@@ -39,6 +39,24 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
     end
   end
 
+  describe "DELETE /api/domain-events/consumers/:consumer/position" do
+    # The bot clears its checkpoint once the stream refused its position
+    # with 400, so a restart does not load the refused position again.
+    test "clears the consumer's checkpoint and answers 204, as the API spec describes", %{
+      conn: conn
+    } do
+      consumer = "bot"
+      expected_status = 204
+      :ok = ConsumerPositions.save(consumer, %Position{transaction_id: 742, sequence: 18})
+
+      conn = delete(conn, ~p"/api/domain-events/consumers/#{consumer}/position")
+
+      assert response(conn, expected_status) == ""
+      assert_operation_response(conn, "resetConsumerPosition")
+      assert ConsumerPositions.fetch(consumer) == :none
+    end
+  end
+
   describe "PUT /api/domain-events/consumers/:consumer/position with a position of another database" do
     # A bot that kept a position across a restore into a new Postgres
     # cluster holds one this database has not reached: saved, it would be
