@@ -38,6 +38,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert EctoEventRepository.fetch(event.id) == {:ok, event}
   end
 
+  test "finds no event under an ID no event has" do
+    event_id = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+
+    assert EctoEventRepository.fetch(event_id) == {:error, :not_found}
+  end
+
   defp draft(event_id) do
     schedule = %Schedule{
       starts_at: ~U[2027-06-12 16:00:00Z],
