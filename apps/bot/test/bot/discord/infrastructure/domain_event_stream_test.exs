@@ -278,6 +278,34 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       finish(context)
     end
 
+    # A deploy stops the bot (the supervisor shuts the stream down) right
+    # after a failed save: the stream saves on its way out, so the new
+    # container resumes where this one stopped.
+    test "saves an unsaved position when it is shut down", context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000002201")
+      position = "7421-61"
+      test_process = self()
+
+      Bot.StreamCheckpointsMock
+      |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+        send(test_process, {:save_failed, position})
+        {:error, :unreachable}
+      end)
+      |> expect(:save_stream_checkpoint, fn "bot", ^position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+      start_stream(context, [])
+
+      assert_receive {:save_failed, ^position}, @network_wait
+      finish(context)
+      :ok = stop_supervised!(DomainEventStream)
+      assert_received {:saved, ^position}
+    end
+
     # The position in memory is newer than the checkpoint whenever a save
     # failed: a reconnect resumes from memory, as it always did.
     test "loads its checkpoint once, not on every reconnect", context do
