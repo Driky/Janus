@@ -63,8 +63,9 @@ defmodule Server.DomainEvents.Retention do
   @held_back_event [:server, :domain_events, :retention, :held_back]
 
   # One statement computes the bound and deletes, so the bound and the rows
-  # agree: the lowest of every checkpoint and the outbox's last row, which
-  # the rows deleted come strictly before. The page walks the
+  # agree: the lowest of every checkpoint, the lowest open or replaying
+  # parked stream message (the partial index on its position serves it)
+  # and the outbox's last row, which the rows deleted come strictly before. The page walks the
   # (transaction_id, sequence) index from its start, oldest rows first.
   @prune """
   WITH bound AS (
@@ -74,6 +75,11 @@ defmodule Server.DomainEvents.Retention do
        LIMIT 1)
       UNION ALL
       SELECT transaction_id, sequence FROM domain_events.consumer_positions
+      UNION ALL
+      (SELECT transaction_id, sequence FROM domain_events.parked_stream_messages
+       WHERE status IN ('open', 'replaying')
+       ORDER BY transaction_id, sequence
+       LIMIT 1)
     ) AS candidates
     ORDER BY transaction_id, sequence
     LIMIT 1
