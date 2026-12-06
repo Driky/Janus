@@ -551,6 +551,41 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   describe "a crash on a stream message" do
+    @tag :capture_log
+    test "emits a telemetry event saying whether the server parked the stream message", context do
+      crash_event = [:bot, :domain_event_stream, :crash]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [crash_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      crashing_position = "7421-1"
+      envelope_id = "0193f1a2-0000-7000-8000-000000003301"
+
+      expected_metadata = %{
+        consumer: "bot",
+        position: crashing_position,
+        envelope_id: envelope_id,
+        type: "RosterChanged",
+        crashes: 3,
+        parked: true
+      }
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^crashing_position, _c ->
+        raise "the checkpoint could not be saved"
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+        {:ok, %{crashes: 3, parked: true}}
+      end)
+
+      serve_script(context, [
+        {:last, [message(crashing_position, roster_changed_json(envelope_id))]}
+      ])
+
+      _stream = start_temporary_stream(context, [])
+
+      assert_receive {^crash_event, ^telemetry_ref, %{count: 1}, ^expected_metadata},
+                     @network_wait
+    end
+
     for {label, report, expected_outcome} <- [
           {"the server counted it", {:ok, %{crashes: 1, parked: false}},
            "the server counted 1 crash in a row there, so the stream restarts and meets it again"},
