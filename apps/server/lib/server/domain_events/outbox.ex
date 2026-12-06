@@ -22,7 +22,7 @@ defmodule Server.DomainEvents.Outbox do
 
   require Logger
 
-  alias Server.DomainEvents.{Contract, OutboxRow, Published}
+  alias Server.DomainEvents.{ConsumerPositions, Contract, OutboxRow, Published}
   alias Server.Repo
 
   @doc """
@@ -46,6 +46,23 @@ defmodule Server.DomainEvents.Outbox do
   """
   @spec adopt_restored_rows() :: non_neg_integer()
   def adopt_restored_rows do
+    {:ok, {moved, cleared}} = Repo.transact(&fold/0)
+
+    if moved > 0 do
+      Logger.warning(
+        "moved #{moved} outbox rows into transaction 0: the outbox holds rows of another " <>
+          "database (was it restored into a new Postgres cluster?); " <> cleared_text(cleared)
+      )
+    end
+
+    moved
+  end
+
+  # The fold reorders the restored history against every position with a
+  # transaction above 0, so a consumer resuming from its checkpoint would
+  # skip the restored rows it had not read yet: the checkpoints go in the
+  # same transaction as the fold, and only when it moves rows.
+  defp fold do
     # One statement, so the check and the fold share one snapshot. As in
     # Server.DomainEvents.Feed.foreign?/1, the rows of the running
     # transaction itself are not another database's: that only happens in
@@ -61,14 +78,15 @@ defmodule Server.DomainEvents.Outbox do
         )
       """)
 
-    if moved > 0 do
-      Logger.warning(
-        "moved #{moved} outbox rows into transaction 0: the outbox holds rows of another " <>
-          "database (was it restored into a new Postgres cluster?)"
-      )
-    end
+    cleared = if moved > 0, do: ConsumerPositions.reset_all(), else: []
+    {:ok, {moved, cleared}}
+  end
 
-    moved
+  defp cleared_text([]), do: "no consumer had a stream checkpoint to clear"
+
+  defp cleared_text(cleared) do
+    "cleared the stream checkpoints of #{Enum.join(cleared, ", ")}, so those consumers read " <>
+      "the stream from the start"
   end
 
   defp published(%OutboxRow{} = row, event) do
