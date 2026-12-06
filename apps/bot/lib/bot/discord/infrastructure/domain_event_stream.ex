@@ -522,6 +522,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # Bounded at once, so no value the server sends can overflow a timer.
   defp handle_item({:retry, retry}, state), do: %{state | retry: min(retry, state.max_backoff)}
 
+  # Under SSE an empty event field, or the event message, names the default
+  # message, as no event field does.
+  defp handle_item({:message, event, id, data}, state) when event in ["", "message"],
+    do: handle_item({:message, nil, id, data}, state)
+
   # No data: the server moves the position past rows it skipped.
   defp handle_item({:message, nil = _event, position, nil = _data}, state)
        when is_binary(position),
