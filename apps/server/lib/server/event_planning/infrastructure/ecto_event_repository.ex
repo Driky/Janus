@@ -136,17 +136,28 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   defp event_record(%Event{} = event) do
-    %EventRecord{
-      id: event.id.value,
-      discord_server_id: event.discord_server_id.value,
-      status: event.status,
-      title: event.title.value,
-      description: event.description.value,
-      starts_at: event.schedule.starts_at,
-      time_zone: event.schedule.time_zone.name,
-      duration_minutes: event.schedule.duration.minutes,
-      organizer_ids: Enum.map(event.organizer_ids, & &1.value)
-    }
+    struct!(
+      %EventRecord{
+        id: event.id.value,
+        discord_server_id: event.discord_server_id.value,
+        status: event.status,
+        title: event.title.value,
+        description: event.description.value,
+        organizer_ids: Enum.map(event.organizer_ids, & &1.value)
+      },
+      schedule_columns(event.schedule)
+    )
+  end
+
+  # No schedule is all three columns null, as the table's check wants.
+  defp schedule_columns(nil), do: [starts_at: nil, time_zone: nil, duration_minutes: nil]
+
+  defp schedule_columns(%Schedule{} = schedule) do
+    [
+      starts_at: schedule.starts_at,
+      time_zone: schedule.time_zone.name,
+      duration_minutes: schedule.duration.minutes
+    ]
   end
 
   defp request_row(%DraftRequest{} = request) do
