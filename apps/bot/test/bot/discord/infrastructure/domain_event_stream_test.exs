@@ -582,6 +582,38 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
+  describe "a replay the bot cannot decode" do
+    # Not handled: the record opens again, with why, for a Janus admin to
+    # replay once the bot knows the type, or to dismiss.
+    for {label, envelope_json, expected_error} <- [
+          {"of a type it does not know",
+           ~s({"type":"EventRescheduled","id":"0193f1a2-0000-7000-8000-000000003601",) <>
+             ~s("occurred_at":"2026-12-01T18:30:00Z","data":{}}),
+           "the replay is of type EventRescheduled, which this bot does not know yet"},
+          {"that is not a DomainEvent envelope", ~s({"type":"RosterChanged"}),
+           "the replay is not a DomainEvent envelope: invalid_body at"}
+        ] do
+      @tag :capture_log
+      test "reports a replay #{label} failed, with why", context do
+        parked_position = "7421-1"
+        test_process = self()
+
+        stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, outcome, _conn ->
+          send(test_process, {:replay_reported, position, outcome})
+          :ok
+        end)
+
+        serve_script(context, [{:last, [replay(parked_position, unquote(envelope_json))]}])
+
+        _stream = start_stream(context, [])
+
+        assert_receive {:replay_reported, ^parked_position, {:failed, error}}, @network_wait
+        assert error =~ unquote(expected_error)
+        finish(context)
+      end
+    end
+  end
+
   describe "a crash on a stream message" do
     # So that the stream supervisor never sees more restarts within its
     # period than it allows, however many stream messages crash in a row.
