@@ -32,7 +32,7 @@ That process is monitored, not linked: a raise or an exit while encoding the req
 An operation returns `{:ok, response}` for a status from 200 to 299, the JSON body decoded into the type the operation declares for that status, or `{:error, %Janus.Client.Error{}}`, whose `reason` is one of these, and whose `details` explain it for logs:
 
 - `:missing_base_url`, `:unreachable`, `:timeout`, or `:request_crashed` (the request process raised or exited; `details` holds the formatted exception or exit);
-- `{:error_response, status}`: a status outside 200 to 299 that the operation declares a response for. `details` is the body decoded into that response's type when it matches, and the raw body otherwise, such as a proxy's HTML page;
+- `{:error_response, status}`: a status outside 200 to 299 that the operation declares a response for. `details` is the body decoded into that response's type when it matches, and the raw body otherwise, such as a proxy's HTML page. `publishEvent`'s `409`, for example, decodes into `Janus.Client.PublishEventConflict`, whose `errors.reason` says which conflict it is;
 - `{:unexpected_status, status}`: a status the operation declares no response for, with the raw body in `details`;
 - `:invalid_body` or `:unsupported_type`;
 - `:unknown_event_type`, from `Janus.Client.DomainEvents.decode/1` only (see [Domain events](#domain-events)).
