@@ -76,6 +76,47 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     assert_received {:edited, ^expected_edit}
   end
 
+  # The card stays as it was, still true as of its last refresh; a new
+  # private message says the refresh failed and what to do.
+  for {label, arrangement, expected_content} <- [
+        {"the server is unavailable", :server_unavailable,
+         "Could not refresh this card: the server could not be reached or failed. Try again in a moment."},
+        {"the Person could not be resolved", :person_unresolved,
+         "Could not refresh this card: the server could not be reached or failed. Try again in a moment."},
+        {"the server refuses", :server_rejects,
+         "Could not refresh this card: the server refused. Ask whoever runs the bot, whose log says why."}
+      ] do
+    test "leaves the card as it is and says privately that it could not refresh when #{label}" do
+      interaction = button_interaction(@custom_id)
+      expected_message = %{content: unquote(expected_content), flags: 64}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+        {:ok, %{}}
+      end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      capture_click_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :unavailable} end)
+
+  defp arrange(:server_rejects),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :rejected} end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
   defp event do
     %Event{
       event_id: @event_id,
