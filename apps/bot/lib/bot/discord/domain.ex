@@ -26,6 +26,7 @@ defmodule Bot.Discord.Domain do
       PermissionOverwrite,
       ServerPing,
       SetupCard,
-      StartHere
+      StartHere,
+      StatusCard
     ]
 end
