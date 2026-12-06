@@ -57,9 +57,32 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   # A post recorded: redrawn in place.
   defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: post_id}} = event) do
-    {:ok, _post} = ports.posts.fetch_post(post_id)
+    {:ok, post} = ports.posts.fetch_post(post_id)
+    {:ok, forum} = ports.forums.fetch_forum(event.forum_post.forum_channel_id)
+    {:ok, tag_ids} = tag_ids(forum, event, post)
     :ok = ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)})
+    title = StatusCard.post_title(event)
+
+    # Discord allows two renames of a channel in 10 minutes, and Nostrum
+    # would wait out the limit, so a post already right is left alone.
+    if post.name != title or Enum.sort(post.applied_tag_ids) != Enum.sort(tag_ids) do
+      :ok = ports.posts.edit_post(post_id, title, tag_ids)
+    end
+
     {:ok, :drawn}
+  end
+
+  # The tags the post carries: its status's tag, or, for a status with no
+  # tag (Took place), the ones it has.
+  defp tag_ids(forum, event, post) do
+    case StatusCard.tag(event) do
+      {:ok, _name} ->
+        {:ok, tag_id} = tag_id(forum, event)
+        {:ok, [tag_id]}
+
+      :none ->
+        {:ok, post.applied_tag_ids}
+    end
   end
 
   # The bot's posts titled as the event, open or recently closed (one page
