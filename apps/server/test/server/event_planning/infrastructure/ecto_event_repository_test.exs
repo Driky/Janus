@@ -149,6 +149,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {{:error, :not_a_draft}, expected_outbox_count}
   end
 
+  test "stores the post of a published event that has none yet" do
+    post_id = ChannelId.new!("1578694137836732500")
+    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, expected_event} = Event.record_forum_post(published, post_id)
+
+    :ok = EctoEventRepository.record_forum_post(published.id, post_id)
+
+    assert EctoEventRepository.fetch(published.id) == {:ok, expected_event}
+  end
+
   # The table holds the forum post reference's rules too, should anything
   # write past the repository: a forum channel exactly when the event is
   # past the draft, a post only with a forum channel, both snowflakes.
