@@ -27,7 +27,8 @@ defmodule Server.EventPlanning.Domain.Schedule do
 
   @doc """
   The schedule starting at `starts_at_local` on the wall clock of
-  `time_zone`, lasting `duration`, given `now`, the current instant.
+  `time_zone`, lasting `duration`, given `now`, the current instant: the
+  start must not be before it.
   """
   @spec new(NaiveDateTime.t(), TimeZone.t(), EventDuration.t(), DateTime.t()) ::
           {:ok, t()} | {:error, DomainError.reason()}
@@ -35,9 +36,10 @@ defmodule Server.EventPlanning.Domain.Schedule do
         %NaiveDateTime{} = starts_at_local,
         %TimeZone{} = time_zone,
         %EventDuration{} = duration,
-        %DateTime{} = _now
+        %DateTime{} = now
       ) do
-    with {:ok, starts_at} <- starts_at(starts_at_local, time_zone) do
+    with {:ok, starts_at} <- starts_at(starts_at_local, time_zone),
+         :ok <- not_past(starts_at, now) do
       {:ok,
        %__MODULE__{
          starts_at_local: starts_at_local,
@@ -47,6 +49,12 @@ defmodule Server.EventPlanning.Domain.Schedule do
          ends_at: DateTime.add(starts_at, duration.minutes, :minute)
        }}
     end
+  end
+
+  defp not_past(starts_at, now) do
+    if DateTime.before?(starts_at, now),
+      do: {:error, {:invalid, "the start is in the past"}},
+      else: :ok
   end
 
   # The instant the wall clock of the zone reads the local start. A time
