@@ -50,7 +50,8 @@ export interface paths {
     };
     /** Read the checkpoint a consumer of the domain event stream saved */
     get: operations["getConsumerPosition"];
-    put?: never;
+    /** Save a consumer's checkpoint, replacing the one before */
+    put: operations["saveConsumerPosition"];
     post?: never;
     delete?: never;
     options?: never;
@@ -243,6 +244,14 @@ export interface components {
        * @description The event whose roster changed.
        */
       event_id: string;
+    };
+    /**
+     * SaveConsumerPositionRequest
+     * @description The checkpoint a consumer of the domain event stream saves: the position of the last message it dealt with.
+     */
+    SaveConsumerPositionRequest: {
+      /** @description The opaque position token, the id of the last message the consumer dealt with, as the stream sent it. */
+      position: string;
     };
     /**
      * SetForumChannelRequest
@@ -453,6 +462,63 @@ export interface operations {
       };
       /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
       406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  saveConsumerPosition: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The consumer, named after the API client that reads the stream, such as bot. */
+        consumer: string;
+      };
+      cookie?: never;
+    };
+    /** @description The position of the last message the consumer dealt with */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveConsumerPositionRequest"];
+      };
+    };
+    responses: {
+      /** @description The checkpoint is saved */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConsumerPositionResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
         headers: {
           [name: string]: unknown;
         };

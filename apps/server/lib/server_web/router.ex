@@ -73,5 +73,6 @@ defmodule ServerWeb.Router do
     pipe_through [:api_spec, :api_token, :api, :parse_body]
 
     get "/domain-events/consumers/:consumer/position", ConsumerPositionController, :show
+    put "/domain-events/consumers/:consumer/position", ConsumerPositionController, :update
   end
 end

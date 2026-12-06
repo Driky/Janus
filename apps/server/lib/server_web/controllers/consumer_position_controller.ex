@@ -5,7 +5,10 @@ defmodule ServerWeb.ConsumerPositionController do
   alias OpenApiSpex.Schema
   alias Server.DomainEvents.ConsumerPositions
   alias ServerWeb.Schemas.ConsumerPositionResponse
+  alias ServerWeb.Schemas.SaveConsumerPositionRequest
   alias ServerWeb.StreamPosition
+
+  plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
   @consumer_parameter [
     in: :path,
@@ -22,8 +25,29 @@ defmodule ServerWeb.ConsumerPositionController do
       ok: {"The consumer's checkpoint", "application/json", ConsumerPositionResponse}
     ]
 
-  def show(conn, %{"consumer" => consumer}) do
+  def show(conn, _params) do
+    %{consumer: consumer} = conn.private.open_api_spex.params
     json(conn, checkpoint(consumer, ConsumerPositions.fetch(consumer)))
+  end
+
+  operation :update,
+    operation_id: "saveConsumerPosition",
+    summary: "Save a consumer's checkpoint, replacing the one before",
+    parameters: [consumer: @consumer_parameter],
+    request_body:
+      {"The position of the last message the consumer dealt with", "application/json",
+       SaveConsumerPositionRequest, required: true},
+    responses: [
+      ok: {"The checkpoint is saved", "application/json", ConsumerPositionResponse}
+    ]
+
+  # CastAndValidate leaves the parameters, cast by the spec, in
+  # conn.private.open_api_spex.params, and the body in body_params.
+  def update(%{body_params: request} = conn, _params) do
+    %{consumer: consumer} = conn.private.open_api_spex.params
+    {:ok, position} = StreamPosition.parse(request.position)
+    :ok = ConsumerPositions.save(consumer, position)
+    json(conn, checkpoint(consumer, {:ok, position}))
   end
 
   # A consumer without a checkpoint gets no position at all, rather than a

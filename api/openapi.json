@@ -279,6 +279,21 @@
         "title": "RosterChangedData",
         "type": "object"
       },
+      "SaveConsumerPositionRequest": {
+        "additionalProperties": false,
+        "description": "The checkpoint a consumer of the domain event stream saves: the position of the last message it dealt with.",
+        "properties": {
+          "position": {
+            "description": "The opaque position token, the id of the last message the consumer dealt with, as the stream sent it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "SaveConsumerPositionRequest",
+        "type": "object"
+      },
       "SetForumChannelRequest": {
         "additionalProperties": false,
         "description": "The forum channel a server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest, with the Discord server they act in (server), which is required here.",
@@ -615,6 +630,85 @@
           }
         },
         "summary": "Read the checkpoint a consumer of the domain event stream saved",
+        "tags": []
+      },
+      "put": {
+        "callbacks": {},
+        "operationId": "saveConsumerPosition",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveConsumerPositionRequest"
+              }
+            }
+          },
+          "description": "The position of the last message the consumer dealt with",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumerPositionResponse"
+                }
+              }
+            },
+            "description": "The checkpoint is saved"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          }
+        },
+        "summary": "Save a consumer's checkpoint, replacing the one before",
         "tags": []
       }
     },

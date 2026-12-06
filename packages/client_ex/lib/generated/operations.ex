@@ -87,6 +87,40 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Save a consumer's checkpoint, replacing the one before
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The position of the last message the consumer dealt with
+  """
+  @spec save_consumer_position(
+          consumer :: String.t(),
+          body :: Janus.Client.SaveConsumerPositionRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.ConsumerPositionResponse.t()} | {:error, Janus.Client.Error.t()}
+  def save_consumer_position(consumer, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, body: body],
+      call: {Janus.Client.Operations, :save_consumer_position},
+      url: "/api/domain-events/consumers/#{consumer}/position",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.SaveConsumerPositionRequest, :t}}],
+      response: [
+        {200, {Janus.Client.ConsumerPositionResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Set the forum channel a Discord server's bot posts events in, replacing any before
 
   ## Request Body
