@@ -342,6 +342,26 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.set_post_flags(@post_id, pinned_flags) == expected
   end
 
+  # GET /channels/{id} answers the post as a thread channel, decoded with
+  # string keys, since Nostrum's channel struct drops its flags and tags.
+  test "fetch_post reads the post with its ID" do
+    thread = %{open_thread(@post_id, @forum_id) | "owner_id" => @bot_user_id}
+
+    expected = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: "Questions",
+      applied_tag_ids: [],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+
+    expect(Bot.DiscordApiMock, :fetch_channel, fn 1_578_694_137_836_750_001 -> {:ok, thread} end)
+
+    assert ForumThreads.fetch_post(@post_id) == {:ok, expected}
+  end
+
   # An open post of the channel `parent_id`, with no flags and no tags.
   defp open_thread(id, parent_id) do
     %{
