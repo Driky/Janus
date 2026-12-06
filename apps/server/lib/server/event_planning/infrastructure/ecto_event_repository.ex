@@ -11,7 +11,15 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
   alias Server.DomainEvents
   alias Server.EventPlanning.Domain.DraftRequest
+  alias Server.EventPlanning.Domain.Description
+  alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventDuration
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Schedule
+  alias Server.EventPlanning.Domain.TimeZone
+  alias Server.EventPlanning.Domain.Title
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.Repo
@@ -27,6 +35,35 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       end)
 
     :ok
+  end
+
+  @impl true
+  @spec fetch(EventId.t()) :: {:ok, Event.t()}
+  def fetch(%EventId{value: event_id}) do
+    record = Repo.get(EventRecord, event_id)
+    {:ok, to_domain(record)}
+  end
+
+  # Stored values passed the domain's rules when they were written, so they
+  # are trusted here.
+  defp to_domain(%EventRecord{} = record) do
+    %Event{
+      id: EventId.new!(record.id),
+      discord_server_id: DiscordServerId.new!(record.discord_server_id),
+      status: record.status,
+      title: Title.new!(record.title),
+      description: Description.new!(record.description),
+      schedule: schedule(record),
+      organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1)
+    }
+  end
+
+  defp schedule(%EventRecord{starts_at: starts_at} = record) do
+    %Schedule{
+      starts_at: starts_at,
+      time_zone: TimeZone.new!(record.time_zone),
+      duration: EventDuration.new!(record.duration_minutes)
+    }
   end
 
   defp event_record(%Event{} = event) do

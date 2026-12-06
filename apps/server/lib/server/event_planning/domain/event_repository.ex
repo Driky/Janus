@@ -8,6 +8,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDrafted
+  alias Server.EventPlanning.Domain.EventId
 
   @doc """
   Stores a new draft, the request that drafted it and the domain events
@@ -17,4 +18,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   """
   @callback add_draft(Event.t(), DraftRequest.t(), [EventDrafted.t()]) ::
               :ok | {:error, :idempotency_key_taken}
+
+  @doc "The event with the ID, whoever may see it."
+  @callback fetch(EventId.t()) :: {:ok, Event.t()} | {:error, :not_found}
 end
