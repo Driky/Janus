@@ -54,11 +54,15 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert card.fields == expected_fields
   end
 
-  # Every private card has a Refresh button, since it is a snapshot. Its
-  # custom ID carries the event, so it works after a restart; the custom
-  # IDs already posted keep it, so this pins it.
-  test "has a Refresh button tied to the event, refresh_setup_card:<event_id>" do
-    expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
+  # A draft's card has Publish, then Refresh, every private card having a
+  # Refresh button, since it is a snapshot. Their custom IDs carry the
+  # event, so they work after a restart; the custom IDs already posted
+  # keep them, so this pins them.
+  test "has Publish, publish_event:<event_id>, and Refresh, refresh_setup_card:<event_id>, while the event is a draft" do
+    expected_controls = [
+      {"Publish", "publish_event:#{@event_id}"},
+      {"Refresh", "refresh_setup_card:#{@event_id}"}
+    ]
 
     controls =
       for control <- SetupCard.card(event()).controls,
