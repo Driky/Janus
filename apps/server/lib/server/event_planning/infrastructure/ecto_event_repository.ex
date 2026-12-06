@@ -38,10 +38,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   @impl true
-  @spec fetch(EventId.t()) :: {:ok, Event.t()}
+  @spec fetch(EventId.t()) :: {:ok, Event.t()} | {:error, :not_found}
   def fetch(%EventId{value: event_id}) do
-    record = Repo.get(EventRecord, event_id)
-    {:ok, to_domain(record)}
+    case Repo.get(EventRecord, event_id) do
+      nil -> {:error, :not_found}
+      record -> {:ok, to_domain(record)}
+    end
   end
 
   # Stored values passed the domain's rules when they were written, so they
