@@ -13,11 +13,11 @@ defmodule Server.EventPlanning.Domain.Event do
 
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
-  alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventStatus
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.Title
 
   @enforce_keys [

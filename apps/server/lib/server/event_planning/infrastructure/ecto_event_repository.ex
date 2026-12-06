@@ -12,9 +12,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   import Ecto.Query
 
   alias Server.DomainEvents
-  alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
