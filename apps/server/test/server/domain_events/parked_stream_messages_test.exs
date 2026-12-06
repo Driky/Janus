@@ -100,6 +100,24 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
               reparked.replay_sent_at, reparked.replays, reparked.last_replay_error} ==
                {"open", nil, nil, nil, 2, replay_error}
     end
+
+    test "warns, once the parking committed, that the pending replay was dropped and must be asked for again" do
+      consumer = unique_consumer()
+      published = record!(WireEvent.roster_changed())
+      position = Position.of(published)
+      {_parked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      expected_warning =
+        "[warning] parked the stream message at position #{Position.to_string(position)} of " <>
+          "consumer #{consumer} again while it was replaying: the replay Janus admin " <>
+          "#{@janus_admin} asked for is dropped, so ask for it again once the cause is fixed"
+
+      {reparked, notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+      log = capture_log(fn -> ParkedStreamMessages.announce_parked(reparked, notices) end)
+
+      assert log =~ expected_warning
+    end
   end
 
   describe "park/4, with no outbox row at the position" do
