@@ -98,6 +98,23 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
              {{:error, :not_a_draft}, expected_outbox_count}
   end
 
+  # A server admin must run /setup first; the draft stays a draft.
+  test "refuses to publish a draft whose Discord server has no forum channel, recording nothing" do
+    draft = draft!()
+    expected_outbox_count = 1
+
+    result =
+      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, %{
+        event_id: draft.id.value,
+        acting_person_id: @organizer_id,
+        server_admin_of: nil
+      })
+
+    assert {result, EctoEventRepository.fetch(draft.id),
+            Repo.aggregate(Server.DomainEvents.OutboxRow, :count)} ==
+             {{:error, :no_forum_channel}, {:ok, draft}, expected_outbox_count}
+  end
+
   defp draft! do
     {:ok, event, :drafted} =
       DraftEvent.run(
