@@ -1,6 +1,8 @@
 defmodule Server.DomainEvents.StreamCrashesTest do
   use Server.DataCase, async: true
 
+  import ExUnit.CaptureLog
+
   alias Server.DomainEvents.{
     ConsumerPositions,
     Outbox,
@@ -90,6 +92,32 @@ defmodule Server.DomainEvents.StreamCrashesTest do
       crash_three_times(consumer, position, error)
 
       assert_received {^parked_event, ^telemetry_ref, %{count: 1, crashes: 3}, ^expected_metadata}
+    end
+  end
+
+  describe "report/3, once it parks, in the log" do
+    test "logs an error naming the stream message, the error and the operator functions to list, replay and dismiss it" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      published = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+      position = Position.of(published)
+      token = Position.to_string(position)
+      error = "** (RuntimeError) the stream could not get past it"
+
+      expected_line =
+        "[error] parked the stream message at position #{token} of consumer #{consumer} " <>
+          "after 3 crashes in a row: RosterChanged, envelope ID #{published.event_id}, about " <>
+          "Event #{gathering_id}. The consumer moves past it. Last error: #{error}. List the " <>
+          "parked stream messages with bin/server eval " <>
+          ~s|'Server.Release.parked_stream_messages("#{consumer}")', replay this one with | <>
+          ~s|bin/server eval 'Server.Release.replay_parked_stream_message("#{consumer}", | <>
+          ~s|"#{token}", "<operator>")' or dismiss it with bin/server eval | <>
+          ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<operator>", "<reason>")'|
+
+      log = capture_log(fn -> crash_three_times(consumer, position, error) end)
+
+      assert log =~ expected_line
     end
   end
 
