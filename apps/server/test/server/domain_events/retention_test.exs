@@ -9,6 +9,7 @@ defmodule Server.DomainEvents.RetentionTest do
   alias Server.DomainEvents
   alias Server.DomainEvents.{ConsumerPositions, Feed, Position, Retention}
   alias Server.DomainEventsFixture, as: Fixture
+  alias Server.Test.LogForwarder
 
   @window :timer.hours(24 * 30)
   @batch_size 100
@@ -289,33 +290,36 @@ defmodule Server.DomainEvents.RetentionTest do
       assert_receive {^deleted_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
     end
 
-    # Another process holds the test's connection, so the run waits in the
-    # pool's queue until the pool drops it, as when the database is away.
+    # The run's delete raises the error Postgres gives for a lost
+    # connection (SQLSTATE 08006), as when the database is away, from a
+    # trigger created in the test's transaction, which the process shares
+    # and which rolls back with the test. Dropping the trigger brings the
+    # database back. The warning is waited for, not a fixed time.
     test "logs a warning when the database is away, and prunes at the next interval" do
       deleted_event = [:server, :domain_events, :retention, :deleted]
       telemetry_ref = :telemetry_test.attach_event_handlers(self(), [deleted_event])
       on_exit(fn -> :telemetry.detach(telemetry_ref) end)
-      # Past the pool dropping the queued run, about a second.
-      wait = 5_000
-      interval = 100
+      :ok = LogForwarder.forward_to_self()
+      wait = 2_000
+      interval = 10
+
+      expected_line =
+        "outbox retention could not run, the database is away; it tries again in " <>
+          "#{interval} ms:"
+
       _published = record_notes!(["Bring the tent", "Bring the stove"])
+      :ok = make_database_away!()
 
-      log =
-        capture_log(fn ->
-          release = hold_connection()
-
+      capture_log(fn ->
+        retention =
           start_supervised!(
             {Retention, window: 0, interval: interval, first_run: 0, batch_size: @batch_size}
           )
 
-          refute_receive {^deleted_event, ^telemetry_ref, _measurements, _metadata}, wait
-          :ok = release.()
-          assert_receive {^deleted_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
-        end)
-
-      assert log =~
-               "[warning] outbox retention could not run, the database is away; it tries " <>
-                 "again in #{interval} ms:"
+        assert_receive {:log, :warning, ^expected_line <> _cause, ^retention}, wait
+        :ok = bring_database_back!()
+        assert_receive {^deleted_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+      end)
     end
 
     # A failure the database will give again, such as a missing table or
@@ -323,11 +327,13 @@ defmodule Server.DomainEvents.RetentionTest do
     # once and crash the same way: it waits for the next interval, logging
     # the failure each time, as an error. Here the checkpoints' table is
     # renamed in the test's transaction, which the process shares, and
-    # which rolls back with the test.
+    # which rolls back with the test. Two failures logged by the process
+    # first started show it outlived the first.
     test "logs an error when a run fails otherwise, and keeps running" do
-      interval = 50
-      # Several intervals: the process would crash, and restart, in that time.
-      quiet_time = 500
+      :ok = LogForwarder.forward_to_self()
+      wait = 2_000
+      interval = 10
+      expected_line = "outbox retention failed; it tries again in #{interval} ms:"
 
       _renamed =
         Repo.query!(
@@ -341,42 +347,37 @@ defmodule Server.DomainEvents.RetentionTest do
               {Retention, window: 0, interval: interval, first_run: 0, batch_size: @batch_size}
             )
 
-          monitor = Process.monitor(retention)
-          refute_receive {:DOWN, ^monitor, :process, ^retention, _reason}, quiet_time
+          assert_receive {:log, :error, ^expected_line <> _first_cause, ^retention}, wait
+          assert_receive {:log, :error, ^expected_line <> _second_cause, ^retention}, wait
         end)
 
-      failures = Regex.scan(~r/\[error\] outbox retention failed; it tries again in 50 ms:/, log)
-      assert length(failures) > 1
       refute log =~ "terminating"
     end
   end
 
-  defp hold_connection do
-    test = self()
+  defp make_database_away! do
+    _created =
+      Repo.query!("""
+      CREATE FUNCTION domain_events.database_away() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'the connection to the database was lost'
+          USING ERRCODE = 'connection_failure';
+      END
+      $$
+      """)
 
-    holder =
-      start_supervised!(
-        {Task,
-         fn ->
-           Repo.checkout(fn ->
-             send(test, {:holding, self()})
-
-             receive do
-               :release -> :ok
-             end
-           end)
-
-           send(test, {:released, self()})
-         end}
+    _created =
+      Repo.query!(
+        "CREATE TRIGGER database_away BEFORE DELETE ON domain_events.outbox " <>
+          "FOR EACH STATEMENT EXECUTE FUNCTION domain_events.database_away()"
       )
 
-    assert_receive {:holding, ^holder}
+    :ok
+  end
 
-    fn ->
-      send(holder, :release)
-      assert_receive {:released, ^holder}
-      :ok
-    end
+  defp bring_database_back! do
+    _dropped = Repo.query!("DROP TRIGGER database_away ON domain_events.outbox")
+    :ok
   end
 
   defp saved_at(consumer) do
