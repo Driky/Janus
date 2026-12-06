@@ -486,6 +486,46 @@ defmodule ServerWeb.DomainEventStreamTest do
                expected
     end
 
+    # The claim has committed when the client is found gone; Postgres
+    # restarting, or a pool checkout timing out, at that moment must not
+    # crash the stream with the claims stuck and nothing said. Here another
+    # process holds the database connection from the claim on, so the give
+    # back waits in the pool's queue until the pool drops it.
+    test "ends without a crash, and warns that the replays stay claimed, when the database is away as it gives them back",
+         %{pubsub: pubsub, tasks: tasks, test: test} do
+      consumer = "bot"
+      end_wait = 5_000
+      {:ok, _result, [parked]} = record([WireEvent.roster_changed()], pubsub)
+      position = Position.of(parked)
+      token = id_of(parked)
+      {_record, _notices} = ParkedStreamMessages.park(consumer, position, "boom", 3)
+
+      %{spy: spy, task: task} =
+        start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+
+      assert_receive {:chunk_spy, :chunk, _retry}, @receive_wait
+      :ok = ChunkSpy.close(spy)
+      pause_after_claim(test)
+
+      {result, log} =
+        with_log(fn ->
+          {:ok, _replaying} =
+            ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
+
+          release = hold_connection_after_claim()
+          result = Task.yield(task, end_wait)
+          :ok = release.()
+          result
+        end)
+
+      assert {:ok, %Plug.Conn{}} = result
+
+      assert log =~
+               "could not give back the replays at positions #{token} of consumer #{consumer}"
+
+      assert log =~ "a Janus admin can ask for them again"
+    end
+
     # replay/4 refuses a row the stream never sends, so this takes a replay
     # asked for before it did (a server older than that check): its
     # internal payload is never put on the wire.
@@ -559,6 +599,45 @@ defmodule ServerWeb.DomainEventStreamTest do
       )
 
     on_exit(fn -> :telemetry.detach(test) end)
+  end
+
+  # Makes the stream that claims replays wait, right after its claim
+  # committed, until the test lets it go (hold_connection_after_claim/0), so
+  # the test can take the database away between the claim and what follows.
+  defp pause_after_claim(test) do
+    test_pid = self()
+    query_event = [:server, :repo, :query]
+
+    :ok =
+      :telemetry.attach(
+        test,
+        query_event,
+        fn _event, _measurements, metadata, _config ->
+          with true <- self() != test_pid,
+               true <- metadata.query =~ "WITH claimed",
+               {:ok, %{num_rows: claimed}} when claimed > 0 <- metadata.result do
+            :telemetry.detach(test)
+            send(test_pid, {:claimed, self()})
+
+            receive do
+              :go_on -> :ok
+            end
+          end
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(test) end)
+  end
+
+  # Once the stream has claimed (pause_after_claim/1), holds the database
+  # connection and lets the stream go on, so its next query waits in the
+  # pool's queue until the pool drops it.
+  defp hold_connection_after_claim do
+    assert_receive {:claimed, stream}, @receive_wait
+    release = hold_connection()
+    send(stream, :go_on)
+    release
   end
 
   # Holds the test's database connection in a process of its own until the
