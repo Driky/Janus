@@ -14,6 +14,7 @@ defmodule Server.EventPlanning.Domain.Event do
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Schedule
+  alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventStatus
   alias Server.EventPlanning.Domain.PersonId
@@ -42,7 +43,8 @@ defmodule Server.EventPlanning.Domain.Event do
 
   @doc """
   Drafts an event with a fixed schedule: a draft, private to its organizers
-  until it is published, whose one organizer is `drafter`.
+  until it is published, whose one organizer is `drafter`, and the
+  `EventDrafted` it records.
   """
   @spec draft(
           EventId.t(),
@@ -52,7 +54,7 @@ defmodule Server.EventPlanning.Domain.Event do
           Description.t(),
           Schedule.t()
         ) ::
-          {t(), nil}
+          {t(), EventDrafted.t()}
   def draft(
         %EventId{} = id,
         %DiscordServerId{} = discord_server_id,
@@ -71,6 +73,6 @@ defmodule Server.EventPlanning.Domain.Event do
       organizer_ids: [drafter]
     }
 
-    {event, nil}
+    {event, %EventDrafted{event_id: id}}
   end
 end
