@@ -7,7 +7,7 @@ defmodule Server.DomainEvents.Retention do
 
   require Logger
 
-  alias Server.DomainEvents.Position
+  alias Server.DomainEvents.{Feed, Position}
   alias Server.Repo
 
   # Emitted once per run that deleted rows; ServerWeb.Telemetry sums it.
@@ -82,9 +82,23 @@ defmodule Server.DomainEvents.Retention do
 
   @impl GenServer
   def handle_info(:run, options) do
-    _deleted = prune([now: DateTime.utc_now()] ++ options)
-    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :interval))
+    interval = Keyword.fetch!(options, :interval)
+    :ok = run(options, interval)
+    _timer = Process.send_after(self(), :run, interval)
     {:noreply, options}
+  end
+
+  defp run(options, interval) do
+    _deleted = prune([now: DateTime.utc_now()] ++ options)
+    :ok
+  rescue
+    error ->
+      if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+
+      Logger.warning(
+        "outbox retention could not run, the database is away; it tries again in " <>
+          "#{interval} ms: " <> Exception.message(error)
+      )
   end
 
   @doc "Deletes the rows older than the window, and returns how many it deleted."
