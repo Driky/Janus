@@ -156,6 +156,22 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "replay/3" do
+    # Out of the stream's order, without moving any checkpoint: the
+    # consumer's stream sends it once it claims the request.
+    test "marks the record replaying, with who asked and when, and counts the replay" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+
+      {:ok, replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      assert {replaying.status, replaying.replay_requested_by, replaying.replays,
+              replaying.replay_sent_at} == {"replaying", @janus_admin, 1, nil}
+
+      assert %DateTime{} = replaying.replay_requested_at
+    end
+  end
+
   describe "list/1" do
     # What a Janus admin still has to act on.
     test "lists the open parked stream messages of the consumer, not the closed ones, in position order" do
