@@ -283,6 +283,25 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert {event.discord_server_id, event.forum_post, event.organizers} == expected
   end
 
+  # The bot's domain event handlers act for no Person, and see published
+  # events only.
+  test "get_event reads the event for a reader acting for no Person, naming none", %{
+    bypass: bypass
+  } do
+    expected_query = %{}
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}", fn conn ->
+      conn = Plug.Conn.fetch_query_params(conn)
+      send(test_process, {:query, conn.query_params})
+      respond(conn, 200, @event_body)
+    end)
+
+    {:ok, _event} = ServerClient.get_event(@event_id, nil)
+
+    assert_received {:query, ^expected_query}
+  end
+
   describe "get_event gives a coarse reason and logs why it failed" do
     for {label, status, body, expected_reason} <- [
           {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
