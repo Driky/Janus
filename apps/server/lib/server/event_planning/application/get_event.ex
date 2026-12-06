@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Application.GetEvent do
 
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
 
   @type input :: %{event_id: String.t(), acting_person_id: String.t() | nil}
 
@@ -17,7 +18,13 @@ defmodule Server.EventPlanning.Application.GetEvent do
   `Server.EventPlanning.Domain.EventRepository`.
   """
   @spec run(module(), input()) :: {:ok, Event.t()} | {:error, :not_found}
-  def run(events, %{event_id: event_id, acting_person_id: _acting_person_id}) do
-    events.fetch(EventId.new!(event_id))
+  def run(events, %{event_id: event_id, acting_person_id: acting_person_id}) do
+    reader = if acting_person_id, do: PersonId.new!(acting_person_id)
+
+    with {:ok, event} <- events.fetch(EventId.new!(event_id)) do
+      # A draft the reader may not see answers as a missing event would:
+      # telling them apart would reveal it.
+      if Event.visible_to?(event, reader), do: {:ok, event}, else: {:error, :not_found}
+    end
   end
 end
