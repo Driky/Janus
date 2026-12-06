@@ -100,7 +100,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 - **Audit log:** the append-only record of an Event's expense changes, held by its ledger. The audit view shows it with the roster changes.
 - **Balance:** how much a Person is up or down in an Event. Derived from the ledger, never stored; balances always sum to zero.
 - **Beneficiary:** a Person an expense is shared by, with their head count.
-- **Closed** (transfer): a transfer that is Confirmed or Waived, or Sent when the Event does not **require payment confirmation** (the default). The Event is settled when every transfer is closed (`EventSettled`). Whether a transfer closed as Sent can still be disputed, and how a Disputed transfer closed as moderation is closed: see [Open](#open).
+- **Closed** (transfer): a transfer that is Confirmed or Waived, or Sent when the Event does not **require payment confirmation** (the default). The Event is settled when every transfer is closed (`EventSettled`). Whether a transfer closed as Sent can still be disputed, and which status a Disputed transfer closed as moderation gets: see [Open](#open).
 - **Creditor:** the Person a transfer is owed to. Only they confirm, dispute or **waive** it.
 - **Debtor:** the Person who owes a transfer. Only they mark it sent.
 - **Expense** (in the ledger): what a payer spent for others: payer, amount, split method, beneficiaries and their head counts. Shares sum to the amount. `ExpenseRecorded`. An expense changed after **Settle up** keeps the existing transfers as they are; Janus proposes new transfers for the difference the change creates, and a debtor who disagrees is a matter of moderation for the organizers.
