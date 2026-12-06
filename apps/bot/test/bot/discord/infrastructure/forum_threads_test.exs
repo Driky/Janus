@@ -378,6 +378,15 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.fetch_first_message(@post_id) == {:ok, %{footer: footer_text}}
   end
 
+  # The Start here message is text and buttons, with no embed.
+  test "fetch_first_message reads no footer from a message with no embed" do
+    expect(Bot.DiscordApiMock, :fetch_message, fn _channel_id, _message_id ->
+      {:ok, %Nostrum.Struct.Message{embeds: []}}
+    end)
+
+    assert ForumThreads.fetch_first_message(@post_id) == {:ok, %{footer: nil}}
+  end
+
   # An open post of the channel `parent_id`, with no flags and no tags.
   defp open_thread(id, parent_id) do
     %{
