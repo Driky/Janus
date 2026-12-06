@@ -40,12 +40,21 @@ defmodule Server.EventPlanning.Application.PublishEvent do
     acting_person_id = PersonId.new!(input.acting_person_id)
     server_admin_of = input.server_admin_of && DiscordServerId.new!(input.server_admin_of)
 
-    with {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
+    with {:ok, event_id} <- event_id(input.event_id),
+         {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id, server_admin_of) do
       {:ok, forum_channel_id} = forum_channels.forum_channel(event.discord_server_id.value)
       {:ok, published, event_published} = Event.publish(event, ChannelId.new!(forum_channel_id))
       :ok = events.publish(published, [event_published])
       {:ok, published}
+    end
+  end
+
+  # No event has an ID that is no EventId.
+  defp event_id(event_id) do
+    case EventId.new(event_id) do
+      {:ok, event_id} -> {:ok, event_id}
+      {:error, {:invalid, _message}} -> {:error, :not_found}
     end
   end
 
