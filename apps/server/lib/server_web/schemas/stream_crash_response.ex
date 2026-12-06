@@ -28,7 +28,7 @@ defmodule ServerWeb.Schemas.StreamCrashResponse do
         parked: %Schema{
           type: :boolean,
           description:
-            "Whether this crash parked the stream message: the server then saved the consumer's checkpoint at its position, so the consumer resumes after it, and an operator lists, replays or dismisses it."
+            "Whether this crash parked the stream message: the server then saved the consumer's checkpoint at its position, so the consumer resumes after it, and a Janus admin lists, replays or dismisses it."
         }
       },
       required: [:consumer, :position, :crashes, :parked],

@@ -52,7 +52,7 @@ export interface paths {
     put?: never;
     /**
      * Report a crash of a consumer's stream process on one stream message
-     * @description The server counts the consumer's crashes in a row at one position (a crash at another position starts the count over, and a checkpoint saved at or past it clears it). The crash that reaches the server's threshold (3 by default) parks the stream message: the server saves the consumer's checkpoint at its position, so the consumer resumes after it on its restart, and an operator lists, replays or dismisses it.
+     * @description The server counts the consumer's crashes in a row at one position (a crash at another position starts the count over, and a checkpoint saved at or past it clears it). The crash that reaches the server's threshold (3 by default) parks the stream message: the server saves the consumer's checkpoint at its position, so the consumer resumes after it on its restart, and a Janus admin lists, replays or dismisses it.
      */
     post: operations["reportStreamCrash"];
     delete?: never;
@@ -509,7 +509,7 @@ export interface components {
       consumer: string;
       /** @description How many times in a row the consumer crashed at that position. */
       crashes: number;
-      /** @description Whether this crash parked the stream message: the server then saved the consumer's checkpoint at its position, so the consumer resumes after it, and an operator lists, replays or dismisses it. */
+      /** @description Whether this crash parked the stream message: the server then saved the consumer's checkpoint at its position, so the consumer resumes after it, and a Janus admin lists, replays or dismisses it. */
       parked: boolean;
       /** @description The opaque position token of the stream message the consumer crashed on. */
       position: string;

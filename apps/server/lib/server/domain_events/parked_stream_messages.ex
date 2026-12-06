@@ -49,7 +49,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   @doc """
   Says that `parked` was parked: logs an error naming it, its last error
-  and the operator functions that list, replay and dismiss it, and emits
+  and the functions with which a Janus admin lists, replays and dismisses it, and emits
   the telemetry event `[:server, :domain_events, :stream_message, :parked]`.
   Call it once the transaction that parked it has committed.
   """
@@ -65,9 +65,9 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         "bin/server eval " <>
         ~s|'Server.Release.parked_stream_messages("#{consumer}")', replay this one with | <>
         ~s|bin/server eval 'Server.Release.replay_parked_stream_message("#{consumer}", | <>
-        ~s|"#{token}", "<operator>")' or dismiss it with bin/server eval | <>
+        ~s|"#{token}", "<Janus admin>")' or dismiss it with bin/server eval | <>
         ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
-        ~s|"<operator>", "<reason>")'|
+        ~s|"<Janus admin>", "<reason>")'|
     )
 
     :telemetry.execute(@parked_event, %{count: 1, crashes: parked.crashes}, %{

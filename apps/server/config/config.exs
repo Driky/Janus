@@ -63,7 +63,7 @@ config :janus_server, Server.DomainEvents.Retention,
 
 # How many crashes in a row of a consumer's stream process at one stream
 # message park it (Server.DomainEvents.StreamCrashes): the consumer then
-# moves past it, and the operator lists, replays or dismisses it.
+# moves past it, and a Janus admin lists, replays or dismisses it.
 config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 
 # Configure the endpoint

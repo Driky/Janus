@@ -96,7 +96,7 @@ defmodule Server.DomainEvents.StreamCrashesTest do
   end
 
   describe "report/3, once it parks, in the log" do
-    test "logs an error naming the stream message, the error and the operator functions to list, replay and dismiss it" do
+    test "logs an error naming the stream message, the error and the functions a Janus admin lists, replays and dismisses it with" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       published = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
@@ -111,9 +111,9 @@ defmodule Server.DomainEvents.StreamCrashesTest do
           "parked stream messages with bin/server eval " <>
           ~s|'Server.Release.parked_stream_messages("#{consumer}")', replay this one with | <>
           ~s|bin/server eval 'Server.Release.replay_parked_stream_message("#{consumer}", | <>
-          ~s|"#{token}", "<operator>")' or dismiss it with bin/server eval | <>
+          ~s|"#{token}", "<Janus admin>")' or dismiss it with bin/server eval | <>
           ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
-          ~s|"<operator>", "<reason>")'|
+          ~s|"<Janus admin>", "<reason>")'|
 
       log = capture_log(fn -> crash_three_times(consumer, position, error) end)
 

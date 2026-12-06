@@ -3,12 +3,12 @@ defmodule Server.DomainEvents.ParkedStreamMessageRow do
   A row of `domain_events.parked_stream_messages`: a stream message one
   consumer's stream process crashed on too many times in a row, which the
   consumer moved past, with what the outbox row said at park time and what
-  the operator did with it since. Read and written through
+  the Janus admin did with it since. Read and written through
   `Server.DomainEvents.ParkedStreamMessages` only.
 
-  `status` is `"open"` once parked, `"replaying"` once the operator asked
+  `status` is `"open"` once parked, `"replaying"` once a Janus admin asked
   for a replay, until the consumer reports its outcome, `"replayed"` once
-  a replay was handled and `"dismissed"` once the operator dismissed it;
+  a replay was handled and `"dismissed"` once a Janus admin dismissed it;
   the last two are closed, with `closed_at` set.
   """
 
