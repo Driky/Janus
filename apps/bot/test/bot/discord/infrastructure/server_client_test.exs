@@ -432,17 +432,25 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   end
 
   describe "save_stream_checkpoint logs why it failed" do
-    # A 400 is the server refusing the position as one of another
-    # database: no retry fixes it, which is why it is an error.
+    # A refused save (a 4xx other than 408 and 429, whether the operation
+    # lists it or not) is not tried again, and the checkpoint stays behind
+    # until something is fixed, which is why it is an error. The server
+    # away, or asking to try later, is a warning: the stream saves again.
     for {status, label, expected_line} <- [
           {503, "answers with status 503",
            "[warning] Saving the domain event stream's checkpoint of consumer bot (position " <>
              "742-18) at <base url> failed: it answered with status 503"},
+          {429, "limits the rate with 429",
+           "[warning] Saving the domain event stream's checkpoint of consumer bot (position " <>
+             "742-18) at <base url> failed: it answered with status 429"},
           {400, "refuses the position",
            "[error] Saving the domain event stream's checkpoint of consumer bot (position " <>
              "742-18) at <base url> failed: it answered with status 400"},
+          {403, "refuses the consumer with 403",
+           "[error] Saving the domain event stream's checkpoint of consumer bot (position " <>
+             "742-18) at <base url> failed: it answered with status 403"},
           {404, "serves no checkpoints",
-           "[warning] Saving the domain event stream's checkpoint of consumer bot (position " <>
+           "[error] Saving the domain event stream's checkpoint of consumer bot (position " <>
              "742-18) at <base url> failed: it answered with status 404: the server serves no " <>
              "stream checkpoints, so it is older than the bot, or SERVER_BASE_URL is not the " <>
              "Janus server"}
