@@ -129,12 +129,23 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # The bot reads an event from its domain event handlers, which act for
+  # no Person: such a reader sees published events only.
+  test "GET /api/events/:event_id answers a request acting for no Person with the 501 the API spec describes",
+       %{conn: conn} do
+    expected_status = 501
+    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+
+    conn = get(conn, ~p"/api/events/#{@event_id}")
+
+    assert json_response(conn, expected_status) == expected_body
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   describe "GET /api/events/:event_id with parameters the API spec refuses" do
     for {label, event_id, query, pointer} <- [
           {"an event ID that is not a UUID", "picnic",
            [acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"], "/event_id"},
-          {"no acting Person ID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c", [],
-           "/acting_person_id"},
           {"an acting Person ID that is not a UUID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
            [acting_person_id: "80351110224678912"], "/acting_person_id"}
         ] do
