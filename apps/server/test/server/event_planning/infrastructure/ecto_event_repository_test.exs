@@ -135,6 +135,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert EctoEventRepository.fetch(published.id) == {:ok, published}
   end
 
+  # The second of two publishes of one draft that raced: it read a draft,
+  # but the stored event no longer is one, and its EventPublished may not
+  # stay behind.
+  test "refuses to publish an event stored as no longer a draft, storing nothing of it" do
+    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    :ok = EctoEventRepository.publish(published, [event_published])
+    expected_outbox_count = 2
+
+    result = EctoEventRepository.publish(published, [event_published])
+
+    assert {result, Repo.aggregate(OutboxRow, :count)} ==
+             {{:error, :not_a_draft}, expected_outbox_count}
+  end
+
   # The version nibble is the first character of the third group, and the
   # RFC 9562 variant puts 8, 9, a or b first in the fourth.
   test "gives new EventIds that are distinct UUIDv7s" do
