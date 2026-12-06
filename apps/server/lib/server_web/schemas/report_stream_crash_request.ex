@@ -21,8 +21,10 @@ defmodule ServerWeb.Schemas.ReportStreamCrashRequest do
         },
         error: %Schema{
           type: :string,
+          minLength: 1,
+          maxLength: 8000,
           description:
-            "The crash, formatted by the consumer without the arguments of its stack frames."
+            "The crash, formatted by the consumer without the arguments of its stack frames, at most 8000 characters: the server truncates nothing, so the consumer cuts a longer one short."
         }
       },
       required: [:position, :error],

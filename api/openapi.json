@@ -439,7 +439,9 @@
         "description": "A crash of a consumer's stream process while it handled the stream message at a position.",
         "properties": {
           "error": {
-            "description": "The crash, formatted by the consumer without the arguments of its stack frames.",
+            "description": "The crash, formatted by the consumer without the arguments of its stack frames, at most 8000 characters: the server truncates nothing, so the consumer cuts a longer one short.",
+            "maxLength": 8000,
+            "minLength": 1,
             "type": "string"
           },
           "position": {
