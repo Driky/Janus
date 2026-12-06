@@ -92,20 +92,39 @@ defmodule Server.DomainEvents.Retention do
     _deleted = prune([now: DateTime.utc_now()] ++ options)
     :ok
   rescue
-    error ->
-      if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+    error -> report_failure(error, __STACKTRACE__, interval)
+  end
 
+  # The database away for a moment (Postgres restarting, the pool out of
+  # connections) is routine. Any other failure (a missing table or grant,
+  # a bug) would fail the same way again: a crash would only restart the
+  # process, and its first run, so it is logged as an error and tried
+  # again at the next interval, where it stays visible.
+  defp report_failure(error, stacktrace, interval) do
+    if Feed.retryable?(error) do
       Logger.warning(
         "outbox retention could not run, the database is away; it tries again in " <>
           "#{interval} ms: " <> Exception.message(error)
       )
+    else
+      Logger.error(
+        "outbox retention failed; it tries again in #{interval} ms: " <>
+          Exception.format(:error, error, stacktrace)
+      )
+    end
   end
 
   @doc "Deletes the rows older than the window, and returns how many it deleted."
   @spec prune(keyword()) :: non_neg_integer()
   def prune(options) do
     window = Keyword.fetch!(options, :window)
+    # A batch size of 0 or less never ends the loop below.
     batch_size = Keyword.fetch!(options, :batch_size)
+
+    if not (is_integer(batch_size) and batch_size > 0),
+      do:
+        raise(ArgumentError, "batch_size must be a positive integer, got: #{inspect(batch_size)}")
+
     now = Keyword.fetch!(options, :now)
     cutoff = DateTime.add(now, -window, :millisecond)
 
