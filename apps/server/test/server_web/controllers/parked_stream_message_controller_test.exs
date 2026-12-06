@@ -43,6 +43,22 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
     end
   end
 
+  describe "PUT /api/domain-events/consumers/:consumer/parked/:position/replay, failed without an error" do
+    test "answers the 422 the API spec describes, leaving the replay replaying", %{conn: conn} do
+      consumer = "bot"
+      position = replaying!(consumer)
+      expected_status = 422
+
+      conn = report_replay(conn, consumer, Position.to_string(position), %{"outcome" => "failed"})
+
+      assert %{"errors" => %{"fields" => [%{"pointer" => "/error"}]}} =
+               json_response(conn, expected_status)
+
+      assert_operation_response(conn, "reportParkedStreamMessageReplay")
+      assert [%{status: "replaying"}] = ParkedStreamMessages.list(consumer: consumer)
+    end
+  end
+
   # Parks a stream message for the consumer, asks for its replay and
   # returns its position.
   defp replaying!(consumer) do
