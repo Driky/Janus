@@ -5,7 +5,7 @@ defmodule Server.DomainEvents.RetentionTest do
   use Server.DataCase, async: false
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.Retention
+  alias Server.DomainEvents.{ConsumerPositions, Position, Retention}
   alias Server.DomainEventsFixture, as: Fixture
 
   @window :timer.hours(24 * 30)
@@ -25,7 +25,25 @@ defmodule Server.DomainEvents.RetentionTest do
 
       assert {deleted, remaining_sequences()} == {2, [last.sequence]}
     end
+
+    # Deleting past a checkpoint would lose events its consumer has not
+    # read, however old it is. The row at the checkpoint stays too.
+    test "keeps the rows at and past the lowest checkpoint, however old" do
+      [_first, second, third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      :ok = ConsumerPositions.save(unique_consumer(), Position.of(third))
+      :ok = ConsumerPositions.save(unique_consumer(), Position.of(second))
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} ==
+               {1, [second.sequence, third.sequence, last.sequence]}
+    end
   end
+
+  defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
 
   # Records one event per body on an outbox that holds no other row (the
   # delete is rolled back with the test), and returns them as published.
