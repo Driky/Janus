@@ -56,6 +56,20 @@ defmodule Server.EventPlanning.Application.RecordForumPostTest do
     end
   end
 
+  # The spec's pattern lets a final newline through; the domain refuses it.
+  test "refuses a post ID that is no snowflake, naming the field" do
+    published = published!()
+    expected_message = ChannelId.rule()
+
+    result =
+      RecordForumPost.run(EctoEventRepository, %{
+        event_id: published.id.value,
+        post_id: @post_id <> "\n"
+      })
+
+    assert result == {:error, {:invalid, [:post_id], expected_message}}
+  end
+
   # The bot that created the other post reads the event to learn which
   # post won, and deletes its own.
   test "refuses another post once one is recorded, keeping the first" do
