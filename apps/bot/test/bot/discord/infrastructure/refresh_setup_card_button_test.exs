@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRouter
 
   setup :verify_on_exit!
@@ -106,6 +107,32 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
       assert_received {:followed_up, ^expected_message}
     end
+  end
+
+  # A bug in the bot leaves the card as it was too, and is logged without
+  # the arguments its stack frames carry.
+  test "says privately that the card could not refresh, and logs the crash, when reading the event crashes" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: SetupCard.refresh_failure(:crashed), flags: 64}
+
+    expected_line =
+      "[error] Refreshing the setup card of the button interaction 1300000000000000002 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn _event_id, _person_id ->
+      raise ArgumentError, "bad port"
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok}
+    end)
+
+    log = capture_click_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert log =~ expected_line
   end
 
   defp arrange(:server_unavailable),
