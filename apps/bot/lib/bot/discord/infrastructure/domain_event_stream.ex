@@ -68,12 +68,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     in memory, and the next message's save carries a newer one. Should no
     message come, the process saves it again after `:checkpoint_retry`,
     with one such timer at most, which a successful save cancels. A
-    position the server refused (a `4xx` other than `408` and `429`) is
-    not tried again that way, since it would be refused again: only the
-    next message's save, with a newer position, tries again.
+    position the server refused (a `4xx` other than `408` and `429`,
+    whether the operation lists it or not) is not tried again, since it
+    would be refused again: the refusal cancels a timer an earlier failure
+    armed, a stop does not send it either, and only the next message's
+    save, with a newer position, tries again.
   - **On a graceful stop** (its supervisor shutting it down, as on a
     deploy), the process saves a position whose save failed once more,
-    within the port's timeout, so the next start loses nothing.
+    unless the server refused it, within the port's timeout, so the next
+    start loses nothing.
 
   ## Deduplication
 
@@ -398,8 +401,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     {:noreply, state}
   end
 
-  # On a graceful stop, as on a deploy, a position whose save failed is
-  # saved once more, so the next start resumes after it. The process traps
+  # On a graceful stop, as on a deploy, a position whose save failed, and
+  # which the server did not refuse, is saved once more, so the next start
+  # resumes after it. The process traps
   # exits, so its supervisor's shutdown gets here; the save gives up within
   # the port's timeout, shorter than the shutdown's 5 seconds.
   @impl GenServer
@@ -505,17 +509,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
            connection(state)
          ) do
       :ok -> %{cancel_checkpoint_retry(state) | unsaved?: false}
-      {:error, reason} -> after_failed_save(%{state | unsaved?: true}, reason)
+      {:error, reason} -> after_failed_save(state, reason)
     end
   end
 
   # A refused save (another database's position, a consumer not the
   # bot's, a malformed position, a server that serves no checkpoints)
-  # would be refused again: a retry would only log the same error every
-  # retry delay. A 408 or a 429 asks to try later, and the server away
-  # (unreachable, a timeout, a 5xx) may be back by then.
+  # would be refused again: neither the retry a failure before it armed
+  # nor a stop sends it again, as each would only log the same error. Only
+  # the next message's save, with a newer position, tries again. A 408 or
+  # a 429 asks to try later, and the server away (unreachable, a timeout,
+  # a 5xx) may be back by then.
   defp after_failed_save(state, reason) do
-    if StreamCheckpoints.refused?(reason), do: state, else: arm_checkpoint_retry(state)
+    if StreamCheckpoints.refused?(reason),
+      do: %{cancel_checkpoint_retry(state) | unsaved?: false},
+      else: arm_checkpoint_retry(%{state | unsaved?: true})
   end
 
   defp arm_checkpoint_retry(%{checkpoint_timer: nil} = state) do
