@@ -5,6 +5,10 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
 
+  # Before the cast, so a client other than the bot gets 403 for any
+  # Discord server it states, whatever the spec would make of it.
+  plug ServerWeb.RequireBotForDiscordServer
+
   @not_implemented_description "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
 
   operation :draft,
@@ -14,6 +18,9 @@ defmodule ServerWeb.EventController do
       {"The event to draft, and the Person drafting it", "application/json", DraftEventRequest,
        required: true},
     responses: [
+      forbidden:
+        {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
+         "application/json", ErrorResponse},
       not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
     ]
 

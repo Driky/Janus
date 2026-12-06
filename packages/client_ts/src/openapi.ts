@@ -525,6 +525,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+      /** @description The client is not the bot, which alone may state a Discord server (server): nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
       /** @description The request's Accept header takes none of the formats this operation answers in */
       406: {
         headers: {
