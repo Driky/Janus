@@ -46,8 +46,8 @@ defmodule Server.DomainEvents.StreamCrashes do
     case Repo.transact(fn -> {:ok, record(consumer, position, error)} end) do
       # Announced once the transaction committed, never inside it: a
       # rollback would leave an alert about a stream message never parked.
-      {:ok, {:parked, parked}} ->
-        :ok = ParkedStreamMessages.announce_parked(parked)
+      {:ok, {:parked, parked, notices}} ->
+        :ok = ParkedStreamMessages.announce_parked(parked, notices)
         {:ok, %{crashes: parked.crashes, parked: true}}
 
       {:ok, {:counted, crashes}} ->
@@ -59,10 +59,10 @@ defmodule Server.DomainEvents.StreamCrashes do
     crashes = count(consumer, position, error)
 
     if crashes >= park_after_crashes() do
-      parked = ParkedStreamMessages.park(consumer, position, error, crashes)
+      {parked, notices} = ParkedStreamMessages.park(consumer, position, error, crashes)
       :ok = ConsumerPositions.save(consumer, position)
       _deleted = Repo.delete_all(from crash in StreamCrashRow, where: crash.consumer == ^consumer)
-      {:parked, parked}
+      {:parked, parked, notices}
     else
       {:counted, crashes}
     end

@@ -13,8 +13,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     type, the envelope ID and the Event it is about, its payload's
     `event_id`), since the row can go once the record is closed, and the
     error and crash count that parked it. A position parked before opens
-    again. `announce_parked/1`, once the transaction has committed, logs an
-    error and emits `[:server, :domain_events, :stream_message, :parked]`.
+    again. It returns the record and what is worth a warning about the
+    parking (`t:notice/0`): `announce_parked/2`, once the transaction has
+    committed, logs those warnings and an error, and emits
+    `[:server, :domain_events, :stream_message, :parked]`.
   - **List** (`list/1`): the records still open or replaying, or every
     one, logged at info with how many.
   - **Replay** (`replay/4`): hands the stream message to its consumer
@@ -57,6 +59,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @typedoc "How a consumer's replay went: handled, or failed with an error."
   @type replay_outcome :: :handled | {:failed, String.t()}
 
+  @typedoc """
+  What `park/4` found worth a warning, which `announce_parked/2` logs once
+  the parking committed: `:no_outbox_row`, the outbox holds no row at the
+  position, so the record has no type, envelope ID or Event.
+  """
+  @type notice :: :no_outbox_row
+
   @closed ["replayed", "dismissed"]
 
   # Emitted once per stream message parked; ServerWeb.Telemetry counts it,
@@ -66,12 +75,14 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @doc """
   Parks the stream message at `position` for `consumer`, with the `error`
   and the number of `crashes` that parked it. It runs in the caller's
-  transaction.
+  transaction and logs nothing: it returns the record and the notices to
+  hand to `announce_parked/2` once the transaction committed.
   """
-  @spec park(String.t(), Position.t(), String.t(), pos_integer()) :: ParkedStreamMessageRow.t()
+  @spec park(String.t(), Position.t(), String.t(), pos_integer()) ::
+          {ParkedStreamMessageRow.t(), [notice()]}
   def park(consumer, %Position{} = position, error, crashes) do
     now = DateTime.utc_now()
-    copied = copy_outbox_row(consumer, position)
+    {copied, notices} = copy_outbox_row(position)
 
     row = %ParkedStreamMessageRow{
       consumer: consumer,
@@ -87,23 +98,28 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       updated_at: now
     }
 
-    Repo.insert!(row,
-      on_conflict: [set: reopened(row, copied)],
-      conflict_target: [:consumer, :transaction_id, :sequence],
-      returning: true
-    )
+    parked =
+      Repo.insert!(row,
+        on_conflict: [set: reopened(row, copied)],
+        conflict_target: [:consumer, :transaction_id, :sequence],
+        returning: true
+      )
+
+    {parked, notices}
   end
 
   @doc """
-  Says that `parked` was parked: logs an error naming it, its last error
-  and the functions with which a Janus admin lists, replays and dismisses it, and emits
-  the telemetry event `[:server, :domain_events, :stream_message, :parked]`.
+  Says that `parked` was parked: logs a warning for each of `park/4`'s
+  `notices`, an error naming it, its last error and the functions with
+  which a Janus admin lists, replays and dismisses it, and emits the
+  telemetry event `[:server, :domain_events, :stream_message, :parked]`.
   Call it once the transaction that parked it has committed.
   """
-  @spec announce_parked(ParkedStreamMessageRow.t()) :: :ok
-  def announce_parked(%ParkedStreamMessageRow{} = parked) do
+  @spec announce_parked(ParkedStreamMessageRow.t(), [notice()]) :: :ok
+  def announce_parked(%ParkedStreamMessageRow{} = parked, notices) do
     consumer = parked.consumer
     token = Position.to_string(Position.of(parked))
+    Enum.each(notices, &warn_notice(&1, parked, token))
 
     Logger.error(
       "parked the stream message at position #{token} of consumer #{consumer} after " <>
@@ -168,20 +184,22 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   # consumer reported a position it was never sent, or read without a
   # checkpoint while retention deleted the row: it is parked all the same,
   # since the consumer must move past it, and the log says what is missing.
-  defp copy_outbox_row(consumer, position) do
+  defp copy_outbox_row(position) do
     case Repo.one(outbox_row(position)) do
       %OutboxRow{} = row ->
-        %{type: row.type, envelope_id: row.event_id, event_id: about_event(row.payload)}
+        {%{type: row.type, envelope_id: row.event_id, event_id: about_event(row.payload)}, []}
 
       nil ->
-        Logger.warning(
-          "parked the stream message at position #{Position.to_string(position)} for " <>
-            "consumer #{consumer}, but the outbox holds no row there: its domain event type, " <>
-            "envelope ID and Event are unknown"
-        )
-
-        %{type: nil, envelope_id: nil, event_id: nil}
+        {%{type: nil, envelope_id: nil, event_id: nil}, [:no_outbox_row]}
     end
+  end
+
+  defp warn_notice(:no_outbox_row, parked, token) do
+    Logger.warning(
+      "parked the stream message at position #{token} for consumer #{parked.consumer}, but " <>
+        "the outbox holds no row there: its domain event type, envelope ID and Event are " <>
+        "unknown"
+    )
   end
 
   defp outbox_row(position) do

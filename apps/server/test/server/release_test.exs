@@ -189,7 +189,7 @@ defmodule Server.ReleaseTest do
     error = "** (RuntimeError) the stream could not get past it\n    (bot) lib/stream.ex:1: f/1"
     open = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
     replaying = record!(WireEvent.new("ForumChannelSet", %{}))
-    parked_open = ParkedStreamMessages.park(consumer, Position.of(open), error, 3)
+    {parked_open, _notices} = ParkedStreamMessages.park(consumer, Position.of(open), error, 3)
     _parked = ParkedStreamMessages.park(consumer, Position.of(replaying), error, 3)
     {:ok, asked} = ParkedStreamMessages.replay(consumer, Position.of(replaying), "ada")
 

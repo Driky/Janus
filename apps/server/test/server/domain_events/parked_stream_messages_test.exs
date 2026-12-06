@@ -24,7 +24,8 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       published = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
       expected = {"RosterChanged", published.event_id, gathering_id}
 
-      parked = ParkedStreamMessages.park(consumer, Position.of(published), @error, @crashes)
+      {parked, _notices} =
+        ParkedStreamMessages.park(consumer, Position.of(published), @error, @crashes)
 
       assert {parked.type, parked.envelope_id, parked.event_id} == expected
     end
@@ -41,7 +42,8 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
         consumer = unique_consumer()
         published = record!(WireEvent.new("ForumChannelSet", unquote(Macro.escape(payload))))
 
-        parked = ParkedStreamMessages.park(consumer, Position.of(published), @error, @crashes)
+        {parked, _notices} =
+          ParkedStreamMessages.park(consumer, Position.of(published), @error, @crashes)
 
         assert parked.event_id == nil
       end
@@ -58,7 +60,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       position = Position.of(published)
       new_error = "** (KeyError) key :event_id not found"
       new_crashes = 4
-      first = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+      {first, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
       closed_at = DateTime.utc_now()
 
       {1, _rows} =
@@ -67,7 +69,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
           set: [status: "dismissed", closed_at: closed_at, replays: 1]
         )
 
-      reopened = ParkedStreamMessages.park(consumer, position, new_error, new_crashes)
+      {reopened, _notices} = ParkedStreamMessages.park(consumer, position, new_error, new_crashes)
 
       assert {reopened.id, reopened.status, reopened.error, reopened.crashes, reopened.replays,
               reopened.closed_at} == {first.id, "open", new_error, new_crashes, 1, nil}
@@ -90,8 +92,8 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
           "but the outbox holds no row there: its domain event type, envelope ID and Event " <>
           "are unknown"
 
-      {parked, log} =
-        with_log(fn -> ParkedStreamMessages.park(consumer, position, @error, @crashes) end)
+      {parked, notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+      log = capture_log(fn -> ParkedStreamMessages.announce_parked(parked, notices) end)
 
       assert {parked.type, parked.envelope_id, parked.event_id} == {nil, nil, nil}
       assert log =~ expected_warning

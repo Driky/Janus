@@ -98,7 +98,10 @@ defmodule Server.DomainEvents.RetentionTest do
         record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
 
       token = Position.to_string(Position.of(parked))
-      record = ParkedStreamMessages.park(consumer, Position.of(parked), @crash_error, 3)
+
+      {record, _notices} =
+        ParkedStreamMessages.park(consumer, Position.of(parked), @crash_error, 3)
+
       :ok = ConsumerPositions.save(consumer, Position.of(last))
       past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
       cutoff = DateTime.add(past_the_window, -@window, :millisecond)
