@@ -584,7 +584,11 @@ defmodule ServerWeb.DomainEventStream do
   end
 
   defp skip_replay(state, [replay | rest], claimed_at) do
-    :ok = ParkedStreamMessages.reopen_unsendable_replay(state.consumer, replay, claimed_at)
+    reopen = fn ->
+      ParkedStreamMessages.reopen_unsendable_replay(state.consumer, replay, claimed_at)
+    end
+
+    :ok = settle_claims(state, "open again", [replay], reopen)
     write_replays(state, rest, claimed_at)
   end
 
