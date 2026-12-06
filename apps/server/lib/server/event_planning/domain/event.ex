@@ -105,6 +105,19 @@ defmodule Server.EventPlanning.Domain.Event do
   # refused, and nothing is recorded.
   def publish(%__MODULE__{}, %ChannelId{}), do: {:error, :not_a_draft}
 
+  @doc """
+  Records `post_id`, the forum post the bot created for the published
+  `event`, in its forum post reference.
+  """
+  @spec record_forum_post(t(), ChannelId.t()) :: {:ok, t()}
+  def record_forum_post(
+        %__MODULE__{forum_post: %ForumPostReference{} = forum_post} = event,
+        post_id
+      ) do
+    {:ok, forum_post} = ForumPostReference.record_post(forum_post, post_id)
+    {:ok, %{event | forum_post: forum_post}}
+  end
+
   # A draft with a start is scheduled; one without (a call for interest)
   # gauges interest, as the lifecycle has it.
   defp published_status(nil), do: :gauging_interest

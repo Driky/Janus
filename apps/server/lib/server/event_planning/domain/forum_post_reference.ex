@@ -21,4 +21,9 @@ defmodule Server.EventPlanning.Domain.ForumPostReference do
   @spec in_forum(ChannelId.t()) :: t()
   def in_forum(%ChannelId{} = forum_channel_id),
     do: %__MODULE__{forum_channel_id: forum_channel_id, post_id: nil}
+
+  @doc "The reference with the post `post_id` recorded in it."
+  @spec record_post(t(), ChannelId.t()) :: {:ok, t()}
+  def record_post(%__MODULE__{post_id: nil} = reference, %ChannelId{} = post_id),
+    do: {:ok, %{reference | post_id: post_id}}
 end
