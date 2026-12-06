@@ -13,6 +13,8 @@ defmodule Server.DomainEvents.ConsumerPositions do
   checkpoint backwards.
   """
 
+  import Ecto.Query
+
   alias Server.DomainEvents.{ConsumerPositionRow, Position}
   alias Server.Repo
 
@@ -45,5 +47,19 @@ defmodule Server.DomainEvents.ConsumerPositions do
       )
 
     :ok
+  end
+
+  @doc """
+  Clears the checkpoint of `consumer`, so that it reads the outbox from
+  the start, and returns the consumers it cleared: `[consumer]`, or `[]`
+  when it had none. Clearing one that is already clear is no error.
+  """
+  @spec reset(String.t()) :: [String.t()]
+  def reset(consumer) when is_binary(consumer) do
+    query =
+      from row in ConsumerPositionRow, where: row.consumer == ^consumer, select: row.consumer
+
+    {_count, cleared} = Repo.delete_all(query)
+    cleared
   end
 end
