@@ -25,13 +25,23 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   exceed it. The intensity and the delay are one invariant, which a test
   checks against `config/config.exs`.
 
-  The stream gets an explicit shutdown time, above the longest a stop can
-  wait on it: a crash report in flight (`ServerClient.stream_call_timeout/0`),
-  then the crash restart delay, then, on a graceful stop, the checkpoint
-  save (the same timeout), plus a second, 9 seconds with the configured
-  values. It is derived from those values when this module is compiled,
-  and a test fails if the delay or the timeout ever passes it; a shorter
-  one would kill the stream before its `terminate/2` saves.
+  The stream gets an explicit shutdown time, derived from the configured
+  values when this module is compiled: a crash report
+  (`ServerClient.stream_call_timeout/0`), the crash restart delay and a
+  checkpoint save (the same timeout), plus a second, 9 seconds with the
+  configured values. That covers the stream's two waits that a stop can
+  meet. On the crash path, a stop waits in the mailbox for the report and
+  the delay, the stream then crashes, and its `terminate/2` saves nothing
+  after a crash. On a graceful stop of a quiet stream, `terminate/2` makes
+  one last save. It does not cover a stop that arrives while the stream
+  handles a chunk: the stop waits for that chunk, each stream message of
+  which may take up to the handler timeout and its own checkpoint save.
+  Past the shutdown time the stream is killed and its last save is lost,
+  which at-least-once covers, since every stream message before it saved
+  its own position. The shutdown time stays below Docker's default stop
+  grace period of 10 seconds, so Docker never kills the bot before this
+  supervisor's own shutdown of the stream has run out; a test fails if the
+  delay or the timeout is raised past it.
 
   The stream waits that delay only while the server counts the crashes,
   or may count the next one: after a crash it counted, and after a report
@@ -45,9 +55,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   so never park, restarts the stream without that delay, and one that
   comes within moments of every start still exhausts `Bot.Supervisor`
   after four rounds and stops the bot, Discord connection included,
-  rather than leave it up without the server's events. Each crash is logged. A handler that fails on an event
-  (raises, throws, exits, returns an error or runs past its timeout) never
-  crashes the stream: `Bot.Discord.Infrastructure.DomainEventDispatcher`
+  rather than leave it up without the server's events. Each crash is
+  logged. A handler that fails on an event (raises, throws, exits,
+  returns an error or runs past its timeout) never crashes the stream: `Bot.Discord.Infrastructure.DomainEventDispatcher`
   catches and logs it, and the stream moves past the event.
   """
 
@@ -63,11 +73,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   alias Bot.Discord.Infrastructure.DomainEventStream
   alias Bot.Discord.Infrastructure.ServerClient
 
-  # The longest a stop can wait on the stream: it may come while the stream
-  # reports a crash (the call's timeout), then waits the crash restart
-  # delay, and a graceful stop then saves the checkpoint (the call's
-  # timeout again). A second more, so the stream is never killed before
-  # its terminate/2 is done.
+  # Covers the crash path (a crash report and the crash restart delay) and
+  # the last save of a graceful stop, with a second to spare; not a stop
+  # that waits for a chunk being handled (see the moduledoc).
   @crash_restart_delay Application.compile_env!(:bot, [
                          :domain_event_stream,
                          :crash_restart_delay
