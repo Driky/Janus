@@ -61,10 +61,26 @@ defmodule Server.EventPlanning.Application.DraftEvent do
     with {:ok, acting_person_id} <-
            valid([:acting_person_id], PersonId.new(input.acting_person_id)),
          {:ok, idempotency_key} <-
-           valid([:idempotency_key], IdempotencyKey.new(input.idempotency_key)),
-         {:ok, event} <- event(events, input, acting_person_id, now) do
+           valid([:idempotency_key], IdempotencyKey.new(input.idempotency_key)) do
+      case events.find_draft_request(acting_person_id, idempotency_key) do
+        {:ok, drafted} -> replay(events, drafted)
+        {:error, :not_found} -> draft(events, input, acting_person_id, idempotency_key, now)
+      end
+    end
+  end
+
+  defp draft(events, input, acting_person_id, idempotency_key, now) do
+    with {:ok, event} <- event(events, input, acting_person_id, now) do
       add(events, input, event, acting_person_id, idempotency_key)
     end
+  end
+
+  # A retry: the event its first request drafted, as it is now. The rules
+  # are not checked again, since the request passed them when it drafted
+  # it, and a retry after the start passed still gets its event.
+  defp replay(events, %DraftRequest{event_id: event_id}) do
+    {:ok, event} = events.fetch(event_id)
+    {:ok, event}
   end
 
   # The event the request describes, checked field by field, in the order
