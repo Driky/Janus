@@ -92,11 +92,12 @@ defmodule Bot.Discord.Application.Server do
   @type read_failure :: :not_found | :unavailable | :rejected
 
   @doc """
-  Reads the event `event_id` as the Person `person_id` may see it. Returns
-  the event, or a coarse reason, the implementation having logged the
-  whole cause.
+  Reads the event `event_id` as the Person `person_id` may see it, or as a
+  reader acting for no Person (nil), as the domain event handlers do, who
+  sees published events only. Returns the event, or a coarse reason, the
+  implementation having logged the whole cause.
   """
-  @callback get_event(event_id :: String.t(), person_id :: String.t()) ::
+  @callback get_event(event_id :: String.t(), person_id :: String.t() | nil) ::
               {:ok, Event.t()} | {:error, read_failure()}
 
   @typedoc """
