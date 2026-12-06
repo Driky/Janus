@@ -550,6 +550,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     state
   end
 
+  # The server always sends a replay's position and envelope: without them
+  # there is nothing to dispatch, nor a position to report an outcome at.
+  # A replay moves no position, even should it carry an id.
+  defp handle_item({:message, "replay", _id, nil = _data}, state) do
+    Logger.warning(
+      "Skipped a replay message of the domain event stream: the server sent a replay with " <>
+        "no data."
+    )
+
+    state
+  end
+
   # A kind of message a later server may send: skipped, as a domain event
   # type the bot does not know is.
   defp handle_item({:message, event, _id, _data}, state) do
