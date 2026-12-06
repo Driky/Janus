@@ -1,7 +1,9 @@
 defmodule Server.DomainEvents.ConsumerPositionsTest do
   use Server.DataCase, async: true
 
-  alias Server.DomainEvents.{ConsumerPositions, Position}
+  alias Server.DomainEvents.{ConsumerPositions, Position, StreamCrashes, StreamCrashRow}
+
+  @crash_error "** (RuntimeError) the stream could not get past it"
 
   describe "fetch/1" do
     test "returns the position a consumer saved" do
@@ -32,6 +34,28 @@ defmodule Server.DomainEvents.ConsumerPositionsTest do
       :ok = ConsumerPositions.save(consumer, earlier)
 
       assert ConsumerPositions.fetch(consumer) == {:ok, earlier}
+    end
+  end
+
+  describe "save/2, with a crash record" do
+    # The stream got past the stream message it crashed on, so a later
+    # crash there no longer counts as one more in a row.
+    for {label, saved} <- [
+          {"at", {742, 18}},
+          {"past", {742, 19}},
+          {"in a later transaction past", {743, 1}}
+        ] do
+      test "removes the consumer's crash record when it saves a position #{label} it" do
+        consumer = unique_consumer()
+        crash_position = %Position{transaction_id: 742, sequence: 18}
+        {transaction_id, sequence} = unquote(saved)
+        saved_position = %Position{transaction_id: transaction_id, sequence: sequence}
+        {:ok, %{crashes: 1}} = StreamCrashes.report(consumer, crash_position, @crash_error)
+
+        :ok = ConsumerPositions.save(consumer, saved_position)
+
+        assert Repo.get(StreamCrashRow, consumer) == nil
+      end
     end
   end
 
