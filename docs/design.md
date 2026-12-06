@@ -217,7 +217,7 @@ Private cards are snapshots: they can vanish, and without a new click the bot ca
 3. **Picking a date** (optional): poll open.
 4. **Scheduled:** date fixed; confirmations, commitment deadline, preparation and expenses.
 5. **Took place:** remaining expenses are recorded.
-6. **Settling up** (only if expenses exist): transfers proposed, then closed: sent, confirmed or waived.
+6. **Settling up** (only if expenses exist): transfers proposed, then closed: confirmed or waived, or sent when the event does not require payment confirmation.
 7. **Done:** post closed and locked.
 
 Cancelled is reachable from any state before Took place. Other state sets: participation is Interested, Going, Declined, Withdrawn or Removed, with re-entry allowed; a task is Open, Claimed or Done; a transfer is Proposed, Sent, then Confirmed or Disputed, or Waived when its creditor forgives it; it is closed when Confirmed or Waived, or Sent when the event does not require payment confirmation.
