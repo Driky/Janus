@@ -134,7 +134,7 @@ defmodule Janus.Client.ClientTest do
   end
 
   # The event operations as the clients build on them: each reaches its
-  # route with its body, the draft's date written as a calendar day.
+  # route with its body, the draft's schedule as a nested object.
   for {operation, args, method, path, expected_body} <- [
         {:draft_event,
          [
@@ -146,7 +146,12 @@ defmodule Janus.Client.ClientTest do
              },
              title: "Picnic by the lake",
              description: "",
-             date: ~D[2027-06-12]
+             schedule: %Janus.Client.DraftEventSchedule{
+               starts_at_local: "2027-06-12T18:00",
+               time_zone: "Europe/Paris",
+               duration_minutes: 180
+             },
+             idempotency_key: "discord-interaction:1300000000000000020"
            }
          ], "POST", "/api/events",
          %{
@@ -154,7 +159,12 @@ defmodule Janus.Client.ClientTest do
            "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
            "title" => "Picnic by the lake",
            "description" => "",
-           "date" => "2027-06-12"
+           "schedule" => %{
+             "starts_at_local" => "2027-06-12T18:00",
+             "time_zone" => "Europe/Paris",
+             "duration_minutes" => 180
+           },
+           "idempotency_key" => "discord-interaction:1300000000000000020"
          }},
         {:publish_event,
          [

@@ -6,7 +6,7 @@ defmodule Janus.Client.Operations do
   @default_client Janus.Client.Client
 
   @doc """
-  Draft an event with a fixed date, private to its organizers until it is published
+  Draft an event with a fixed start and duration, private to its organizers until it is published
 
   Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.
 
@@ -35,8 +35,7 @@ defmodule Janus.Client.Operations do
         {403, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
-        {422, {Janus.Client.ValidationErrorResponse, :t}},
-        {501, {Janus.Client.ErrorResponse, :t}}
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
     })

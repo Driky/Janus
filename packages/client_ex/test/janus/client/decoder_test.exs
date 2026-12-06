@@ -133,21 +133,33 @@ defmodule Janus.Client.DecoderTest do
     end
   end
 
-  # The spec makes an Event's date nullable and required: null while the
-  # event has no date yet. The generated Event must take both.
+  # The spec makes an Event's schedule nullable and required: null while
+  # the event has no start yet. The generated Event must take both.
   describe "a nullable field of a generated schema" do
-    for {label, date, expected_date} <- [
+    for {label, schedule, expected_schedule} <- [
           {"null", nil, nil},
-          {"a calendar day", "2027-06-12", ~D[2027-06-12]}
+          {"a schedule",
+           %{
+             "starts_at" => "2027-06-12T16:00:00Z",
+             "ends_at" => "2027-06-12T19:00:00Z",
+             "time_zone" => "Europe/Paris",
+             "duration_minutes" => 180
+           },
+           %Janus.Client.EventSchedule{
+             starts_at: ~U[2027-06-12 16:00:00Z],
+             ends_at: ~U[2027-06-12 19:00:00Z],
+             time_zone: "Europe/Paris",
+             duration_minutes: 180
+           }}
         ] do
-      test "decodes an Event whose date is #{label}" do
+      test "decodes an Event whose schedule is #{label}" do
         body = %{
           "event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
           "discord_server_id" => "1100000000000000001",
           "status" => "gauging_interest",
           "title" => "Picnic by the lake",
           "description" => "",
-          "date" => unquote(date),
+          "schedule" => unquote(Macro.escape(schedule)),
           "organizer_ids" => ["0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"]
         }
 
@@ -157,7 +169,7 @@ defmodule Janus.Client.DecoderTest do
           status: "gauging_interest",
           title: "Picnic by the lake",
           description: "",
-          date: unquote(Macro.escape(expected_date)),
+          schedule: unquote(Macro.escape(expected_schedule)),
           organizer_ids: ["0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"]
         }
 
