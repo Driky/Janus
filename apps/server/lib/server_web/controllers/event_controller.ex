@@ -23,10 +23,6 @@ defmodule ServerWeb.EventController do
   plug :require_bot when action in [:record_forum_post]
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
-  # A draft is private to its organizers until published: telling it apart
-  # from a missing event would reveal that it exists.
-  @not_found_description "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published"
-
   @event_id_parameter [
     in: :path,
     required: true,
