@@ -232,6 +232,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     replays are reported to.
   - `:crash_restart_delay`: how long the process waits after a crash on a
     stream message before it crashes for good, in ms.
+  - `:dispatcher`: a test seam, which only tests set: the module whose
+    `dispatch/3` hands an event to the handlers,
+    `Bot.Discord.Infrastructure.DomainEventDispatcher` unless a test gives
+    one that crashes the stream process on a stream message on purpose
+    (the dispatcher catches every handler failure, so nothing else in the
+    bot crashes it on demand).
   """
   @type option ::
           {:base_url, String.t()}
@@ -250,6 +256,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           | {:checkpoint_retry, pos_integer()}
           | {:parked_stream_messages, module()}
           | {:crash_restart_delay, non_neg_integer()}
+          | {:dispatcher, module()}
 
   # A crash report prints the state: the API token stays out of it.
   @derive {Inspect, except: [:api_token]}
@@ -263,6 +270,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :parked_stream_messages,
     :crash_restart_delay,
     :dispatch_options,
+    :dispatcher,
     :retry,
     :min_delay,
     :max_backoff,
@@ -295,6 +303,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       checkpoint_retry: Keyword.fetch!(options, :checkpoint_retry),
       parked_stream_messages: Keyword.fetch!(options, :parked_stream_messages),
       crash_restart_delay: Keyword.fetch!(options, :crash_restart_delay),
+      dispatcher: Keyword.get(options, :dispatcher, DomainEventDispatcher),
       dispatch_options: [
         handlers: Keyword.fetch!(options, :handlers),
         task_supervisor: Keyword.fetch!(options, :task_supervisor),
@@ -703,7 +712,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
       state
     else
-      :ok = DomainEventDispatcher.dispatch(event, position, state.dispatch_options)
+      :ok = state.dispatcher.dispatch(event, position, state.dispatch_options)
       %{state | handled: RecentEventIds.put(state.handled, event.id)}
     end
   end
