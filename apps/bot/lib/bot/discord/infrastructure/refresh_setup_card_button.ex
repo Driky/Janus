@@ -42,12 +42,13 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   end
 
   # Without the Person, the event cannot be read for them; the server
-  # client and ActingPerson logged why.
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
   def handle(interaction, _button_id, {:unresolved, _member}),
     do: say_not_refreshed(interaction, :unavailable)
 
   def handle(interaction, _button_id, :error),
-    do: say_not_refreshed(interaction, :unavailable)
+    do: say_not_refreshed(interaction, :crashed)
 
   # Reading the event and drawing its card are the risky steps: a crash of
   # either leaves the card as it was, with a private notice.
