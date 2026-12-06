@@ -111,7 +111,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # in answer to a form.
   for {label, arrangement, expected_failure} <- [
         {"the Person could not be resolved", :person_unresolved, :person_unresolved},
-        {"resolving the Person crashed", :resolution_crashed, :person_unresolved},
+        {"resolving the Person crashed", :resolution_crashed, :crashed},
         {"the start cannot be read", :unreadable_start, :invalid_start},
         {"the server is unavailable", :server_unavailable, :unavailable},
         {"the server refuses the title", :blank_title, :blank_title},
