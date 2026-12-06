@@ -38,6 +38,33 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # Nothing to go on: the form starts empty, and never on UTC by default.
+  test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers no zone for a member new to a Discord server with no event, registering nobody",
+       %{conn: conn} do
+    expected_body = %{"time_zone" => nil}
+
+    conn = get(conn, defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
+
+    assert json_response(conn, 200) == expected_body
+    assert Server.Identity.time_zone_for_discord_user(@discord_user_id) == {:ok, nil}
+    assert_operation_response(conn, @operation_id)
+  end
+
+  # Only the bot reads Discord interactions, so only it names members by
+  # their Discord ID.
+  test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers 403 to a client other than the bot",
+       %{conn: conn} do
+    expected_body = %{"errors" => %{"detail" => "Forbidden"}}
+
+    conn =
+      conn
+      |> put_api_token(:web)
+      |> get(defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
+
+    assert json_response(conn, 403) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
   defp draft_input(time_zone) do
     %{
       acting_person_id: register_person!("80351110224678913"),
