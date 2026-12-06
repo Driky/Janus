@@ -19,7 +19,7 @@ defmodule ServerWeb.DomainEventStreamController do
         in: :header,
         required: false,
         description:
-          "The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615 and 20 digits, the sequence at most 9223372036854775807 and 19 digits; leading zeros are read, and count toward the digits), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). A bare sequence of decimal digits (at most 9223372036854775807 and 20 digits, leading zeros included), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the events recorded before positions were tokens, then sends every event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start.",
+          "The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615 and 20 digits, the sequence at most 9223372036854775807 and 19 digits; leading zeros are read, and count toward the digits), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event the server still holds again (delivery is at least once; the server deletes events past its retention window that every client with a checkpoint has read). A client that must not see events again keeps its position as a checkpoint on the server (`getConsumerPosition`, `saveConsumerPosition`) and sends it back here. A bare sequence of decimal digits (at most 9223372036854775807 and 20 digits, leading zeros included), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the events recorded before positions were tokens, then sends every event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start.",
         schema: %Schema{type: :string, pattern: "^([0-9]{1,20}(-[0-9]{1,19})?)?$"}
       ]
     ],
@@ -76,7 +76,7 @@ defmodule ServerWeb.DomainEventStreamController do
   # database's transaction IDs pass it, possibly millions of transactions
   # later: refused, so the client reads from the start. A safety net only:
   # it cannot catch every restore (see Feed.foreign?/1), so the operator
-  # still restarts the bot after one. The check reads the
+  # still clears every consumer's checkpoint after one. The check reads the
   # database, which can be away for a moment; the stream is then served, as
   # the safe default, since the stream itself waits for the database and a
   # later reconnect checks again. Any other failure raises, as a read of

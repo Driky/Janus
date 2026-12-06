@@ -7,6 +7,7 @@ defmodule Server.ReleaseTest do
 
   alias Ecto.Adapters.Postgres
   alias Ecto.Adapters.SQL.Sandbox
+  alias Server.DomainEvents.{ConsumerPositions, Position}
   alias Server.Release
   alias Server.ReleaseTestRepo
 
@@ -139,6 +140,40 @@ defmodule Server.ReleaseTest do
                "SELECT transaction_id FROM domain_events.outbox WHERE sequence = $1",
                [sequence]
              )
+  end
+
+  # The operator's step after a restore, or when rolling forward from a
+  # rollback to a server that read the outbox by sequence: every consumer
+  # then reads the stream from the start. The checkpoints live in Server.Repo, the repo of the SQL sandbox
+  # here.
+  test "reset_consumer_positions clears every consumer's checkpoint and returns the consumers it cleared" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumers = ["bot", "web"]
+    position = %Position{transaction_id: 742, sequence: 18}
+    for consumer <- consumers, do: :ok = ConsumerPositions.save(consumer, position)
+
+    cleared = Release.reset_consumer_positions()
+
+    assert {cleared, Enum.map(consumers, &ConsumerPositions.fetch/1)} ==
+             {consumers, [:none, :none]}
+  end
+
+  # A consumer that is gone for good holds back retention at its
+  # checkpoint: the operator clears that one alone.
+  test "reset_consumer_positions clears the named consumer's checkpoint only" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    position = %Position{transaction_id: 742, sequence: 18}
+    :ok = ConsumerPositions.save("web", position)
+    :ok = ConsumerPositions.save("bot", position)
+
+    cleared = Release.reset_consumer_positions("web")
+
+    assert {cleared, ConsumerPositions.fetch("bot"), ConsumerPositions.fetch("web")} ==
+             {["web"], {:ok, position}, :none}
   end
 
   defp migrated_versions do

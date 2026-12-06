@@ -2,6 +2,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisorTest do
   # Not async: the handler supervisor runs under a fixed name.
   use ExUnit.Case, async: false
 
+  import Mox
+
   alias Bot.Discord.Infrastructure.DomainEventHandlerSupervisor
   alias Bot.Discord.Infrastructure.DomainEventStream
   alias Bot.Discord.Infrastructure.DomainEventStreamSupervisor
@@ -15,8 +17,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisorTest do
 
   # The stream hands its events to tasks of the handler supervisor, so it
   # must not outlive one that restarted.
+  setup :set_mox_global
+
   @tag :capture_log
   test "restarts the stream when the handler supervisor restarts" do
+    stub(Bot.StreamCheckpointsMock, :load_stream_checkpoint, fn _consumer, _connection ->
+      {:ok, nil}
+    end)
+
     {:ok, listener} = :gen_tcp.listen(0, [:binary, active: false])
     {:ok, port} = :inet.port(listener)
 
@@ -32,7 +40,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisorTest do
          max_backoff: @never,
          stall_timeout: @never,
          recent_event_ids: 100,
-         max_pending_bytes: 1_048_576}
+         max_pending_bytes: 1_048_576,
+         consumer: "bot",
+         checkpoints: Bot.StreamCheckpointsMock,
+         checkpoint_retry: @never}
       )
 
     stream = child(supervisor, DomainEventStream)

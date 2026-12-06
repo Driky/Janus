@@ -74,4 +74,14 @@ defmodule ServerWeb.Router do
 
     get "/domain-events", DomainEventStreamController, :stream
   end
+
+  # The checkpoint each consumer of the domain event stream saves, so that
+  # it resumes after it once it restarts.
+  scope "/api", ServerWeb do
+    pipe_through [:api_spec, :api_token, :api, :parse_body]
+
+    get "/domain-events/consumers/:consumer/position", ConsumerPositionController, :show
+    put "/domain-events/consumers/:consumer/position", ConsumerPositionController, :update
+    delete "/domain-events/consumers/:consumer/position", ConsumerPositionController, :delete
+  end
 end

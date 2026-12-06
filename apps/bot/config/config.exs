@@ -43,8 +43,16 @@ config :bot,
 #   remembers, to skip an event delivered again;
 # - max_pending_bytes: how much of a line or message not yet ended the
 #   bot holds, in bytes, before it drops the connection; an event's
-#   envelope carries IDs and plain facts, far below 1 MiB.
+#   envelope carries IDs and plain facts, far below 1 MiB;
+# - consumer: the name the server keeps the stream's checkpoint under,
+#   which must be the bot's API client name, so fixed here;
+# - checkpoints: where the checkpoint is kept, the server;
+# - checkpoint_retry: how long after a failed save of the checkpoint the
+#   bot saves its position again, should no message have saved a newer one.
 config :bot, :domain_event_stream,
+  consumer: "bot",
+  checkpoints: Bot.Discord.Infrastructure.ServerClient,
+  checkpoint_retry: :timer.seconds(5),
   retry: :timer.seconds(3),
   min_delay: :timer.seconds(1),
   max_backoff: :timer.seconds(30),

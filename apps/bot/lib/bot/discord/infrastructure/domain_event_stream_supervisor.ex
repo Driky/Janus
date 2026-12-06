@@ -12,13 +12,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   (3 restarts in 5 seconds), before this supervisor gives up and
   `Bot.Supervisor` restarts it, which counts as one restart there. The
   coupling that remains is deliberate: a stream that crashes within moments
-  of every start, as on an event near the start of the outbox it cannot get
-  past, still exhausts `Bot.Supervisor` after four rounds and stops the bot,
-  Discord connection included, rather than leave the bot up without the
-  server's events. Restarts only count within 5 seconds, though: a stream
-  that crashes only after a long replay, as on an event deep in the outbox,
-  never exhausts either supervisor. It keeps restarting and replaying the
-  outbox to the handlers, which are idempotent, and each crash is logged.
+  of every start still exhausts `Bot.Supervisor` after four rounds and
+  stops the bot, Discord connection included, rather than leave the bot up
+  without the server's events. Each crash is logged.
+
+  Since the stream saves its checkpoint after every message, that holds
+  wherever in the outbox the event it cannot get past sits: a restart
+  loads the checkpoint saved just before that event, connects at once and
+  crashes on it again within about a second, so the restarts land within
+  the 5 seconds and the bot stops. Replaying the whole outbox on every
+  restart, which kept a stream that crashed deep in it running, is what
+  the checkpoint removes. Only a crash of the stream process itself does
+  this: a handler that fails on an event (raises, throws, exits, returns
+  an error or runs past its timeout) is caught by
+  `Bot.Discord.Infrastructure.DomainEventDispatcher`, logged, and the
+  stream moves past the event.
   """
 
   use Supervisor

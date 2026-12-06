@@ -6,8 +6,9 @@ defmodule Server.Release do
 
       bin/server eval "Server.Release.migrate()"
 
-  Both functions raise when the database cannot be reached or a migration
-  fails, so `bin/server eval` exits non-zero. The image's start command
+  Every function raises when the database cannot be reached, and
+  `migrate/0` and `rollback/2` when a migration fails, so `bin/server eval`
+  exits non-zero. The image's start command
   then stops before the server starts, the new container never turns
   healthy, and Coolify keeps the old one serving.
 
@@ -21,6 +22,9 @@ defmodule Server.Release do
   transaction) makes them take turns. The server runs one replica.
   """
   alias Server.DomainEvents
+  alias Server.DomainEvents.ConsumerPositions
+
+  require Logger
 
   @app :janus_server
 
@@ -57,6 +61,54 @@ defmodule Server.Release do
       Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :down, to: version))
 
     versions
+  end
+
+  @doc """
+  Clears the stream checkpoint of every consumer of the outbox, so that
+  each reads the stream from the start of the outbox the next time it
+  starts, and returns the consumers it cleared, in name order:
+
+      bin/server eval "Server.Release.reset_consumer_positions()"
+
+  Run it after restoring the database, with the bot stopped (a running bot
+  would save the position it holds in memory again), and start the bot
+  right after it: a consumer without a checkpoint holds nothing back from
+  retention. Run it too when rolling forward again from a rollback to a
+  version that read the outbox by sequence, on the new server, since no
+  such version has this function. See "Backups and restore" and "Rolling
+  back past the checkpoints" in the server's README.
+  """
+  @spec reset_consumer_positions() :: [String.t()]
+  def reset_consumer_positions, do: reset_with(&ConsumerPositions.reset_all/0)
+
+  @doc """
+  Clears the stream checkpoint of `consumer` alone, and returns `[consumer]`,
+  or `[]` when it had none:
+
+      bin/server eval 'Server.Release.reset_consumer_positions("web")'
+
+  Run it for a consumer that is gone for good: its checkpoint holds back
+  the retention of the outbox (`Server.DomainEvents.Retention`), which
+  never deletes a row a consumer with a checkpoint has not read.
+  """
+  @spec reset_consumer_positions(String.t()) :: [String.t()]
+  def reset_consumer_positions(consumer) when is_binary(consumer),
+    do: reset_with(fn -> ConsumerPositions.reset(consumer) end)
+
+  defp reset_with(reset) do
+    load_app()
+    {:ok, cleared, _started} = Ecto.Migrator.with_repo(Server.Repo, fn _repo -> reset.() end)
+    log_cleared(cleared)
+    cleared
+  end
+
+  defp log_cleared([]), do: Logger.info("no consumer had a stream checkpoint to clear")
+
+  defp log_cleared(cleared) do
+    Logger.info(
+      "cleared the stream checkpoints of #{Enum.join(cleared, ", ")}: each reads the stream " <>
+        "from the start of the outbox the next time it starts"
+    )
   end
 
   # The outbox lives in Server.Repo: nothing to adopt when it is not among

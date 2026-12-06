@@ -2,6 +2,25 @@
   "components": {
     "responses": {},
     "schemas": {
+      "ConsumerPositionResponse": {
+        "additionalProperties": false,
+        "description": "The checkpoint a consumer of the domain event stream saved: the position of the last message it dealt with.",
+        "properties": {
+          "consumer": {
+            "description": "The consumer, named after its API client, such as bot.",
+            "type": "string"
+          },
+          "position": {
+            "description": "The opaque position token the consumer saved, as the stream sent it as a message's id, to send back as Last-Event-ID. Absent when the consumer saved none, or its checkpoint was reset: it then reads the stream from the start.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consumer"
+        ],
+        "title": "ConsumerPositionResponse",
+        "type": "object"
+      },
       "DiscordPersonResponse": {
         "additionalProperties": false,
         "description": "The Person behind a Discord account.",
@@ -491,6 +510,22 @@
         "title": "RosterChangedData",
         "type": "object"
       },
+      "SaveConsumerPositionRequest": {
+        "additionalProperties": false,
+        "description": "The checkpoint a consumer of the domain event stream saves: the position of the last message it dealt with.",
+        "properties": {
+          "position": {
+            "description": "The opaque position token, the id of the last message the consumer dealt with, as the stream sent it, read as the stream reads Last-Event-ID: <transaction>-<sequence> in decimal digits (the transaction at most 18446744073709551615, the sequence at most 9223372036854775807), or a bare sequence an earlier server sent.",
+            "pattern": "^[0-9]{1,20}(-[0-9]{1,19})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position"
+        ],
+        "title": "SaveConsumerPositionRequest",
+        "type": "object"
+      },
       "SetForumChannelRequest": {
         "additionalProperties": false,
         "description": "The forum channel a server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest, with the Discord server they act in (server), which is required here.",
@@ -705,7 +740,7 @@
         "operationId": "streamDomainEvents",
         "parameters": [
           {
-            "description": "The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615 and 20 digits, the sequence at most 9223372036854775807 and 19 digits; leading zeros are read, and count toward the digits), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event again (delivery is at least once). A bare sequence of decimal digits (at most 9223372036854775807 and 20 digits, leading zeros included), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the events recorded before positions were tokens, then sends every event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start.",
+            "description": "The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615 and 20 digits, the sequence at most 9223372036854775807 and 19 digits; leading zeros are read, and count toward the digits), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event the server still holds again (delivery is at least once; the server deletes events past its retention window that every client with a checkpoint has read). A client that must not see events again keeps its position as a checkpoint on the server (`getConsumerPosition`, `saveConsumerPosition`) and sends it back here. A bare sequence of decimal digits (at most 9223372036854775807 and 20 digits, leading zeros included), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the events recorded before positions were tokens, then sends every event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start.",
             "in": "header",
             "name": "Last-Event-ID",
             "required": false,
@@ -767,6 +802,257 @@
           }
         },
         "summary": "Stream the domain events the server publishes, as server-sent events",
+        "tags": []
+      }
+    },
+    "/api/domain-events/consumers/{consumer}/position": {
+      "delete": {
+        "callbacks": {},
+        "description": "Clearing a consumer that has no checkpoint is no error: the answer is the same.",
+        "operationId": "resetConsumerPosition",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The consumer has no checkpoint any more"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is read or saved: the consumer is not the requesting client, which may use its own checkpoint only"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in"
+          }
+        },
+        "summary": "Clear a consumer's checkpoint, so that it reads the stream from the start",
+        "tags": []
+      },
+      "get": {
+        "callbacks": {},
+        "operationId": "getConsumerPosition",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumerPositionResponse"
+                }
+              }
+            },
+            "description": "The consumer's checkpoint"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is read or saved: the consumer is not the requesting client, which may use its own checkpoint only"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          }
+        },
+        "summary": "Read the checkpoint a consumer of the domain event stream saved",
+        "tags": []
+      },
+      "put": {
+        "callbacks": {},
+        "operationId": "saveConsumerPosition",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveConsumerPositionRequest"
+              }
+            }
+          },
+          "description": "The position of the last message the consumer dealt with",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumerPositionResponse"
+                }
+              }
+            },
+            "description": "The checkpoint is saved"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is saved: the body is not valid JSON, or its position is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster), which the stream would refuse as Last-Event-ID. The consumer then reads from the start of the stream."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is read or saved: the consumer is not the requesting client, which may use its own checkpoint only"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is saved: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is saved: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer tries again."
+          }
+        },
+        "summary": "Save a consumer's checkpoint, replacing the one before",
         "tags": []
       }
     },

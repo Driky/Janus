@@ -67,7 +67,7 @@ defmodule ServerWeb.ApiSpecTest do
         media_types =
           for {status, %Response{content: content}} <- operation.responses,
               status in 200..299,
-              media_type <- Map.keys(content),
+              media_type <- Map.keys(content || %{}),
               do: media_type
 
         {name, media_types |> Enum.uniq() |> Enum.sort()}
@@ -77,8 +77,9 @@ defmodule ServerWeb.ApiSpecTest do
     assert actual == expected
   end
 
-  # No operation answers 204 yet, but `accepts` would still refuse a request
-  # to one: its 406 must read as a sentence, not end on an empty list.
+  # `accepts` still refuses a request to an operation that answers 204, as
+  # resetConsumerPosition does: its 406 must read as a sentence, not end on
+  # an empty list.
   test "the 406 of an operation whose successful responses have no body names no media type" do
     not_acceptable_status = 406
     no_content_status = 204

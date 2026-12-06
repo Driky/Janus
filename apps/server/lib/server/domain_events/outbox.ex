@@ -17,12 +17,14 @@ defmodule Server.DomainEvents.Outbox do
 
   Gaps are expected: a transaction that appends and then rolls back has
   used its sequence numbers, and they are never handed out again. A
-  reader must not wait for a missing number.
+  reader must not wait for a missing number. So are rows missing at the
+  start of the outbox: `Server.DomainEvents.Retention` deletes the rows
+  past its window that every consumer with a checkpoint has read.
   """
 
   require Logger
 
-  alias Server.DomainEvents.{Contract, OutboxRow, Published}
+  alias Server.DomainEvents.{ConsumerPositions, Contract, OutboxRow, Published}
   alias Server.Repo
 
   @doc """
@@ -41,11 +43,29 @@ defmodule Server.DomainEvents.Outbox do
   end
 
   @doc """
-  Folds the outbox into transaction 0 after a restore, and returns how
-  many rows it moved. See `Server.DomainEvents.adopt_restored_rows/0`.
+  Folds the outbox into transaction 0 after a restore, clearing every
+  consumer's checkpoint when it moves rows, and returns how many rows it
+  moved. See `Server.DomainEvents.adopt_restored_rows/0`.
   """
   @spec adopt_restored_rows() :: non_neg_integer()
   def adopt_restored_rows do
+    {:ok, {moved, cleared}} = Repo.transact(&fold/0)
+
+    if moved > 0 do
+      Logger.warning(
+        "moved #{moved} outbox rows into transaction 0: the outbox holds rows of another " <>
+          "database (was it restored into a new Postgres cluster?); " <> cleared_text(cleared)
+      )
+    end
+
+    moved
+  end
+
+  # The fold reorders the restored history against every position with a
+  # transaction above 0, so a consumer resuming from its checkpoint would
+  # skip the restored rows it had not read yet: the checkpoints go in the
+  # same transaction as the fold, and only when it moves rows.
+  defp fold do
     # One statement, so the check and the fold share one snapshot. As in
     # Server.DomainEvents.Feed.foreign?/1, the rows of the running
     # transaction itself are not another database's: that only happens in
@@ -61,14 +81,15 @@ defmodule Server.DomainEvents.Outbox do
         )
       """)
 
-    if moved > 0 do
-      Logger.warning(
-        "moved #{moved} outbox rows into transaction 0: the outbox holds rows of another " <>
-          "database (was it restored into a new Postgres cluster?)"
-      )
-    end
+    cleared = if moved > 0, do: ConsumerPositions.reset_all(), else: []
+    {:ok, {moved, cleared}}
+  end
 
-    moved
+  defp cleared_text([]), do: "no consumer had a stream checkpoint to clear"
+
+  defp cleared_text(cleared) do
+    "cleared the stream checkpoints of #{Enum.join(cleared, ", ")}, so those consumers read " <>
+      "the stream from the start"
   end
 
   defp published(%OutboxRow{} = row, event) do

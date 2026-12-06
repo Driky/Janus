@@ -11,6 +11,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   # The server's answer for a member whose Person exists, who holds no role.
   @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false,"roles":[]})
 
+  @checkpoint_path "/api/domain-events/consumers/bot/position"
+
   # The bodies the local server answers with in the failure cases below.
   @ping_body ~s({"message":"pong"})
   @error_body ~s({"errors":{}})
@@ -362,6 +364,178 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
+  describe "load_stream_checkpoint" do
+    test "returns the position the server holds for the consumer", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      position = "742-18"
+      answer_checkpoint(bypass, 200, ~s({"consumer":"bot","position":"#{position}"}))
+
+      assert ServerClient.load_stream_checkpoint("bot", stream_connection(base_url)) ==
+               {:ok, position}
+    end
+  end
+
+  describe "load_stream_checkpoint logs why it failed" do
+    for {status, body, label, expected_cause} <- [
+          {503, @error_body, "answers with status 503", "it answered with status 503"},
+          {401, @unauthorized_body, "rejects the bot's API token",
+           "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
+          {404, @error_body, "serves no checkpoints",
+           "it answered with status 404: the server serves no stream checkpoints, so it is " <>
+             "older than the bot, or SERVER_BASE_URL is not the Janus server"},
+          {200, ~s({"consumer":"bot","position":5}), "answers a position that is no token",
+           "its answer is not the ConsumerPositionResponse the API spec describes"}
+        ] do
+      test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_line =
+          "[warning] Loading the domain event stream's checkpoint of consumer bot at " <>
+            "#{base_url} failed: #{unquote(expected_cause)}"
+
+        answer_checkpoint(bypass, unquote(status), unquote(body))
+
+        log =
+          capture_log(fn ->
+            assert {:error, _reason} =
+                     ServerClient.load_stream_checkpoint("bot", stream_connection(base_url))
+          end)
+
+        assert log =~ expected_line
+      end
+    end
+  end
+
+  describe "save_stream_checkpoint" do
+    test "saves the position with a PUT to the consumer's checkpoint", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      position = "742-18"
+      expected_body = %{"position" => position}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "PUT", @checkpoint_path, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:saved, JSON.decode!(body)})
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(200, ~s({"consumer":"bot","position":"#{position}"}))
+      end)
+
+      assert ServerClient.save_stream_checkpoint("bot", position, stream_connection(base_url)) ==
+               :ok
+
+      assert_received {:saved, ^expected_body}
+    end
+  end
+
+  describe "save_stream_checkpoint logs why it failed" do
+    # A refused save (a 4xx other than 408 and 429, whether the operation
+    # lists it or not) is not tried again, and the checkpoint stays behind
+    # until something is fixed, which is why it is an error. The server
+    # away, or asking to try later, is a warning: the stream saves again.
+    for {status, label, expected_line} <- [
+          {503, "answers with status 503",
+           "[warning] Saving the domain event stream's checkpoint of consumer bot (position " <>
+             "742-18) at <base url> failed: it answered with status 503"},
+          {429, "limits the rate with 429",
+           "[warning] Saving the domain event stream's checkpoint of consumer bot (position " <>
+             "742-18) at <base url> failed: it answered with status 429"},
+          {400, "refuses the position",
+           "[error] Saving the domain event stream's checkpoint of consumer bot (position " <>
+             "742-18) at <base url> failed: it answered with status 400"},
+          {403, "refuses the consumer with 403",
+           "[error] Saving the domain event stream's checkpoint of consumer bot (position " <>
+             "742-18) at <base url> failed: it answered with status 403"},
+          {404, "serves no checkpoints",
+           "[error] Saving the domain event stream's checkpoint of consumer bot (position " <>
+             "742-18) at <base url> failed: it answered with status 404: the server serves no " <>
+             "stream checkpoints, so it is older than the bot, or SERVER_BASE_URL is not the " <>
+             "Janus server"}
+        ] do
+      test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
+        position = "742-18"
+        expected_line = String.replace(unquote(expected_line), "<base url>", base_url)
+
+        Bypass.expect_once(bypass, "PUT", @checkpoint_path, fn conn ->
+          conn
+          |> Plug.Conn.put_resp_content_type("application/json")
+          |> Plug.Conn.resp(unquote(status), @error_body)
+        end)
+
+        log =
+          capture_log(fn ->
+            assert {:error, _reason} =
+                     ServerClient.save_stream_checkpoint(
+                       "bot",
+                       position,
+                       stream_connection(base_url)
+                     )
+          end)
+
+        assert log =~ expected_line
+      end
+    end
+  end
+
+  describe "reset_stream_checkpoint" do
+    test "clears the consumer's checkpoint with a DELETE", %{bypass: bypass, base_url: base_url} do
+      Bypass.expect_once(bypass, "DELETE", @checkpoint_path, &Plug.Conn.resp(&1, 204, ""))
+
+      assert ServerClient.reset_stream_checkpoint("bot", stream_connection(base_url)) == :ok
+    end
+
+    test "logs why it failed", %{bypass: bypass, base_url: base_url} do
+      expected_line =
+        "[warning] Clearing the domain event stream's checkpoint of consumer bot at " <>
+          "#{base_url} failed: it answered with status 503"
+
+      Bypass.expect_once(
+        bypass,
+        "DELETE",
+        @checkpoint_path,
+        &Plug.Conn.resp(&1, 503, @error_body)
+      )
+
+      log =
+        capture_log(fn ->
+          assert {:error, _reason} =
+                   ServerClient.reset_stream_checkpoint("bot", stream_connection(base_url))
+        end)
+
+      assert log =~ expected_line
+    end
+
+    # A server rolled back past the checkpoints answers their path with
+    # 404, as it does the load.
+    test "logs a 404 as a server that serves no checkpoints", %{
+      bypass: bypass,
+      base_url: base_url
+    } do
+      expected_line =
+        "[warning] Clearing the domain event stream's checkpoint of consumer bot at " <>
+          "#{base_url} failed: it answered with status 404: the server serves no stream " <>
+          "checkpoints, so it is older than the bot, or SERVER_BASE_URL is not the Janus server"
+
+      Bypass.expect_once(
+        bypass,
+        "DELETE",
+        @checkpoint_path,
+        &Plug.Conn.resp(&1, 404, @error_body)
+      )
+
+      log =
+        capture_log(fn ->
+          assert {:error, _reason} =
+                   ServerClient.reset_stream_checkpoint("bot", stream_connection(base_url))
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
   describe "set_forum_channel" do
     # The server saves the forum only for a server admin of the Discord
     # server, so the request carries the member who picked it, as
@@ -476,6 +650,18 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
       assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
     end
+  end
+
+  # The domain event stream passes its own base URL and API token.
+  defp stream_connection(base_url),
+    do: [base_url: base_url, api_token: "test-bot-api-token-0123456789abcdef"]
+
+  defp answer_checkpoint(bypass, status, body) do
+    Bypass.expect_once(bypass, "GET", @checkpoint_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(status, body)
+    end)
   end
 
   defp arrange(:refuses_connections, bypass), do: Bypass.down(bypass)
