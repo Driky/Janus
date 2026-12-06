@@ -162,6 +162,43 @@ export interface components {
       };
     };
     /**
+     * Event
+     * @description An event being planned, the gathering, as the Person who asked for it may see it.
+     */
+    Event: {
+      /**
+       * Format: date
+       * @description The date the event takes place on: a calendar day, with no time.
+       */
+      date: string;
+      /** @description What the event is about, as the organizer wrote it. May be empty. */
+      description: string;
+      /** @description The Discord server the event belongs to, whose forum it is posted in: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+      discord_server_id: string;
+      /**
+       * Format: uuid
+       * @description The event's internal ID (EventId), a UUIDv7.
+       */
+      event_id: string;
+      /** @description The internal IDs (PersonId) of the Persons who organize the event, the one who drafted it first. */
+      organizer_ids: string[];
+      /**
+       * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with no date yet. picking_a_date: a date poll is open. scheduled: the date is fixed; an event drafted with a fixed date becomes scheduled when it is published. took_place: its date has passed and remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.
+       * @enum {string}
+       */
+      status:
+        | "draft"
+        | "gauging_interest"
+        | "picking_a_date"
+        | "scheduled"
+        | "took_place"
+        | "settling_up"
+        | "done"
+        | "cancelled";
+      /** @description The event's title, also the title of its forum post. */
+      title: string;
+    };
+    /**
      * EventCancelled
      * @description An organizer cancelled an event.
      */
@@ -514,6 +551,15 @@ export interface operations {
       };
     };
     responses: {
+      /** @description The event is drafted, private to its organizers, with its first organizer the acting Person */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
       /** @description The body is not valid JSON */
       400: {
         headers: {
@@ -543,7 +589,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The request's Accept header takes none of the formats this operation answers in */
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
       406: {
         headers: {
           [name: string]: unknown;

@@ -4,6 +4,7 @@ defmodule ServerWeb.EventController do
 
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
+  alias ServerWeb.Schemas.Event
   alias ServerWeb.Schemas.ValidationErrorResponse
 
   # Before the cast, so a client other than the bot gets 403 for any
@@ -20,6 +21,9 @@ defmodule ServerWeb.EventController do
       {"The event to draft, and the Person drafting it", "application/json", DraftEventRequest,
        required: true},
     responses: [
+      created:
+        {"The event is drafted, private to its organizers, with its first organizer the acting Person",
+         "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden:
         {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",

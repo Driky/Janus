@@ -15,7 +15,7 @@ defmodule Janus.Client.Operations do
   The event to draft, and the Person drafting it
   """
   @spec draft_event(body :: Janus.Client.DraftEventRequest.t(), opts :: keyword) ::
-          :ok | {:error, Janus.Client.Error.t()}
+          {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
   def draft_event(body, opts \\ []) do
     client = opts[:client] || @default_client
 
@@ -27,6 +27,7 @@ defmodule Janus.Client.Operations do
       method: :post,
       request: [{"application/json", {Janus.Client.DraftEventRequest, :t}}],
       response: [
+        {201, {Janus.Client.Event, :t}},
         {400, {Janus.Client.ErrorResponse, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
         {403, {Janus.Client.ErrorResponse, :t}},
