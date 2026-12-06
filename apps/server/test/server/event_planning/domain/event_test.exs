@@ -1,12 +1,14 @@
 defmodule Server.EventPlanning.Domain.EventTest do
   use ExUnit.Case, async: true
 
+  alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
@@ -82,6 +84,18 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
       assert Event.visible_to?(published, reader)
     end
+  end
+
+  # The forum is fixed at publish: a later /setup that replaces the
+  # Discord server's forum channel must not move a published event.
+  test "publishes a draft with a schedule as scheduled, in the forum given, with no post yet" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    expected_forum_post = %ForumPostReference{forum_channel_id: forum_channel_id, post_id: nil}
+    {event, _event_drafted} = draft()
+
+    {:ok, published, _event_published} = Event.publish(event, forum_channel_id)
+
+    assert {published.status, published.forum_post} == {:scheduled, expected_forum_post}
   end
 
   defp draft,
