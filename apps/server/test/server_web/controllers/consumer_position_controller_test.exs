@@ -39,6 +39,28 @@ defmodule ServerWeb.ConsumerPositionControllerTest do
     end
   end
 
+  describe "PUT /api/domain-events/consumers/:consumer/position with a position of another database" do
+    # A bot that kept a position across a restore into a new Postgres
+    # cluster holds one this database has not reached: saved, it would be
+    # served nothing for possibly millions of transactions once loaded.
+    test "answers the 400 the API spec describes, saving nothing", %{conn: conn} do
+      consumer = "bot"
+      foreign_position = "18446744073709551615-1"
+      expected_status = 400
+
+      expected_detail =
+        "position 18446744073709551615-1 is a position of another database: its transaction " <>
+          "ID is one this database has not handed out yet (was the database restored?), so " <>
+          "read from the start of the stream"
+
+      conn = put_position(conn, consumer, %{"position" => foreign_position})
+
+      assert json_response(conn, expected_status) == %{"errors" => %{"detail" => expected_detail}}
+      assert_operation_response(conn, "saveConsumerPosition")
+      assert ConsumerPositions.fetch(consumer) == :none
+    end
+  end
+
   describe "PUT /api/domain-events/consumers/:consumer/position with a position it cannot read" do
     for {label, position} <- [
           {"letters", "latest"},
