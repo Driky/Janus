@@ -17,17 +17,29 @@ defmodule Bot.Discord.Domain.EventTime do
   When the event takes place, in its own zone, compactly, such as
   `Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris`, with the end's day too
   when it ends on another day there:
-  `Sat 12 Dec 2026, 19:00 to Sun 13 Dec 2026, 02:00, Europe/Paris`.
+  `Sat 12 Dec 2026, 19:00 to Sun 13 Dec 2026, 02:00, Europe/Paris`. A zone
+  the bot's database does not know is written in UTC, saying so.
   """
   @spec local_span(EventSchedule.t()) :: String.t()
   def local_span(%EventSchedule{} = schedule) do
-    starts_at = DateTime.shift_zone!(schedule.starts_at, schedule.time_zone)
-    ends_at = DateTime.shift_zone!(schedule.ends_at, schedule.time_zone)
+    {zone_label, starts_at, ends_at} = on_wall_clock(schedule)
 
     end_format = if same_day?(starts_at, ends_at), do: @time, else: @day_and_time
 
     Calendar.strftime(starts_at, @day_and_time) <>
-      " to " <> Calendar.strftime(ends_at, end_format) <> ", " <> schedule.time_zone
+      " to " <> Calendar.strftime(ends_at, end_format) <> ", " <> zone_label
+  end
+
+  # The server's time zone database may know a zone the bot's does not yet,
+  # when the server was built with a newer one: the instants then show in
+  # UTC, saying so.
+  defp on_wall_clock(%EventSchedule{time_zone: time_zone} = schedule) do
+    with {:ok, starts_at} <- DateTime.shift_zone(schedule.starts_at, time_zone),
+         {:ok, ends_at} <- DateTime.shift_zone(schedule.ends_at, time_zone) do
+      {time_zone, starts_at, ends_at}
+    else
+      {:error, _reason} -> {"UTC", schedule.starts_at, schedule.ends_at}
+    end
   end
 
   defp same_day?(starts_at, ends_at),
