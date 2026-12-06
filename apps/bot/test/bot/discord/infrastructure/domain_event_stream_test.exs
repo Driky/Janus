@@ -13,6 +13,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   alias Bot.Discord.Infrastructure.DomainEventStream
   alias Bot.Discord.Infrastructure.ServerClient
+  alias Bot.Test.CrashingDispatcher
   alias Bot.Test.LogForwarder
 
   setup :set_mox_global
@@ -652,7 +653,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       parked = roster_changed("0193f1a2-0000-7000-8000-000000003701")
       parked_position = "7421-1"
       test_process = self()
-      :ok = Bot.Test.CrashingDispatcher.crash_on([parked.id])
+      :ok = CrashingDispatcher.crash_on([parked.id])
 
       stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, outcome, _conn ->
         send(test_process, {:replay_reported, position, outcome})
@@ -661,7 +662,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
       serve_script(context, [{:last, [replay(parked_position, roster_changed_json(parked.id))]}])
 
-      stream = start_temporary_stream(context, dispatcher: Bot.Test.CrashingDispatcher)
+      stream = start_temporary_stream(context, dispatcher: CrashingDispatcher)
       monitor = Process.monitor(stream)
 
       assert_receive {:replay_reported, ^parked_position, {:failed, error}}, @network_wait
@@ -680,7 +681,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     test "reports no crash on a message without an id, and crashes with it", context do
       envelope_id = "0193f1a2-0000-7000-8000-000000003801"
       test_process = self()
-      :ok = Bot.Test.CrashingDispatcher.crash_on([envelope_id])
+      :ok = CrashingDispatcher.crash_on([envelope_id])
 
       stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
         send(test_process, :reported)
@@ -689,7 +690,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
       serve_script(context, [{:last, ["data: #{roster_changed_json(envelope_id)}\n\n"]}])
 
-      stream = start_temporary_stream(context, dispatcher: Bot.Test.CrashingDispatcher)
+      stream = start_temporary_stream(context, dispatcher: CrashingDispatcher)
       monitor = Process.monitor(stream)
 
       assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},

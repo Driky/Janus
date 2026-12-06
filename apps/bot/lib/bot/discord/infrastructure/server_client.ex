@@ -42,10 +42,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.PingResponse
   alias Janus.Client.ReportParkedStreamMessageReplayRequest
   alias Janus.Client.ReportStreamCrashRequest
-  alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ResolveDiscordPersonRequest
   alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
+  alias Janus.Client.StreamCrashResponse
 
   @ping_call %{action: "Ping to the server", response: "PingResponse"}
 
