@@ -644,6 +644,31 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   describe "a crash on a stream message" do
+    # The server sends an id with every message; without one there is no
+    # position for the server to count the crash at, and it goes on as
+    # before.
+    @tag :capture_log
+    test "reports no crash on a message without an id, and crashes with it", context do
+      envelope_id = "0193f1a2-0000-7000-8000-000000003801"
+      test_process = self()
+      :ok = Bot.Test.CrashingDispatcher.crash_on([envelope_id])
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+        send(test_process, :reported)
+        {:ok, %{crashes: 1, parked: false}}
+      end)
+
+      serve_script(context, [{:last, ["data: #{roster_changed_json(envelope_id)}\n\n"]}])
+
+      stream = start_temporary_stream(context, dispatcher: Bot.Test.CrashingDispatcher)
+      monitor = Process.monitor(stream)
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                     @network_wait
+
+      refute_received :reported
+    end
+
     # So that the stream supervisor never sees more restarts within its
     # period than it allows, however many stream messages crash in a row.
     @tag :capture_log
