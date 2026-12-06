@@ -10,16 +10,26 @@ defmodule Bot.Discord.Domain.EventTime do
 
   alias Bot.Discord.Domain.EventSchedule
 
+  @day_and_time "%a %-d %b %Y, %H:%M"
+  @time "%H:%M"
+
   @doc """
   When the event takes place, in its own zone, compactly, such as
-  `Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris`.
+  `Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris`, with the end's day too
+  when it ends on another day there:
+  `Sat 12 Dec 2026, 19:00 to Sun 13 Dec 2026, 02:00, Europe/Paris`.
   """
   @spec local_span(EventSchedule.t()) :: String.t()
   def local_span(%EventSchedule{} = schedule) do
     starts_at = DateTime.shift_zone!(schedule.starts_at, schedule.time_zone)
     ends_at = DateTime.shift_zone!(schedule.ends_at, schedule.time_zone)
 
-    Calendar.strftime(starts_at, "%a %-d %b %Y, %H:%M") <>
-      " to " <> Calendar.strftime(ends_at, "%H:%M") <> ", " <> schedule.time_zone
+    end_format = if same_day?(starts_at, ends_at), do: @time, else: @day_and_time
+
+    Calendar.strftime(starts_at, @day_and_time) <>
+      " to " <> Calendar.strftime(ends_at, end_format) <> ", " <> schedule.time_zone
   end
+
+  defp same_day?(starts_at, ends_at),
+    do: Date.compare(DateTime.to_date(starts_at), DateTime.to_date(ends_at)) == :eq
 end
