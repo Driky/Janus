@@ -50,12 +50,19 @@ defmodule Bot.Discord.Application.DrawEventPost do
         }
 
   @typedoc """
-  How a run ended: the post drawn; nothing to draw, since a reader acting
-  for no Person does not see the event (a draft, or gone); or the post
-  recorded is gone from Discord (a moderator deleted it, or its first
-  message), which the caller logs, since no other post can be recorded.
+  How a run ended: the post drawn; the post drawn, but duplicates of it
+  left in the forum whose delete Discord refused, with why, which the
+  caller logs and the next run deletes; nothing to draw, since a reader
+  acting for no Person does not see the event (a draft, or gone); or the
+  post recorded is gone from Discord (a moderator deleted it, or its
+  first message), which the caller logs, since no other post can be
+  recorded.
   """
-  @type outcome :: :drawn | :not_published | {:post_gone, post_id :: String.t()}
+  @type outcome ::
+          :drawn
+          | {:duplicates_left, [{post_id :: String.t(), reason :: term()}]}
+          | :not_published
+          | {:post_gone, post_id :: String.t()}
 
   @typedoc """
   Why a run failed: the forum lacks the tag of the event's status, which
@@ -165,18 +172,21 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # duplicates (a run's that lost the record, or one a killed run left
   # unrecorded) and are deleted. The recorded one never is, nor a post
   # the bot does not own: so whichever run reaches the recorded post
-  # cleans up what any run left, and the next run tries again what this
-  # one could not.
+  # cleans up what any run left. A delete Discord refuses does not undo
+  # the redraw: the run says which duplicates it left, and the next run
+  # tries them again.
   defp sweep(ports, %Event{forum_post: %EventForumPost{post_id: recorded_id}} = event) do
     with {:ok, marked} <- marked_posts(ports, event) do
-      marked
-      |> Enum.reject(&(&1 == recorded_id))
-      |> Enum.reduce_while({:ok, :drawn}, fn post_id, drawn ->
-        case step(:delete_post, ports.posts.delete_post(post_id)) do
-          :ok -> {:cont, drawn}
-          {:error, _failure} = failed -> {:halt, failed}
-        end
-      end)
+      left =
+        for post_id <- marked,
+            post_id != recorded_id,
+            {:error, reason} <- [ports.posts.delete_post(post_id)],
+            do: {post_id, reason}
+
+      case left do
+        [] -> {:ok, :drawn}
+        [_ | _] -> {:ok, {:duplicates_left, left}}
+      end
     end
   end
 
