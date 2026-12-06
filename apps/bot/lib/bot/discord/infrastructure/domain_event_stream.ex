@@ -513,10 +513,32 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       {:ok, event} ->
         :ok = state.dispatcher.dispatch(event, position, state.dispatch_options)
         :handled
+
+      {:unknown_type, _envelope_id, type} ->
+        {:failed, "the replay is of type #{type}, which this bot does not know yet"}
+
+      {:invalid, reason} ->
+        {:failed, "the replay is not a DomainEvent envelope: #{why_invalid(reason)}"}
     end
   end
 
-  defp report_replay(position, outcome, state) do
+  defp report_replay(position, {:failed, error} = outcome, state) do
+    Logger.error(
+      "The replay of the parked stream message at position #{position} failed: #{error}. " <>
+        "The server opens it again, for a Janus admin to replay again or dismiss."
+    )
+
+    send_replay_report(position, outcome, state)
+  end
+
+  defp report_replay(position, :handled = outcome, state) do
+    Logger.info("Replayed the parked stream message at position #{position}.")
+    send_replay_report(position, outcome, state)
+  end
+
+  # The port logs a report that failed: it is not tried again, and the
+  # server's record stays replaying, which its listing shows.
+  defp send_replay_report(position, outcome, state) do
     _reported =
       state.parked_stream_messages.report_replay(
         state.consumer,
