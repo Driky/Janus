@@ -6,11 +6,28 @@ defmodule Server.EventPlanning.Domain.IdempotencyKey do
   `discord-interaction:` and the ID of the form submission.
   """
 
+  alias Server.EventPlanning.Domain.DomainError
+
   @enforce_keys [:value]
   defstruct [:value]
 
   @type t :: %__MODULE__{value: String.t()}
 
-  @spec new(String.t()) :: {:ok, t()}
-  def new(value), do: {:ok, %__MODULE__{value: value}}
+  @max_length 100
+
+  @spec new(term()) :: {:ok, t()} | {:error, DomainError.reason()}
+  def new(value) when is_binary(value) do
+    if String.length(value) in 1..@max_length//1,
+      do: {:ok, %__MODULE__{value: value}},
+      else: invalid()
+  end
+
+  def new(_value), do: invalid()
+
+  @doc "Like `new/1`, for trusted input: raises `DomainError` when the value breaks the rule."
+  @spec new!(String.t()) :: t()
+  def new!(value), do: value |> new() |> DomainError.unwrap!()
+
+  defp invalid,
+    do: {:error, {:invalid, "an idempotency key has 1 to #{@max_length} characters"}}
 end
