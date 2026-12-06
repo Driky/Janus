@@ -24,6 +24,31 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # A member new to the bot, or one who never drafted, gets the zone the
+  # server's last event was planned in, likely theirs too.
+  test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers the zone of the Discord server's last event when the member's Person remembers none",
+       %{conn: conn} do
+    time_zone = "Asia/Tokyo"
+    {:ok, _event} = Server.EventPlanning.draft_event(draft_input(time_zone))
+    expected_body = %{"time_zone" => time_zone}
+
+    conn = get(conn, defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
+
+    assert json_response(conn, 200) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
+  defp draft_input(time_zone) do
+    %{
+      acting_person_id: register_person!("80351110224678913"),
+      idempotency_key: "discord-interaction:1300000000000000020",
+      discord_server_id: @discord_server_id,
+      title: "Picnic by the lake",
+      description: "",
+      schedule: %{starts_at_local: "2999-06-12T18:00", time_zone: time_zone, duration_minutes: 60}
+    }
+  end
+
   defp defaults_path(discord_user_id, query),
     do: ~p"/api/persons/discord/#{discord_user_id}/new-event-defaults?#{query}"
 
