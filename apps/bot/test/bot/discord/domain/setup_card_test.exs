@@ -71,6 +71,17 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert controls == expected_controls
   end
 
+  # Once published (or cancelled), there is nothing to publish.
+  test "has only Refresh once the event is past the draft" do
+    expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
+
+    controls =
+      for control <- SetupCard.card(event(%{status: "scheduled"})).controls,
+          do: {control.label, ButtonId.encode(control.button_id)}
+
+    assert controls == expected_controls
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
