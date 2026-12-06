@@ -55,6 +55,30 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert {"last-event-id", checkpoint} in headers
       finish(context)
     end
+
+    # Reading from the start would replay the whole outbox, the very thing
+    # the checkpoint prevents: until the load succeeds, the stream does not
+    # connect, and it tries the load again as it would a failed connect.
+    test "connects only once its checkpoint loaded, trying the load again after a failed one",
+         context do
+      checkpoint = "742-18"
+      reconnect_delay = 10
+
+      Bot.StreamCheckpointsMock
+      |> expect(:load_stream_checkpoint, fn "bot", _connection -> {:error, :unreachable} end)
+      |> expect(:load_stream_checkpoint, fn "bot", _connection -> {:ok, checkpoint} end)
+
+      serve_script(context, [])
+
+      stream = start_stream(context, retry: reconnect_delay)
+      # A monitor of a process that is gone already gets its DOWN at once.
+      monitor = Process.monitor(stream)
+
+      assert_receive {:request, first_headers}, @network_wait
+      assert {"last-event-id", checkpoint} in first_headers
+      finish(context)
+      refute_received {:DOWN, ^monitor, :process, ^stream, _reason}
+    end
   end
 
   test "asks the server for its event stream with the API token and no position on first connect",
