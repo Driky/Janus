@@ -74,6 +74,27 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.form(time_zone) == expected_form
   end
 
+  # A field left empty, as the optional description may be, comes back
+  # empty, or not at all.
+  test "reads a submitted form into the draft it asks for" do
+    submitted = %{
+      "title" => "Picnic by the lake",
+      "start" => "2027-03-14 19:30",
+      "duration" => "2h30",
+      "time_zone" => " Europe/Paris "
+    }
+
+    expected_draft = %{
+      title: "Picnic by the lake",
+      description: "",
+      starts_at_local: "2027-03-14T19:30",
+      duration_minutes: 150,
+      time_zone: "Europe/Paris"
+    }
+
+    assert DraftEventForm.read(submitted) == {:ok, expected_draft}
+  end
+
   # Members type the start with a space, as people write it, or with the T
   # of ISO 8601; the server takes the T.
   for {typed, expected} <- [
