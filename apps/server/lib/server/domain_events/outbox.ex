@@ -63,12 +63,30 @@ defmodule Server.DomainEvents.Outbox do
     moved
   end
 
-  defp warn_parked_left({consumer, position}) do
+  # A record left where it was points at no outbox row now (the row at its
+  # sequence, if any, moved to transaction 0 with the record that took it),
+  # so it can never be replayed. One still open or replaying is the Janus
+  # admin's to dismiss; a closed one needs nothing, so it is logged at debug.
+  defp warn_parked_left({consumer, position, status}) when status in ["open", "replaying"] do
+    token = Position.to_string(position)
+
     Logger.warning(
+      "left the parked stream message of consumer #{consumer} at position #{token} where " <>
+        "it is, #{status}: another of that consumer's parked stream messages took its " <>
+        "sequence in transaction 0, and no outbox row is at its position now, so it cannot " <>
+        "be replayed. A Janus admin lists it with bin/server eval " <>
+        ~s|'Server.Release.parked_stream_messages("#{consumer}")', finds out why it was | <>
+        "parked, and dismisses it with bin/server eval " <>
+        ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+        ~s|"<Janus admin>", "<reason>")'|
+    )
+  end
+
+  defp warn_parked_left({consumer, position, status}) do
+    Logger.debug(
       "left the parked stream message of consumer #{consumer} at position " <>
-        "#{Position.to_string(position)} where it is: another of that consumer's parked " <>
-        "stream messages took its sequence in transaction 0, and no outbox row is at its " <>
-        "position either way. List it, and dismiss it once understood"
+        "#{Position.to_string(position)} where it is, #{status}: another of that consumer's " <>
+        "parked stream messages took its sequence in transaction 0"
     )
   end
 
@@ -148,19 +166,19 @@ defmodule Server.DomainEvents.Outbox do
     {:ok, {moved, cleared, parked_left}}
   end
 
-  # The consumer and position of each parked record the fold left where it
-  # was, for the warning after the commit.
+  # The consumer, position and status of each parked record the fold left
+  # where it was, for the warning after the commit.
   defp parked_left do
     %{rows: left} =
       Repo.query!("""
-      SELECT consumer, transaction_id, sequence
+      SELECT consumer, transaction_id, sequence, status
       FROM domain_events.parked_stream_messages
       WHERE transaction_id <> '0'
       ORDER BY consumer, transaction_id, sequence
       """)
 
-    for [consumer, transaction_id, sequence] <- left,
-        do: {consumer, %Position{transaction_id: transaction_id, sequence: sequence}}
+    for [consumer, transaction_id, sequence, status] <- left,
+        do: {consumer, %Position{transaction_id: transaction_id, sequence: sequence}, status}
   end
 
   defp cleared_text([]), do: "no consumer had a stream checkpoint to clear"
