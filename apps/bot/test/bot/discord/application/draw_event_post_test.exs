@@ -70,6 +70,49 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert_received ^expected_create
   end
 
+  # Another run created its post too, after this one looked: once this
+  # run's post is recorded, the other is a duplicate, and this run's sweep
+  # deletes it (the other run, losing the record, would sweep too).
+  test "deletes, once it records the post it created, another marked post of the bot's" do
+    published = event()
+    title = StatusCard.post_title(published)
+    other_id = "1578694137836750007"
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    expect(Bot.ForumPostsMock, :list_open_posts, 2, fn @guild_id, @forum_id ->
+      if Process.put(:listed_once?, true),
+        do: {:ok, [post(@post_id, @bot_user_id, title), post(other_id, @bot_user_id, title)]},
+        else: {:ok, []}
+    end)
+
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, 2, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn _post_id ->
+      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn _forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id ->
+      {:ok,
+       %{published | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}}}
+    end)
+
+    expect(Bot.ForumPostsMock, :delete_post, fn ^other_id ->
+      send(test_pid, {:deleted, other_id})
+      :ok
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert_received {:deleted, ^other_id}
+  end
+
   # A run that created the post and crashed before recording it, or whose
   # record failed: the next run finds the post by its owner, title and
   # post marker, and records it rather than create another. Only the bot's
