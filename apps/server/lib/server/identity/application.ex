@@ -4,5 +4,7 @@ defmodule Server.Identity.Application do
   domain layer only; see `Server.Layer`.
   """
 
-  use Server.Layer, layer: :application, exports: [ResolveDiscordPerson]
+  use Server.Layer,
+    layer: :application,
+    exports: [PersonExists, RememberTimeZone, ResolveDiscordPerson, TimeZoneForDiscordUser]
 end

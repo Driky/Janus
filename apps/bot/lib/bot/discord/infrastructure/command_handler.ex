@@ -11,6 +11,11 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
   Person itself: the interaction handling's module doc lists the build
   check and the tests that catch one that does.
 
+  `c:handle/2` gets the resolution of the acting Person
+  (`t:Bot.Discord.Infrastructure.ActingPerson.resolution/0`): the member
+  and their Person, the member alone when the server could not resolve
+  the Person, or `:error` after a crash.
+
   A command that answers later acknowledges with
   `deferred_private_response/0` and edits that response in `c:handle/2`.
   Discord shows the bot thinking until it does, so `c:handle/2` edits it

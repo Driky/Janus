@@ -58,6 +58,14 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
               {:ok, Message.t()} | api_error()
 
   @doc """
+  Sends a new message in answer to an interaction already answered, such
+  as a private notice beside the card a click left as it was (flag 64 makes
+  it private).
+  """
+  @callback create_followup_message(Interaction.t(), message :: map()) ::
+              {:ok} | {:ok, Message.t()} | api_error()
+
+  @doc """
   A channel as Discord describes it (`GET /channels/{id}`), the JSON object
   decoded with string keys. Nostrum's channel struct leaves out the
   channel's flags, which the forum lock reads.

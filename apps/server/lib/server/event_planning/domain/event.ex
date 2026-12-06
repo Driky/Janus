@@ -1,0 +1,90 @@
+defmodule Server.EventPlanning.Domain.Event do
+  @moduledoc """
+  The Event aggregate: a gathering a group plans together, in the Discord
+  server whose forum it is posted in. It has at least one organizer, the
+  Person who drafted it first, and its status follows the lifecycle of
+  `Server.EventPlanning.Domain.EventStatus`.
+
+  An event starts as a draft with a fixed start and duration (`draft/6`);
+  its schedule is nil only for the kinds of event that have no start yet
+  (a call for interest, a date poll), which later stories add. The place,
+  commitment deadline, settings, invite links and forum post join it with
+  the stories that use them.
+  """
+
+  alias Server.EventPlanning.Domain.Description
+  alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.EventDrafted
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.EventStatus
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Schedule
+  alias Server.EventPlanning.Domain.Title
+
+  @enforce_keys [
+    :id,
+    :discord_server_id,
+    :status,
+    :title,
+    :description,
+    :schedule,
+    :organizer_ids
+  ]
+  defstruct @enforce_keys
+
+  @type t :: %__MODULE__{
+          id: EventId.t(),
+          discord_server_id: DiscordServerId.t(),
+          status: EventStatus.t(),
+          title: Title.t(),
+          description: Description.t(),
+          schedule: Schedule.t() | nil,
+          organizer_ids: [PersonId.t(), ...]
+        }
+
+  @doc """
+  Drafts an event with a fixed schedule: a draft, private to its organizers
+  until it is published, whose one organizer is `drafter`, and the
+  `EventDrafted` it records.
+  """
+  @spec draft(
+          EventId.t(),
+          DiscordServerId.t(),
+          PersonId.t(),
+          Title.t(),
+          Description.t(),
+          Schedule.t()
+        ) ::
+          {t(), EventDrafted.t()}
+  def draft(
+        %EventId{} = id,
+        %DiscordServerId{} = discord_server_id,
+        %PersonId{} = drafter,
+        %Title{} = title,
+        %Description{} = description,
+        %Schedule{} = schedule
+      ) do
+    event = %__MODULE__{
+      id: id,
+      discord_server_id: discord_server_id,
+      status: :draft,
+      title: title,
+      description: description,
+      schedule: schedule,
+      organizer_ids: [drafter]
+    }
+
+    {event, %EventDrafted{event_id: id}}
+  end
+
+  @doc """
+  Whether `reader`, a Person or nil for a reader acting for no Person, may
+  see `event`. A draft is private to its organizers until it is
+  published; once published, every reader sees it.
+  """
+  @spec visible_to?(t(), PersonId.t() | nil) :: boolean()
+  def visible_to?(%__MODULE__{status: :draft, organizer_ids: organizer_ids}, reader),
+    do: reader in organizer_ids
+
+  def visible_to?(%__MODULE__{}, _reader), do: true
+end

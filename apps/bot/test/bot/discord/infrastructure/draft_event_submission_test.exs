@@ -1,0 +1,271 @@
+defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
+  use ExUnit.Case, async: false
+
+  import Bot.Test.Interactions
+  import Mox
+
+  alias Bot.Discord.Domain.DraftEventReply
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Infrastructure.ModalRouter
+
+  setup :verify_on_exit!
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+
+  @submitted %{
+    "title" => "Picnic by the lake",
+    "description" => "Bring something to share.",
+    "start" => "2026-12-12 19:00",
+    "duration" => "3h",
+    "time_zone" => "Europe/Paris"
+  }
+
+  setup do
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    stub_guild_without_admin_rights()
+  end
+
+  # Drafting asks the server, which may take its timeout and a retry, so
+  # the submission is acknowledged with a reply only the member sees, the
+  # bot thinking (type 5, flag 64), then edited.
+  test "acknowledges the submission with a private deferred reply" do
+    interaction = modal_submit_interaction("draft_event", @submitted)
+    expected_response = %{type: 5, data: %{flags: 64}}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, drafted_event()} end)
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:acknowledged, response})
+      {:ok}
+    end)
+
+    capture_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:acknowledged, ^expected_response}
+  end
+
+  # The submission's interaction ID is the key: a retry of the same
+  # submission drafts once, and another submission is another draft.
+  test "drafts the event for the acting Person, under the submission's key, and edits the reply into its setup card" do
+    interaction = modal_submit_interaction("draft_event", @submitted)
+    expected_key = "discord-interaction:#{interaction.id}"
+    test_pid = self()
+
+    expected_card = %{
+      content: "",
+      embeds: [
+        %{
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          fields: [
+            %{
+              name: "When",
+              value:
+                "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
+                  "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
+            },
+            %{name: "Duration", value: "3 hours"}
+          ],
+          footer: %{text: "Draft: only its organizers see it until it is published."}
+        }
+      ],
+      components: [
+        %{
+          type: 1,
+          components: [
+            %{type: 2, style: 2, label: "Refresh", custom_id: "refresh_setup_card:#{@event_id}"}
+          ]
+        }
+      ]
+    }
+
+    expect(Bot.ServerMock, :draft_event, fn request ->
+      send(test_pid, {:drafted, request.person_id, request.idempotency_key})
+      {:ok, drafted_event()}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:drafted, @person_id, ^expected_key}
+    assert_received {:edited, ^expected_card}
+  end
+
+  # Each failure edits the reply into what happened and what to do, with a
+  # Try again button that opens the form again: Discord cannot open a form
+  # in answer to a form.
+  for {label, arrangement, expected_failure} <- [
+        {"the Person could not be resolved", :person_unresolved, :person_unresolved},
+        {"resolving the Person crashed", :resolution_crashed, :crashed},
+        {"the start cannot be read", :unreadable_start, :invalid_start},
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the server refuses the title", :blank_title, :blank_title},
+        {"the server refuses the zone", :unknown_time_zone, :unknown_time_zone},
+        {"the server refuses the start", :past_start,
+         {:refused_start, "the start is in the past"}},
+        {"the server refuses otherwise", :rejected, :rejected}
+      ] do
+    test "edits the reply into what happened and a Try again button when #{label}" do
+      expected_edit = %{
+        content: DraftEventReply.failure(unquote(Macro.escape(expected_failure))),
+        embeds: [],
+        components: [
+          %{
+            type: 1,
+            components: [%{type: 2, style: 2, label: "Try again", custom_id: "new_event"}]
+          }
+        ]
+      }
+
+      test_pid = self()
+      submitted = arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      capture_interaction_log(fn ->
+        ModalRouter.route(modal_submit_interaction("draft_event", submitted))
+      end)
+
+      assert_received {:edited, ^expected_edit}
+    end
+  end
+
+  # Discord shows the bot thinking until the reply is edited, so a bug in
+  # the bot still ends in a reply, and the crash is logged without the
+  # arguments its stack frames carry.
+  test "edits the reply into the crash reply, and logs the crash, when drafting crashes" do
+    expected_content = DraftEventReply.failure(:crashed)
+
+    expected_line =
+      "[error] Drafting the event of the form submission 1300000000000000006 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> raise ArgumentError, "bad port" end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit.content})
+      {:ok, %{}}
+    end)
+
+    log =
+      capture_interaction_log(fn ->
+        ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
+      end)
+
+    assert_received {:edited, ^expected_content}
+    assert log =~ expected_line
+  end
+
+  # Drawing the card is guarded apart from the drafting: the event exists
+  # by then, so the reply says so and offers no Try again, which would
+  # draft a second event under a new key. A server that breaks the
+  # contract, answering a duration of 0 minutes, which the generated
+  # client does not check, makes the card refuse the event.
+  test "edits the reply into saying the event was drafted, and logs the crash, when drawing the card crashes" do
+    unwritable = %{drafted_event() | schedule: %{drafted_event().schedule | duration_minutes: 0}}
+    expected_edit = %{content: DraftEventReply.card_not_shown(), embeds: [], components: []}
+
+    expected_line =
+      "[error] Drawing the setup card of event #{@event_id}, drafted from the form submission " <>
+        "1300000000000000006, crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, unwritable} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    log =
+      capture_interaction_log(fn ->
+        ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
+      end)
+
+    assert_received {:edited, ^expected_edit}
+    assert log =~ expected_line
+  end
+
+  # Nothing can answer once the edit itself fails: the member sees the bot
+  # thinking until Discord gives up on the interaction.
+  test "logs an edit of the reply that Discord refuses" do
+    expected_line =
+      "[error] Could not edit the reply to the form submission 1300000000000000006: "
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, drafted_event()} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      {:error, %Nostrum.Error.ApiError{status_code: 404, response: %{code: 10_015}}}
+    end)
+
+    log =
+      capture_interaction_log(fn ->
+        ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
+      end)
+
+    assert log =~ expected_line
+  end
+
+  # How each failure comes about; returns what the member typed.
+  defp arrange(:person_unresolved) do
+    stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+    @submitted
+  end
+
+  defp arrange(:resolution_crashed) do
+    stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+    @submitted
+  end
+
+  defp arrange(:unreadable_start), do: %{@submitted | "start" => "12/12/2026 19:00"}
+
+  defp arrange(server_failure) do
+    reason =
+      %{
+        server_unavailable: :unavailable,
+        blank_title: :blank_title,
+        unknown_time_zone: :unknown_time_zone,
+        past_start: {:refused_start, "the start is in the past"},
+        rejected: :rejected
+      }
+      |> Map.fetch!(server_failure)
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:error, reason} end)
+    @submitted
+  end
+
+  defp drafted_event do
+    %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      status: "draft",
+      schedule: %EventSchedule{
+        starts_at: ~U[2026-12-12 18:00:00Z],
+        ends_at: ~U[2026-12-12 21:00:00Z],
+        time_zone: "Europe/Paris",
+        duration_minutes: 180
+      }
+    }
+  end
+end

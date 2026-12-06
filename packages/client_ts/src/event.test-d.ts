@@ -7,10 +7,13 @@ import type { components, paths } from "./openapi.ts";
 
 type Event = components["schemas"]["Event"];
 type DraftEventRequest = components["schemas"]["DraftEventRequest"];
+type EventSchedule = NonNullable<Event["schedule"]>;
 type PublishEventRequest = components["schemas"]["PublishEventRequest"];
 type GetEvent = paths["/api/events/{event_id}"]["get"];
 type DraftEvent = paths["/api/events"]["post"];
 type PublishEvent = paths["/api/events/{event_id}/publish"]["post"];
+type GetNewEventDefaults =
+  paths["/api/persons/discord/{discord_user_id}/new-event-defaults"]["get"];
 
 const eventId = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c";
 const actingPersonId = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b";
@@ -31,8 +34,27 @@ expectTypeOf<
   PublishEvent["responses"][200]["content"]["application/json"]
 >().toEqualTypeOf<Event>();
 
-// An event has no date while interest is gauged or a poll is open.
-expectTypeOf<Event["date"]>().toEqualTypeOf<string | null>();
+// An event has no start while interest is gauged or a poll is open; once it
+// has one, its start, end, zone and duration come together.
+expectTypeOf<Event["schedule"]>().toEqualTypeOf<EventSchedule | null>();
+expectTypeOf<EventSchedule>().toEqualTypeOf<{
+  starts_at: string;
+  ends_at: string;
+  time_zone: string;
+  duration_minutes: number;
+}>();
+
+// The bot reads a new event's defaults for a member, in the Discord server
+// they act in when there is one; a member with nothing to go on gets no zone.
+expectTypeOf<GetNewEventDefaults["parameters"]["path"]>().toEqualTypeOf<{
+  discord_user_id: string;
+}>();
+expectTypeOf<GetNewEventDefaults["parameters"]["query"]>().toEqualTypeOf<
+  { discord_server_id?: string } | undefined
+>();
+expectTypeOf<GetNewEventDefaults["responses"][200]["content"]["application/json"]>().toEqualTypeOf<{
+  time_zone: string | null;
+}>();
 
 // The whole lifecycle, so a later state needs no change in the web app's
 // types.
@@ -53,7 +75,7 @@ export const calledForInterest: Event = {
   status: "gauging_interest",
   title: "Picnic by the lake",
   description: "",
-  date: null,
+  schedule: null,
   organizer_ids: [actingPersonId],
 };
 
@@ -66,10 +88,30 @@ export const unknownStatus: Event = {
 // The web app publishes with no Discord server: only the bot may state one.
 export const publishFromTheWebApp: PublishEventRequest = { acting_person_id: actingPersonId };
 
+// A draft states its start on the wall clock of a zone, and a key that makes
+// a retry draft once.
+export const draftFromTheBot: DraftEventRequest = {
+  acting_person_id: actingPersonId,
+  server: { discord_server_id: discordServerId, administrator: false },
+  title: "Picnic by the lake",
+  description: "",
+  schedule: {
+    starts_at_local: "2027-06-12T18:00",
+    time_zone: "Europe/Paris",
+    duration_minutes: 180,
+  },
+  idempotency_key: "discord-interaction:1300000000000000020",
+};
+
 // @ts-expect-error A draft states the Discord server it belongs to.
 export const draftWithoutServer: DraftEventRequest = {
   acting_person_id: actingPersonId,
   title: "Picnic by the lake",
   description: "",
-  date: "2027-06-12",
+  schedule: {
+    starts_at_local: "2027-06-12T18:00",
+    time_zone: "Europe/Paris",
+    duration_minutes: 180,
+  },
+  idempotency_key: "discord-interaction:1300000000000000020",
 };

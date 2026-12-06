@@ -6,7 +6,7 @@ defmodule Janus.Client.Operations do
   @default_client Janus.Client.Client
 
   @doc """
-  Draft an event with a fixed date, private to its organizers until it is published
+  Draft an event with a fixed start and duration, private to its organizers until it is published
 
   Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.
 
@@ -35,8 +35,7 @@ defmodule Janus.Client.Operations do
         {403, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
-        {422, {Janus.Client.ValidationErrorResponse, :t}},
-        {501, {Janus.Client.ErrorResponse, :t}}
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
     })
@@ -92,8 +91,40 @@ defmodule Janus.Client.Operations do
         {401, {Janus.Client.ErrorResponse, :t}},
         {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
-        {422, {Janus.Client.ValidationErrorResponse, :t}},
-        {501, {Janus.Client.ErrorResponse, :t}}
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Read what the form of a new event is prefilled with for a Discord member
+
+  Only the bot may call it: it names Discord IDs. The bot reads it before it opens the form, which is the first answer to a click and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody.
+
+  ## Options
+
+    * `discord_server_id`: The Discord server the member opens the form in, whose last drafted event gives the zone when their Person remembers none. Absent outside any server, as in a direct message.
+
+  """
+  @spec get_new_event_defaults(discord_user_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.NewEventDefaults.t()} | {:error, Janus.Client.Error.t()}
+  def get_new_event_defaults(discord_user_id, opts \\ []) do
+    client = opts[:client] || @default_client
+    query = Keyword.take(opts, [:discord_server_id])
+
+    client.request(%{
+      args: [discord_user_id: discord_user_id],
+      call: {Janus.Client.Operations, :get_new_event_defaults},
+      url: "/api/persons/discord/#{discord_user_id}/new-event-defaults",
+      method: :get,
+      query: query,
+      response: [
+        {200, {Janus.Client.NewEventDefaults, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
     })

@@ -85,6 +85,11 @@ config :mime, :types, %{"text/event-stream" => ["event-stream"]}
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
+# The IANA time zone database DateTime reads, in every environment and in
+# the release: an event starts at a wall-clock time in its organizer's
+# zone. Tz compiles its data in and never updates it at runtime.
+config :elixir, :time_zone_database, Tz.TimeZoneDatabase
+
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
 import_config "#{config_env()}.exs"

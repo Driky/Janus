@@ -80,6 +80,11 @@ defmodule Server.MixProject do
       {:open_api_spex, "3.22.4"},
       # Generates the UUIDv7 identifiers of new aggregates, such as PersonId.
       {:uniq, "0.6.3"},
+      # The IANA time zone database Elixir's DateTime reads (config :elixir,
+      # :time_zone_database), for an event's start in its organizer's zone.
+      # Its data is compiled in: it never downloads updates at runtime, so a
+      # newer database ships with a new release.
+      {:tz, "0.28.4"},
       {:boundary, "0.12.0", runtime: false},
       {:credo, "1.7.19", only: [:dev, :test], runtime: false},
       # Property-based tests. Also in dev, so `mix format` can import its

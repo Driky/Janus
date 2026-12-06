@@ -883,8 +883,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # The click reaches its handler through the button router, which catches
   # whatever the handler raises, a mock's unexpected call or unmatched
   # arguments included. So the mocks send what they get to the test, which
-  # asserts on it there, and every click runs through capture_click_log/1,
-  # which fails on a crashed handler.
+  # asserts on it there, and every click runs through
+  # capture_interaction_log/1, which fails on a crashed handler.
   describe "on a Ping again click" do
     # The click updates the private reply the button sits on, rather than
     # posting a new one, and the server may take up to the ping's 3 seconds.
@@ -901,7 +901,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
       stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
 
-      capture_click_log(fn ->
+      capture_interaction_log(fn ->
         Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
       end)
 
@@ -940,7 +940,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
       stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
 
-      capture_click_log(fn ->
+      capture_interaction_log(fn ->
         Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
       end)
 
@@ -973,7 +973,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       end)
 
       log =
-        capture_click_log(fn ->
+        capture_interaction_log(fn ->
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
@@ -1008,7 +1008,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         {:ok, %{}}
       end)
 
-      capture_click_log(fn ->
+      capture_interaction_log(fn ->
         Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
       end)
 
@@ -1042,7 +1042,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       end)
 
       log =
-        capture_click_log(fn ->
+        capture_interaction_log(fn ->
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
@@ -1052,8 +1052,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
     # No expectation is set on the server or on editing, so either call
     # raises inside the handler. The interaction handling catches that and
-    # logs the handler as crashed, and capture_click_log/1 fails the test on
-    # it.
+    # logs the handler as crashed, and capture_interaction_log/1 fails the
+    # test on it.
     test "logs a refused acknowledgement and goes no further" do
       interaction = button_interaction("ping")
 
@@ -1071,7 +1071,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       end)
 
       log =
-        capture_click_log(fn ->
+        capture_interaction_log(fn ->
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
@@ -1100,7 +1100,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       end)
 
       log =
-        capture_click_log(fn ->
+        capture_interaction_log(fn ->
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
@@ -1255,6 +1255,24 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       shard: {0, 1},
       application: %PartialApplication{id: @application_id, flags: 0}
     }
+  end
+
+  # A form's submission (interaction type 5) goes to the form router, which
+  # answers one it cannot route that the form no longer works.
+  @tag :capture_log
+  test "hands a form's submission to the form router" do
+    interaction = modal_submit_interaction("retired_form")
+    expected_response = %{type: 4, data: %{content: "This form no longer works.", flags: 64}}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+      send(test_pid, {:answered, received, response})
+      {:ok}
+    end)
+
+    Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+
+    assert_received {:answered, ^interaction, ^expected_response}
   end
 
   # Discord IDs are snowflakes: unsigned 64-bit integers.

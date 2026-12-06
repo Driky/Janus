@@ -23,4 +23,57 @@ defmodule Server.IdentityTest do
 
     assert Identity.server_admin?(actor, DiscordServerId.new!(discord_server_id))
   end
+
+  # Every other context names Persons by their PersonId; the web layer
+  # asks whether one exists before it acts for them.
+  test "knows that a Person it registered exists" do
+    input = %{discord_user_id: "80351110224678912", display_name: "Ada"}
+    {:ok, %{person: person}} = Identity.resolve_discord_person(input)
+
+    assert Identity.person_exists?(person.id.value)
+  end
+
+  for {label, person_id} <- [
+        {"a PersonId no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"},
+        {"a UUID that is no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5b"}
+      ] do
+    test "knows of no Person under #{label}" do
+      refute Identity.person_exists?(unquote(person_id))
+    end
+  end
+
+  # The form of a new event is prefilled from it before the member's
+  # Person is resolved, so the lookup registers nobody.
+  test "knows no time zone for a Discord account no Person is linked to, registering nobody" do
+    discord_user_id = "80351110224678912"
+
+    assert Identity.time_zone_for_discord_user(discord_user_id) == {:ok, nil}
+    assert Repo.aggregate(Server.Identity.Infrastructure.PersonRecord, :count) == 0
+  end
+
+  # A draft's zone becomes its organizer's, to prefill their next form.
+  test "remembers the time zone a Person gives, for their Discord account" do
+    discord_user_id = "80351110224678912"
+    time_zone = "America/New_York"
+    input = %{discord_user_id: discord_user_id, display_name: "Ada"}
+    {:ok, %{person: person}} = Identity.resolve_discord_person(input)
+
+    :ok = Identity.remember_time_zone(person.id.value, time_zone)
+
+    assert Identity.time_zone_for_discord_user(discord_user_id) == {:ok, time_zone}
+  end
+
+  test "refuses to remember a time zone the IANA database does not name" do
+    input = %{discord_user_id: "80351110224678912", display_name: "Ada"}
+    {:ok, %{person: person}} = Identity.resolve_discord_person(input)
+
+    assert {:error, {:invalid, :time_zone, _message}} =
+             Identity.remember_time_zone(person.id.value, "Europe/Pariss")
+  end
+
+  test "remembers no time zone for a PersonId no Person has" do
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+
+    assert Identity.remember_time_zone(person_id, "Europe/Paris") == {:error, :not_found}
+  end
 end

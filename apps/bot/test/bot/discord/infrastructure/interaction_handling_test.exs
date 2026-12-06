@@ -1,8 +1,8 @@
 defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   # Not async: some tests make a button handler crash on purpose, and the
-  # tests that run a click through capture_click_log/1 fail on any such
-  # crash they capture, from whichever process, as a log capture takes
-  # every process's lines.
+  # tests that run a click through capture_interaction_log/1 fail on any
+  # such crash they capture, from whichever process, as a log capture
+  # takes every process's lines.
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
@@ -43,10 +43,12 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
       server_id: "1100000000000000001"
     }
 
+    expected_person = %{person_id: @person_id, created?: false, roles: []}
+
     expected_calls = [
       {:acknowledged, acknowledgement},
       {:resolved, expected_member},
-      {:handled, {:ok, expected_member}}
+      {:handled, {:resolved, expected_member, expected_person}}
     ]
 
     test_pid = self()

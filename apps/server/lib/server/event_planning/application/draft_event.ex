@@ -1,0 +1,204 @@
+defmodule Server.EventPlanning.Application.DraftEvent do
+  @moduledoc """
+  Drafts an event with a fixed schedule: a draft, private to its
+  organizers until it is published, whose first organizer is the acting
+  Person, in the Discord server whose forum it will be posted in. It
+  records `EventDrafted` in the same transaction.
+
+  The organizer states the start on the wall clock of an IANA time zone;
+  the event keeps it as a UTC instant, converted with the zone's rules
+  (see `Server.EventPlanning.Domain.Schedule`).
+
+  Whether the acting Person exists is not checked here, and this context
+  does not ask the Identity and Access context: the web layer does, before
+  it calls this use case.
+  """
+
+  alias Server.EventPlanning.Domain.Description
+  alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.DraftRequest
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventDuration
+  alias Server.EventPlanning.Domain.IdempotencyKey
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Schedule
+  alias Server.EventPlanning.Domain.TimeZone
+  alias Server.EventPlanning.Domain.Title
+
+  @typedoc """
+  The schedule as the organizer states it: the start on the wall clock of
+  the zone, `YYYY-MM-DDTHH:MM`, the zone's IANA name and the duration in
+  minutes.
+  """
+  @type schedule :: %{
+          starts_at_local: String.t(),
+          time_zone: String.t(),
+          duration_minutes: integer()
+        }
+
+  @type input :: %{
+          acting_person_id: String.t(),
+          idempotency_key: String.t(),
+          discord_server_id: String.t(),
+          title: String.t(),
+          description: String.t(),
+          schedule: schedule()
+        }
+
+  @typedoc """
+  Which field of the input broke a rule, as the path of keys to it (the
+  Discord server under `:server`, as the request nests it), and the rule.
+  """
+  @type error :: {:invalid, field_path :: [atom(), ...], message :: String.t()}
+
+  @typedoc """
+  Whether the request drafted its event (`:drafted`) or retried one that
+  did, answered with the event it drafted (`:replayed`): only a draft
+  changes anything.
+  """
+  @type outcome :: :drafted | :replayed
+
+  @doc """
+  Runs the use case with `events`, an implementation of
+  `Server.EventPlanning.Domain.EventRepository`, at `now`, the current
+  instant, which a start may not be before.
+  """
+  @spec run(module(), input(), DateTime.t()) ::
+          {:ok, Event.t(), outcome()} | {:error, error()}
+  def run(events, input, now) do
+    with {:ok, acting_person_id} <-
+           valid([:acting_person_id], PersonId.new(input.acting_person_id)),
+         {:ok, idempotency_key} <-
+           valid([:idempotency_key], IdempotencyKey.new(input.idempotency_key)) do
+      case events.find_draft_request(acting_person_id, idempotency_key) do
+        {:ok, drafted} -> replay(events, drafted, input)
+        {:error, :not_found} -> draft(events, input, acting_person_id, idempotency_key, now)
+      end
+    end
+  end
+
+  defp draft(events, input, acting_person_id, idempotency_key, now) do
+    with {:ok, event} <- event(events, input, acting_person_id, now) do
+      add(events, input, event, acting_person_id, idempotency_key)
+    end
+  end
+
+  # A retry: the event its first request drafted, as it is now. The rules
+  # are not checked again, since the request passed them when it drafted
+  # it, and a retry after the start passed still gets its event. Another
+  # request under the same key is refused: a key names one draft.
+  defp replay(events, %DraftRequest{event_id: event_id} = drafted, input) do
+    if DraftRequest.same_request?(drafted, asked(drafted, input)) do
+      {:ok, event} = events.fetch(event_id)
+      {:ok, event, :replayed}
+    else
+      {:error,
+       {:invalid, [:idempotency_key],
+        "this idempotency key was used for another draft: send a new key for a new draft"}}
+    end
+  end
+
+  # The request as a DraftRequest under the same key, to compare with the
+  # one that drafted: its start as the instant the zone's rules give it,
+  # or nil when they give none, which no stored request has.
+  defp asked(%DraftRequest{} = drafted, input) do
+    %DraftRequest{
+      drafted
+      | discord_server_id: input.discord_server_id,
+        title: input.title,
+        description: input.description,
+        starts_at: instant(input.schedule),
+        time_zone: input.schedule.time_zone,
+        duration_minutes: input.schedule.duration_minutes
+    }
+  end
+
+  defp instant(schedule) do
+    with {:ok, local} <- starts_at_local(schedule.starts_at_local),
+         {:ok, time_zone} <- TimeZone.new(schedule.time_zone),
+         {:ok, instant} <- Schedule.instant(local, time_zone) do
+      instant
+    else
+      {:error, _reason} -> nil
+    end
+  end
+
+  # The event the request describes, checked field by field, in the order
+  # of the request, stopping at the first that breaks a rule.
+  defp event(events, input, acting_person_id, now) do
+    with {:ok, discord_server_id} <-
+           valid([:server, :discord_server_id], DiscordServerId.new(input.discord_server_id)),
+         {:ok, title} <- valid([:title], Title.new(input.title)),
+         {:ok, description} <- valid([:description], Description.new(input.description)),
+         {:ok, schedule} <- schedule(input.schedule, now) do
+      {event, event_drafted} =
+        Event.draft(
+          events.next_id(),
+          discord_server_id,
+          acting_person_id,
+          title,
+          description,
+          schedule
+        )
+
+      {:ok, {event, event_drafted}}
+    end
+  end
+
+  defp schedule(schedule, now) do
+    with {:ok, starts_at_local} <- starts_at_local(schedule.starts_at_local),
+         {:ok, time_zone} <- valid([:schedule, :time_zone], TimeZone.new(schedule.time_zone)),
+         {:ok, duration} <-
+           valid([:schedule, :duration_minutes], EventDuration.new(schedule.duration_minutes)) do
+      valid(
+        [:schedule, :starts_at_local],
+        Schedule.from_local(starts_at_local, time_zone, duration, now)
+      )
+    end
+  end
+
+  # The spec's pattern lets through a day the calendar does not have, such
+  # as February 30.
+  defp starts_at_local(starts_at_local) do
+    case NaiveDateTime.from_iso8601(starts_at_local <> ":00") do
+      {:ok, naive} ->
+        {:ok, naive}
+
+      {:error, _reason} ->
+        {:error,
+         {:invalid, [:schedule, :starts_at_local],
+          "the start is a day and time of the calendar, YYYY-MM-DDTHH:MM"}}
+    end
+  end
+
+  defp valid(_field_path, {:ok, value}), do: {:ok, value}
+
+  defp valid(field_path, {:error, {:invalid, message}}),
+    do: {:error, {:invalid, field_path, message}}
+
+  defp add(events, input, {event, event_drafted}, acting_person_id, idempotency_key) do
+    request = %DraftRequest{
+      acting_person_id: acting_person_id,
+      idempotency_key: idempotency_key,
+      event_id: event.id,
+      discord_server_id: input.discord_server_id,
+      title: input.title,
+      description: input.description,
+      starts_at: event.schedule.starts_at,
+      time_zone: input.schedule.time_zone,
+      duration_minutes: input.schedule.duration_minutes
+    }
+
+    case events.add_draft(event, request, [event_drafted]) do
+      :ok ->
+        {:ok, event, :drafted}
+
+      # Another request with the key committed after this one looked: it
+      # won, and this one answers as its retry. The winner cannot be gone
+      # by the time of this read: nothing deletes a draft request.
+      {:error, :idempotency_key_taken} ->
+        {:ok, drafted} = events.find_draft_request(acting_person_id, idempotency_key)
+        replay(events, drafted, input)
+    end
+  end
+end

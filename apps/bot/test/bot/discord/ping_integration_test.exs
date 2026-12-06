@@ -179,7 +179,7 @@ defmodule Bot.Discord.PingIntegrationTest do
       {:ok, %{}}
     end)
 
-    capture_click_log(fn ->
+    capture_interaction_log(fn ->
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end)
 

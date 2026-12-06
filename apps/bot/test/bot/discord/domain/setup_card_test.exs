@@ -1,0 +1,87 @@
+defmodule Bot.Discord.Domain.SetupCardTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.SetupCard
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+
+  # Paris is on UTC+1 in December. The start shows twice: in the event's
+  # zone, and in the viewer's, which Discord writes from the markup, so an
+  # organizer who typed the wrong zone sees the two disagree.
+  test "shows a draft's title, description, time in its zone and in the viewer's, and duration" do
+    expected_card = %{
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      fields: [
+        %{
+          name: "When",
+          value:
+            "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
+              "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
+        },
+        %{name: "Duration", value: "3 hours"}
+      ],
+      footer: "Draft: only its organizers see it until it is published."
+    }
+
+    card = SetupCard.card(event())
+
+    assert Map.take(card, [:title, :description, :fields, :footer]) == expected_card
+  end
+
+  # An embed's description cannot be empty, and an empty one would read as
+  # if something failed to load.
+  for {label, description} <- [{"none", ""}, {"only whitespace", "  \n "}] do
+    test "says a draft has no description when it has #{label}" do
+      expected_description = "No description yet."
+
+      card = SetupCard.card(event(%{description: unquote(description)}))
+
+      assert card.description == expected_description
+    end
+  end
+
+  # A call for interest or a date poll has no start yet, so nothing to
+  # write in either zone, nor a duration.
+  test "says an event with no schedule has no start yet" do
+    expected_fields = [%{name: "When", value: "No start yet."}]
+
+    card = SetupCard.card(event(%{schedule: nil}))
+
+    assert card.fields == expected_fields
+  end
+
+  # Every private card has a Refresh button, since it is a snapshot. Its
+  # custom ID carries the event, so it works after a restart; the custom
+  # IDs already posted keep it, so this pins it.
+  test "has a Refresh button tied to the event, refresh_setup_card:<event_id>" do
+    expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
+
+    controls =
+      for control <- SetupCard.card(event()).controls,
+          do: {control.label, ButtonId.encode(control.button_id)}
+
+    assert controls == expected_controls
+  end
+
+  defp event(changes \\ %{}) do
+    struct!(
+      %Event{
+        event_id: @event_id,
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        status: "draft",
+        schedule: %EventSchedule{
+          starts_at: ~U[2026-12-12 18:00:00Z],
+          ends_at: ~U[2026-12-12 21:00:00Z],
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        }
+      },
+      changes
+    )
+  end
+end

@@ -134,7 +134,7 @@ defmodule Janus.Client.ClientTest do
   end
 
   # The event operations as the clients build on them: each reaches its
-  # route with its body, the draft's date written as a calendar day.
+  # route with its body, the draft's schedule as a nested object.
   for {operation, args, method, path, expected_body} <- [
         {:draft_event,
          [
@@ -146,7 +146,12 @@ defmodule Janus.Client.ClientTest do
              },
              title: "Picnic by the lake",
              description: "",
-             date: ~D[2027-06-12]
+             schedule: %Janus.Client.DraftEventSchedule{
+               starts_at_local: "2027-06-12T18:00",
+               time_zone: "Europe/Paris",
+               duration_minutes: 180
+             },
+             idempotency_key: "discord-interaction:1300000000000000020"
            }
          ], "POST", "/api/events",
          %{
@@ -154,7 +159,12 @@ defmodule Janus.Client.ClientTest do
            "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
            "title" => "Picnic by the lake",
            "description" => "",
-           "date" => "2027-06-12"
+           "schedule" => %{
+             "starts_at_local" => "2027-06-12T18:00",
+             "time_zone" => "Europe/Paris",
+             "duration_minutes" => 180
+           },
+           "idempotency_key" => "discord-interaction:1300000000000000020"
          }},
         {:publish_event,
          [
@@ -189,13 +199,13 @@ defmodule Janus.Client.ClientTest do
     event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
     acting_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
     expected_query = %{"acting_person_id" => acting_person_id}
-    not_implemented_body = ~s({"errors":{"detail":"Not Implemented"}})
+    not_found_body = ~s({"errors":{"detail":"Not Found"}})
     test_process = self()
 
     Bypass.expect_once(bypass, "GET", "/api/events/#{event_id}", fn conn ->
       conn = Plug.Conn.fetch_query_params(conn)
       send(test_process, {:query, conn.query_params})
-      Plug.Conn.resp(conn, 501, not_implemented_body)
+      Plug.Conn.resp(conn, 404, not_found_body)
     end)
 
     Operations.get_event(event_id, base_url: base_url, acting_person_id: acting_person_id)
@@ -209,12 +219,12 @@ defmodule Janus.Client.ClientTest do
   test "sends no query parameter whose option is nil", %{bypass: bypass, base_url: base_url} do
     event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
     expected_query_string = ""
-    not_implemented_body = ~s({"errors":{"detail":"Not Implemented"}})
+    not_found_body = ~s({"errors":{"detail":"Not Found"}})
     test_process = self()
 
     Bypass.expect_once(bypass, "GET", "/api/events/#{event_id}", fn conn ->
       send(test_process, {:query_string, conn.query_string})
-      Plug.Conn.resp(conn, 501, not_implemented_body)
+      Plug.Conn.resp(conn, 404, not_found_body)
     end)
 
     Operations.get_event(event_id, base_url: base_url, acting_person_id: nil)

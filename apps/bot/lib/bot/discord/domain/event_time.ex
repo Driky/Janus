@@ -1,0 +1,78 @@
+defmodule Bot.Discord.Domain.EventTime do
+  @moduledoc """
+  How the bot writes when an event takes place, on every card that shows
+  it: the private setup card now, the public status card later.
+
+  The server sends UTC instants and the zone's name; this module writes
+  them on the wall clock of the event's zone, with the time zone database
+  Elixir is configured with (`config :elixir, :time_zone_database`).
+  """
+
+  alias Bot.Discord.Domain.EventSchedule
+
+  @day_and_time "%a %-d %b %Y, %H:%M"
+  @time "%H:%M"
+
+  @doc """
+  When the event takes place, in its own zone, compactly, such as
+  `Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris`, with the end's day too
+  when it ends on another day there:
+  `Sat 12 Dec 2026, 19:00 to Sun 13 Dec 2026, 02:00, Europe/Paris`. A zone
+  the bot's database does not know is written in UTC, saying so.
+  """
+  @spec local_span(EventSchedule.t()) :: String.t()
+  def local_span(%EventSchedule{} = schedule) do
+    {zone_label, starts_at, ends_at} = on_wall_clock(schedule)
+
+    end_format = if same_day?(starts_at, ends_at), do: @time, else: @day_and_time
+
+    Calendar.strftime(starts_at, @day_and_time) <>
+      " to " <> Calendar.strftime(ends_at, end_format) <> ", " <> zone_label
+  end
+
+  @doc """
+  The start as Discord timestamp markup, which each viewer's Discord
+  writes in their own zone and language: the full date and time, then how
+  long from now, such as `<t:1797098400:F> (<t:1797098400:R>)`. Discord
+  renders it in a message's content, an embed's description and its
+  fields' values, not in titles, labels or form fields.
+  """
+  @spec start_for_viewer(EventSchedule.t()) :: String.t()
+  def start_for_viewer(%EventSchedule{starts_at: starts_at}) do
+    unix = DateTime.to_unix(starts_at)
+    "<t:#{unix}:F> (<t:#{unix}:R>)"
+  end
+
+  @doc """
+  A duration in minutes, in words: its days, hours and minutes, leaving
+  out those that are zero, such as `2 hours 30 minutes` or `1 day`.
+  """
+  @spec duration(pos_integer()) :: String.t()
+  def duration(minutes) when is_integer(minutes) and minutes > 0 do
+    [
+      {div(minutes, 1_440), "day"},
+      {minutes |> rem(1_440) |> div(60), "hour"},
+      {rem(minutes, 60), "minute"}
+    ]
+    |> Enum.reject(fn {count, _unit} -> count == 0 end)
+    |> Enum.map_join(" ", fn
+      {1, unit} -> "1 #{unit}"
+      {count, unit} -> "#{count} #{unit}s"
+    end)
+  end
+
+  # The server's time zone database may know a zone the bot's does not yet,
+  # when the server was built with a newer one: the instants then show in
+  # UTC, saying so.
+  defp on_wall_clock(%EventSchedule{time_zone: time_zone} = schedule) do
+    with {:ok, starts_at} <- DateTime.shift_zone(schedule.starts_at, time_zone),
+         {:ok, ends_at} <- DateTime.shift_zone(schedule.ends_at, time_zone) do
+      {time_zone, starts_at, ends_at}
+    else
+      {:error, _reason} -> {"UTC", schedule.starts_at, schedule.ends_at}
+    end
+  end
+
+  defp same_day?(starts_at, ends_at),
+    do: Date.compare(DateTime.to_date(starts_at), DateTime.to_date(ends_at)) == :eq
+end

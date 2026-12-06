@@ -1,0 +1,62 @@
+defmodule Bot.Discord.Domain.DraftEventReplyTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DraftEventReply
+
+  # Each says what happened and what to do; none repeats what the member
+  # typed but the server's own words on a refused start.
+  for {outcome, expected} <- [
+        {:person_unresolved,
+         "Your event was not drafted: the bot could not find out who you are, as the server " <>
+           "did not answer. Try again in a moment."},
+        {:invalid_start,
+         "Your event was not drafted: write the start as YYYY-MM-DD HH:MM on a 24-hour clock, " <>
+           "such as 2027-03-14 19:30. Try again."},
+        {:invalid_duration,
+         "Your event was not drafted: write the duration in days, hours and minutes, such as " <>
+           "2h30, 90m or 1d, from 1 minute to 30 days. Try again."},
+        {:unavailable,
+         "Your event was not drafted: the server could not be reached or failed. Try again in " <>
+           "a moment."},
+        {:blank_title,
+         "Your event was not drafted: its title is only spaces. Try again with a title."},
+        {:unknown_time_zone,
+         "Your event was not drafted: the server does not know that time zone. Use an IANA " <>
+           "name, such as Europe/Paris or America/New_York. Try again."},
+        {{:refused_start, "the start is in the past"},
+         "Your event was not drafted: the start is in the past. Try again."},
+        {:rejected,
+         "Your event was not drafted: the server refused it. Ask whoever runs the bot, whose " <>
+           "log says why."},
+        {:crashed,
+         "Your event was not drafted: something went wrong in the bot. Try again, and if it " <>
+           "happens again, ask whoever runs the bot."}
+      ] do
+    test "answers #{inspect(outcome)} with what happened and what to do" do
+      assert DraftEventReply.failure(unquote(Macro.escape(outcome))) == unquote(expected)
+    end
+  end
+
+  # The server drafted the event and only drawing its card failed, so the
+  # member is told it exists and warned off drafting it a second time.
+  test "says the event was drafted though its setup card could not be shown" do
+    expected =
+      "Your event was drafted, but something went wrong in the bot while showing its " <>
+        "setup card. Do not draft it again: ask whoever runs the bot, whose log names the event."
+
+    assert DraftEventReply.card_not_shown() == expected
+  end
+
+  # Discord cannot open a form in answer to a form: the button opens it
+  # again, through the New event button's own action.
+  test "offers a Try again button that opens the form again, new_event" do
+    expected_controls = [{"Try again", "new_event"}]
+
+    controls =
+      for control <- DraftEventReply.controls(),
+          do: {control.label, ButtonId.encode(control.button_id)}
+
+    assert controls == expected_controls
+  end
+end

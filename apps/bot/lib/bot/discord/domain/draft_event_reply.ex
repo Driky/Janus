@@ -1,0 +1,109 @@
+defmodule Bot.Discord.Domain.DraftEventReply do
+  @moduledoc """
+  The private reply to a member whose event was not drafted: what happened
+  and what to do. Every such reply carries a Try again button, which opens
+  the form again, empty but for its suggested time zone: Discord cannot
+  open a form in answer to a form, and a button's custom ID cannot carry
+  what the member typed.
+
+  It also holds the reply to a member whose event was drafted but whose
+  setup card the bot could not draw (`card_not_shown/0`). That reply
+  carries no Try again button: a new form is a new draft request, under a
+  new idempotency key, so trying again would draft a second event.
+  """
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.StartHere
+
+  @typedoc """
+  Why an event was not drafted:
+
+    * `:person_unresolved`: the server did not resolve who acts;
+    * `:invalid_start`, `:invalid_duration`: the bot could not read the
+      start or the duration, and asked the server nothing;
+    * `:unavailable`: the server could not be reached, timed out, failed
+      (5xx) or limited the bot's rate (429), even after one more try;
+    * `:blank_title`, `:unknown_time_zone`: the server refused the title or
+      the time zone;
+    * `{:refused_start, why}`: the server refused the start, saying why in
+      its own words (a time the zone's clocks skip, or one in the past);
+    * `:rejected`: the server refused the request otherwise, or answered
+      what the bot does not expect;
+    * `:crashed`: something went wrong in the bot.
+  """
+  @type failure ::
+          :person_unresolved
+          | :invalid_start
+          | :invalid_duration
+          | :unavailable
+          | :blank_title
+          | :unknown_time_zone
+          | {:refused_start, String.t()}
+          | :rejected
+          | :crashed
+
+  @prefix "Your event was not drafted: "
+
+  @doc "The reply's text for `failure`."
+  @spec failure(failure()) :: String.t()
+  def failure(:person_unresolved),
+    do:
+      @prefix <>
+        "the bot could not find out who you are, as the server did not answer. " <>
+        "Try again in a moment."
+
+  def failure(:invalid_start),
+    do:
+      @prefix <>
+        "write the start as YYYY-MM-DD HH:MM on a 24-hour clock, such as 2027-03-14 19:30. " <>
+        "Try again."
+
+  def failure(:invalid_duration),
+    do:
+      @prefix <>
+        "write the duration in days, hours and minutes, such as 2h30, 90m or 1d, " <>
+        "from 1 minute to 30 days. Try again."
+
+  def failure(:unavailable),
+    do: @prefix <> "the server could not be reached or failed. Try again in a moment."
+
+  def failure(:blank_title),
+    do: @prefix <> "its title is only spaces. Try again with a title."
+
+  def failure(:unknown_time_zone),
+    do:
+      @prefix <>
+        "the server does not know that time zone. Use an IANA name, such as Europe/Paris " <>
+        "or America/New_York. Try again."
+
+  def failure({:refused_start, why}), do: @prefix <> why <> ". Try again."
+
+  def failure(:rejected),
+    do: @prefix <> "the server refused it. Ask whoever runs the bot, whose log says why."
+
+  def failure(:crashed),
+    do:
+      @prefix <>
+        "something went wrong in the bot. Try again, and if it happens again, " <>
+        "ask whoever runs the bot."
+
+  @doc """
+  The reply's text when the server drafted the event but drawing its setup
+  card crashed in the bot.
+  """
+  @spec card_not_shown() :: String.t()
+  def card_not_shown,
+    do:
+      "Your event was drafted, but something went wrong in the bot while showing its " <>
+        "setup card. Do not draft it again: ask whoever runs the bot, whose log names the event."
+
+  @doc """
+  The buttons under a reply for a failure: Try again, which carries the New
+  event button's action, so a click opens the form again.
+  """
+  @spec controls() :: [%{label: String.t(), button_id: ButtonId.t()}, ...]
+  def controls do
+    {:ok, button_id} = ButtonId.new(StartHere.new_event_action())
+    [%{label: "Try again", button_id: button_id}]
+  end
+end

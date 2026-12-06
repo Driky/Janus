@@ -1,0 +1,152 @@
+defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
+  use Server.DataCase, async: true
+
+  alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Domain.Description
+  alias Server.EventPlanning.Domain.DiscordServerId
+  alias Server.EventPlanning.Domain.DraftRequest
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventDuration
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.IdempotencyKey
+  alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Schedule
+  alias Server.EventPlanning.Domain.TimeZone
+  alias Server.EventPlanning.Domain.Title
+  alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EventRecord
+
+  @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
+  @idempotency_key IdempotencyKey.new!("discord-interaction:1300000000000000020")
+
+  # The outbox row is the durable record the bot's event stream reads.
+  test "records the EventDrafted of an added draft in the outbox, naming the event" do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    {event, event_drafted} = draft(event_id)
+    expected_rows = [{"EventDrafted", %{"event_id" => event_id}}]
+
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+    rows = Repo.all(from row in OutboxRow, select: {row.type, row.payload})
+    assert rows == expected_rows
+  end
+
+  test "fetches a drafted event equal to the one it added" do
+    {event, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+    assert EctoEventRepository.fetch(event.id) == {:ok, event}
+  end
+
+  # A call for interest or a date poll has no start yet: its three
+  # schedule columns are null, which the table's check allows.
+  test "fetches an event stored with no schedule as one whose schedule is nil" do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    {drafted, _event_drafted} = draft(event_id)
+    expected_event = %{drafted | schedule: nil}
+
+    Repo.insert!(%EventRecord{
+      id: event_id,
+      discord_server_id: drafted.discord_server_id.value,
+      status: drafted.status,
+      title: drafted.title.value,
+      description: drafted.description.value,
+      organizer_ids: [@drafter.value]
+    })
+
+    assert EctoEventRepository.fetch(drafted.id) == {:ok, expected_event}
+  end
+
+  # add_draft is the one write of an event today; the request stands for
+  # whatever drafted it, which only the use case relates to the event.
+  test "stores an event with no schedule as null schedule columns" do
+    {drafted, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    event = %{drafted | schedule: nil}
+    expected_columns = {nil, nil, nil}
+
+    :ok = EctoEventRepository.add_draft(event, request(drafted), [event_drafted])
+
+    record = Repo.get!(EventRecord, event.id.value)
+    assert {record.starts_at, record.time_zone, record.duration_minutes} == expected_columns
+  end
+
+  test "finds no event under an ID no event has" do
+    event_id = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+
+    assert EctoEventRepository.fetch(event_id) == {:error, :not_found}
+  end
+
+  test "finds the request that drafted an event by its acting Person and idempotency key" do
+    {event, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    request = request(event)
+    :ok = EctoEventRepository.add_draft(event, request, [event_drafted])
+
+    assert EctoEventRepository.find_draft_request(@drafter, @idempotency_key) == {:ok, request}
+  end
+
+  test "finds no request under a key the acting Person never used" do
+    other_key = IdempotencyKey.new!("discord-interaction:1300000000000000021")
+    {event, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+    assert EctoEventRepository.find_draft_request(@drafter, other_key) == {:error, :not_found}
+  end
+
+  # The second of two requests with one key that raced: neither its event
+  # nor its EventDrafted may stay behind.
+  test "refuses a draft under a key the acting Person already used, storing nothing of it" do
+    {first, first_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    {second, second_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+    :ok = EctoEventRepository.add_draft(first, request(first), [first_drafted])
+    expected_event_count = 1
+    expected_outbox_count = 1
+
+    result = EctoEventRepository.add_draft(second, request(second), [second_drafted])
+
+    assert {result, Repo.aggregate(EventRecord, :count), Repo.aggregate(OutboxRow, :count)} ==
+             {{:error, :idempotency_key_taken}, expected_event_count, expected_outbox_count}
+  end
+
+  # The version nibble is the first character of the third group, and the
+  # RFC 9562 variant puts 8, 9, a or b first in the fourth.
+  test "gives new EventIds that are distinct UUIDv7s" do
+    count = 100
+
+    ids = for _ <- 1..count, do: EctoEventRepository.next_id()
+
+    assert {length(Enum.uniq(ids)), Enum.all?(ids, &match?(%EventId{}, &1))} == {count, true}
+  end
+
+  defp draft(event_id) do
+    schedule = %Schedule{
+      starts_at: ~U[2027-06-12 16:00:00Z],
+      time_zone: TimeZone.new!("Europe/Paris"),
+      duration: EventDuration.new!(180)
+    }
+
+    Event.draft(
+      EventId.new!(event_id),
+      DiscordServerId.new!("1100000000000000001"),
+      @drafter,
+      Title.new!("Picnic by the lake"),
+      Description.new!("Bring something to share."),
+      schedule
+    )
+  end
+
+  # The request that drafted `event`, as the use case keeps it.
+  defp request(%Event{} = event, idempotency_key \\ @idempotency_key) do
+    %DraftRequest{
+      acting_person_id: @drafter,
+      idempotency_key: idempotency_key,
+      event_id: event.id,
+      discord_server_id: event.discord_server_id.value,
+      title: event.title.value,
+      description: event.description.value,
+      starts_at: event.schedule.starts_at,
+      time_zone: event.schedule.time_zone.name,
+      duration_minutes: event.schedule.duration.minutes
+    }
+  end
+end

@@ -1,7 +1,7 @@
 defmodule Bot.Test.Interactions do
   @moduledoc """
   Interactions as Nostrum hands them to consumers, for the tests that feed
-  the consumer or the button router a click.
+  the consumer or a router a click, a form submission or a slash command.
   """
 
   # Test code, outside the bot's layers, as the server's test support is.
@@ -11,6 +11,7 @@ defmodule Bot.Test.Interactions do
   import ExUnit.CaptureLog
 
   alias Nostrum.Struct.ApplicationCommandInteractionData
+  alias Nostrum.Struct.Component
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.Member
   alias Nostrum.Struct.Guild.Role
@@ -24,14 +25,18 @@ defmodule Bot.Test.Interactions do
   @slash_command 1
   @message_component 3
   @button 2
+  @modal_submit 5
+  @action_row 1
+  @text_input 4
 
   @guild_id 1_100_000_000_000_000_001
   @user_id 80_351_110_224_678_912
   @owner_id 1_500_000_000_000_000_001
 
-  # The start of the line logged when a button handler crashes (see
+  # The line logged when an interaction handler crashes, whatever the
+  # interaction: a click, a form submission or a slash command (see
   # Bot.Discord.Infrastructure.InteractionHandling).
-  @handler_crash "The handler of the button interaction"
+  @handler_crash ~r/The handler of the .+ crashed/
 
   @doc """
   A click on a button whose custom ID is `custom_id`: a message component
@@ -46,6 +51,33 @@ defmodule Bot.Test.Interactions do
       token: "button-interaction-token",
       guild_id: @guild_id,
       data: %ApplicationCommandInteractionData{custom_id: custom_id, component_type: @button},
+      member: member(),
+      user: %User{id: @user_id, username: "ada", global_name: "Ada"}
+    }
+  end
+
+  @doc """
+  A form's submission whose custom ID is `custom_id`: a modal submit
+  interaction (type 5) by the member Ada, with what she typed in each of
+  its text inputs, `fields` by their custom IDs, each in an action row of
+  its own, as Discord hands them back.
+  """
+  def modal_submit_interaction(custom_id, fields \\ %{}) do
+    rows =
+      for {field_id, value} <- fields do
+        %Component{
+          type: @action_row,
+          components: [%Component{type: @text_input, custom_id: field_id, value: value}]
+        }
+      end
+
+    %Interaction{
+      id: 1_300_000_000_000_000_006,
+      application_id: 1_200_000_000_000_000_001,
+      type: @modal_submit,
+      token: "modal-submit-interaction-token",
+      guild_id: @guild_id,
+      data: %ApplicationCommandInteractionData{custom_id: custom_id, components: rows},
       member: member(),
       user: %User{id: @user_id, username: "ada", global_name: "Ada"}
     }
@@ -108,16 +140,19 @@ defmodule Bot.Test.Interactions do
   end
 
   @doc """
-  Runs `click`, which hands a button click to the consumer or the button
-  router, and returns what it logged, failing if a button handler crashed.
-  The interaction handling catches whatever a handler raises, a mock's unexpected call or
-  unmatched arguments included, so a mistake made inside a handler would
-  otherwise pass unseen. A mock reached through a handler therefore sends
-  what it gets to the test process, which asserts on it there.
+  Runs `handing`, which hands an interaction (a button click, a form
+  submission or a slash command) to the consumer or a router, and returns
+  what it logged, failing if an interaction handler crashed. The
+  interaction handling catches whatever a handler raises, a mock's
+  unexpected call or unmatched arguments included, so a mistake made
+  inside a handler would otherwise pass unseen. A mock reached through a
+  handler therefore sends what it gets to the test process, which asserts
+  on it there. A log capture takes every process's lines, so a test
+  module that uses it is not async.
   """
-  def capture_click_log(click) do
-    log = capture_log(click)
-    refute log =~ @handler_crash, "A button handler crashed:\n#{log}"
+  def capture_interaction_log(handing) do
+    log = capture_log(handing)
+    refute log =~ @handler_crash, "An interaction handler crashed:\n#{log}"
     log
   end
 end
