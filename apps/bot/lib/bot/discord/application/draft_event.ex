@@ -11,13 +11,14 @@ defmodule Bot.Discord.Application.DraftEvent do
   alias Bot.Discord.Domain.Event
 
   @typedoc """
-  The member who submitted the form, their Person, the form's fields by
+  The member who submitted the form, their Person (nil when the server
+  could not resolve it), the form's fields by
   their IDs as Discord hands them back, and the idempotency key of this
   submission.
   """
   @type input :: %{
           member: DiscordMember.t(),
-          person: Server.resolved_person(),
+          person: Server.resolved_person() | nil,
           submitted: %{String.t() => String.t()},
           idempotency_key: String.t()
         }
@@ -28,13 +29,18 @@ defmodule Bot.Discord.Application.DraftEvent do
   """
   @spec run(module(), input()) :: {:ok, Event.t()} | {:error, DraftEventReply.failure()}
   def run(server, input) do
-    with {:ok, draft} <- DraftEventForm.read(input.submitted) do
+    with {:ok, draft} <- DraftEventForm.read(input.submitted),
+         {:ok, person} <- person(input.person) do
       server.draft_event(%{
-        person_id: input.person.person_id,
+        person_id: person.person_id,
         member: input.member,
         idempotency_key: input.idempotency_key,
         draft: draft
       })
     end
   end
+
+  # The form is read first, so a mistake in it is pointed out either way.
+  defp person(nil), do: {:error, :person_unresolved}
+  defp person(person), do: {:ok, person}
 end
