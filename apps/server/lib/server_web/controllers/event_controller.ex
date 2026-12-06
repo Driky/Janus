@@ -286,7 +286,8 @@ defmodule ServerWeb.EventController do
   end
 
   # Who acts, as Identity says it: a Person who does not exist is refused
-  # as the other event operations refuse one.
+  # as the other event operations refuse one, and so is a Discord server
+  # ID the domain refuses.
   defp actor(request) do
     case Server.Identity.actor(request.acting_person_id, acting_in(request)) do
       {:ok, actor} ->
@@ -294,6 +295,9 @@ defmodule ServerWeb.EventController do
 
       {:error, :person_not_found} ->
         {:error, {:invalid, [:acting_person_id], "no Person has this ID"}}
+
+      {:error, {:invalid, _field_path, _message}} = refused ->
+        refused
     end
   end
 
