@@ -18,16 +18,25 @@ defmodule Server.EventPlanning.Application.RecordForumPost do
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`.
   """
-  @spec run(module(), input()) :: {:ok, Event.t()} | {:error, :another_post_recorded}
+  @spec run(module(), input()) ::
+          {:ok, Event.t()} | {:error, :not_found | :not_published | :another_post_recorded}
   def run(events, input) do
-    event_id = EventId.new!(input.event_id)
     post_id = ChannelId.new!(input.post_id)
-    {:ok, event} = events.fetch(event_id)
 
-    with {:ok, _recorded} <- Event.record_forum_post(event, post_id) do
+    with {:ok, event_id} <- event_id(input.event_id),
+         {:ok, event} <- events.fetch(event_id),
+         {:ok, _recorded} <- Event.record_forum_post(event, post_id) do
       :ok = events.record_forum_post(event_id, post_id)
       {:ok, stored} = events.fetch(event_id)
       won(stored, post_id)
+    end
+  end
+
+  # No event has an ID that is no EventId.
+  defp event_id(event_id) do
+    case EventId.new(event_id) do
+      {:ok, event_id} -> {:ok, event_id}
+      {:error, {:invalid, _message}} -> {:error, :not_found}
     end
   end
 
