@@ -338,8 +338,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
       {:ok, %{footer: footer}} ->
         {:ok, footer == marker, Map.put(read, post_id, footer == marker)}
 
-      # A post whose first message is gone carries no marker.
-      {:error, {_step, :unknown_message}} ->
+      # A post whose first message is gone carries no marker, nor one gone
+      # itself: another run's sweep may have deleted it since this run
+      # listed the forum.
+      {:error, {_step, refusal}} when refusal in [:unknown_message, :unknown_channel] ->
         {:ok, false, Map.put(read, post_id, false)}
 
       {:error, failure} ->
