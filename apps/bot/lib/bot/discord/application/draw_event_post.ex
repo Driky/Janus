@@ -32,8 +32,15 @@ defmodule Bot.Discord.Application.DrawEventPost do
   """
   @type outcome :: :drawn | :not_published | {:post_gone, post_id :: String.t()}
 
+  @typedoc """
+  Why a run failed: the forum lacks the tag of the event's status, which
+  an admin renamed or deleted, and running `/setup` again puts back
+  (`{:tag_missing, name}`).
+  """
+  @type failure :: {:tag_missing, tag_name :: String.t()}
+
   @doc "Draws the post of the event `event_id` with `ports`."
-  @spec run(ports(), String.t()) :: {:ok, outcome()} | {:error, term()}
+  @spec run(ports(), String.t()) :: {:ok, outcome()} | {:error, failure()}
   def run(%{server: server} = ports, event_id) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{} = event} -> ensure_post(ports, event)
@@ -125,8 +132,13 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   defp create_post(ports, %Event{forum_post: forum_post} = event) do
     {:ok, forum} = ports.forums.fetch_forum(forum_post.forum_channel_id)
-    {:ok, tag_id} = tag_id(forum, event)
 
+    with {:ok, tag_id} <- tag_id(forum, event) do
+      create_tagged_post(ports, event, forum, tag_id)
+    end
+  end
+
+  defp create_tagged_post(ports, event, forum, tag_id) do
     {:ok, post_id} =
       ports.posts.create_post(
         forum.id,
@@ -139,10 +151,15 @@ defmodule Bot.Discord.Application.DrawEventPost do
     {:ok, :drawn}
   end
 
-  # The forum's tag of the event's status, found by its name.
+  # The forum's tag of the event's status, found by the name the lock
+  # gives it. An admin may have renamed or deleted it since /setup, which
+  # puts it back.
   defp tag_id(%Forum{available_tags: tags}, %Event{} = event) do
     {:ok, name} = StatusCard.tag(event)
-    %{id: tag_id} = Enum.find(tags, &(&1.name == name))
-    {:ok, tag_id}
+
+    case Enum.find(tags, &(&1.name == name)) do
+      %{id: tag_id} -> {:ok, tag_id}
+      nil -> {:error, {:tag_missing, name}}
+    end
   end
 end
