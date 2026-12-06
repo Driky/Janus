@@ -527,6 +527,21 @@ export interface components {
       message: "pong";
     };
     /**
+     * PublishEventConflict
+     * @description Why the event could not be published, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    PublishEventConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_a_draft: the event is already published, or cancelled; read it to show it as it is. no_forum_channel: the event's Discord server has no forum channel yet, so a server admin must run /setup there first; the event stays a draft.
+         * @enum {string}
+         */
+        reason: "not_a_draft" | "no_forum_channel";
+      };
+    };
+    /**
      * PublishEventRequest
      * @description The Person publishing a draft event, and, from the bot only, the Discord server they act in (server), so that a server admin of the event's Discord server may publish it as organizer.
      */
@@ -1414,13 +1429,13 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The event is not a draft: it is already published, or cancelled. Nothing is recorded */
+      /** @description The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel) */
       409: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorResponse"];
+          "application/json": components["schemas"]["PublishEventConflict"];
         };
       };
       /** @description The request body is larger than the server reads */

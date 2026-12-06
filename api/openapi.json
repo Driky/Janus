@@ -588,6 +588,39 @@
         "title": "PingResponse",
         "type": "object"
       },
+      "PublishEventConflict": {
+        "additionalProperties": false,
+        "description": "Why the event could not be published, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_a_draft: the event is already published, or cancelled; read it to show it as it is. no_forum_channel: the event's Discord server has no forum channel yet, so a server admin must run /setup there first; the event stays a draft.",
+                "enum": [
+                  "not_a_draft",
+                  "no_forum_channel"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "PublishEventConflict",
+        "type": "object"
+      },
       "PublishEventRequest": {
         "additionalProperties": false,
         "description": "The Person publishing a draft event, and, from the bot only, the Discord server they act in (server), so that a server admin of the event's Discord server may publish it as organizer.",
@@ -1876,11 +1909,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/PublishEventConflict"
                 }
               }
             },
-            "description": "The event is not a draft: it is already published, or cancelled. Nothing is recorded"
+            "description": "The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel)"
           },
           "413": {
             "content": {

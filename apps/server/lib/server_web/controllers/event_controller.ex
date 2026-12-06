@@ -10,6 +10,7 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.Event
+  alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
@@ -251,8 +252,8 @@ defmodule ServerWeb.EventController do
          "application/json", ErrorResponse},
       not_found: {@not_found_description, "application/json", ErrorResponse},
       conflict:
-        {"The event is not a draft: it is already published, or cancelled. Nothing is recorded",
-         "application/json", ErrorResponse},
+        {"The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel)",
+         "application/json", PublishEventConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist",
          "application/json", ValidationErrorResponse}
@@ -281,6 +282,16 @@ defmodule ServerWeb.EventController do
         conn
         |> put_status(:not_found)
         |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+
+      {:error, :not_a_draft} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          errors: %{
+            detail: "The event is not a draft: it is already published, or cancelled.",
+            reason: "not_a_draft"
+          }
+        })
     end
   end
 
