@@ -31,6 +31,16 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert Map.take(card, [:title, :description, :fields, :footer]) == expected_card
   end
 
+  # An embed's description cannot be empty, and an empty one would read as
+  # if something failed to load.
+  test "says a draft has no description when it has none" do
+    expected_description = "No description yet."
+
+    card = SetupCard.card(event(%{description: ""}))
+
+    assert card.description == expected_description
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
