@@ -54,6 +54,57 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     assert_received {:acknowledged, ^expected_response}
   end
 
+  # The submission's interaction ID is the key: a retry of the same
+  # submission drafts once, and another submission is another draft.
+  test "drafts the event for the acting Person, under the submission's key, and edits the reply into its setup card" do
+    interaction = modal_submit_interaction("draft_event", @submitted)
+    expected_key = "discord-interaction:#{interaction.id}"
+    test_pid = self()
+
+    expected_card = %{
+      content: "",
+      embeds: [
+        %{
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          fields: [
+            %{
+              name: "When",
+              value:
+                "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
+                  "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
+            },
+            %{name: "Duration", value: "3 hours"}
+          ],
+          footer: %{text: "Draft: only its organizers see it until it is published."}
+        }
+      ],
+      components: [
+        %{
+          type: 1,
+          components: [
+            %{type: 2, style: 2, label: "Refresh", custom_id: "refresh_setup_card:#{@event_id}"}
+          ]
+        }
+      ]
+    }
+
+    expect(Bot.ServerMock, :draft_event, fn request ->
+      send(test_pid, {:drafted, request.person_id, request.idempotency_key})
+      {:ok, drafted_event()}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_click_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:drafted, @person_id, ^expected_key}
+    assert_received {:edited, ^expected_card}
+  end
+
   defp drafted_event do
     %Event{
       event_id: @event_id,
