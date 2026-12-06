@@ -128,6 +128,32 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  describe "GET /api/events/:event_id with parameters the API spec refuses" do
+    for {label, event_id, query, pointer} <- [
+          {"an event ID that is not a UUID", "picnic",
+           [acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"], "/event_id"},
+          {"no acting Person ID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c", [],
+           "/acting_person_id"},
+          {"an acting Person ID that is not a UUID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           [acting_person_id: "80351110224678912"], "/acting_person_id"}
+        ] do
+      test "answers the 422 the API spec describes, naming the parameter: #{label}", %{
+        conn: conn
+      } do
+        event_id = unquote(event_id)
+        query = unquote(query)
+        expected_status = 422
+        expected_pointers = [unquote(pointer)]
+
+        conn = get(conn, ~p"/api/events/#{event_id}?#{query}")
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @get_operation_id)
+      end
+    end
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
