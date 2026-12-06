@@ -62,4 +62,14 @@ defmodule Server.DomainEvents.ConsumerPositions do
     {_count, cleared} = Repo.delete_all(query)
     cleared
   end
+
+  @doc """
+  Clears the checkpoint of every consumer, so that each reads the outbox
+  from the start, and returns the consumers it cleared, in name order.
+  """
+  @spec reset_all() :: [String.t()]
+  def reset_all do
+    {_count, cleared} = Repo.delete_all(from row in ConsumerPositionRow, select: row.consumer)
+    Enum.sort(cleared)
+  end
 end
