@@ -14,21 +14,34 @@ defmodule Server.EventPlanning.Application.RecordForumPost do
 
   @type input :: %{event_id: String.t(), post_id: String.t()}
 
+  @typedoc "Why it records nothing."
+  @type error ::
+          :not_found
+          | :not_published
+          | :another_post_recorded
+          | {:invalid, field_path :: [atom(), ...], message :: String.t()}
+
   @doc """
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`.
   """
   @spec run(module(), input()) ::
-          {:ok, Event.t()} | {:error, :not_found | :not_published | :another_post_recorded}
+          {:ok, Event.t()} | {:error, error()}
   def run(events, input) do
-    post_id = ChannelId.new!(input.post_id)
-
-    with {:ok, event_id} <- event_id(input.event_id),
+    with {:ok, post_id} <- post_id(input.post_id),
+         {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          {:ok, _recorded} <- Event.record_forum_post(event, post_id) do
       :ok = events.record_forum_post(event_id, post_id)
       {:ok, stored} = events.fetch(event_id)
       won(stored, post_id)
+    end
+  end
+
+  defp post_id(post_id) do
+    case ChannelId.new(post_id) do
+      {:ok, post_id} -> {:ok, post_id}
+      {:error, {:invalid, message}} -> {:error, {:invalid, [:post_id], message}}
     end
   end
 
