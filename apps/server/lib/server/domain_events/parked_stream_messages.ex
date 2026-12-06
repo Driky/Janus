@@ -188,6 +188,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
       {:ok, replaying}
     end
+    |> log_refusal("replay", janus_admin, consumer, position)
   end
 
   defp request_replay(consumer, position, janus_admin) do
