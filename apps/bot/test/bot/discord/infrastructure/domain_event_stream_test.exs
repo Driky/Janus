@@ -796,6 +796,52 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
                      @network_wait
     end
 
+    # The server away, timing the report out or failing for a moment may
+    # count the next crash: the restart waits, as for a crash it counted.
+    for {label, failure} <- [
+          {"the server did not answer in time", :timeout},
+          {"the server could not be reached", :unreachable},
+          {"the server answered 503", {:unexpected_status, 503}},
+          {"the server timed the report out with 408", {:unexpected_status, 408}},
+          {"the server limited the rate with 429", {:unexpected_status, 429}}
+        ] do
+      @tag :capture_log
+      test "waits the crash restart delay when #{label}", context do
+        crashing_position = "7421-1"
+        crash_restart_delay = 300
+        before_the_delay = 200
+        test_process = self()
+
+        stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot",
+                                                                    ^crashing_position,
+                                                                    _c ->
+          raise "the checkpoint could not be saved"
+        end)
+
+        stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+          send(test_process, :reported)
+          {:error, unquote(Macro.escape(failure))}
+        end)
+
+        serve_script(context, [
+          {:last,
+           [
+             message(
+               crashing_position,
+               roster_changed_json("0193f1a2-0000-7000-8000-000000003431")
+             )
+           ]}
+        ])
+
+        stream = start_temporary_stream(context, crash_restart_delay: crash_restart_delay)
+        monitor = Process.monitor(stream)
+        assert_receive :reported, @network_wait
+
+        refute_receive {:DOWN, ^monitor, :process, ^stream, _reason}, before_the_delay
+        assert_receive {:DOWN, ^monitor, :process, ^stream, _reason}, @network_wait
+      end
+    end
+
     @tag :capture_log
     test "emits a telemetry event saying whether the server parked the stream message", context do
       crash_event = [:bot, :domain_event_stream, :crash]
