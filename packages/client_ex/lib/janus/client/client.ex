@@ -23,10 +23,10 @@ defmodule Janus.Client.Client do
   or exit while sending the request is an error too, never a crash of the
   caller. It never retries: a caller that wants to try again decides when.
 
-  It sends what the current operations need: a method, a URL, the
-  Authorization header and, for an operation with a request body, that body
-  as JSON (see `Janus.Client.Encoder`), with no query parameters, since no
-  operation in the spec has any yet.
+  It sends what the current operations need: a method, a URL with the
+  operation's query parameters, the Authorization header and, for an
+  operation with a request body, that body as JSON (see
+  `Janus.Client.Encoder`).
   """
 
   alias Janus.Client.Decoder
@@ -85,6 +85,19 @@ defmodule Janus.Client.Client do
 
   defp body_options(_operation), do: []
 
+  # The generated operation takes its query parameters from its options and
+  # passes the ones given, such as getEvent's acting_person_id; Req writes
+  # them into the URL, percent-encoded. A nil option counts as not given, as
+  # an optional body field left nil is not sent: Req would send it empty.
+  defp query_options(%{query: query}) when is_list(query) do
+    case Enum.reject(query, fn {_name, value} -> is_nil(value) end) do
+      [] -> []
+      given -> [params: given]
+    end
+  end
+
+  defp query_options(_operation), do: []
+
   defp send_request(
          %{method: method, url: url, response: responses} = operation,
          base_url,
@@ -104,7 +117,9 @@ defmodule Janus.Client.Client do
         receive_timeout: timeout_ms
       ] ++ auth_options
 
-    send = fn -> Req.request(request_options ++ body_options(operation)) end
+    send = fn ->
+      Req.request(request_options ++ query_options(operation) ++ body_options(operation))
+    end
 
     case run_bounded(send, timeout_ms) do
       {:ok, {:ok, response}} ->

@@ -1,0 +1,351 @@
+defmodule ServerWeb.EventControllerTest do
+  use ServerWeb.ConnCase, async: true
+
+  import OpenApiSpex.TestAssertions
+
+  setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
+
+  @draft_operation_id "draftEvent"
+  @get_operation_id "getEvent"
+  @publish_operation_id "publishEvent"
+  @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+  @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+
+  # Drafting is not built yet: the server checks the request, records
+  # nothing and says so.
+  test "POST /api/events answers a valid draft from the bot with the 501 the API spec describes",
+       %{conn: conn} do
+    expected_status = 501
+    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+
+    conn = post_json(conn, ~p"/api/events", draft_request())
+
+    assert json_response(conn, expected_status) == expected_body
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
+  # Only the bot reads Discord interactions, so only its token may state
+  # where a member acts and their admin rights there.
+  test "POST /api/events answers 403 to a client other than the bot stating a Discord server",
+       %{conn: conn} do
+    expected_status = 403
+    expected_body = %{"errors" => %{"detail" => "Forbidden"}}
+
+    conn = conn |> put_api_token(:web) |> post_json(~p"/api/events", draft_request())
+
+    assert json_response(conn, expected_status) == expected_body
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
+  # An event belongs to the Discord server whose forum it is posted in,
+  # and only the bot may state one, so the web app cannot draft at all.
+  test "POST /api/events answers a draft from the web app, which states no Discord server, with the 422 the API spec describes",
+       %{conn: conn} do
+    request = Map.delete(draft_request(), "server")
+    expected_status = 422
+    expected_pointers = ["/server"]
+
+    conn = conn |> put_api_token(:web) |> post_json(~p"/api/events", request)
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
+  # The bounds count graphemes, the characters people see: a decomposed
+  # "e" with its accent is one grapheme of two code points.
+  describe "POST /api/events with a draft at the edge of the API spec's bounds" do
+    for {label, changes} <- [
+          {"an empty description", %{"description" => ""}},
+          {"a title of 100 characters", %{"title" => String.duplicate("a", 100)}},
+          {"a title of 100 graphemes of two code points each",
+           %{"title" => String.duplicate("e\u0301", 100)}},
+          {"a description of 4000 characters", %{"description" => String.duplicate("a", 4000)}}
+        ] do
+      test "answers the 501 the API spec describes: #{label}", %{conn: conn} do
+        request = Map.merge(draft_request(), unquote(Macro.escape(changes)))
+        expected_status = 501
+
+        conn = post_json(conn, ~p"/api/events", request)
+
+        assert json_response(conn, expected_status)
+        assert_operation_response(conn, @draft_operation_id)
+      end
+    end
+  end
+
+  describe "POST /api/events with a draft the API spec refuses" do
+    for {label, changes, removed, pointer} <- [
+          {"an acting Person ID that is not a UUID", %{"acting_person_id" => "80351110224678912"},
+           [], "/acting_person_id"},
+          {"no acting Person ID", %{}, ["acting_person_id"], "/acting_person_id"},
+          {"no Discord server", %{}, ["server"], "/server"},
+          {"an empty title", %{"title" => ""}, [], "/title"},
+          {"a title over 100 characters", %{"title" => String.duplicate("a", 101)}, [], "/title"},
+          {"a description over 4000 characters", %{"description" => String.duplicate("a", 4001)},
+           [], "/description"},
+          {"a date with a time", %{"date" => "2027-06-12T18:00:00Z"}, [], "/date"},
+          {"no date", %{}, ["date"], "/date"},
+          {"a field the spec does not describe", %{"mode" => "poll"}, [], "/mode"}
+        ] do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+        request =
+          draft_request()
+          |> Map.merge(unquote(Macro.escape(changes)))
+          |> Map.drop(unquote(removed))
+
+        expected_status = 422
+        expected_pointers = [unquote(pointer)]
+
+        conn = post_json(conn, ~p"/api/events", request)
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @draft_operation_id)
+      end
+    end
+  end
+
+  # Plug.Parsers refuses a body that is not JSON before the controller runs,
+  # and Phoenix renders its 400 with ErrorJSON.
+  test "POST /api/events answers a malformed JSON body with the 400 the API spec describes",
+       %{conn: conn} do
+    malformed_json = ~s({"title": )
+    expected_status = 400
+
+    {_status, _headers, body} =
+      assert_error_sent(expected_status, fn ->
+        conn
+        |> put_req_header("content-type", "application/json")
+        |> post(~p"/api/events", malformed_json)
+      end)
+
+    assert_error_body_described(body, :post, "/api/events", expected_status)
+  end
+
+  # A client that drafts an event learns where to read it back.
+  test "the API spec gives a drafted event's 201 a Location header, the event's URL" do
+    header_name = "Location"
+    created_status = 201
+    expected_schema = %OpenApiSpex.Schema{type: :string}
+
+    response = ServerWeb.ApiSpec.spec().paths["/api/events"].post.responses[created_status]
+    header = (response.headers || %{})[header_name]
+
+    assert header.schema == expected_schema
+    assert header.description =~ "/api/events/{event_id}"
+  end
+
+  # Both clients read events, the web app for its signed-in Person.
+  test "GET /api/events/:event_id answers a valid request with the 501 the API spec describes",
+       %{conn: conn} do
+    expected_status = 501
+    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+
+    conn =
+      conn
+      |> put_api_token(:web)
+      |> get(~p"/api/events/#{@event_id}?#{[acting_person_id: @acting_person_id]}")
+
+    assert json_response(conn, expected_status) == expected_body
+    assert_operation_response(conn, @get_operation_id)
+  end
+
+  # The bot reads an event from its domain event handlers, which act for
+  # no Person: such a reader sees published events only.
+  test "GET /api/events/:event_id answers a request acting for no Person with the 501 the API spec describes",
+       %{conn: conn} do
+    expected_status = 501
+    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+
+    conn = get(conn, ~p"/api/events/#{@event_id}")
+
+    assert json_response(conn, expected_status) == expected_body
+    assert_operation_response(conn, @get_operation_id)
+  end
+
+  describe "GET /api/events/:event_id with parameters the API spec refuses" do
+    for {label, event_id, query, pointer} <- [
+          {"an event ID that is not a UUID", "picnic",
+           [acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"], "/event_id"},
+          {"an acting Person ID that is not a UUID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           [acting_person_id: "80351110224678912"], "/acting_person_id"}
+        ] do
+      test "answers the 422 the API spec describes, naming the parameter: #{label}", %{
+        conn: conn
+      } do
+        event_id = unquote(event_id)
+        query = unquote(query)
+        expected_status = 422
+        expected_pointers = [unquote(pointer)]
+
+        conn = get(conn, ~p"/api/events/#{event_id}?#{query}")
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @get_operation_id)
+      end
+    end
+  end
+
+  # Both clients may publish; only the bot may add the Discord server the
+  # member acts in, so that a server admin there may publish as organizer.
+  for {label, client, request} <- [
+        {"the web app, stating no Discord server", :web,
+         %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"}},
+        {"the bot, stating the Discord server the member acts in", :bot,
+         %{
+           "acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+           "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+         }}
+      ] do
+    test "POST /api/events/:event_id/publish answers a valid request from #{label} with the 501 the API spec describes",
+         %{conn: conn} do
+      request = unquote(Macro.escape(request))
+      expected_status = 501
+      expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(~p"/api/events/#{@event_id}/publish", request)
+
+      assert json_response(conn, expected_status) == expected_body
+      assert_operation_response(conn, @publish_operation_id)
+    end
+  end
+
+  # Only the bot reads Discord interactions, so only its token may state
+  # where a member acts and their admin rights there.
+  test "POST /api/events/:event_id/publish answers 403 to a client other than the bot stating a Discord server",
+       %{conn: conn} do
+    request = %{
+      "acting_person_id" => @acting_person_id,
+      "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+    }
+
+    expected_status = 403
+    expected_body = %{"errors" => %{"detail" => "Forbidden"}}
+
+    conn =
+      conn
+      |> put_api_token(:web)
+      |> post_json(~p"/api/events/#{@event_id}/publish", request)
+
+    assert json_response(conn, expected_status) == expected_body
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
+  describe "POST /api/events/:event_id/publish with a request the API spec refuses" do
+    for {label, event_id, request, pointer} <- [
+          {"an event ID that is not a UUID", "picnic",
+           %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"}, "/event_id"},
+          {"an acting Person ID that is not a UUID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           %{"acting_person_id" => "80351110224678912"}, "/acting_person_id"},
+          {"no acting Person ID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c", %{},
+           "/acting_person_id"},
+          {"a field the spec does not describe", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b", "notify" => true},
+           "/notify"}
+        ] do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+        event_id = unquote(event_id)
+        request = unquote(Macro.escape(request))
+        expected_status = 422
+        expected_pointers = [unquote(pointer)]
+
+        conn = post_json(conn, ~p"/api/events/#{event_id}/publish", request)
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @publish_operation_id)
+      end
+    end
+  end
+
+  # Plug.Parsers refuses a body that is not JSON before the controller runs,
+  # and Phoenix renders its 400 with ErrorJSON.
+  test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
+       %{conn: conn} do
+    malformed_json = ~s({"acting_person_id": )
+    expected_status = 400
+
+    {_status, _headers, body} =
+      assert_error_sent(expected_status, fn ->
+        conn
+        |> put_req_header("content-type", "application/json")
+        |> post(~p"/api/events/#{@event_id}/publish", malformed_json)
+      end)
+
+    assert_error_body_described(body, :post, "/api/events/{event_id}/publish", expected_status)
+  end
+
+  # The clients are built against this contract before the server carries
+  # the operations out, so every answer they must handle is in it now,
+  # beside the 401, 406 and 413 ServerWeb.ApiSpec adds to every operation.
+  for {operation_id, method, path, expected_responses} <- [
+        {"draftEvent", :post, "/api/events",
+         [
+           {201, "Event"},
+           {400, "ErrorResponse"},
+           {403, "ErrorResponse"},
+           {422, "ValidationErrorResponse"},
+           {501, "ErrorResponse"}
+         ]},
+        {"getEvent", :get, "/api/events/{event_id}",
+         [
+           {200, "Event"},
+           {404, "ErrorResponse"},
+           {422, "ValidationErrorResponse"},
+           {501, "ErrorResponse"}
+         ]},
+        {"publishEvent", :post, "/api/events/{event_id}/publish",
+         [
+           {200, "Event"},
+           {400, "ErrorResponse"},
+           {403, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "ErrorResponse"},
+           {422, "ValidationErrorResponse"},
+           {501, "ErrorResponse"}
+         ]}
+      ] do
+    test "the API spec gives #{operation_id} every answer its clients must handle, each with its schema" do
+      expected_responses = unquote(expected_responses)
+      pipeline_statuses = [401, 406, 413]
+
+      operation = Map.fetch!(ServerWeb.ApiSpec.spec().paths[unquote(path)], unquote(method))
+
+      actual_responses =
+        for {status, response} <- Enum.sort(operation.responses),
+            status not in pipeline_statuses do
+          %OpenApiSpex.Reference{"$ref": "#/components/schemas/" <> schema_title} =
+            response.content["application/json"].schema
+
+          {status, schema_title}
+        end
+
+      assert operation.operationId == unquote(operation_id)
+      assert actual_responses == expected_responses
+    end
+  end
+
+  # As the clients send it: a JSON body, said to be one.
+  defp post_json(conn, path, request) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> post(path, Jason.encode!(request))
+  end
+
+  # A draft the spec takes, as the bot sends it for a member of the Discord
+  # server it names.
+  defp draft_request do
+    %{
+      "acting_person_id" => @acting_person_id,
+      "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
+      "title" => "Picnic by the lake",
+      "description" => "Bring something to share.",
+      "date" => "2027-06-12"
+    }
+  end
+end

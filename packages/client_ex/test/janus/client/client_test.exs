@@ -133,6 +133,95 @@ defmodule Janus.Client.ClientTest do
     assert_received {:authorization, ^expected_authorization}
   end
 
+  # The event operations as the clients build on them: each reaches its
+  # route with its body, the draft's date written as a calendar day.
+  for {operation, args, method, path, expected_body} <- [
+        {:draft_event,
+         [
+           %Janus.Client.DraftEventRequest{
+             acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+             server: %Janus.Client.DiscordServerContext{
+               discord_server_id: "1100000000000000001",
+               administrator: false
+             },
+             title: "Picnic by the lake",
+             description: "",
+             date: ~D[2027-06-12]
+           }
+         ], "POST", "/api/events",
+         %{
+           "acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+           "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
+           "title" => "Picnic by the lake",
+           "description" => "",
+           "date" => "2027-06-12"
+         }},
+        {:publish_event,
+         [
+           "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           %Janus.Client.PublishEventRequest{
+             acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+           }
+         ], "POST", "/api/events/0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c/publish",
+         %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"}}
+      ] do
+    test "#{operation} sends its body to #{method} #{path}", %{bypass: bypass, base_url: base_url} do
+      args = unquote(Macro.escape(args))
+      expected_body = unquote(Macro.escape(expected_body))
+      not_implemented_body = ~s({"errors":{"detail":"Not Implemented"}})
+      test_process = self()
+
+      Bypass.expect_once(bypass, unquote(method), unquote(path), fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:body, JSON.decode!(body)})
+        Plug.Conn.resp(conn, 501, not_implemented_body)
+      end)
+
+      apply(Operations, unquote(operation), args ++ [[base_url: base_url]])
+
+      assert_received {:body, ^expected_body}
+    end
+  end
+
+  # getEvent names the acting Person in an optional query parameter, which
+  # the generated operation takes from its options.
+  test "sends an operation's query parameters in the URL", %{bypass: bypass, base_url: base_url} do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    acting_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+    expected_query = %{"acting_person_id" => acting_person_id}
+    not_implemented_body = ~s({"errors":{"detail":"Not Implemented"}})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/events/#{event_id}", fn conn ->
+      conn = Plug.Conn.fetch_query_params(conn)
+      send(test_process, {:query, conn.query_params})
+      Plug.Conn.resp(conn, 501, not_implemented_body)
+    end)
+
+    Operations.get_event(event_id, base_url: base_url, acting_person_id: acting_person_id)
+
+    assert_received {:query, ^expected_query}
+  end
+
+  # A caller that has no Person passes nil, as for an optional body field
+  # left nil: it is not sent, rather than sent empty, which the server would
+  # refuse as a malformed acting Person ID.
+  test "sends no query parameter whose option is nil", %{bypass: bypass, base_url: base_url} do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    expected_query_string = ""
+    not_implemented_body = ~s({"errors":{"detail":"Not Implemented"}})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/events/#{event_id}", fn conn ->
+      send(test_process, {:query_string, conn.query_string})
+      Plug.Conn.resp(conn, 501, not_implemented_body)
+    end)
+
+    Operations.get_event(event_id, base_url: base_url, acting_person_id: nil)
+
+    assert_received {:query_string, ^expected_query_string}
+  end
+
   test "sends no Authorization header without an API token", %{bypass: bypass, base_url: base_url} do
     expected_authorization = []
     ping_body = ~s({"message":"pong"})

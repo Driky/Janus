@@ -3,7 +3,11 @@ defmodule Janus.Client.DomainEvent do
   Provides the type of a DomainEvent: one of its variants, told apart by their `type`
   """
 
-  @type t :: Janus.Client.EventCancelled.t() | Janus.Client.RosterChanged.t()
+  @type t ::
+          Janus.Client.EventCancelled.t()
+          | Janus.Client.EventDrafted.t()
+          | Janus.Client.EventPublished.t()
+          | Janus.Client.RosterChanged.t()
 
   @doc false
   @spec __discriminator__() :: String.t()
@@ -14,6 +18,8 @@ defmodule Janus.Client.DomainEvent do
   def __variants__,
     do: %{
       "EventCancelled" => Janus.Client.EventCancelled,
+      "EventDrafted" => Janus.Client.EventDrafted,
+      "EventPublished" => Janus.Client.EventPublished,
       "RosterChanged" => Janus.Client.RosterChanged
     }
 end

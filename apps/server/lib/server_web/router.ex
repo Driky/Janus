@@ -24,10 +24,15 @@ defmodule ServerWeb.Router do
   # cannot make the server decode one.
   #
   # `length` caps the body at 64 KB, far below Plug.Parsers' default of
-  # 8 MB: the largest body the API takes is a Discord user ID, a display
-  # name of at most 100 characters and a Discord server with its ID and one
-  # boolean, well under 1 KB, so anything near the cap is not a client of
-  # ours, and a larger body gets 413 before it is read any further.
+  # 8 MB. The largest body the API takes is a draft event: a description of
+  # at most 4000 and a title of at most 100, counted in graphemes (the spec's
+  # maxLength, which OpenApiSpex checks with String.length/1), a Discord
+  # server and two IDs. A grapheme can take many bytes, so the spec alone
+  # does not bound the body's size: the estimate of about 16 KB at most (4
+  # bytes a character) relies on Discord's own caps on the form the bot
+  # reads a draft from. Anything near the cap is not a client of ours, and a
+  # larger body, even one the spec would take, gets 413 before it is read
+  # any further.
   pipeline :parse_body do
     plug Plug.Parsers,
       parsers: [:urlencoded, :multipart, :json],
@@ -57,6 +62,9 @@ defmodule ServerWeb.Router do
     get "/ping", PingController, :show
     post "/persons/discord", DiscordPersonController, :resolve
     put "/discord-servers/:discord_server_id/forum-channel", ForumChannelController, :update
+    post "/events", EventController, :draft
+    get "/events/:event_id", EventController, :show
+    post "/events/:event_id/publish", EventController, :publish
   end
 
   # The same order as above: the token check before content negotiation. No

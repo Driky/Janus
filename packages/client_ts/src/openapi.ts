@@ -63,6 +63,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Draft an event with a fixed date, private to its organizers until it is published
+     * @description Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.
+     */
+    post: operations["draftEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/events/{event_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read an event as the acting Person may see it, or as a reader acting for no Person
+     * @description Both clients may call it: the bot for the Person its interaction resolved, or for no Person from its domain event handlers, which render current state with no actor; the web app for the Person of its signed-in session. A reader acting for no Person sees published events only.
+     */
+    get: operations["getEvent"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/events/{event_id}/publish": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Publish a draft event, so that the bot posts it in the Discord server's forum
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).
+     */
+    post: operations["publishEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/persons/discord": {
     parameters: {
       query?: never;
@@ -140,7 +200,32 @@ export interface components {
      * DomainEvent
      * @description A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.
      */
-    DomainEvent: components["schemas"]["RosterChanged"] | components["schemas"]["EventCancelled"];
+    DomainEvent:
+      | components["schemas"]["RosterChanged"]
+      | components["schemas"]["EventCancelled"]
+      | components["schemas"]["EventDrafted"]
+      | components["schemas"]["EventPublished"];
+    /**
+     * DraftEventRequest
+     * @description A new event with a fixed date, drafted by a member in a Discord server: private to its organizers until it is published.
+     */
+    DraftEventRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person drafting the event (PersonId, never a Discord ID), who becomes its first organizer. The bot sends the Person its interaction resolved with resolveDiscordPerson.
+       */
+      acting_person_id: string;
+      /**
+       * Format: date
+       * @description The fixed date the event takes place on: a calendar day, with no time.
+       */
+      date: string;
+      /** @description What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. The length bounds here count characters as people see them (graphemes), as the server counts them, while Discord counts its own way. May be empty. */
+      description: string;
+      server: components["schemas"]["DiscordServerContext"];
+      /** @description The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count characters as people see them (graphemes), as the server counts them, over the whole string, whitespace around it included, while Discord counts its own way, so a title within these bounds can still be longer than Discord takes. The server may refuse with a 422 a title that is only whitespace. */
+      title: string;
+    };
     /**
      * ErrorResponse
      * @description Why the server refused or failed a request.
@@ -150,6 +235,43 @@ export interface components {
         /** @description Why: the status's reason, such as Unauthorized, or what was wrong with the request. */
         detail: string;
       };
+    };
+    /**
+     * Event
+     * @description An event being planned, the gathering, as the Person who asked for it may see it.
+     */
+    Event: {
+      /**
+       * Format: date
+       * @description The date the event takes place on: a calendar day, with no time. Null while it has no date yet: a call for interest, or a date poll still open.
+       */
+      date: string | null;
+      /** @description What the event is about, as the organizer wrote it. May be empty. */
+      description: string;
+      /** @description The Discord server the event belongs to, whose forum it is posted in: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+      discord_server_id: string;
+      /**
+       * Format: uuid
+       * @description The event's internal ID (EventId), a UUIDv7.
+       */
+      event_id: string;
+      /** @description The internal IDs (PersonId) of the Persons who organize the event, the one who drafted it first. */
+      organizer_ids: string[];
+      /**
+       * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with no date yet. picking_a_date: a date poll is open. scheduled: the date is fixed; an event drafted with a fixed date becomes scheduled when it is published. took_place: its date has passed and remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.
+       * @enum {string}
+       */
+      status:
+        | "draft"
+        | "gauging_interest"
+        | "picking_a_date"
+        | "scheduled"
+        | "took_place"
+        | "settling_up"
+        | "done"
+        | "cancelled";
+      /** @description The event's title, also the title of its forum post. */
+      title: string;
     };
     /**
      * EventCancelled
@@ -185,6 +307,72 @@ export interface components {
       event_id: string;
     };
     /**
+     * EventDrafted
+     * @description An organizer drafted an event, private to its organizers until it is published.
+     */
+    EventDrafted: {
+      data: components["schemas"]["EventDraftedData"];
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always EventDrafted for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "EventDrafted";
+    };
+    /**
+     * EventDraftedData
+     * @description The payload of an EventDrafted event.
+     */
+    EventDraftedData: {
+      /**
+       * Format: uuid
+       * @description The event that was drafted.
+       */
+      event_id: string;
+    };
+    /**
+     * EventPublished
+     * @description An organizer published an event: it is no longer private to its organizers, and the bot posts it in the Discord server's forum.
+     */
+    EventPublished: {
+      data: components["schemas"]["EventPublishedData"];
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always EventPublished for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "EventPublished";
+    };
+    /**
+     * EventPublishedData
+     * @description The payload of an EventPublished event.
+     */
+    EventPublishedData: {
+      /**
+       * Format: uuid
+       * @description The event that was published.
+       */
+      event_id: string;
+    };
+    /**
      * ForumChannelResponse
      * @description The forum channel a Discord server's bot posts events in.
      */
@@ -204,6 +392,18 @@ export interface components {
        * @enum {string}
        */
       message: "pong";
+    };
+    /**
+     * PublishEventRequest
+     * @description The Person publishing a draft event, and, from the bot only, the Discord server they act in (server), so that a server admin of the event's Discord server may publish it as organizer.
+     */
+    PublishEventRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person publishing the event (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
+      server?: components["schemas"]["DiscordServerContext"];
     };
     /**
      * ResolveDiscordPersonRequest
@@ -282,7 +482,7 @@ export interface components {
         fields: {
           /** @description Why the field was refused. */
           message: string;
-          /** @description The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. A refused path parameter gets / and its name, such as /discord_server_id. */
+          /** @description The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. A refused path or query parameter gets / and its name, such as /discord_server_id or /acting_person_id. */
           pointer: string;
         }[];
       };
@@ -618,6 +818,282 @@ export interface operations {
       };
       /** @description The request's Accept header takes none of the formats this operation answers in */
       406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  draftEvent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The event to draft, and the Person drafting it */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DraftEventRequest"];
+      };
+    };
+    responses: {
+      /** @description The event is drafted, private to its organizers, with its first organizer the acting Person */
+      201: {
+        headers: {
+          /** @description The drafted event's URL, /api/events/{event_id}. */
+          Location?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The client is not the bot, which alone may state a Discord server (server): nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The body is not the request described here, or the domain refuses it: a title that is only whitespace, or an acting Person who does not exist */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getEvent: {
+    parameters: {
+      query?: {
+        /** @description The internal ID of the Person reading the event (PersonId, never a Discord ID): a draft is private to its organizers. Absent for a reader acting for no Person, such as the bot's domain event handlers, who sees published events only. */
+        acting_person_id?: string;
+      };
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The event, as the acting Person may see it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft the reader may not see: a draft is private to its organizers until it is published, so a reader acting for no Person sees none */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID or the acting Person ID is not a UUID, or the acting Person does not exist */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  publishEvent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person publishing the event */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PublishEventRequest"];
+      };
+    };
+    responses: {
+      /** @description The event is published, as it is once published: an event drafted with a fixed date is scheduled */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The client is not the bot, which alone may state a Discord server (server): nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event is not a draft: it is already published, or cancelled. Nothing is recorded */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead */
+      501: {
         headers: {
           [name: string]: unknown;
         };

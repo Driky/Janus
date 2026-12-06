@@ -6,6 +6,43 @@ defmodule Janus.Client.Operations do
   @default_client Janus.Client.Client
 
   @doc """
+  Draft an event with a fixed date, private to its organizers until it is published
+
+  Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The event to draft, and the Person drafting it
+  """
+  @spec draft_event(body :: Janus.Client.DraftEventRequest.t(), opts :: keyword) ::
+          {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def draft_event(body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [body: body],
+      call: {Janus.Client.Operations, :draft_event},
+      url: "/api/events",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.DraftEventRequest, :t}}],
+      response: [
+        {201, {Janus.Client.Event, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Read the checkpoint a consumer of the domain event stream saved
   """
   @spec get_consumer_position(consumer :: String.t(), opts :: keyword) ::
@@ -29,6 +66,40 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Read an event as the acting Person may see it, or as a reader acting for no Person
+
+  Both clients may call it: the bot for the Person its interaction resolved, or for no Person from its domain event handlers, which render current state with no actor; the web app for the Person of its signed-in session. A reader acting for no Person sees published events only.
+
+  ## Options
+
+    * `acting_person_id`: The internal ID of the Person reading the event (PersonId, never a Discord ID): a draft is private to its organizers. Absent for a reader acting for no Person, such as the bot's domain event handlers, who sees published events only.
+
+  """
+  @spec get_event(event_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def get_event(event_id, opts \\ []) do
+    client = opts[:client] || @default_client
+    query = Keyword.take(opts, [:acting_person_id])
+
+    client.request(%{
+      args: [event_id: event_id],
+      call: {Janus.Client.Operations, :get_event},
+      url: "/api/events/#{event_id}",
+      method: :get,
+      query: query,
+      response: [
+        {200, {Janus.Client.Event, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Check that the server answers
   """
   @spec ping(opts :: keyword) ::
@@ -45,6 +116,48 @@ defmodule Janus.Client.Operations do
         {200, {Janus.Client.PingResponse, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Publish a draft event, so that the bot posts it in the Discord server's forum
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person publishing the event
+  """
+  @spec publish_event(
+          event_id :: String.t(),
+          body :: Janus.Client.PublishEventRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def publish_event(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :publish_event},
+      url: "/api/events/#{event_id}/publish",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.PublishEventRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Event, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
       ],
       opts: opts
     })
