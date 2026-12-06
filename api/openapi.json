@@ -57,6 +57,8 @@
         "discriminator": {
           "mapping": {
             "EventCancelled": "#/components/schemas/EventCancelled",
+            "EventDrafted": "#/components/schemas/EventDrafted",
+            "EventPublished": "#/components/schemas/EventPublished",
             "RosterChanged": "#/components/schemas/RosterChanged"
           },
           "propertyName": "type"
@@ -67,6 +69,12 @@
           },
           {
             "$ref": "#/components/schemas/EventCancelled"
+          },
+          {
+            "$ref": "#/components/schemas/EventDrafted"
+          },
+          {
+            "$ref": "#/components/schemas/EventPublished"
           }
         ],
         "title": "DomainEvent",
@@ -144,6 +152,106 @@
           "event_id"
         ],
         "title": "EventCancelledData",
+        "type": "object"
+      },
+      "EventDrafted": {
+        "additionalProperties": false,
+        "description": "An organizer drafted an event, private to its organizers until it is published.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EventDraftedData"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always EventDrafted for this one.",
+            "enum": [
+              "EventDrafted"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "EventDrafted",
+        "type": "object"
+      },
+      "EventDraftedData": {
+        "additionalProperties": false,
+        "description": "The payload of an EventDrafted event.",
+        "properties": {
+          "event_id": {
+            "description": "The event that was drafted.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "EventDraftedData",
+        "type": "object"
+      },
+      "EventPublished": {
+        "additionalProperties": false,
+        "description": "An organizer published an event",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EventPublishedData"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always EventPublished for this one.",
+            "enum": [
+              "EventPublished"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "EventPublished",
+        "type": "object"
+      },
+      "EventPublishedData": {
+        "additionalProperties": false,
+        "description": "The payload of an EventPublished event.",
+        "properties": {
+          "event_id": {
+            "description": " it is no longer private to its organizers, and the bot posts it in the Discord server's forum.:The event that was published.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "EventPublishedData",
         "type": "object"
       },
       "ForumChannelResponse": {

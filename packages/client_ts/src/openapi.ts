@@ -108,7 +108,11 @@ export interface components {
      * DomainEvent
      * @description A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.
      */
-    DomainEvent: components["schemas"]["RosterChanged"] | components["schemas"]["EventCancelled"];
+    DomainEvent:
+      | components["schemas"]["RosterChanged"]
+      | components["schemas"]["EventCancelled"]
+      | components["schemas"]["EventDrafted"]
+      | components["schemas"]["EventPublished"];
     /**
      * ErrorResponse
      * @description Why the server refused or failed a request.
@@ -149,6 +153,72 @@ export interface components {
       /**
        * Format: uuid
        * @description The event that was cancelled.
+       */
+      event_id: string;
+    };
+    /**
+     * EventDrafted
+     * @description An organizer drafted an event, private to its organizers until it is published.
+     */
+    EventDrafted: {
+      data: components["schemas"]["EventDraftedData"];
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always EventDrafted for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "EventDrafted";
+    };
+    /**
+     * EventDraftedData
+     * @description The payload of an EventDrafted event.
+     */
+    EventDraftedData: {
+      /**
+       * Format: uuid
+       * @description The event that was drafted.
+       */
+      event_id: string;
+    };
+    /**
+     * EventPublished
+     * @description An organizer published an event
+     */
+    EventPublished: {
+      data: components["schemas"]["EventPublishedData"];
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always EventPublished for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "EventPublished";
+    };
+    /**
+     * EventPublishedData
+     * @description The payload of an EventPublished event.
+     */
+    EventPublishedData: {
+      /**
+       * Format: uuid
+       * @description it is no longer private to its organizers, and the bot posts it in the Discord server's forum.:The event that was published.
        */
       event_id: string;
     };
