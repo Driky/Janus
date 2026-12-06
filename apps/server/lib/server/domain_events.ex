@@ -17,7 +17,11 @@ defmodule Server.DomainEvents do
   (`Server.DomainEvents.ConsumerPositions`), so that it resumes after it
   once it restarts, and `Server.DomainEvents.Retention` deletes the rows
   past the retention window that every consumer with a checkpoint has
-  read. The in-process handlers of
+  read. A consumer whose stream process crashes on one stream message
+  reports it (`Server.DomainEvents.StreamCrashes`), and at the third crash
+  in a row there the server parks it
+  (`Server.DomainEvents.ParkedStreamMessages`), so the consumer moves past
+  it, for a Janus admin to replay or dismiss. The in-process handlers of
   `Server.DomainEvents.Bus` are best effort: they run after the commit, the
   command's process waits for them (so they add to its latency), and they
   are lost if the node dies between the commit and the dispatch.
@@ -25,7 +29,19 @@ defmodule Server.DomainEvents do
 
   use Boundary,
     deps: [Server.Repo],
-    exports: [ConsumerPositions, Contract, Feed, Handler, Position, Published, StoredEvent]
+    exports: [
+      ClaimedReplay,
+      ConsumerPositions,
+      Contract,
+      Feed,
+      Handler,
+      ParkedStreamMessageRow,
+      ParkedStreamMessages,
+      Position,
+      Published,
+      StoredEvent,
+      StreamCrashes
+    ]
 
   require Logger
 

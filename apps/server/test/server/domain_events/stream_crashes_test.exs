@@ -1,0 +1,146 @@
+defmodule Server.DomainEvents.StreamCrashesTest do
+  use Server.DataCase, async: true
+
+  # Parking and refusing log errors and warnings, which the tests that
+  # check them capture themselves.
+  @moduletag :capture_log
+
+  import ExUnit.CaptureLog
+
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    Outbox,
+    ParkedStreamMessages,
+    Position,
+    StreamCrashes,
+    StreamCrashRow
+  }
+
+  alias Server.DomainEventsFixture.WireEvent
+
+  describe "report/3" do
+    test "counts the crashes in a row at one position" do
+      consumer = unique_consumer()
+      position = %Position{transaction_id: 742, sequence: 18}
+      error = "** (RuntimeError) the stream could not get past it"
+      expected_report = {:ok, %{crashes: 2, parked: false}}
+      {:ok, %{crashes: 1}} = StreamCrashes.report(consumer, position, error)
+
+      report = StreamCrashes.report(consumer, position, error)
+
+      assert report == expected_report
+    end
+
+    # "In a row at the same position": a stream that got past one stream
+    # message and crashed on another has crashed once on the new one.
+    test "starts the count over at a crash at another position" do
+      consumer = unique_consumer()
+      first_position = %Position{transaction_id: 742, sequence: 18}
+      other_position = %Position{transaction_id: 742, sequence: 19}
+      error = "** (RuntimeError) the stream could not get past it"
+      expected_report = {:ok, %{crashes: 1, parked: false}}
+      {:ok, %{crashes: 1}} = StreamCrashes.report(consumer, first_position, error)
+      {:ok, %{crashes: 2}} = StreamCrashes.report(consumer, first_position, error)
+
+      report = StreamCrashes.report(consumer, other_position, error)
+
+      assert report == expected_report
+    end
+  end
+
+  describe "report/3, at the third crash in a row" do
+    # Parking, the checkpoint's move and the crash record's removal go
+    # together: the consumer resumes after the stream message it could not
+    # get past, and a later crash there counts afresh.
+    test "parks the stream message, saves the consumer's checkpoint at it and removes the crash record" do
+      consumer = unique_consumer()
+      position = record_stream_message!()
+      error = "** (RuntimeError) the stream could not get past it"
+      expected_report = {:ok, %{crashes: 3, parked: true}}
+      expected_parked = [{position, "open", error, 3}]
+      {:ok, %{crashes: 1}} = StreamCrashes.report(consumer, position, error)
+      {:ok, %{crashes: 2}} = StreamCrashes.report(consumer, position, error)
+
+      report = StreamCrashes.report(consumer, position, error)
+
+      parked =
+        for message <- ParkedStreamMessages.list(consumer: consumer),
+            do: {Position.of(message), message.status, message.error, message.crashes}
+
+      assert {report, ConsumerPositions.fetch(consumer), Repo.get(StreamCrashRow, consumer),
+              parked} == {expected_report, {:ok, position}, nil, expected_parked}
+    end
+  end
+
+  describe "report/3, once it parks" do
+    # An alert is wired to it once alerting exists.
+    @tag :capture_log
+    test "emits a telemetry event with the crash count, the consumer, the position and what the stream message is" do
+      parked_event = [:server, :domain_events, :stream_message, :parked]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [parked_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      published = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+      position = Position.of(published)
+      error = "** (RuntimeError) the stream could not get past it"
+
+      expected_metadata = %{
+        consumer: consumer,
+        position: Position.to_string(position),
+        type: "RosterChanged",
+        envelope_id: published.event_id,
+        event_id: gathering_id
+      }
+
+      crash_three_times(consumer, position, error)
+
+      assert_received {^parked_event, ^telemetry_ref, %{count: 1, crashes: 3}, ^expected_metadata}
+    end
+  end
+
+  describe "report/3, once it parks, in the log" do
+    test "logs an error naming the stream message, the error and the functions a Janus admin lists, replays and dismisses it with" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      published = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+      position = Position.of(published)
+      token = Position.to_string(position)
+      error = "** (RuntimeError) the stream could not get past it"
+
+      expected_line =
+        "[error] parked the stream message at position #{token} of consumer #{consumer} " <>
+          "after 3 crashes in a row: RosterChanged, envelope ID #{published.event_id}, about " <>
+          "Event #{gathering_id}. The consumer moves past it. Last error: #{error}. List the " <>
+          "parked stream messages with bin/server eval " <>
+          ~s|'Server.Release.parked_stream_messages("#{consumer}")', replay this one with | <>
+          ~s|bin/server eval 'Server.Release.replay_parked_stream_message("#{consumer}", | <>
+          ~s|"#{token}", "<Janus admin>")' or dismiss it with bin/server eval | <>
+          ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>", "<reason>")'|
+
+      log = capture_log(fn -> crash_three_times(consumer, position, error) end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  defp crash_three_times(consumer, position, error) do
+    {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
+    {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
+    {:ok, %{parked: true}} = StreamCrashes.report(consumer, position, error)
+    :ok
+  end
+
+  # Records one stream message in the outbox and returns its position.
+  defp record_stream_message!, do: Position.of(record!(WireEvent.roster_changed()))
+
+  defp record!(event) do
+    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    published
+  end
+
+  # Each test reports under a consumer name of its own, so async tests
+  # never wait on each other's rows.
+  defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
+end

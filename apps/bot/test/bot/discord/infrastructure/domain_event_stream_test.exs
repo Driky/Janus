@@ -13,6 +13,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   alias Bot.Discord.Infrastructure.DomainEventStream
   alias Bot.Discord.Infrastructure.ServerClient
+  alias Bot.Test.CrashingDispatcher
   alias Bot.Test.LogForwarder
 
   setup :set_mox_global
@@ -443,6 +444,45 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert_received {:saved, ^position}
     end
 
+    # The server may have parked the stream message it crashed on and saved
+    # the checkpoint at it: saving an older unsaved position on the way out
+    # would send the restart back before it, to crash and park it again.
+    @tag :capture_log
+    test "saves no unsaved position when it crashes on a stream message", context do
+      unsaved = roster_changed("0193f1a2-0000-7000-8000-000000002211")
+      unsaved_position = "7421-62"
+      crashing = roster_changed("0193f1a2-0000-7000-8000-000000002212")
+      crashing_position = "7421-63"
+      test_process = self()
+      :ok = CrashingDispatcher.crash_on([crashing.id])
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:save_tried, position})
+        {:error, :unreachable}
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+        {:ok, %{crashes: 3, parked: true}}
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message(unsaved_position, roster_changed_json(unsaved.id)),
+           message(crashing_position, roster_changed_json(crashing.id))
+         ]}
+      ])
+
+      stream = start_temporary_stream(context, dispatcher: CrashingDispatcher)
+      monitor = Process.monitor(stream)
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                     @network_wait
+
+      assert_received {:save_tried, ^unsaved_position}
+      refute_received {:save_tried, ^unsaved_position}
+    end
+
     # The stream refused the position: a restart before the next save would
     # load it again, and be refused again.
     @tag :capture_log
@@ -547,6 +587,497 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       finish(context)
       assert_received :loaded
       refute_received :loaded
+    end
+  end
+
+  describe "a replay of a parked stream message" do
+    # Out of the stream's order: a Janus admin asked for it, so the
+    # remembered envelope IDs do not skip it, and the position stays.
+    test "dispatches it to the handlers, keeps its position and saves no checkpoint, and reports it handled",
+         context do
+      parked = roster_changed("0193f1a2-0000-7000-8000-000000003501")
+      parked_position = "7421-1"
+      test_process = self()
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, 1, outcome, _conn ->
+        send(test_process, {:replay_reported, position, outcome})
+        :ok
+      end)
+
+      serve_script(context, [{:last, [replay(parked_position, roster_changed_json(parked.id))]}])
+
+      stream = start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {:replay_reported, ^parked_position, :handled}, @network_wait
+      assert_received {:handled, ^parked}
+      refute_received {:saved, _position}
+      assert :sys.get_state(stream).position == nil
+      finish(context)
+    end
+  end
+
+  describe "a message of an event it does not know" do
+    # A later server may send another kind of message: the bot skips it,
+    # as it skips a domain event type it does not know, and goes on.
+    test "skips it with a warning and handles the next stream message", context do
+      next = roster_changed("0193f1a2-0000-7000-8000-000000003901")
+      test_process = self()
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      serve_script(context, [
+        {:last,
+         [
+           "event: rehearsal\ndata: {}\n\n",
+           message("7421-1", roster_changed_json(next.id))
+         ]}
+      ])
+
+      log =
+        capture_log(fn ->
+          start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+          assert_receive {:handled, ^next}, @network_wait
+          finish(context)
+        end)
+
+      assert log =~
+               "[warning] Skipped a message of the domain event stream whose event is " <>
+                 "rehearsal, which this bot does not know."
+    end
+  end
+
+  describe "a replay with no data" do
+    # The server always sends a replay's position and envelope: one without
+    # is a server bug, not an event this bot does not know.
+    test "is skipped with a warning that the server sent a replay with no data", context do
+      next = roster_changed("0193f1a2-0000-7000-8000-000000003921")
+      test_process = self()
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+      expected_line =
+        "[warning] Skipped a replay message of the domain event stream: the server sent a " <>
+          "replay with no data."
+
+      serve_script(context, [
+        {:last,
+         ["event: replay\nid: 7421-1\n\n", message("7421-2", roster_changed_json(next.id))]}
+      ])
+
+      log =
+        capture_log(fn ->
+          start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+          assert_receive {:handled, ^next}, @network_wait
+          finish(context)
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  describe "a message of the default event" do
+    # Under SSE an empty event field, or the event message, names the
+    # default message: a stream message like any other.
+    for {label, event_line} <- [
+          {"an empty event field", "event:\n"},
+          {"the event message", "event: message\n"}
+        ] do
+      test "hands a stream message with #{label} to the handlers and moves its position",
+           context do
+        event = roster_changed("0193f1a2-0000-7000-8000-000000003911")
+        position = "7421-1"
+        test_process = self()
+        stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+
+        serve_script(context, [
+          {:last, [unquote(event_line) <> message(position, roster_changed_json(event.id))]}
+        ])
+
+        stream = start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+        assert_receive {:handled, ^event}, @network_wait
+        finish(context)
+        assert :sys.get_state(stream).position == position
+      end
+    end
+  end
+
+  describe "a replay the bot cannot decode" do
+    # Not handled: the record opens again, with why, for a Janus admin to
+    # replay once the bot knows the type, or to dismiss.
+    for {label, envelope_json, expected_error} <- [
+          {"of a type it does not know",
+           ~s({"type":"EventRescheduled","id":"0193f1a2-0000-7000-8000-000000003601",) <>
+             ~s("occurred_at":"2026-12-01T18:30:00Z","data":{}}),
+           "the replay is of type EventRescheduled, which this bot does not know yet"},
+          {"that is not a DomainEvent envelope", ~s({"type":"RosterChanged"}),
+           "the replay is not a DomainEvent envelope: invalid_body at"}
+        ] do
+      @tag :capture_log
+      test "reports a replay #{label} failed, with why", context do
+        parked_position = "7421-1"
+        test_process = self()
+
+        stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot",
+                                                              position,
+                                                              1,
+                                                              outcome,
+                                                              _conn ->
+          send(test_process, {:replay_reported, position, outcome})
+          :ok
+        end)
+
+        serve_script(context, [{:last, [replay(parked_position, unquote(envelope_json))]}])
+
+        _stream = start_stream(context, [])
+
+        assert_receive {:replay_reported, ^parked_position, {:failed, error}}, @network_wait
+        assert error =~ unquote(expected_error)
+        finish(context)
+      end
+    end
+  end
+
+  describe "a replay that crashes" do
+    # A replay is out of the stream's order: a crash in it is no stream
+    # message's to count, and must not take the stream down.
+    @tag :capture_log
+    test "reports it failed with the crash formatted without arguments, and keeps the stream up",
+         context do
+      parked = roster_changed("0193f1a2-0000-7000-8000-000000003701")
+      parked_position = "7421-1"
+      test_process = self()
+      :ok = CrashingDispatcher.crash_on([parked.id])
+
+      stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, 1, outcome, _conn ->
+        send(test_process, {:replay_reported, position, outcome})
+        :ok
+      end)
+
+      serve_script(context, [{:last, [replay(parked_position, roster_changed_json(parked.id))]}])
+
+      stream = start_temporary_stream(context, dispatcher: CrashingDispatcher)
+      monitor = Process.monitor(stream)
+
+      assert_receive {:replay_reported, ^parked_position, {:failed, error}}, @network_wait
+      assert error =~ ~r/\A\*\* \(RuntimeError\)\n/
+      refute error =~ parked.id
+      finish(context)
+      refute_received {:DOWN, ^monitor, :process, ^stream, _reason}
+    end
+  end
+
+  describe "a crash on a stream message" do
+    # The server sends an id with every message; without one there is no
+    # position for the server to count the crash at, and it goes on as
+    # before.
+    @tag :capture_log
+    test "reports no crash on a message without an id, and crashes with it", context do
+      envelope_id = "0193f1a2-0000-7000-8000-000000003801"
+      test_process = self()
+      :ok = CrashingDispatcher.crash_on([envelope_id])
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+        send(test_process, :reported)
+        {:ok, %{crashes: 1, parked: false}}
+      end)
+
+      serve_script(context, [{:last, ["data: #{roster_changed_json(envelope_id)}\n\n"]}])
+
+      stream = start_temporary_stream(context, dispatcher: CrashingDispatcher)
+      monitor = Process.monitor(stream)
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                     @network_wait
+
+      refute_received :reported
+    end
+
+    # So that the stream supervisor never sees more restarts within its
+    # period than it allows, however many stream messages crash in a row.
+    @tag :capture_log
+    test "waits the crash restart delay after the report before it crashes", context do
+      crashing_position = "7421-1"
+      crash_restart_delay = 300
+      before_the_delay = 200
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^crashing_position, _c ->
+        raise "the checkpoint could not be saved"
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+        send(test_process, :reported)
+        {:ok, %{crashes: 1, parked: false}}
+      end)
+
+      serve_script(context, [
+        {:last,
+         [message(crashing_position, roster_changed_json("0193f1a2-0000-7000-8000-000000003401"))]}
+      ])
+
+      stream = start_temporary_stream(context, crash_restart_delay: crash_restart_delay)
+      monitor = Process.monitor(stream)
+      assert_receive :reported, @network_wait
+
+      refute_receive {:DOWN, ^monitor, :process, ^stream, _reason}, before_the_delay
+      assert_receive {:DOWN, ^monitor, :process, ^stream, _reason}, @network_wait
+    end
+
+    # A server that refuses the report would refuse it again at every
+    # restart, so it never parks the stream message: the restarts come at
+    # once, and the stream supervisor gives up and stops the bot rather
+    # than run without the server's events.
+    for {label, refusal} <- [
+          {"answers 404, being older than the bot", {:unexpected_status, 404}},
+          {"refuses the report with 422", {:error_response, 422}}
+        ] do
+      @tag :capture_log
+      test "crashes without the crash restart delay when the server #{label}", context do
+        crashing_position = "7421-1"
+
+        stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot",
+                                                                    ^crashing_position,
+                                                                    _c ->
+          raise "the checkpoint could not be saved"
+        end)
+
+        stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+          {:error, unquote(Macro.escape(refusal))}
+        end)
+
+        serve_script(context, [
+          {:last,
+           [
+             message(
+               crashing_position,
+               roster_changed_json("0193f1a2-0000-7000-8000-000000003411")
+             )
+           ]}
+        ])
+
+        stream = start_temporary_stream(context, crash_restart_delay: @never)
+        monitor = Process.monitor(stream)
+
+        assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                       @network_wait
+      end
+    end
+
+    # A report that raises is a bug in the bot's own reporting, which
+    # raises again at every restart: the server never counts the crash.
+    @tag :capture_log
+    test "crashes without the crash restart delay when the report itself raises", context do
+      crashing_position = "7421-1"
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^crashing_position, _c ->
+        raise "the checkpoint could not be saved"
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _position, _e, _c ->
+        raise ArgumentError, "the report crashed"
+      end)
+
+      serve_script(context, [
+        {:last,
+         [message(crashing_position, roster_changed_json("0193f1a2-0000-7000-8000-000000003421"))]}
+      ])
+
+      stream = start_temporary_stream(context, crash_restart_delay: @never)
+      monitor = Process.monitor(stream)
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                     @network_wait
+    end
+
+    # The server away, timing the report out or failing for a moment may
+    # count the next crash: the restart waits, as for a crash it counted.
+    for {label, failure} <- [
+          {"the server did not answer in time", :timeout},
+          {"the server could not be reached", :unreachable},
+          {"the server answered 503", {:unexpected_status, 503}},
+          {"the server timed the report out with 408", {:unexpected_status, 408}},
+          {"the server limited the rate with 429", {:unexpected_status, 429}}
+        ] do
+      @tag :capture_log
+      test "waits the crash restart delay when #{label}", context do
+        crashing_position = "7421-1"
+        crash_restart_delay = 300
+        before_the_delay = 200
+        test_process = self()
+
+        stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot",
+                                                                    ^crashing_position,
+                                                                    _c ->
+          raise "the checkpoint could not be saved"
+        end)
+
+        stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+          send(test_process, :reported)
+          {:error, unquote(Macro.escape(failure))}
+        end)
+
+        serve_script(context, [
+          {:last,
+           [
+             message(
+               crashing_position,
+               roster_changed_json("0193f1a2-0000-7000-8000-000000003431")
+             )
+           ]}
+        ])
+
+        stream = start_temporary_stream(context, crash_restart_delay: crash_restart_delay)
+        monitor = Process.monitor(stream)
+        assert_receive :reported, @network_wait
+
+        refute_receive {:DOWN, ^monitor, :process, ^stream, _reason}, before_the_delay
+        assert_receive {:DOWN, ^monitor, :process, ^stream, _reason}, @network_wait
+      end
+    end
+
+    @tag :capture_log
+    test "emits a telemetry event saying whether the server parked the stream message", context do
+      crash_event = [:bot, :domain_event_stream, :crash]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [crash_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      crashing_position = "7421-1"
+      envelope_id = "0193f1a2-0000-7000-8000-000000003301"
+
+      expected_metadata = %{
+        consumer: "bot",
+        position: crashing_position,
+        envelope_id: envelope_id,
+        type: "RosterChanged",
+        crashes: 3,
+        parked: true
+      }
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^crashing_position, _c ->
+        raise "the checkpoint could not be saved"
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+        {:ok, %{crashes: 3, parked: true}}
+      end)
+
+      serve_script(context, [
+        {:last, [message(crashing_position, roster_changed_json(envelope_id))]}
+      ])
+
+      _stream = start_temporary_stream(context, [])
+
+      assert_receive {^crash_event, ^telemetry_ref, %{count: 1}, ^expected_metadata},
+                     @network_wait
+    end
+
+    for {label, report, expected_outcome} <- [
+          {"the server counted it", {:ok, %{crashes: 1, parked: false}},
+           "the server counted 1 crash in a row there, so the stream restarts and meets it again"},
+          {"the server parked it", {:ok, %{crashes: 3, parked: true}},
+           "the server counted 3 crashes in a row there and parked it: the stream moves past " <>
+             "it on its restart; list, replay or dismiss it with bin/server eval on the server " <>
+             ~s|('Server.Release.parked_stream_messages("bot")')|},
+          {"the server could not count it", {:error, :unreachable},
+           "the server could not count it, so the stream restarts and meets it again"}
+        ] do
+      test "logs an error naming the stream message and the crash when #{label}", context do
+        crashing_position = "7421-1"
+        envelope_id = "0193f1a2-0000-7000-8000-000000003201"
+
+        expected_line =
+          "[error] The domain event stream crashed on the stream message at position " <>
+            "7421-1 (RosterChanged, envelope ID #{envelope_id}): " <>
+            unquote(expected_outcome) <> ". ** (RuntimeError)"
+
+        stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot",
+                                                                    ^crashing_position,
+                                                                    _c ->
+          raise "the checkpoint could not be saved"
+        end)
+
+        stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+          unquote(Macro.escape(report))
+        end)
+
+        serve_script(context, [
+          {:last, [message(crashing_position, roster_changed_json(envelope_id))]}
+        ])
+
+        log =
+          capture_log(fn ->
+            stream = start_temporary_stream(context, [])
+            monitor = Process.monitor(stream)
+            assert_receive {:DOWN, ^monitor, :process, ^stream, _reason}, @network_wait
+          end)
+
+        assert log =~ expected_line
+      end
+    end
+
+    # The report must never raise in its place: the supervisor restarts
+    # the process for the crash it had, as it did before crashes were
+    # reported, and the log says why the report failed.
+    @tag :capture_log
+    test "crashes with its own crash when the report itself raises", context do
+      crashing_position = "7421-1"
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^crashing_position, _c ->
+        raise ArgumentError, "the checkpoint could not be saved"
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _position, _e, _c ->
+        raise RuntimeError, "the report crashed"
+      end)
+
+      serve_script(context, [
+        {:last,
+         [message(crashing_position, roster_changed_json("0193f1a2-0000-7000-8000-000000003101"))]}
+      ])
+
+      stream = start_temporary_stream(context, [])
+      monitor = Process.monitor(stream)
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%ArgumentError{}, _stack}},
+                     @network_wait
+    end
+
+    # A crash of the stream process itself, not of a handler: the server
+    # counts it, and parks the stream message at the third in a row.
+    @tag :capture_log
+    test "reports the crash to the server with its position and the crash formatted without arguments, then crashes",
+         context do
+      crashing_position = "7421-1"
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", ^crashing_position, _c ->
+        raise "the checkpoint could not be saved, secret-argument"
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn "bot", position, error, _c ->
+        send(test_process, {:reported, position, error})
+        {:ok, %{crashes: 1, parked: false}}
+      end)
+
+      serve_script(context, [
+        {:last,
+         [message(crashing_position, roster_changed_json("0193f1a2-0000-7000-8000-000000003001"))]}
+      ])
+
+      stream = start_temporary_stream(context, [])
+      monitor = Process.monitor(stream)
+
+      assert_receive {:reported, ^crashing_position, error}, @network_wait
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                     @network_wait
+
+      assert error =~ ~r/\A\*\* \(RuntimeError\)\n/
+      refute error =~ "secret-argument"
     end
   end
 
@@ -1715,6 +2246,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   defp message(id, data), do: "id: #{id}\ndata: #{data}\n\n"
 
+  # A replay of the parked stream message at `position`, as the server sends
+  # it: event: replay, no id, its position, replay number (the first) and
+  # envelope in the data.
+  defp replay(position, envelope_json) do
+    "event: replay\ndata: " <>
+      ~s({"position":"#{position}","replay":1,"domain_event":#{envelope_json}}) <> "\n\n"
+  end
+
   # Answers the requests in turn with the responses in `responses`, then
   # the next one with `{:last, []}`:
   #
@@ -1851,7 +2390,21 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end)
   end
 
-  defp start_stream(context, options) do
+  # A stream its supervisor does not restart, for the tests where it
+  # crashes.
+  defp start_temporary_stream(context, options) do
+    child_spec =
+      Supervisor.child_spec({DomainEventStream, stream_options(context, options)},
+        restart: :temporary
+      )
+
+    start_supervised!(child_spec)
+  end
+
+  defp start_stream(context, options),
+    do: start_supervised!({DomainEventStream, stream_options(context, options)})
+
+  defp stream_options(context, options) do
     defaults = [
       base_url: "http://localhost:#{context.bypass.port}",
       api_token: @api_token,
@@ -1866,9 +2419,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       max_pending_bytes: 1_048_576,
       consumer: "bot",
       checkpoints: Bot.StreamCheckpointsMock,
-      checkpoint_retry: @never
+      checkpoint_retry: @never,
+      parked_stream_messages: Bot.ParkedStreamMessagesMock,
+      crash_restart_delay: 0
     ]
 
-    start_supervised!({DomainEventStream, Keyword.merge(defaults, options)})
+    Keyword.merge(defaults, options)
   end
 end

@@ -8,7 +8,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Announcer, Outbox, Position}
+  alias Server.DomainEvents.{Announcer, Outbox, ParkedStreamMessages, Position}
   alias Server.DomainEventsFixture.WireEvent
   alias ServerWeb.{ChunkSpy, DomainEventStream, Sse, StreamPosition}
 
@@ -374,6 +374,256 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert log == ""
   end
 
+  describe "replays of parked stream messages" do
+    # Out of the stream's order: no id, so no client's Last-Event-ID moves.
+    @tag :capture_log
+    test "sends a replay asked for the stream's consumer as an event: replay message with no id and its replay number",
+         %{pubsub: pubsub, tasks: tasks} do
+      consumer = "bot"
+      event = WireEvent.roster_changed()
+      {:ok, _result, [parked]} = record([event], pubsub)
+      position = Position.of(parked)
+      spec = ServerWeb.ApiSpec.spec()
+      _record = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
+
+      expected_replay = 1
+
+      expected = %{
+        "event" => "replay",
+        "data" => %{
+          "position" => id_of(parked),
+          "replay" => expected_replay,
+          "domain_event" => %{
+            "type" => event.type,
+            "id" => parked.event_id,
+            "occurred_at" => DateTime.to_iso8601(parked.occurred_at),
+            "data" => event.payload
+          }
+        }
+      }
+
+      _stream = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+
+      [message] = receive_events(1)
+
+      assert message == expected
+      assert_schema(message["data"], "ParkedStreamMessageReplay", spec)
+    end
+
+    # The web app's stream never hands on the bot's parked stream messages.
+    @tag :capture_log
+    test "sends no replay asked for another consumer", %{pubsub: pubsub, tasks: tasks} do
+      {:ok, _result, [parked]} = record([WireEvent.roster_changed()], pubsub)
+      position = Position.of(parked)
+      _record = ParkedStreamMessages.park("bot", position, "** (RuntimeError) boom", 3)
+      {:ok, _replaying} = ParkedStreamMessages.replay("bot", position, "ada", pubsub: pubsub)
+      {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+
+      _stream = start_stream(tasks, position, pubsub: pubsub, consumer: "web")
+
+      assert [%{"id" => id_of(later)}] ==
+               Enum.map(
+                 receive_messages(1, &Map.has_key?(&1, "data")),
+                 &Map.take(&1, ["id", "event"])
+               )
+    end
+
+    # Each request is sent once: a later read finds it claimed.
+    @tag :capture_log
+    test "sends a replay once, however often the stream reads again", %{
+      pubsub: pubsub,
+      tasks: tasks
+    } do
+      consumer = "bot"
+      {:ok, _result, [parked]} = record([WireEvent.roster_changed()], pubsub)
+      position = Position.of(parked)
+      _record = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
+      _stream = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+      [%{"event" => "replay"}] = receive_events(1)
+
+      :ok = Announcer.announce(pubsub: pubsub)
+      {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+
+      assert [%{"id" => id_of(later)}] ==
+               Enum.map(receive_events(1), &Map.take(&1, ["id", "event"]))
+    end
+
+    # The stream claims its replays before it writes them: once the client
+    # has gone, the ones not written go back unsent, so the consumer's next
+    # stream sends them.
+    @tag :capture_log
+    test "gives back the replays it claimed but could not write once the client has gone", %{
+      pubsub: pubsub,
+      tasks: tasks
+    } do
+      consumer = "bot"
+
+      {:ok, _result, [first, second]} =
+        record([WireEvent.roster_changed(), WireEvent.roster_changed()], pubsub)
+
+      positions = [Position.of(first), Position.of(second)]
+      expected = [{"replaying", nil}, {"replaying", nil}]
+
+      for position <- positions,
+          do: {_record, _notices} = ParkedStreamMessages.park(consumer, position, "boom", 3)
+
+      %{spy: spy, task: task} =
+        start_stream(tasks, Position.of(second), pubsub: pubsub, consumer: consumer)
+
+      assert_receive {:chunk_spy, :chunk, _retry}, @receive_wait
+      :ok = ChunkSpy.close(spy)
+
+      for position <- positions,
+          do:
+            {:ok, _replaying} =
+              ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
+
+      assert {:ok, %Plug.Conn{}} = Task.yield(task, @receive_wait)
+
+      assert Enum.map(
+               ParkedStreamMessages.list(consumer: consumer),
+               &{&1.status, &1.replay_sent_at}
+             ) ==
+               expected
+    end
+
+    # The claim has committed when the client is found gone; Postgres
+    # restarting, or a pool checkout timing out, at that moment must not
+    # crash the stream with the claims stuck and nothing said. Here another
+    # process holds the database connection from the claim on, so the give
+    # back waits in the pool's queue until the pool drops it.
+    test "ends without a crash, and warns that the replays stay claimed, when the database is away as it gives them back",
+         %{pubsub: pubsub, tasks: tasks, test: test} do
+      consumer = "bot"
+      end_wait = 5_000
+      {:ok, _result, [parked]} = record([WireEvent.roster_changed()], pubsub)
+      position = Position.of(parked)
+      token = id_of(parked)
+      {_record, _notices} = ParkedStreamMessages.park(consumer, position, "boom", 3)
+
+      %{spy: spy, task: task} =
+        start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+
+      assert_receive {:chunk_spy, :chunk, _retry}, @receive_wait
+      :ok = ChunkSpy.close(spy)
+      pause_after_claim(test)
+
+      {result, log} =
+        with_log(fn ->
+          {:ok, _replaying} =
+            ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
+
+          release = hold_connection_after_claim()
+          result = Task.yield(task, end_wait)
+          :ok = release.()
+          result
+        end)
+
+      assert {:ok, %Plug.Conn{}} = result
+
+      assert log =~
+               "could not give back the replays at positions #{token} of consumer #{consumer}"
+
+      assert log =~ "a Janus admin can ask for them again"
+    end
+
+    # replay/4 refuses a row the stream never sends, so this takes a replay
+    # asked for before it did (a server older than that check): its
+    # internal payload is never put on the wire.
+    @tag :capture_log
+    test "sends no replay of an outbox row with no DomainEvent variant, and opens its record again with why",
+         %{pubsub: pubsub, tasks: tasks} do
+      consumer = "bot"
+      {:ok, _result, [internal]} = record([WireEvent.new("ForumChannelSet", %{})], pubsub)
+      position = Position.of(internal)
+      expected_error = ParkedStreamMessages.why_refused(:not_a_domain_event)
+      {_record, _notices} = ParkedStreamMessages.park(consumer, position, "boom", 3)
+
+      {1, _rows} =
+        Repo.update_all(
+          from(parked in Server.DomainEvents.ParkedStreamMessageRow,
+            where: parked.consumer == ^consumer
+          ),
+          set: [status: "replaying", replays: 1]
+        )
+
+      _stream = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+      {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+
+      assert [%{"id" => id_of(later)}] ==
+               Enum.map(receive_events(1), &Map.take(&1, ["id", "event"]))
+
+      [reopened] = ParkedStreamMessages.list(consumer: consumer)
+      assert {reopened.status, reopened.last_replay_error} == {"open", expected_error}
+    end
+
+    # As for the give back: the claim has committed when the stream opens
+    # the record again, and a database away at that moment must not crash
+    # the stream with the claim stuck and nothing said. The stream goes on.
+    test "goes on, and warns that the replay stays claimed, when the database is away as it opens an unsendable replay's record again",
+         %{pubsub: pubsub, tasks: tasks, test: test} do
+      consumer = "bot"
+      {:ok, _result, [internal]} = record([WireEvent.new("ForumChannelSet", %{})], pubsub)
+      position = Position.of(internal)
+      token = id_of(internal)
+      keep_alive_interval = 50
+      {_record, _notices} = ParkedStreamMessages.park(consumer, position, "boom", 3)
+      pause_after_claim(test)
+
+      {1, _rows} =
+        Repo.update_all(
+          from(parked in Server.DomainEvents.ParkedStreamMessageRow,
+            where: parked.consumer == ^consumer
+          ),
+          set: [status: "replaying", replays: 1]
+        )
+
+      {[%{"id" => id}], log} =
+        with_log(fn ->
+          _stream =
+            start_stream(tasks, position,
+              pubsub: pubsub,
+              consumer: consumer,
+              keep_alive_interval: keep_alive_interval
+            )
+
+          release = hold_connection_after_claim()
+          [%{"comment" => _}] = receive_messages(1, &Map.has_key?(&1, "comment"))
+          :ok = release.()
+          {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+          send(self(), {:later, later})
+          receive_events(1)
+        end)
+
+      assert_received {:later, later}
+      assert id == id_of(later)
+
+      assert log =~
+               "could not open again the replays at positions #{token} of consumer #{consumer}"
+    end
+
+    # The old and the new bot of a deploy overlap: one of them gets it.
+    @tag :capture_log
+    test "sends a replay to one of two streams of its consumer", %{pubsub: pubsub, tasks: tasks} do
+      consumer = "bot"
+      {:ok, _result, [parked]} = record([WireEvent.roster_changed()], pubsub)
+      position = Position.of(parked)
+      _record = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+      _first = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+      _second = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
+      {:ok, _result, [later]} = record([WireEvent.roster_changed()], pubsub)
+      expected_replays = 1
+
+      messages = receive_events(3)
+
+      assert Enum.count(messages, &(&1["event"] == "replay")) == expected_replays
+      assert Enum.count(messages, &(&1["id"] == id_of(later))) == 2
+    end
+  end
+
   # A PubSub of the test's own, named after the test, so no other command
   # wakes its stream.
   defp start_pubsub(test) do
@@ -397,6 +647,55 @@ defmodule ServerWeb.DomainEventStreamTest do
       )
 
     on_exit(fn -> :telemetry.detach(test) end)
+  end
+
+  # Makes the stream that claims replays wait, right after its claim
+  # committed, until the test lets it go (hold_connection_after_claim/0), so
+  # the test can take the database away between the claim and what follows.
+  defp pause_after_claim(test) do
+    test_pid = self()
+    query_event = [:server, :repo, :query]
+
+    :ok =
+      :telemetry.attach(
+        test,
+        query_event,
+        fn _event, _measurements, metadata, _config ->
+          with true <- self() != test_pid,
+               true <- metadata.query =~ "WITH claimed",
+               {:ok, %{num_rows: claimed}} when claimed > 0 <- metadata.result do
+            :telemetry.detach(test)
+            send(test_pid, {:claimed, self()})
+
+            receive do
+              :go_on -> :ok
+            end
+          end
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(test) end)
+  end
+
+  # Once the stream has claimed (pause_after_claim/1), holds the database
+  # connection and lets the stream go on, so its next query waits in the
+  # pool's queue until the pool drops it. What the stream wrote before its
+  # claim is dropped, so the next message the test receives came after.
+  defp hold_connection_after_claim do
+    assert_receive {:claimed, stream}, @receive_wait
+    :ok = drop_chunks()
+    release = hold_connection()
+    send(stream, :go_on)
+    release
+  end
+
+  defp drop_chunks do
+    receive do
+      {:chunk_spy, :chunk, _data} -> drop_chunks()
+    after
+      0 -> :ok
+    end
   end
 
   # Holds the test's database connection in a process of its own until the

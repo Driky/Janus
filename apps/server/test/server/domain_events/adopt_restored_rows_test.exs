@@ -7,7 +7,15 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{ConsumerPositions, Position}
+
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    ParkedStreamMessages,
+    Position,
+    StreamCrashes,
+    StreamCrashRow
+  }
+
   alias Server.DomainEventsFixture, as: Fixture
 
   describe "adopt_restored_rows/0" do
@@ -47,6 +55,150 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
 
       assert ConsumerPositions.fetch(consumer) == :none
       assert log =~ "cleared the stream checkpoints of #{consumer}"
+    end
+
+    # A parked stream message restored with the backup must still point at
+    # its row, for a replay and for retention to hold it back.
+    @tag :capture_log
+    test "moves the positions of parked stream messages into transaction 0 with their rows" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      restored_transaction_id = 1_000_000_000_000
+      restored_sequence = insert_restored_row!(notebook)
+      restored = %Position{transaction_id: restored_transaction_id, sequence: restored_sequence}
+      _parked = ParkedStreamMessages.park(consumer, restored, "** (RuntimeError) boom", 3)
+
+      _moved = DomainEvents.adopt_restored_rows()
+
+      assert Enum.map(ParkedStreamMessages.list(consumer: consumer), &Position.of/1) ==
+               [%Position{transaction_id: 0, sequence: restored_sequence}]
+    end
+
+    # Two records of one consumer at one sequence in two transactions of the
+    # old history, which takes records parked at positions no row held (see
+    # park/4): moving both would break the unique constraint, abort the fold
+    # and so the server's start. The first parked moves, the other stays
+    # where it is, pointing at nothing either way.
+    test "moves one of two parked stream messages of one consumer at one sequence, and warns about the other" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      restored_sequence = insert_restored_row!(notebook)
+      shared_sequence = restored_sequence + 1_000_000
+      first = %Position{transaction_id: 1_000_000_000_001, sequence: shared_sequence}
+      second = %Position{transaction_id: 1_000_000_000_002, sequence: shared_sequence}
+      expected_positions = [%Position{transaction_id: 0, sequence: shared_sequence}, second]
+
+      expected_warning =
+        "left the parked stream message of consumer #{consumer} at position " <>
+          "#{Position.to_string(second)} where it is"
+
+      {_parked, _notices} =
+        ParkedStreamMessages.park(consumer, first, "** (RuntimeError) boom", 3)
+
+      {_parked, _notices} =
+        ParkedStreamMessages.park(consumer, second, "** (RuntimeError) boom", 3)
+
+      {_moved, log} = with_log(&DomainEvents.adopt_restored_rows/0)
+
+      assert Enum.map(ParkedStreamMessages.list(consumer: consumer), &Position.of/1) ==
+               expected_positions
+
+      assert log =~ expected_warning
+    end
+
+    # Of two records of one consumer at one sequence, the one parked where
+    # the row was is the stream message that crashed: it moves with its row,
+    # whatever the order they were parked in, and the other, parked where
+    # no row was, stays.
+    @tag :capture_log
+    test "moves, of two parked stream messages of one consumer at one sequence, the one whose position holds the outbox row" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      restored_sequence = insert_restored_row!(notebook)
+      without_row = %Position{transaction_id: 1_000_000_000_001, sequence: restored_sequence}
+      with_row = %Position{transaction_id: 1_000_000_000_000, sequence: restored_sequence}
+
+      expected_positions = [
+        %Position{transaction_id: 0, sequence: restored_sequence},
+        without_row
+      ]
+
+      {_parked, _notices} =
+        ParkedStreamMessages.park(consumer, without_row, "** (RuntimeError) boom", 3)
+
+      {_parked, _notices} =
+        ParkedStreamMessages.park(consumer, with_row, "** (RuntimeError) boom", 3)
+
+      _moved = DomainEvents.adopt_restored_rows()
+
+      assert Enum.map(ParkedStreamMessages.list(consumer: consumer), &Position.of/1) ==
+               expected_positions
+    end
+
+    # Where neither record's position holds a row, the one a Janus admin
+    # still has to deal with moves, whatever the order they were parked in.
+    @tag :capture_log
+    test "moves, of two parked stream messages of one consumer at one sequence, an open one over a closed one" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      restored_sequence = insert_restored_row!(notebook)
+      shared_sequence = restored_sequence + 1_000_000
+      dismissed = %Position{transaction_id: 1_000_000_000_001, sequence: shared_sequence}
+      open = %Position{transaction_id: 1_000_000_000_002, sequence: shared_sequence}
+      expected_open = [%Position{transaction_id: 0, sequence: shared_sequence}]
+
+      {_parked, _notices} =
+        ParkedStreamMessages.park(consumer, dismissed, "** (RuntimeError) boom", 3)
+
+      {_parked, _notices} = ParkedStreamMessages.park(consumer, open, "** (RuntimeError) boom", 3)
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, dismissed, "ada", "analyzed")
+
+      _moved = DomainEvents.adopt_restored_rows()
+
+      assert Enum.map(ParkedStreamMessages.list(consumer: consumer), &Position.of/1) ==
+               expected_open
+    end
+
+    # A closed record left behind needs nothing from a Janus admin: it is
+    # out of the default listing, and a dismissal of it is refused.
+    test "warns about no closed parked stream message it leaves where it was" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      restored_sequence = insert_restored_row!(notebook)
+      shared_sequence = restored_sequence + 1_000_000
+      dismissed = %Position{transaction_id: 1_000_000_000_001, sequence: shared_sequence}
+      open = %Position{transaction_id: 1_000_000_000_002, sequence: shared_sequence}
+      left_warning = "left the parked stream message"
+
+      {_parked, _notices} =
+        ParkedStreamMessages.park(consumer, dismissed, "** (RuntimeError) boom", 3)
+
+      {_parked, _notices} = ParkedStreamMessages.park(consumer, open, "** (RuntimeError) boom", 3)
+
+      {{:ok, _dismissed}, _log} =
+        with_log(fn -> ParkedStreamMessages.dismiss(consumer, dismissed, "ada", "analyzed") end)
+
+      {_moved, log} = with_log(&DomainEvents.adopt_restored_rows/0)
+
+      refute log =~ left_warning
+    end
+
+    # Crashes counted at positions of the old history no longer come in a
+    # row once the checkpoints are cleared.
+    @tag :capture_log
+    test "clears every crash record when it moves rows" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      crash_position = %Position{transaction_id: 742, sequence: 18}
+
+      {:ok, %{crashes: 1}} =
+        StreamCrashes.report(consumer, crash_position, "** (RuntimeError) boom")
+
+      _restored_sequence = insert_restored_row!(notebook)
+
+      _moved = DomainEvents.adopt_restored_rows()
+
+      assert Repo.get(StreamCrashRow, consumer) == nil
     end
 
     # It runs at every start of the server: a deploy must not send the bot

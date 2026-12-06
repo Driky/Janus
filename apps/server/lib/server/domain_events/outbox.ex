@@ -24,7 +24,7 @@ defmodule Server.DomainEvents.Outbox do
 
   require Logger
 
-  alias Server.DomainEvents.{ConsumerPositions, Contract, OutboxRow, Published}
+  alias Server.DomainEvents.{ConsumerPositions, Contract, OutboxRow, Position, Published}
   alias Server.Repo
 
   @doc """
@@ -43,13 +43,14 @@ defmodule Server.DomainEvents.Outbox do
   end
 
   @doc """
-  Folds the outbox into transaction 0 after a restore, clearing every
-  consumer's checkpoint when it moves rows, and returns how many rows it
-  moved. See `Server.DomainEvents.adopt_restored_rows/0`.
+  Folds the outbox into transaction 0 after a restore, moving the
+  positions of the parked stream messages with their rows and clearing
+  every consumer's checkpoint and crash record when it moves rows, and
+  returns how many rows it moved. See `Server.DomainEvents.adopt_restored_rows/0`.
   """
   @spec adopt_restored_rows() :: non_neg_integer()
   def adopt_restored_rows do
-    {:ok, {moved, cleared}} = Repo.transact(&fold/0)
+    {:ok, {moved, cleared, parked_left}} = Repo.transact(&fold/0)
 
     if moved > 0 do
       Logger.warning(
@@ -58,31 +59,126 @@ defmodule Server.DomainEvents.Outbox do
       )
     end
 
+    Enum.each(parked_left, &warn_parked_left/1)
     moved
   end
+
+  # A record left where it was points at no outbox row now (the row at its
+  # sequence, if any, moved to transaction 0 with the record that took it),
+  # so it can never be replayed. One still open or replaying is the Janus
+  # admin's to dismiss; a closed one needs nothing, so it is logged at debug.
+  defp warn_parked_left({consumer, position, status}) when status in ["open", "replaying"] do
+    token = Position.to_string(position)
+
+    Logger.warning(
+      "left the parked stream message of consumer #{consumer} at position #{token} where " <>
+        "it is, #{status}: another of that consumer's parked stream messages took its " <>
+        "sequence in transaction 0, and no outbox row is at its position now, so it cannot " <>
+        "be replayed. A Janus admin lists it with bin/server eval " <>
+        ~s|'Server.Release.parked_stream_messages("#{consumer}")', finds out why it was | <>
+        "parked, and dismisses it with bin/server eval " <>
+        ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+        ~s|"<Janus admin>", "<reason>")'|
+    )
+  end
+
+  defp warn_parked_left({consumer, position, status}) do
+    Logger.debug(
+      "left the parked stream message of consumer #{consumer} at position " <>
+        "#{Position.to_string(position)} where it is, #{status}: another of that consumer's " <>
+        "parked stream messages took its sequence in transaction 0"
+    )
+  end
+
+  # One statement, so the check, the parked stream messages' move and the
+  # rows' move share one snapshot: the parked records are chosen on the
+  # positions the rows had before the fold.
+  #
+  # The check: as in Server.DomainEvents.Feed.foreign?/1, the rows of the
+  # running transaction itself are not another database's: that only
+  # happens in tests, under the SQL sandbox.
+  #
+  # The parked stream messages point at their rows by position: they move
+  # into transaction 0 with them, keeping their sequence, so a replay and
+  # retention still find their rows. The outbox's sequences are unique, so
+  # two parked records of one consumer cannot meet at one sequence, but for
+  # a record parked at a position no row held (one a consumer reported
+  # without being sent it): moving both would break the unique constraint,
+  # and so the fold and the start. Of the records of one consumer at one
+  # sequence, one moves at most, and none when that consumer has one in
+  # transaction 0 at that sequence already: the one parked where the row
+  # is, the stream message that crashed, then one open or replaying, which
+  # a Janus admin still has to deal with, over a closed one, then the first
+  # parked.
+  @fold """
+  WITH restored AS (
+    SELECT EXISTS (
+      SELECT FROM domain_events.outbox
+      WHERE transaction_id >= pg_snapshot_xmax(pg_current_snapshot())
+        AND transaction_id IS DISTINCT FROM pg_current_xact_id_if_assigned()
+    ) AS present
+  ),
+  moving_parked AS (
+    SELECT DISTINCT ON (candidate.consumer, candidate.sequence) candidate.id
+    FROM domain_events.parked_stream_messages AS candidate, restored
+    WHERE restored.present
+      AND candidate.transaction_id <> '0'
+      AND NOT EXISTS (
+        SELECT FROM domain_events.parked_stream_messages AS other
+        WHERE other.consumer = candidate.consumer
+          AND other.transaction_id = '0'
+          AND other.sequence = candidate.sequence
+      )
+    ORDER BY candidate.consumer, candidate.sequence,
+      EXISTS (
+        SELECT FROM domain_events.outbox
+        WHERE (outbox.transaction_id, outbox.sequence) =
+          (candidate.transaction_id, candidate.sequence)
+      ) DESC,
+      candidate.status IN ('open', 'replaying') DESC,
+      candidate.id
+  ),
+  parked_moved AS (
+    UPDATE domain_events.parked_stream_messages AS parked SET transaction_id = '0'
+    FROM moving_parked
+    WHERE parked.id = moving_parked.id
+    RETURNING parked.id
+  ),
+  rows_moved AS (
+    UPDATE domain_events.outbox SET transaction_id = '0'
+    FROM restored
+    WHERE restored.present AND outbox.transaction_id <> '0'
+    RETURNING outbox.sequence
+  )
+  SELECT count(*) FROM rows_moved
+  """
 
   # The fold reorders the restored history against every position with a
   # transaction above 0, so a consumer resuming from its checkpoint would
   # skip the restored rows it had not read yet: the checkpoints go in the
   # same transaction as the fold, and only when it moves rows.
   defp fold do
-    # One statement, so the check and the fold share one snapshot. As in
-    # Server.DomainEvents.Feed.foreign?/1, the rows of the running
-    # transaction itself are not another database's: that only happens in
-    # tests, under the SQL sandbox.
-    %{num_rows: moved} =
+    %{rows: [[moved]]} = Repo.query!(@fold)
+
+    {cleared, parked_left} =
+      if moved > 0, do: {ConsumerPositions.reset_all(), parked_left()}, else: {[], []}
+
+    {:ok, {moved, cleared, parked_left}}
+  end
+
+  # The consumer, position and status of each parked record the fold left
+  # where it was, for the warning after the commit.
+  defp parked_left do
+    %{rows: left} =
       Repo.query!("""
-      UPDATE domain_events.outbox SET transaction_id = '0'
+      SELECT consumer, transaction_id, sequence, status
+      FROM domain_events.parked_stream_messages
       WHERE transaction_id <> '0'
-        AND EXISTS (
-          SELECT FROM domain_events.outbox
-          WHERE transaction_id >= pg_snapshot_xmax(pg_current_snapshot())
-            AND transaction_id IS DISTINCT FROM pg_current_xact_id_if_assigned()
-        )
+      ORDER BY consumer, transaction_id, sequence
       """)
 
-    cleared = if moved > 0, do: ConsumerPositions.reset_all(), else: []
-    {:ok, {moved, cleared}}
+    for [consumer, transaction_id, sequence, status] <- left,
+        do: {consumer, %Position{transaction_id: transaction_id, sequence: sequence}, status}
   end
 
   defp cleared_text([]), do: "no consumer had a stream checkpoint to clear"

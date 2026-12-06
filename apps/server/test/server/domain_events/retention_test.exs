@@ -7,12 +7,13 @@ defmodule Server.DomainEvents.RetentionTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{ConsumerPositions, Feed, Position, Retention}
+  alias Server.DomainEvents.{ConsumerPositions, Feed, ParkedStreamMessages, Position, Retention}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.Test.LogForwarder
 
   @window :timer.hours(24 * 30)
   @batch_size 100
+  @crash_error "** (RuntimeError) the stream could not get past it"
 
   describe "prune/1" do
     # A consumer without a checkpoint reads from the start of what is
@@ -45,6 +46,102 @@ defmodule Server.DomainEvents.RetentionTest do
 
       assert {deleted, remaining_sequences()} ==
                {1, [second.sequence, third.sequence, last.sequence]}
+    end
+
+    # A parked stream message is handed on again only by a replay, out of
+    # the stream's order, which needs its outbox row however far its
+    # consumer's checkpoint has moved past it.
+    @tag :capture_log
+    test "keeps the rows at and past the lowest open parked stream message, however old" do
+      consumer = unique_consumer()
+
+      [_first, parked, third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      _parked = ParkedStreamMessages.park(consumer, Position.of(parked), @crash_error, 3)
+      :ok = ConsumerPositions.save(consumer, Position.of(last))
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} ==
+               {1, [parked.sequence, third.sequence, last.sequence]}
+    end
+
+    # Dismissing deletes nothing: the row goes by normal retention.
+    @tag :capture_log
+    test "deletes the row of a parked stream message once it is dismissed" do
+      consumer = unique_consumer()
+
+      [_first, parked, _third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      _parked = ParkedStreamMessages.park(consumer, Position.of(parked), @crash_error, 3)
+      :ok = ConsumerPositions.save(consumer, Position.of(last))
+
+      {:ok, _dismissed} =
+        ParkedStreamMessages.dismiss(consumer, Position.of(parked), "ada", "fixed")
+
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert {deleted, remaining_sequences()} == {3, [last.sequence]}
+    end
+
+    # An open parked stream message nobody acts on would keep every row
+    # from it on for good, silently.
+    test "warns, naming the parked stream message and how to act on it, when it holds back rows past the window" do
+      consumer = unique_consumer()
+
+      [_first, parked, _third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      token = Position.to_string(Position.of(parked))
+
+      {record, _notices} =
+        ParkedStreamMessages.park(consumer, Position.of(parked), @crash_error, 3)
+
+      :ok = ConsumerPositions.save(consumer, Position.of(last))
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+      cutoff = DateTime.add(past_the_window, -@window, :millisecond)
+
+      expected_line =
+        "[warning] outbox retention keeps rows recorded before #{DateTime.to_iso8601(cutoff)} " <>
+          "from the parked stream message at position #{token} of consumer #{consumer} on: " <>
+          "it is open since #{DateTime.to_iso8601(record.parked_at)}. Replay or dismiss it " <>
+          "with bin/server eval " <>
+          ~s|'Server.Release.replay_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>")' or bin/server eval | <>
+          ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>", "<reason>")'|
+
+      log =
+        capture_log(fn ->
+          Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+        end)
+
+      assert log =~ expected_line
+    end
+
+    @tag :capture_log
+    test "emits a telemetry event naming the consumer and the position when an open parked stream message holds back rows past the window" do
+      parked_held_back_event = [:server, :domain_events, :retention, :parked_held_back]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [parked_held_back_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+
+      [_first, parked, _third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      _parked = ParkedStreamMessages.park(consumer, Position.of(parked), @crash_error, 3)
+      :ok = ConsumerPositions.save(consumer, Position.of(last))
+      expected_metadata = %{consumer: consumer, position: Position.to_string(Position.of(parked))}
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      _deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert_received {^parked_held_back_event, ^telemetry_ref, %{count: 1}, ^expected_metadata}
     end
 
     # A large backlog is deleted a batch at a time, each its own statement,

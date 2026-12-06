@@ -75,7 +75,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - **On a graceful stop** (its supervisor shutting it down, as on a
     deploy), the process saves a position whose save failed once more,
     unless the server refused it, within the port's timeout, so the next
-    start loses nothing.
+    start loses nothing. A crash, any crash (one tied to a stream message,
+    the parser's, a timer's), saves nothing on its way out: a crash on a
+    stream message may have parked it, the server then saving the
+    checkpoint at it, and an older position saved after that would send
+    the stream back before it. So a position whose save failed is lost on
+    a crash, and the restart hands on again the stream messages after the
+    checkpoint, which at-least-once covers.
 
   ## Deduplication
 
@@ -132,6 +138,53 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   events and save the one checkpoint, last write wins, so the old one's
   last save can overwrite a newer position, and a restart before the new
   one saves again hands those events on again.
+
+  ## Crashes on a stream message, and replays
+
+  Handling one stream message with a position (decoding it, the
+  deduplication, the dispatch and the checkpoint save that follows) runs
+  inside a catch. A raise, throw or exit there is a crash of this process
+  on that stream message, which a restart meets again at once, since the
+  checkpoint was saved just before it. So the process formats it with
+  `Bot.Discord.Infrastructure.Crash.format_without_arguments/3` (never
+  `Exception.format/3`, which prints arguments that can hold names and the
+  API token), reports it with its position through
+  `:parked_stream_messages` (`Bot.Discord.Infrastructure.ParkedStreamMessages`,
+  which `ServerClient` implements), logs an error naming the position, the
+  envelope ID and type when it decoded them, how many crashes the server
+  counted and whether it parked the stream message, emits
+  `[:bot, :domain_event_stream, :crash]` with `parked` in its metadata,
+  waits `:crash_restart_delay` when the server counted the crash or may
+  count the next one (the report failed for a reason that may pass: the
+  server unreachable, a timeout, a `5xx`, `408` or `429`), and crashes
+  with the crash as it came, so its supervisor restarts it. A report the
+  server refused for good (the `404` of a server older than the bot, a
+  `422`, any other refused `4xx`), or one that raised, gets no delay: the
+  server would never count that crash, so the restarts come at once and
+  the supervisors give up and stop the bot, rather than leave it up
+  without the server's events. The report never takes the crash's place:
+  one that fails is logged by the port, one that raises is caught here. At
+  the third crash in a row at one position the server parks the stream
+  message and saves the checkpoint at it, so the restart resumes after it;
+  a Janus admin lists, replays or dismisses it on the server. The delay
+  keeps `Bot.Discord.Infrastructure.DomainEventStreamSupervisor` from
+  giving up meanwhile (see there). A crash outside any stream message, or
+  on a message without an `id`, is not reported and restarts the process
+  as it always did.
+
+  A replay of a parked stream message arrives as a message of event
+  `replay`, with no `id`, whose data holds its position and its envelope.
+  The process dispatches it as any stream message, whatever envelope IDs
+  it remembers (a Janus admin asked for it), moves no position and saves
+  no checkpoint (it is out of the stream's order), and reports the outcome
+  through the same port: handled (a handler failure, which the dispatcher
+  catches, included), or failed with why when it cannot be decoded or the
+  replay crashed. A replay never crashes the process; a report that fails
+  is logged and not tried again; a replay with no data, which the server
+  never sends, is skipped with a warning saying so. A message of an empty
+  event, or of the event `message`, is the SSE default message, handled
+  as a stream message; a message of any other event is skipped with a
+  warning.
 
   ## Reconnecting
 
@@ -201,6 +254,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   @stream_path "/api/domain-events"
 
+  # Emitted once per crash on a stream message, with whether the server
+  # parked it. The server's [:server, :domain_events, :stream_message,
+  # :parked] is the one to alert on.
+  @crash_event [:bot, :domain_event_stream, :crash]
+
+  # What report_crash returns for a report that raised, which no client
+  # reason can be.
+  @report_crashed :report_crashed
+
   # Enough doublings for a delay of 1 ms to pass any timer's limit
   # (2^32 - 1 ms).
   @max_doublings 32
@@ -223,6 +285,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - `:checkpoints`: the `StreamCheckpoints` the checkpoint is kept in.
   - `:checkpoint_retry`: how long after a failed save the stream saves its
     position again, should no message have saved a newer one, in ms.
+  - `:parked_stream_messages`: the `ParkedStreamMessages` crashes and
+    replays are reported to.
+  - `:crash_restart_delay`: how long the process waits after a crash on a
+    stream message before it crashes for good, in ms.
+  - `:dispatcher`: a test seam, which only tests set: the module whose
+    `dispatch/3` hands an event to the handlers,
+    `Bot.Discord.Infrastructure.DomainEventDispatcher` unless a test gives
+    one that crashes the stream process on a stream message on purpose
+    (the dispatcher catches every handler failure, so nothing else in the
+    bot crashes it on demand).
   """
   @type option ::
           {:base_url, String.t()}
@@ -239,6 +311,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           | {:consumer, String.t()}
           | {:checkpoints, module()}
           | {:checkpoint_retry, pos_integer()}
+          | {:parked_stream_messages, module()}
+          | {:crash_restart_delay, non_neg_integer()}
+          | {:dispatcher, module()}
 
   # A crash report prints the state: the API token stays out of it.
   @derive {Inspect, except: [:api_token]}
@@ -249,7 +324,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :checkpoints,
     :checkpoint_retry,
     :checkpoint_timer,
+    :parked_stream_messages,
+    :crash_restart_delay,
     :dispatch_options,
+    :dispatcher,
     :retry,
     :min_delay,
     :max_backoff,
@@ -280,6 +358,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       consumer: Keyword.fetch!(options, :consumer),
       checkpoints: Keyword.fetch!(options, :checkpoints),
       checkpoint_retry: Keyword.fetch!(options, :checkpoint_retry),
+      parked_stream_messages: Keyword.fetch!(options, :parked_stream_messages),
+      crash_restart_delay: Keyword.fetch!(options, :crash_restart_delay),
+      dispatcher: Keyword.get(options, :dispatcher, DomainEventDispatcher),
       dispatch_options: [
         handlers: Keyword.fetch!(options, :handlers),
         task_supervisor: Keyword.fetch!(options, :task_supervisor),
@@ -404,16 +485,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   # On a graceful stop, as on a deploy, a position whose save failed, and
   # which the server did not refuse, is saved once more, so the next start
-  # resumes after it. The process traps
-  # exits, so its supervisor's shutdown gets here; the save gives up within
-  # the port's timeout, shorter than the shutdown's 5 seconds.
+  # resumes after it. The process traps exits, so its supervisor's shutdown
+  # gets here; the save gives up within the port's timeout, within the
+  # worker's shutdown time (see DomainEventStreamSupervisor). A crash gets
+  # here too, with the state from before the stream message it crashed on:
+  # the server may have parked that stream message and saved the checkpoint
+  # at it, so an older position is not saved over it. Any crash, not only
+  # one tied to a stream message, so drops an unsaved position: telling
+  # them apart is not worth the risk, since the restart hands on again the
+  # stream messages after the checkpoint, which at-least-once covers.
   @impl GenServer
-  def terminate(_reason, %{unsaved?: true} = state) do
-    _state = save_checkpoint(state)
+  def terminate(reason, %{unsaved?: true} = state) do
+    _saved = if graceful?(reason), do: save_checkpoint(state)
     :ok
   end
 
   def terminate(_reason, _state), do: :ok
+
+  defp graceful?(:normal), do: true
+  defp graceful?(:shutdown), do: true
+  defp graceful?({:shutdown, _reason}), do: true
+  defp graceful?(_crash), do: false
 
   # A line or message that never ends would grow the parser without bound,
   # and cutting it short would hand on a truncated event: the connection is
@@ -442,13 +534,131 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # Bounded at once, so no value the server sends can overflow a timer.
   defp handle_item({:retry, retry}, state), do: %{state | retry: min(retry, state.max_backoff)}
 
-  # No data: the server moves the position past rows it skipped.
-  defp handle_item({:message, position, nil = _data}, state) when is_binary(position),
-    do: move_position(state, position)
+  # Under SSE an empty event field, or the event message, names the default
+  # message, as no event field does.
+  defp handle_item({:message, event, id, data}, state) when event in ["", "message"],
+    do: handle_item({:message, nil, id, data}, state)
 
-  defp handle_item({:message, position, data}, state) when is_binary(data) do
+  # No data: the server moves the position past rows it skipped.
+  defp handle_item({:message, nil = _event, position, nil = _data}, state)
+       when is_binary(position),
+       do: tied_to(position, :undecoded, state, fn -> move_position(state, position) end)
+
+  # The server sends an id with every message: one without is handled as
+  # before, and a crash on it is no stream message's to report.
+  defp handle_item({:message, nil = _event, nil = position, data}, state) when is_binary(data),
+    do: deal_with(decode(data), position, state)
+
+  defp handle_item({:message, nil = _event, position, data}, state) when is_binary(data) do
+    decoded = tied_to(position, :undecoded, state, fn -> decode(data) end)
+    tied_to(position, decoded, state, fn -> deal_with(decoded, position, state) end)
+  end
+
+  # A replay of a parked stream message, which a Janus admin asked for:
+  # out of the stream's order, so it moves no position and saves no
+  # checkpoint, and it never crashes the process.
+  defp handle_item({:message, "replay", _id, data}, state) when is_binary(data) do
+    :ok = replay(data, state)
+    state
+  end
+
+  # The server always sends a replay's position and envelope: without them
+  # there is nothing to dispatch, nor a position to report an outcome at.
+  # A replay moves no position, even should it carry an id.
+  defp handle_item({:message, "replay", _id, nil = _data}, state) do
+    Logger.warning(
+      "Skipped a replay message of the domain event stream: the server sent a replay with " <>
+        "no data."
+    )
+
+    state
+  end
+
+  # A kind of message a later server may send: skipped, as a domain event
+  # type the bot does not know is.
+  defp handle_item({:message, event, _id, _data}, state) do
+    Logger.warning(
+      "Skipped a message of the domain event stream whose event is #{event}, which this " <>
+        "bot does not know."
+    )
+
+    state
+  end
+
+  defp replay(data, state) do
+    case JSON.decode(data) do
+      {:ok, %{"position" => position, "replay" => replay, "domain_event" => envelope}}
+      when is_binary(position) and is_integer(replay) and replay > 0 ->
+        outcome = replay_outcome(envelope, position, state)
+        report_replay(position, replay, outcome, state)
+
+      _not_a_replay ->
+        Logger.error(
+          "Ignored a replay message of the domain event stream whose data is not a " <>
+            "ParkedStreamMessageReplay, so its outcome cannot be reported."
+        )
+    end
+
+    :ok
+  end
+
+  # The envelope IDs the process remembers do not skip a replay: it was
+  # asked for. A handler failure is caught by the dispatcher, as on the
+  # stream, so the replay is handled.
+  defp replay_outcome(envelope, position, state) do
+    case decode_envelope(envelope) do
+      {:ok, event} ->
+        :ok = state.dispatcher.dispatch(event, position, state.dispatch_options)
+        :handled
+
+      {:unknown_type, _envelope_id, type} ->
+        {:failed, "the replay is of type #{type}, which this bot does not know yet"}
+
+      {:invalid, reason} ->
+        {:failed, "the replay is not a DomainEvent envelope: #{why_invalid(reason)}"}
+    end
+  catch
+    kind, reason -> {:failed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
+  end
+
+  defp report_replay(position, replay, {:failed, error} = outcome, state) do
+    Logger.error(
+      "Replay #{replay} of the parked stream message at position #{position} failed: " <>
+        "#{error}. The server opens it again, for a Janus admin to replay again or dismiss."
+    )
+
+    send_replay_report(position, replay, outcome, state)
+  end
+
+  defp report_replay(position, replay, :handled = outcome, state) do
+    Logger.info("Replayed the parked stream message at position #{position} (replay #{replay}).")
+    send_replay_report(position, replay, outcome, state)
+  end
+
+  # The port logs a report that failed: it is not tried again, and the
+  # server's record stays replaying, which its listing shows.
+  defp send_replay_report(position, replay, outcome, state) do
+    _reported =
+      state.parked_stream_messages.report_replay(
+        state.consumer,
+        position,
+        replay,
+        outcome,
+        connection(state)
+      )
+
+    :ok
+  catch
+    kind, reason ->
+      Logger.error(
+        "Reporting the outcome of the replay at position #{position} crashed: " <>
+          Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+      )
+  end
+
+  defp deal_with(decoded, position, state) do
     state =
-      case decode(data) do
+      case decoded do
         {:ok, event} ->
           handle_event(event, position, state)
 
@@ -470,6 +680,124 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       end
 
     move_position(state, position)
+  end
+
+  # The handling of one stream message with a position (decode, dedup,
+  # dispatch, and the checkpoint save that follows) runs inside this catch:
+  # a crash there is the stream message's, which the server counts.
+  defp tied_to(position, decoded, state, handle) do
+    handle.()
+  catch
+    kind, reason -> crash_on(position, decoded, state, {kind, reason, __STACKTRACE__})
+  end
+
+  # Reports the crash, then crashes with it as it came, so the supervisor
+  # restarts the process.
+  @spec crash_on(
+          String.t(),
+          term(),
+          %__MODULE__{},
+          {Exception.kind(), term(), Exception.stacktrace()}
+        ) ::
+          no_return()
+  defp crash_on(position, decoded, state, {kind, reason, stacktrace}) do
+    error = Crash.format_without_arguments(kind, reason, stacktrace)
+    report = report_crash(position, error, state)
+
+    Logger.error(
+      "The domain event stream crashed on the stream message at position #{position}" <>
+        "#{stream_message(decoded)}: #{crash_outcome(report, state)}. #{error}"
+    )
+
+    :telemetry.execute(
+      @crash_event,
+      %{count: 1},
+      crash_metadata(position, decoded, report, state)
+    )
+
+    Process.sleep(restart_delay(report, state))
+    :erlang.raise(kind, reason, stacktrace)
+  end
+
+  # Spaces the restarts out while the server counts the crashes, or may
+  # count the next one (it was away, timed out or asked to try later), so
+  # the stream supervisor never gives up while the server parks: see
+  # DomainEventStreamSupervisor. A report the server refused for good, or
+  # one that raised, would fail again at every restart: the stream message
+  # is never parked, so the restarts come at once and the supervisor gives
+  # up, rather than leave the bot up without the server's events.
+  defp restart_delay({:ok, _crash_report}, state), do: state.crash_restart_delay
+  defp restart_delay({:error, @report_crashed}, _state), do: 0
+
+  defp restart_delay({:error, reason}, state) do
+    if StreamCheckpoints.refused?(reason), do: 0, else: state.crash_restart_delay
+  end
+
+  # The envelope ID and type are nil when the crash came before the stream
+  # message was decoded; crashes is nil when the server could not count it.
+  defp crash_metadata(position, decoded, report, state) do
+    {envelope_id, type} =
+      case decoded do
+        {:ok, event} -> {event.id, event.type}
+        {:unknown_type, envelope_id, type} -> {envelope_id, type}
+        _undecoded -> {nil, nil}
+      end
+
+    {crashes, parked} =
+      case report do
+        {:ok, %{crashes: crashes, parked: parked}} -> {crashes, parked}
+        {:error, _reason} -> {nil, false}
+      end
+
+    %{
+      consumer: state.consumer,
+      position: position,
+      envelope_id: envelope_id,
+      type: type,
+      crashes: crashes,
+      parked: parked
+    }
+  end
+
+  # What the stream message is, once it was decoded far enough to say.
+  defp stream_message({:ok, event}), do: " (#{event.type}, envelope ID #{event.id})"
+
+  defp stream_message({:unknown_type, envelope_id, type}),
+    do: " (#{type}, envelope ID #{envelope_id})"
+
+  defp stream_message(_undecoded), do: ""
+
+  defp crash_outcome({:ok, %{parked: true, crashes: crashes}}, state) do
+    "the server counted #{crashes} crashes in a row there and parked it: the stream moves " <>
+      "past it on its restart; list, replay or dismiss it with bin/server eval on the server " <>
+      ~s|('Server.Release.parked_stream_messages("#{state.consumer}")')|
+  end
+
+  defp crash_outcome({:ok, %{parked: false, crashes: crashes}}, _state) do
+    "the server counted #{crashes} #{if crashes == 1, do: "crash", else: "crashes"} in a row " <>
+      "there, so the stream restarts and meets it again"
+  end
+
+  defp crash_outcome({:error, _reason}, _state),
+    do: "the server could not count it, so the stream restarts and meets it again"
+
+  # The port logs a report that failed; one that raises is caught here, so
+  # it never takes the place of the crash it reports.
+  defp report_crash(position, error, state) do
+    state.parked_stream_messages.report_stream_crash(
+      state.consumer,
+      position,
+      error,
+      connection(state)
+    )
+  catch
+    kind, reason ->
+      Logger.error(
+        "Reporting the crash of the domain event stream at position #{position} crashed: " <>
+          Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+      )
+
+      {:error, @report_crashed}
   end
 
   # The value that did not match can be the whole envelope or its whole
@@ -578,7 +906,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
       state
     else
-      :ok = DomainEventDispatcher.dispatch(event, position, state.dispatch_options)
+      :ok = state.dispatcher.dispatch(event, position, state.dispatch_options)
       %{state | handled: RecentEventIds.put(state.handled, event.id)}
     end
   end

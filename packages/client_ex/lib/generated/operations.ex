@@ -195,6 +195,88 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Report how the replay of a parked stream message went
+
+  A Janus admin asked for the replay of a parked stream message, and the consumer's stream sent it as an `event: replay` message (see `streamDomainEvents`). The consumer reports here how handling it went: handled closes the parked stream message as replayed, failed opens it again, with the error, for the Janus admin to replay again or dismiss.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  How the replay went
+  """
+  @spec report_parked_stream_message_replay(
+          consumer :: String.t(),
+          position :: String.t(),
+          body :: Janus.Client.ReportParkedStreamMessageReplayRequest.t(),
+          opts :: keyword
+        ) :: :ok | {:error, Janus.Client.Error.t()}
+  def report_parked_stream_message_replay(consumer, position, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, position: position, body: body],
+      call: {Janus.Client.Operations, :report_parked_stream_message_replay},
+      url: "/api/domain-events/consumers/#{consumer}/parked/#{position}/replay",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.ReportParkedStreamMessageReplayRequest, :t}}],
+      response: [
+        {204, :null},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Report a crash of a consumer's stream process on one stream message
+
+  The server counts the consumer's crashes in a row at one position (a crash at another position starts the count over, and a checkpoint saved at or past it clears it). The crash that reaches the server's threshold (3 by default) parks the stream message: the server saves the consumer's checkpoint at its position, so the consumer resumes after it on its restart, and a Janus admin lists, replays or dismisses it.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The position of the stream message the consumer crashed on, and the crash
+  """
+  @spec report_stream_crash(
+          consumer :: String.t(),
+          body :: Janus.Client.ReportStreamCrashRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.StreamCrashResponse.t()} | {:error, Janus.Client.Error.t()}
+  def report_stream_crash(consumer, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, body: body],
+      call: {Janus.Client.Operations, :report_stream_crash},
+      url: "/api/domain-events/consumers/#{consumer}/crashes",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.ReportStreamCrashRequest, :t}}],
+      response: [
+        {200, {Janus.Client.StreamCrashResponse, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {503, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Clear a consumer's checkpoint, so that it reads the stream from the start
 
   Clearing a consumer that has no checkpoint is no error: the answer is the same.

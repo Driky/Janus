@@ -12,6 +12,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   @existing_person_body ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":false,"roles":[]})
 
   @checkpoint_path "/api/domain-events/consumers/bot/position"
+  @crashes_path "/api/domain-events/consumers/bot/crashes"
+  @parked_path "/api/domain-events/consumers/bot/parked"
 
   # The bodies the local server answers with in the failure cases below.
   @ping_body ~s({"message":"pong"})
@@ -477,6 +479,238 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
         assert log =~ expected_line
       end
+    end
+  end
+
+  describe "report_stream_crash" do
+    test "reports the crash with a POST to the consumer's crashes and returns what the server counted",
+         %{bypass: bypass, base_url: base_url} do
+      position = "742-18"
+      error = "** (RuntimeError)\n    (bot) lib/stream.ex:1: f/1"
+      expected_body = %{"position" => position, "error" => error}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", @crashes_path, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:reported, JSON.decode!(body)})
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(
+          200,
+          ~s({"consumer":"bot","position":"#{position}","crashes":3,"parked":true})
+        )
+      end)
+
+      assert ServerClient.report_stream_crash("bot", position, error, stream_connection(base_url)) ==
+               {:ok, %{crashes: 3, parked: true}}
+
+      assert_received {:reported, ^expected_body}
+    end
+
+    # The server refuses an error past 8,000 characters, which it counts as
+    # graphemes, so a crash that long would never be counted nor parked.
+    test "cuts an error past 8,000 characters short, keeping its start and marking the cut",
+         %{bypass: bypass, base_url: base_url} do
+      position = "742-18"
+      max_length = 8_000
+      cut_mark = "[cut]"
+      error_start = "** (RuntimeError) é"
+      error = error_start <> String.duplicate("é", max_length)
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", @crashes_path, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:reported, JSON.decode!(body)})
+
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(
+          200,
+          ~s({"consumer":"bot","position":"#{position}","crashes":1,"parked":false})
+        )
+      end)
+
+      {:ok, _crash_report} =
+        ServerClient.report_stream_crash("bot", position, error, stream_connection(base_url))
+
+      assert_received {:reported, %{"error" => sent_error}}
+      assert String.length(sent_error) == max_length
+      assert String.starts_with?(sent_error, error_start)
+      assert String.ends_with?(sent_error, cut_mark)
+    end
+  end
+
+  describe "report_stream_crash logs why it failed" do
+    # A server older than the bot has no crash reports: it cannot park, so
+    # the crash goes on as before, and the log says why.
+    for {status, label, expected_line} <- [
+          {503, "answers with status 503",
+           "[error] Reporting the crash of the domain event stream of consumer bot at position " <>
+             "742-18 at <base url> failed: it answered with status 503"},
+          {404, "parks no stream messages",
+           "[error] Reporting the crash of the domain event stream of consumer bot at position " <>
+             "742-18 at <base url> failed: it answered with status 404: the server parks no " <>
+             "stream messages, so it is older than the bot, or SERVER_BASE_URL is not the " <>
+             "Janus server"}
+        ] do
+      test "when the server #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_line = String.replace(unquote(expected_line), "<base url>", base_url)
+
+        Bypass.expect_once(bypass, "POST", @crashes_path, fn conn ->
+          conn
+          |> Plug.Conn.put_resp_content_type("application/json")
+          |> Plug.Conn.resp(unquote(status), @error_body)
+        end)
+
+        log =
+          capture_log(fn ->
+            assert {:error, _reason} =
+                     ServerClient.report_stream_crash(
+                       "bot",
+                       "742-18",
+                       "** (RuntimeError)",
+                       stream_connection(base_url)
+                     )
+          end)
+
+        assert log =~ expected_line
+      end
+    end
+  end
+
+  describe "report_replay" do
+    for {label, outcome, expected_body} <- [
+          {"handled", :handled, %{"outcome" => "handled", "replay" => 2}},
+          {"failed", {:failed, "it is not a DomainEvent envelope"},
+           %{"outcome" => "failed", "replay" => 2, "error" => "it is not a DomainEvent envelope"}}
+        ] do
+      test "reports a #{label} replay with a PUT to the parked stream message's replay", %{
+        bypass: bypass,
+        base_url: base_url
+      } do
+        position = "742-18"
+        replay = 2
+        expected_body = unquote(Macro.escape(expected_body))
+        test_process = self()
+
+        Bypass.expect_once(bypass, "PUT", "#{@parked_path}/#{position}/replay", fn conn ->
+          {:ok, body, conn} = Plug.Conn.read_body(conn)
+          send(test_process, {:reported, JSON.decode!(body)})
+          Plug.Conn.resp(conn, 204, "")
+        end)
+
+        assert ServerClient.report_replay(
+                 "bot",
+                 position,
+                 replay,
+                 unquote(Macro.escape(outcome)),
+                 stream_connection(base_url)
+               ) == :ok
+
+        assert_received {:reported, ^expected_body}
+      end
+    end
+  end
+
+  describe "report_replay with a long error" do
+    # The server refuses a failed replay's error past 8,000 characters, so
+    # the record would stay replaying with no outcome.
+    test "cuts a failed replay's error past 8,000 characters short, keeping its start and marking the cut",
+         %{bypass: bypass, base_url: base_url} do
+      position = "742-18"
+      max_length = 8_000
+      cut_mark = "[cut]"
+      error_start = "** (RuntimeError) é"
+      error = error_start <> String.duplicate("é", max_length)
+      test_process = self()
+
+      Bypass.expect_once(bypass, "PUT", "#{@parked_path}/#{position}/replay", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:reported, JSON.decode!(body)})
+        Plug.Conn.resp(conn, 204, "")
+      end)
+
+      :ok =
+        ServerClient.report_replay(
+          "bot",
+          position,
+          1,
+          {:failed, error},
+          stream_connection(base_url)
+        )
+
+      assert_received {:reported, %{"error" => sent_error}}
+      assert String.length(sent_error) == max_length
+      assert String.starts_with?(sent_error, error_start)
+      assert String.ends_with?(sent_error, cut_mark)
+    end
+  end
+
+  describe "report_replay logs why it failed" do
+    # A Janus admin dismissed the parked stream message meanwhile.
+    test "when the server finds nothing replaying there", %{bypass: bypass, base_url: base_url} do
+      position = "742-18"
+
+      expected_line =
+        "[error] Reporting the outcome of replay 1 of the parked stream message of consumer " <>
+          "bot at position 742-18 at #{base_url} failed: it answered with status 404"
+
+      Bypass.expect_once(bypass, "PUT", "#{@parked_path}/#{position}/replay", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(404, ~s({"errors":{"detail":"Not Found"}}))
+      end)
+
+      log =
+        capture_log(fn ->
+          assert {:error, _reason} =
+                   ServerClient.report_replay(
+                     "bot",
+                     position,
+                     1,
+                     :handled,
+                     stream_connection(base_url)
+                   )
+        end)
+
+      assert log =~ expected_line
+    end
+  end
+
+  describe "report_replay of an earlier replay" do
+    # A Janus admin asked again while this replay was in flight: the server
+    # refuses its outcome, which is routine, and nothing is tried again.
+    test "logs at info, not as an error, that the server refused it as the outcome of an earlier replay",
+         %{bypass: bypass, base_url: base_url} do
+      position = "742-18"
+      replay = 1
+
+      expected_line =
+        "[info] The server refused the outcome of replay 1 of the parked stream message of " <>
+          "consumer bot at position 742-18: a Janus admin asked for it again since, so the " <>
+          "newer replay's outcome settles it"
+
+      Bypass.expect_once(bypass, "PUT", "#{@parked_path}/#{position}/replay", fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(409, ~s({"errors":{"detail":"Conflict"}}))
+      end)
+
+      log =
+        capture_log([level: :info], fn ->
+          assert {:error, _reason} =
+                   ServerClient.report_replay(
+                     "bot",
+                     position,
+                     replay,
+                     :handled,
+                     stream_connection(base_url)
+                   )
+        end)
+
+      assert log =~ expected_line
+      refute log =~ "[error]"
     end
   end
 

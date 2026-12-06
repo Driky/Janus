@@ -8,7 +8,8 @@ defmodule ServerWeb.DomainEventStream do
   opaque token by `ServerWeb.StreamPosition`, its `data` the `DomainEvent`
   envelope as JSON (`ServerWeb.Schemas.DomainEvent`), and it has no `event`
   field, so an SSE client sees the default `message` event and tells
-  events apart by the envelope's `type`. Events go out in the outbox's
+  events apart by the envelope's `type`. The one exception is a replay of
+  a parked stream message (see "Replays"). Events go out in the outbox's
   reading order, `(transaction_id, sequence)`, each once per connection.
   Across transactions that is the order in which they took their IDs,
   not the order in which they committed, so an event can go out before
@@ -94,6 +95,32 @@ defmodule ServerWeb.DomainEventStream do
   Last-Event-ID past them without dispatching an event, so a reconnect
   does not read them again.
 
+  ## Replays
+
+  A stream served for a consumer (`:consumer`, the requesting API client)
+  sends the replays a Janus admin asked for that consumer
+  (`Server.DomainEvents.ParkedStreamMessages.replay/4`): on every read, at
+  its start, on a wake-up and at each poll, and before each batch, it
+  claims them in one statement that marks them sent
+  (`ParkedStreamMessages.claim_replays/2`), so two streams of one consumer
+  never both send one, and sends each as `event: replay`, with no `id`, so
+  no client's position moves, and data
+  `{"position": ..., "replay": <its number>, "domain_event": <envelope>}`
+  (`ServerWeb.Schemas.ParkedStreamMessageReplay`), the number the consumer
+  echoes with the outcome. A claim that fails
+  because the database is away is logged as a read is, and tried again at
+  the next read. Once the client has gone, the replays claimed and not
+  written yet go back unsent (`ParkedStreamMessages.give_back_replays/3`),
+  so the consumer's next stream sends them. A claimed replay of a row
+  with no `DomainEvent` variant, which `replay/4` refuses, so one asked
+  for before it did, stays off the wire as such a row always does: its
+  record opens again with why
+  (`ParkedStreamMessages.reopen_unsendable_replay/3`). Giving back or
+  opening again writes once the claim has committed: should the database
+  be away then, the stream does not crash, but warns that those replays
+  stay claimed, which no stream sends again, for a Janus admin to ask for
+  them again; any other error raises, as a read's does.
+
   ## Keep-alive and the end of the stream
 
   When nothing was sent for the keep-alive interval, the stream sends the
@@ -126,11 +153,13 @@ defmodule ServerWeb.DomainEventStream do
       poll interval (see "Reading the outbox").
     * `:pubsub`: the `Phoenix.PubSub` to be woken on, as in
       `Server.DomainEvents.Feed.subscribe/1`.
+    * `:consumer`: the consumer whose replays the stream sends, the
+      requesting API client's name; none, and it sends no replay.
   """
 
   require Logger
 
-  alias Server.DomainEvents.{Feed, Position, StoredEvent}
+  alias Server.DomainEvents.{ClaimedReplay, Feed, ParkedStreamMessages, Position, StoredEvent}
   alias ServerWeb.Schemas.DomainEvent
   alias ServerWeb.StreamPosition
 
@@ -148,6 +177,7 @@ defmodule ServerWeb.DomainEventStream do
   @typep state :: %{
            conn: Plug.Conn.t(),
            parent: pid() | :undefined,
+           consumer: String.t() | nil,
            wire_types: MapSet.t(String.t()),
            after_position: Position.t(),
            client_position: Position.t(),
@@ -200,6 +230,7 @@ defmodule ServerWeb.DomainEventStream do
     state = %{
       conn: conn,
       parent: parent(),
+      consumer: Keyword.get(opts, :consumer),
       # Once per stream, not once per event sent.
       wire_types: MapSet.new(DomainEvent.types()),
       after_position: after_position,
@@ -322,9 +353,15 @@ defmodule ServerWeb.DomainEventStream do
          do: {:ok, %{state | next_poll_at: now() + (state.retry_after || state.poll_interval)}}
   end
 
-  # A batch at a time, until a batch comes back short or a read fails.
+  # A batch at a time, until a batch comes back short or a read fails. The
+  # replays asked for the consumer go out before each batch, so a long
+  # catch-up does not hold them back.
   @spec catch_up(state()) :: step()
   defp catch_up(state) do
+    with {:ok, state} <- send_replays(state), do: catch_up_batch(state)
+  end
+
+  defp catch_up_batch(state) do
     case list_after(state) do
       {:ok, {events, horizon}} -> send_batch(state, events, horizon)
       # The database is away: reading again soon would only fail again.
@@ -509,14 +546,100 @@ defmodule ServerWeb.DomainEventStream do
   end
 
   defp message(%StoredEvent{} = event) do
-    envelope = %{
+    ["id: ", event_id(Position.of(event)), "\ndata: ", JSON.encode!(envelope(event)), "\n\n"]
+  end
+
+  defp envelope(%StoredEvent{} = event) do
+    %{
       type: event.type,
       id: event.event_id,
       occurred_at: DateTime.to_iso8601(event.occurred_at),
       data: event.payload
     }
+  end
 
-    ["id: ", event_id(Position.of(event)), "\ndata: ", JSON.encode!(envelope), "\n\n"]
+  # The replays a Janus admin asked for the stream's consumer, each claimed
+  # in one statement so that two streams of one consumer (the old and the
+  # new bot of a deploy) never both send it. A replay goes out with no id,
+  # so no client's position moves: it is out of the stream's order.
+  @spec send_replays(state()) :: step()
+  defp send_replays(%{consumer: nil} = state), do: {:ok, state}
+
+  defp send_replays(state) do
+    claimed_at = DateTime.utc_now()
+    claim = fn -> ParkedStreamMessages.claim_replays(state.consumer, claimed_at) end
+
+    case read_outbox(state, claim) do
+      {:ok, replays} -> write_replays(state, replays, claimed_at)
+      :error -> {:ok, state}
+    end
+  end
+
+  # A replay is claimed before it is written: once the client has gone, the
+  # ones not written are given back, so the consumer's next stream sends
+  # them rather than leave them claimed and never sent.
+  defp write_replays(state, [], _claimed_at), do: {:ok, state}
+
+  # A row the stream never sends (replay/4 refuses it, so a replay asked for
+  # before it did) stays off the wire, as send_event keeps it.
+  defp write_replays(state, [replay | _rest] = unsent, claimed_at) do
+    if MapSet.member?(state.wire_types, replay.event.type),
+      do: write_replay(state, unsent, claimed_at),
+      else: skip_replay(state, unsent, claimed_at)
+  end
+
+  defp skip_replay(state, [replay | rest], claimed_at) do
+    reopen = fn ->
+      ParkedStreamMessages.reopen_unsendable_replay(state.consumer, replay, claimed_at)
+    end
+
+    :ok = settle_claims(state, "open again", [replay], reopen)
+    write_replays(state, rest, claimed_at)
+  end
+
+  defp write_replay(state, [replay | rest] = unsent, claimed_at) do
+    case write(state, replay_message(replay)) do
+      {:ok, state} ->
+        write_replays(state, rest, claimed_at)
+
+      {:closed, conn} ->
+        give_back = fn ->
+          ParkedStreamMessages.give_back_replays(state.consumer, unsent, claimed_at)
+        end
+
+        :ok = settle_claims(state, "give back", unsent, give_back)
+        {:closed, conn}
+    end
+  end
+
+  # Settling a claim (giving it back, opening it again) writes once the
+  # claim has committed. A database away at that moment (Postgres
+  # restarting, a pool checkout timing out) must not end the stream with a
+  # crash that leaves the claims behind with nothing said: the replays stay
+  # claimed, which no stream sends again, so the warning names them for a
+  # Janus admin to ask for again. Any other error raises, as a read does.
+  defp settle_claims(state, action, replays, settle) do
+    settle.()
+  rescue
+    error ->
+      if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+      tokens = Enum.map_join(replays, ", ", &event_id(Position.of(&1.event)))
+
+      Logger.warning(
+        "domain event stream could not #{action} the replays at positions #{tokens} of " <>
+          "consumer #{state.consumer}, so they may stay claimed and no stream sends them " <>
+          "again: a Janus admin can ask for them again. " <> Exception.message(error)
+      )
+  end
+
+  defp replay_message(%ClaimedReplay{event: event, replay: replay}) do
+    data = %{
+      position: event_id(Position.of(event)),
+      replay: replay,
+      domain_event: envelope(event)
+    }
+
+    ["event: replay\ndata: ", JSON.encode!(data), "\n\n"]
   end
 
   defp event_id(position), do: StreamPosition.event_id(position)

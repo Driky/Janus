@@ -11,11 +11,17 @@ defmodule Server.DomainEvents.ConsumerPositions do
   before, whether it is ahead or behind it, since a consumer that the
   stream sent back to the start (after a `400`) must be able to move its
   checkpoint backwards.
+
+  A save at or past the consumer's crash record
+  (`Server.DomainEvents.StreamCrashes`) deletes it, and clearing a
+  checkpoint deletes the crash record too, in the same transaction. The
+  server itself saves a consumer's checkpoint when it parks a stream
+  message, so the consumer resumes after it.
   """
 
   import Ecto.Query
 
-  alias Server.DomainEvents.{ConsumerPositionRow, Position}
+  alias Server.DomainEvents.{ConsumerPositionRow, Position, StreamCrashRow}
   alias Server.Repo
 
   @doc "The position `consumer` saved last, or `:none` when it saved none, or it was reset."
@@ -30,6 +36,12 @@ defmodule Server.DomainEvents.ConsumerPositions do
   @doc """
   Saves `position` as the checkpoint of `consumer`, replacing the one
   before, whichever of the two comes first in the outbox.
+
+  A position at or past the consumer's crash record
+  (`Server.DomainEvents.StreamCrashes`) removes it, in the same
+  transaction: the consumer got past the stream message it crashed on, so
+  a later crash there is no longer one more in a row. A position before it
+  leaves it.
   """
   @spec save(String.t(), Position.t()) :: :ok
   def save(consumer, %Position{} = position) when is_binary(consumer) do
@@ -40,36 +52,74 @@ defmodule Server.DomainEvents.ConsumerPositions do
       updated_at: DateTime.utc_now()
     }
 
-    _row =
-      Repo.insert!(row,
-        on_conflict: {:replace, [:transaction_id, :sequence, :updated_at]},
-        conflict_target: :consumer
-      )
+    {:ok, :ok} =
+      Repo.transact(fn ->
+        _row =
+          Repo.insert!(row,
+            on_conflict: {:replace, [:transaction_id, :sequence, :updated_at]},
+            conflict_target: :consumer
+          )
+
+        _deleted = Repo.delete_all(crashes_passed(consumer, position))
+        {:ok, :ok}
+      end)
 
     :ok
+  end
+
+  defp crashes_passed(consumer, position) do
+    from crash in StreamCrashRow,
+      where:
+        crash.consumer == ^consumer and
+          fragment(
+            "(?, ?) <= (?::xid8, ?::bigint)",
+            crash.transaction_id,
+            crash.sequence,
+            ^position.transaction_id,
+            ^position.sequence
+          )
   end
 
   @doc """
   Clears the checkpoint of `consumer`, so that it reads the outbox from
   the start, and returns the consumers it cleared: `[consumer]`, or `[]`
-  when it had none. Clearing one that is already clear is no error.
+  when it had none. Clearing one that is already clear is no error. It
+  removes the consumer's crash record too, in the same transaction: a
+  consumer sent back to the start counts its crashes afresh.
   """
   @spec reset(String.t()) :: [String.t()]
   def reset(consumer) when is_binary(consumer) do
     query =
       from row in ConsumerPositionRow, where: row.consumer == ^consumer, select: row.consumer
 
-    {_count, cleared} = Repo.delete_all(query)
+    crashes = from crash in StreamCrashRow, where: crash.consumer == ^consumer
+
+    {:ok, cleared} =
+      Repo.transact(fn ->
+        {_count, cleared} = Repo.delete_all(query)
+        _deleted = Repo.delete_all(crashes)
+        {:ok, cleared}
+      end)
+
     cleared
   end
 
   @doc """
   Clears the checkpoint of every consumer, so that each reads the outbox
-  from the start, and returns the consumers it cleared, in name order.
+  from the start, and returns the consumers it cleared, in name order. It
+  removes every crash record too, in the same transaction.
   """
   @spec reset_all() :: [String.t()]
   def reset_all do
-    {_count, cleared} = Repo.delete_all(from row in ConsumerPositionRow, select: row.consumer)
+    {:ok, cleared} =
+      Repo.transact(fn ->
+        {_count, cleared} =
+          Repo.delete_all(from row in ConsumerPositionRow, select: row.consumer)
+
+        _deleted = Repo.delete_all(StreamCrashRow)
+        {:ok, cleared}
+      end)
+
     Enum.sort(cleared)
   end
 end

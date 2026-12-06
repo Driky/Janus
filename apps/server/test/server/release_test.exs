@@ -3,11 +3,13 @@ defmodule Server.ReleaseTest do
   # Server.ReleaseTestRepo.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureIO
   import ExUnit.CaptureLog
 
   alias Ecto.Adapters.Postgres
   alias Ecto.Adapters.SQL.Sandbox
-  alias Server.DomainEvents.{ConsumerPositions, Position}
+  alias Server.DomainEvents.{ConsumerPositions, Outbox, ParkedStreamMessages, Position}
+  alias Server.DomainEventsFixture.WireEvent
   alias Server.Release
   alias Server.ReleaseTestRepo
 
@@ -174,6 +176,194 @@ defmodule Server.ReleaseTest do
 
     assert {cleared, ConsumerPositions.fetch("bot"), ConsumerPositions.fetch("web")} ==
              {["web"], {:ok, position}, :none}
+  end
+
+  # bin/server eval prints nothing of a return value: the Janus admin reads
+  # what it prints.
+  test "parked_stream_messages prints each open or replaying parked stream message of the consumer" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    gathering_id = Ecto.UUID.generate()
+    error = "** (RuntimeError) the stream could not get past it\n    (bot) lib/stream.ex:1: f/1"
+    open = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+    replaying = record!(WireEvent.new("EventPublished", %{}))
+    {parked_open, _notices} = ParkedStreamMessages.park(consumer, Position.of(open), error, 3)
+    _parked = ParkedStreamMessages.park(consumer, Position.of(replaying), error, 3)
+    {:ok, asked} = ParkedStreamMessages.replay(consumer, Position.of(replaying), "ada")
+
+    expected_output = """
+    2 parked stream messages of consumer bot, open or replaying:
+    - bot #{Position.to_string(Position.of(open))}: RosterChanged, envelope ID #{open.event_id}, \
+    about Event #{gathering_id}; open, parked at #{DateTime.to_iso8601(parked_open.parked_at)} \
+    after 3 crashes, 0 replays; error: ** (RuntimeError) the stream could not get past it
+    - bot #{Position.to_string(Position.of(replaying))}: EventPublished, envelope ID \
+    #{replaying.event_id}, about no Event; replaying, asked for by ada at \
+    #{DateTime.to_iso8601(asked.replay_requested_at)}, not sent yet, parked at \
+    #{DateTime.to_iso8601(asked.parked_at)} after 3 crashes, 1 replays; error: \
+    ** (RuntimeError) the stream could not get past it
+    """
+
+    output = capture_io(fn -> Release.parked_stream_messages(consumer) end)
+
+    assert output == expected_output
+  end
+
+  # A dismissed stream message crashes the stream again after a restore:
+  # the Janus admin sees it was analyzed once, by whom and why.
+  @tag :capture_log
+  test "parked_stream_messages prints who dismissed a stream message parked again, and why" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    error = "** (RuntimeError) the stream could not get past it"
+    reason = "the roster is right already"
+    published = record!(WireEvent.new("EventPublished", %{}))
+    position = Position.of(published)
+    {_parked, _notices} = ParkedStreamMessages.park(consumer, position, error, 3)
+    {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, position, "ada", reason)
+    {reparked, _notices} = ParkedStreamMessages.park(consumer, position, error, 3)
+
+    expected_line =
+      "- bot #{Position.to_string(position)}: EventPublished, envelope ID " <>
+        "#{published.event_id}, about no Event; open (dismissed before by ada: #{reason}), " <>
+        "parked at #{DateTime.to_iso8601(reparked.parked_at)} after 3 crashes, 0 replays; " <>
+        "error: #{error}\n"
+
+    output = capture_io(fn -> Release.parked_stream_messages(consumer) end)
+
+    assert output =~ expected_line
+  end
+
+  test "replay_parked_stream_message asks for the replay and prints what happens next" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    position = Position.of(record!(WireEvent.roster_changed()))
+    token = Position.to_string(position)
+    _parked = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+
+    expected_output = """
+    Asked for replay 1 of the parked stream message at position #{token} of consumer bot. \
+    The consumer's stream sends it at its next poll, within seconds, and the consumer reports \
+    how it went: list the parked stream messages to see it replayed, or open again.
+    """
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn -> Release.replay_parked_stream_message(consumer, token, "ada") end)
+      end)
+
+    assert {output, hd(ParkedStreamMessages.list(consumer: consumer)).status} ==
+             {expected_output, "replaying"}
+  end
+
+  # The consumer may still be handling the replay sent before.
+  test "replay_parked_stream_message prints that the replay sent before has no outcome yet" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    position = Position.of(record!(WireEvent.roster_changed()))
+    token = Position.to_string(position)
+    _parked = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+
+    {[sent], _log} =
+      with_log(fn ->
+        {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, "ada")
+        [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+        ParkedStreamMessages.list(consumer: consumer)
+      end)
+
+    expected_line =
+      "The previous request, replay 1, was sent at #{DateTime.to_iso8601(sent.replay_sent_at)} " <>
+        "and has no outcome yet: the consumer may still be handling it, so it may handle the " <>
+        "stream message at position #{token} twice.\n"
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn -> Release.replay_parked_stream_message(consumer, token, "ada") end)
+      end)
+
+    assert output =~ expected_line
+  end
+
+  test "replay_parked_stream_message prints why it refused a replay" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    expected_output = "Refused: no stream message of that consumer is parked there.\n"
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn -> Release.replay_parked_stream_message("bot", "742-18", "ada") end)
+      end)
+
+    assert output == expected_output
+  end
+
+  # The Janus admin copies the token from a listing or a log line.
+  test "replay_parked_stream_message prints how to write a position it cannot read" do
+    expected_output =
+      ~s|Refused: "latest" is not a position: give it as a listing or a log line writes it, | <>
+        "<transaction>-<sequence>, such as 742-18.\n"
+
+    output =
+      capture_io(fn -> Release.replay_parked_stream_message("bot", "latest", "ada") end)
+
+    assert output == expected_output
+  end
+
+  test "dismiss_parked_stream_message dismisses it, recording who and why, and prints so" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    position = Position.of(record!(WireEvent.roster_changed()))
+    token = Position.to_string(position)
+    reason = "the decode bug is fixed, and the roster is right already"
+    _parked = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+
+    expected_output = """
+    Dismissed the parked stream message at position #{token} of consumer bot: the consumer \
+    never gets it again, and its record stays, closed, for the audit trail.
+    """
+
+    {output, _log} =
+      with_log(fn ->
+        capture_io(fn ->
+          Release.dismiss_parked_stream_message(consumer, token, "ada", reason)
+        end)
+      end)
+
+    [record] = ParkedStreamMessages.list(consumer: consumer, include_closed: true)
+
+    assert {output, record.status, record.dismissed_by, record.dismissal_reason} ==
+             {expected_output, "dismissed", "ada", reason}
+  end
+
+  test "parked_stream_messages prints those of every consumer, each line naming its consumer" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    bots = Position.of(record!(WireEvent.roster_changed()))
+    webs = Position.of(record!(WireEvent.roster_changed()))
+    _parked = ParkedStreamMessages.park("bot", bots, "** (RuntimeError) boom", 3)
+    _parked = ParkedStreamMessages.park("web", webs, "** (RuntimeError) boom", 3)
+    expected_header = "2 parked stream messages of every consumer, open or replaying:"
+
+    output = capture_io(fn -> Release.parked_stream_messages() end)
+
+    assert [^expected_header, "- bot " <> _bots_line, "- web " <> _webs_line] =
+             String.split(output, "\n", trim: true)
+  end
+
+  defp record!(event) do
+    {:ok, [published]} = Server.Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    published
   end
 
   defp migrated_versions do

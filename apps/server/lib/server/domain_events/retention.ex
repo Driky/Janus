@@ -6,8 +6,10 @@ defmodule Server.DomainEvents.Retention do
   A run deletes the rows recorded (`occurred_at`) before the window
   (`:window`, 30 days in `config/config.exs`) that come strictly before a
   bound in reading order, `(transaction_id, sequence)`: the lowest of every
-  consumer's checkpoint (`Server.DomainEvents.ConsumerPositions`) and the
-  outbox's last row. So:
+  consumer's checkpoint (`Server.DomainEvents.ConsumerPositions`), the
+  lowest open or replaying parked stream message
+  (`Server.DomainEvents.ParkedStreamMessages`, whose replay needs its row)
+  and the outbox's last row. So:
 
   - a consumer with a checkpoint never loses a row it has not read,
     however old: its checkpoint holds back every row past it, and the row
@@ -36,7 +38,11 @@ defmodule Server.DomainEvents.Retention do
   (`Server.Release.reset_consumer_positions/1`), and emits
   `[:server, :domain_events, :retention, :held_back]` with the `consumer`
   and its `position`. A consumer gone for good would otherwise keep every
-  row from its checkpoint on, silently.
+  row from its checkpoint on, silently. Likewise, when an open or
+  replaying parked stream message keeps rows recorded before the window,
+  the run warns per record, with the commands that replay or dismiss it,
+  and emits `[:server, :domain_events, :retention, :parked_held_back]`
+  with its `consumer` and `position`.
 
   The process runs once `:first_run` after it starts (a minute, so a
   server that keeps restarting does not run it at every start), then every
@@ -61,10 +67,14 @@ defmodule Server.DomainEvents.Retention do
   # Emitted once per run for each consumer whose checkpoint holds back
   # rows past the window; ServerWeb.Telemetry counts it.
   @held_back_event [:server, :domain_events, :retention, :held_back]
+  # Emitted once per run for each open or replaying parked stream message
+  # that holds back rows past the window; ServerWeb.Telemetry counts it.
+  @parked_held_back_event [:server, :domain_events, :retention, :parked_held_back]
 
   # One statement computes the bound and deletes, so the bound and the rows
-  # agree: the lowest of every checkpoint and the outbox's last row, which
-  # the rows deleted come strictly before. The page walks the
+  # agree: the lowest of every checkpoint, the lowest open or replaying
+  # parked stream message (the partial index on its position serves it)
+  # and the outbox's last row, which the rows deleted come strictly before. The page walks the
   # (transaction_id, sequence) index from its start, oldest rows first.
   @prune """
   WITH bound AS (
@@ -74,6 +84,11 @@ defmodule Server.DomainEvents.Retention do
        LIMIT 1)
       UNION ALL
       SELECT transaction_id, sequence FROM domain_events.consumer_positions
+      UNION ALL
+      (SELECT transaction_id, sequence FROM domain_events.parked_stream_messages
+       WHERE status IN ('open', 'replaying')
+       ORDER BY transaction_id, sequence
+       LIMIT 1)
     ) AS candidates
     ORDER BY transaction_id, sequence
     LIMIT 1
@@ -107,6 +122,29 @@ defmodule Server.DomainEvents.Retention do
       AND outbox.occurred_at < $1
   )
   ORDER BY checkpoint.consumer
+  """
+
+  # The open or replaying parked stream messages that keep rows past the
+  # window: a row at or past the parked one (which stays too, unlike the
+  # row at a checkpoint's position, which is read already), recorded before
+  # the cutoff, and not the outbox's last row, which stays anyway.
+  @parked_held_back """
+  SELECT parked.consumer, parked.transaction_id, parked.sequence, parked.status,
+    parked.parked_at
+  FROM domain_events.parked_stream_messages AS parked
+  WHERE parked.status IN ('open', 'replaying')
+    AND EXISTS (
+      SELECT FROM domain_events.outbox
+      WHERE (outbox.transaction_id, outbox.sequence) >=
+          (parked.transaction_id, parked.sequence)
+        AND (outbox.transaction_id, outbox.sequence) < (
+          SELECT transaction_id, sequence FROM domain_events.outbox
+          ORDER BY transaction_id DESC, sequence DESC
+          LIMIT 1
+        )
+        AND outbox.occurred_at < $1
+    )
+  ORDER BY parked.consumer, parked.transaction_id, parked.sequence
   """
 
   @typedoc """
@@ -181,8 +219,39 @@ defmodule Server.DomainEvents.Retention do
     deleted = delete_batches(cutoff, batch_size, 0)
     if deleted > 0, do: report_deleted(deleted, cutoff)
     report_held_back(cutoff)
+    report_parked_held_back(cutoff)
     deleted
   end
+
+  defp report_parked_held_back(cutoff) do
+    %{rows: rows} = Repo.query!(@parked_held_back, [cutoff])
+
+    for [consumer, transaction_id, sequence, status, parked_at] <- rows do
+      token = Position.to_string(%Position{transaction_id: transaction_id, sequence: sequence})
+
+      Logger.warning(
+        "outbox retention keeps rows recorded before #{DateTime.to_iso8601(cutoff)} from the " <>
+          "parked stream message at position #{token} of consumer #{consumer} on: " <>
+          "#{parked_since(status, parked_at)}. Replay or dismiss it with bin/server eval " <>
+          ~s|'Server.Release.replay_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>")' or bin/server eval | <>
+          ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>", "<reason>")'|
+      )
+
+      :telemetry.execute(@parked_held_back_event, %{count: 1}, %{
+        consumer: consumer,
+        position: token
+      })
+    end
+
+    :ok
+  end
+
+  defp parked_since("open", parked_at), do: "it is open since #{DateTime.to_iso8601(parked_at)}"
+
+  defp parked_since("replaying", parked_at),
+    do: "it was parked at #{DateTime.to_iso8601(parked_at)} and a replay of it has no outcome yet"
 
   defp report_held_back(cutoff) do
     %{rows: rows} = Repo.query!(@held_back, [cutoff])

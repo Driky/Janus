@@ -480,6 +480,31 @@
         "title": "NewEventDefaults",
         "type": "object"
       },
+      "ParkedStreamMessageReplay": {
+        "additionalProperties": false,
+        "description": "The data of an `event: replay` message of the domain event stream (`streamDomainEvents`): a parked stream message a Janus admin asked to replay, sent to its consumer once, out of the stream's order. The message has no `id`, so it moves no `Last-Event-ID`; the consumer keeps its position, dispatches the domain event (even one it handled before) and reports the outcome with `reportParkedStreamMessageReplay`.",
+        "properties": {
+          "domain_event": {
+            "$ref": "#/components/schemas/DomainEvent"
+          },
+          "position": {
+            "description": "The opaque position token of the parked stream message, to report the replay's outcome with. It is not a position to resume from.",
+            "type": "string"
+          },
+          "replay": {
+            "description": "The number of this replay of the parked stream message (1 for the first a Janus admin asked for, 2 for the next). The consumer echoes it with the outcome, so that the late outcome of an earlier replay never settles a newer one.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position",
+          "replay",
+          "domain_event"
+        ],
+        "title": "ParkedStreamMessageReplay",
+        "type": "object"
+      },
       "PingResponse": {
         "additionalProperties": false,
         "description": "The server's answer to a ping.",
@@ -515,6 +540,60 @@
           "acting_person_id"
         ],
         "title": "PublishEventRequest",
+        "type": "object"
+      },
+      "ReportParkedStreamMessageReplayRequest": {
+        "additionalProperties": false,
+        "description": "How the consumer's replay of a parked stream message went, once it handled the replay message its stream sent.",
+        "properties": {
+          "error": {
+            "description": "Why the replay failed, at most 8000 characters. Required when the outcome is failed.",
+            "maxLength": 8000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "outcome": {
+            "description": "handled: the consumer dispatched it to its handlers (a handler failure, which the consumer logs, still counts as handled, as on the stream); the record closes as replayed. failed: the consumer could not handle it (it could not decode it, or the replay crashed); the record opens again.",
+            "enum": [
+              "handled",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "replay": {
+            "description": "The number of the replay whose outcome this is, as the replay message gave it. The outcome of an earlier replay than the one a Janus admin asked for last is refused with 409.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "outcome",
+          "replay"
+        ],
+        "title": "ReportParkedStreamMessageReplayRequest",
+        "type": "object"
+      },
+      "ReportStreamCrashRequest": {
+        "additionalProperties": false,
+        "description": "A crash of a consumer's stream process while it handled the stream message at a position.",
+        "properties": {
+          "error": {
+            "description": "The crash, formatted by the consumer without the arguments of its stack frames, at most 8000 characters: the server truncates nothing, so the consumer cuts a longer one short.",
+            "maxLength": 8000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "position": {
+            "description": "The opaque position token of the stream message the consumer crashed on, as the stream sent it as the message's id, read as the stream reads Last-Event-ID.",
+            "pattern": "^[0-9]{1,20}(-[0-9]{1,19})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "error"
+        ],
+        "title": "ReportStreamCrashRequest",
         "type": "object"
       },
       "ResolveDiscordPersonRequest": {
@@ -640,6 +719,37 @@
           "server"
         ],
         "title": "SetForumChannelRequest",
+        "type": "object"
+      },
+      "StreamCrashResponse": {
+        "additionalProperties": false,
+        "description": "What the server made of a crash a consumer reported: how many crashes in a row it counted at that position, and whether that parked the stream message there.",
+        "properties": {
+          "consumer": {
+            "description": "The consumer, named after its API client, such as bot.",
+            "type": "string"
+          },
+          "crashes": {
+            "description": "How many times in a row the consumer crashed at that position.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "parked": {
+            "description": "Whether this crash parked the stream message: the server then saved the consumer's checkpoint at its position, so the consumer resumes after it, and a Janus admin lists, replays or dismisses it.",
+            "type": "boolean"
+          },
+          "position": {
+            "description": "The opaque position token of the stream message the consumer crashed on.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "consumer",
+          "position",
+          "crashes",
+          "parked"
+        ],
+        "title": "StreamCrashResponse",
         "type": "object"
       },
       "ValidationErrorResponse": {
@@ -842,7 +952,7 @@
                 }
               }
             },
-            "description": "A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; messages have no `event` field, so the envelope's `type` tells them apart. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first."
+            "description": "A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; these messages have no `event` field, so the envelope's `type` tells them apart. The one other kind of message is a replay, which a client that never reports crashes never gets: `event: replay`, no `id` (so it moves no `Last-Event-ID`), and data a `ParkedStreamMessageReplay` (see the components), a parked stream message of the requesting client a Janus admin asked to replay, sent once, out of the stream's order; the client dispatches its domain event and reports the outcome with `reportParkedStreamMessageReplay`. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first."
           },
           "400": {
             "content": {
@@ -885,6 +995,263 @@
           }
         },
         "summary": "Stream the domain events the server publishes, as server-sent events",
+        "tags": []
+      }
+    },
+    "/api/domain-events/consumers/{consumer}/crashes": {
+      "post": {
+        "callbacks": {},
+        "description": "The server counts the consumer's crashes in a row at one position (a crash at another position starts the count over, and a checkpoint saved at or past it clears it). The crash that reaches the server's threshold (3 by default) parks the stream message: the server saves the consumer's checkpoint at its position, so the consumer resumes after it on its restart, and a Janus admin lists, replays or dismisses it.",
+        "operationId": "reportStreamCrash",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportStreamCrashRequest"
+              }
+            }
+          },
+          "description": "The position of the stream message the consumer crashed on, and the crash",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamCrashResponse"
+                }
+              }
+            },
+            "description": "The crash is counted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is counted: the body is not valid JSON, or its position is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster), which the stream would refuse as Last-Event-ID."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is counted: the consumer is not the requesting client, which may report its own crashes only"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is counted: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is counted: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer may report the crash again."
+          }
+        },
+        "summary": "Report a crash of a consumer's stream process on one stream message",
+        "tags": []
+      }
+    },
+    "/api/domain-events/consumers/{consumer}/parked/{position}/replay": {
+      "put": {
+        "callbacks": {},
+        "description": "A Janus admin asked for the replay of a parked stream message, and the consumer's stream sent it as an `event: replay` message (see `streamDomainEvents`). The consumer reports here how handling it went: handled closes the parked stream message as replayed, failed opens it again, with the error, for the Janus admin to replay again or dismiss.",
+        "operationId": "reportParkedStreamMessageReplay",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The opaque position token of the parked stream message, as the replay message gave it.",
+            "in": "path",
+            "name": "position",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,20}(-[0-9]{1,19})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportParkedStreamMessageReplayRequest"
+              }
+            }
+          },
+          "description": "How the replay went",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The outcome is recorded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is recorded: the consumer is not the requesting client, which may report its own replays only"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is recorded: no parked stream message of the consumer at that position is replaying that replay (none is parked there, or a Janus admin dismissed it meanwhile, or its outcome was reported already)"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is recorded: the outcome is of an earlier replay than the one a Janus admin asked for since, which is still replaying. The consumer does not report it again"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is recorded: the body is not what is described here, a failed outcome has no error, or the position is not one the stream sends"
+          }
+        },
+        "summary": "Report how the replay of a parked stream message went",
         "tags": []
       }
     },

@@ -31,10 +31,9 @@ defmodule ServerWeb.StreamPosition do
   def parse(value) do
     # At most as many digits as the largest value has, so a huge header
     # costs no huge integer.
-    case Regex.run(~r/\A([0-9]{1,20})(?:-([0-9]{1,19}))?\z/, value, capture: :all_but_first) do
-      [transaction_id, sequence] -> position(transaction_id, sequence)
+    case Regex.run(~r/\A[0-9]{1,20}\z/, value) do
       [sequence] -> legacy(sequence)
-      nil -> :error
+      nil -> Position.parse(value)
     end
   end
 
@@ -56,15 +55,6 @@ defmodule ServerWeb.StreamPosition do
     "one position the stream sent, <transaction>-<sequence> (a transaction ID of at most " <>
       "#{@max_transaction_id} and a sequence of at most #{@max_sequence}, in decimal digits), " <>
       "or a bare sequence of at most #{@max_sequence} that an earlier server sent"
-  end
-
-  defp position(transaction_id, sequence) do
-    transaction_id = String.to_integer(transaction_id)
-    sequence = String.to_integer(sequence)
-
-    if transaction_id <= @max_transaction_id and sequence <= @max_sequence,
-      do: {:ok, %Position{transaction_id: transaction_id, sequence: sequence}},
-      else: :error
   end
 
   # A bare sequence, the event ID an earlier server sent, from a client not

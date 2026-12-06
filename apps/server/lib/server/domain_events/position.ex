@@ -11,6 +11,11 @@ defmodule Server.DomainEvents.Position do
   another database, are in transaction 0, with sequences from 1.
   """
 
+  # The largest transaction ID (a Postgres xid8) and the largest sequence
+  # (a Postgres bigint).
+  @max_transaction_id 18_446_744_073_709_551_615
+  @max_sequence 9_223_372_036_854_775_807
+
   @enforce_keys [:transaction_id, :sequence]
   defstruct @enforce_keys
 
@@ -41,6 +46,34 @@ defmodule Server.DomainEvents.Position do
   @spec to_string(t()) :: String.t()
   def to_string(%__MODULE__{transaction_id: transaction_id, sequence: sequence}),
     do: "#{transaction_id}-#{sequence}"
+
+  @doc """
+  Reads back a position `to_string/1` wrote, `<transaction_id>-<sequence>`,
+  or `:error` when the text is not one: other characters, or a transaction
+  ID or sequence past the largest one (a Postgres xid8 and bigint). The one
+  place that reads the form `to_string/1` writes: the stream's
+  `Last-Event-ID` (which also takes the bare sequence an earlier server
+  sent) and the position a Janus admin copies from a log line both go
+  through it.
+  """
+  @spec parse(String.t()) :: {:ok, t()} | :error
+  def parse(text) when is_binary(text) do
+    # At most as many digits as the largest value has, so a huge text
+    # costs no huge integer.
+    case Regex.run(~r/\A([0-9]{1,20})-([0-9]{1,19})\z/, text, capture: :all_but_first) do
+      [transaction_id, sequence] ->
+        bounded(String.to_integer(transaction_id), String.to_integer(sequence))
+
+      nil ->
+        :error
+    end
+  end
+
+  defp bounded(transaction_id, sequence)
+       when transaction_id <= @max_transaction_id and sequence <= @max_sequence,
+       do: {:ok, %__MODULE__{transaction_id: transaction_id, sequence: sequence}}
+
+  defp bounded(_transaction_id, _sequence), do: :error
 
   @doc "Compares two positions in the order the outbox is read in."
   @spec compare(t(), t()) :: :lt | :eq | :gt

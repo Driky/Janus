@@ -25,6 +25,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   @behaviour Bot.Discord.Application.Server
   @behaviour Bot.Discord.Infrastructure.StreamCheckpoints
+  @behaviour Bot.Discord.Infrastructure.ParkedStreamMessages
 
   require Logger
 
@@ -44,9 +45,12 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
+  alias Janus.Client.ReportParkedStreamMessageReplayRequest
+  alias Janus.Client.ReportStreamCrashRequest
   alias Janus.Client.ResolveDiscordPersonRequest
   alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
+  alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ValidationErrorResponse
 
   @ping_call %{action: "Ping to the server", response: "PingResponse"}
@@ -55,6 +59,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   # Discord first, so this need not fit in Discord's 3 seconds; it matches
   # the web app's.
   @timeout_ms 3_000
+
+  # The longest error a crash report or a failed replay's report may carry,
+  # as the server's API states it, and how a longer one ends once cut.
+  @max_error_length 8_000
+  @cut_mark "[cut]"
 
   # A new event's defaults prefill the form, which is the click's first
   # answer and must reach Discord within its 3 seconds: the server gets
@@ -309,7 +318,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         call = %{
           action: "Loading the domain event stream's checkpoint of consumer #{consumer}",
           response: "ConsumerPositionResponse",
-          checkpoint?: true
+          serves: "serves no stream checkpoints"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
@@ -354,7 +363,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
             "Saving the domain event stream's checkpoint of consumer #{consumer} " <>
               "(position #{position})",
           response: "ConsumerPositionResponse",
-          checkpoint?: true
+          serves: "serves no stream checkpoints"
         }
 
         log_save_failure(reason, failure_line(call, options[:base_url], error, @timeout_ms))
@@ -373,7 +382,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         call = %{
           action: "Clearing the domain event stream's checkpoint of consumer #{consumer}",
           response: "empty answer",
-          checkpoint?: true
+          serves: "serves no stream checkpoints"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, @timeout_ms))
@@ -383,6 +392,100 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         :ok
     end
   end
+
+  @doc """
+  How long each call of the domain event stream (loading, saving or
+  clearing its checkpoint, reporting a crash or a replay) may take, in ms,
+  before it gives up.
+  """
+  # Its value is a module attribute, which the spec does not pin.
+  @dialyzer {:no_underspecs, stream_call_timeout: 0}
+  @spec stream_call_timeout() :: pos_integer()
+  def stream_call_timeout, do: @timeout_ms
+
+  @impl Bot.Discord.Infrastructure.ParkedStreamMessages
+  def report_stream_crash(consumer, position, error, connection) do
+    options = stream_options(connection)
+    request = %ReportStreamCrashRequest{position: position, error: within_error_limit(error)}
+
+    case Operations.report_stream_crash(consumer, request, options) do
+      {:ok, %StreamCrashResponse{crashes: crashes, parked: parked}} ->
+        {:ok, %{crashes: crashes, parked: parked}}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Reporting the crash of the domain event stream of consumer #{consumer} at " <>
+              "position #{position}",
+          response: "StreamCrashResponse",
+          serves: "parks no stream messages"
+        }
+
+        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
+    end
+  end
+
+  @impl Bot.Discord.Infrastructure.ParkedStreamMessages
+  def report_replay(consumer, position, replay, outcome, connection) do
+    options = stream_options(connection)
+
+    # The generated spec types a 204 as :ok, while the transport returns
+    # {:ok, nil} for its empty body: anything but an error is the 204.
+    case Operations.report_parked_stream_message_replay(
+           consumer,
+           position,
+           replay_request(replay, outcome),
+           options
+         ) do
+      # A Janus admin asked for the replay again since: the server keeps the
+      # newer replay, whose outcome settles it. Routine, and not tried again.
+      {:error, %Error{reason: {:error_response, 409} = reason}} ->
+        Logger.info(
+          "The server refused the outcome of replay #{replay} of the parked stream message " <>
+            "of consumer #{consumer} at position #{position}: a Janus admin asked for it " <>
+            "again since, so the newer replay's outcome settles it."
+        )
+
+        {:error, reason}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Reporting the outcome of replay #{replay} of the parked stream message of " <>
+              "consumer #{consumer} at position #{position}",
+          response: "empty answer"
+        }
+
+        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
+
+      _no_content ->
+        :ok
+    end
+  end
+
+  # The server refuses an error past @max_error_length characters, which it
+  # counts as graphemes, as String.length/1 does: a longer one keeps its
+  # start, where the exception and the first frames are, and ends with
+  # @cut_mark, within the limit.
+  defp within_error_limit(error) do
+    if String.length(error) > @max_error_length do
+      String.slice(error, 0, @max_error_length - String.length(@cut_mark)) <> @cut_mark
+    else
+      error
+    end
+  end
+
+  defp replay_request(replay, :handled),
+    do: %ReportParkedStreamMessageReplayRequest{outcome: "handled", replay: replay}
+
+  defp replay_request(replay, {:failed, error}),
+    do: %ReportParkedStreamMessageReplayRequest{
+      outcome: "failed",
+      replay: replay,
+      error: within_error_limit(error)
+    }
 
   # A refused save (a 4xx other than 408 and 429, whether the operation
   # lists it or not: another database's position, a consumer not the
@@ -466,12 +569,12 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp cause(_call, %Error{reason: :timeout}, timeout_ms),
     do: "it did not answer within #{timeout_ms} ms"
 
-  # A server that serves no checkpoints answers their path with 404, to
-  # every one of the checkpoint's calls: one older than the bot, or not the
-  # Janus server at all.
-  defp cause(%{checkpoint?: true}, %Error{reason: {:unexpected_status, 404}}, _timeout_ms) do
-    "it answered with status 404: the server serves no stream checkpoints, so it is older " <>
-      "than the bot, or SERVER_BASE_URL is not the Janus server"
+  # A server that serves no checkpoints, or parks no stream messages,
+  # answers their paths with 404: one older than the bot, or not the Janus
+  # server at all.
+  defp cause(%{serves: serves_nothing}, %Error{reason: {:unexpected_status, 404}}, _timeout_ms) do
+    "it answered with status 404: the server #{serves_nothing}, so it is older than the bot, " <>
+      "or SERVER_BASE_URL is not the Janus server"
   end
 
   defp cause(_call, %Error{reason: {:unexpected_status, status}}, _timeout_ms),
