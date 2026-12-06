@@ -7,7 +7,7 @@ defmodule Server.DomainEvents.RetentionTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{ConsumerPositions, Position, Retention}
+  alias Server.DomainEvents.{ConsumerPositions, Feed, Position, Retention}
   alias Server.DomainEventsFixture, as: Fixture
 
   @window :timer.hours(24 * 30)
@@ -150,6 +150,44 @@ defmodule Server.DomainEvents.RetentionTest do
       _deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
 
       assert_received {^held_back_event, ^telemetry_ref, %{count: 1}, ^expected_metadata}
+    end
+  end
+
+  describe "prune/1 and the readers of the outbox" do
+    # What retention deletes is below every checkpoint, so a consumer that
+    # resumes from its checkpoint reads what it would have read anyway.
+    @tag :capture_log
+    test "leaves a consumer that resumes from its checkpoint the same events to read" do
+      limit = 100
+
+      [_first, second, _third, _last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      checkpoint = Position.of(second)
+      :ok = ConsumerPositions.save(unique_consumer(), checkpoint)
+      before_prune = Feed.list_after(checkpoint, limit)
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      _deleted = Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+
+      assert Feed.list_after(checkpoint, limit) == before_prune
+    end
+
+    # A consumer at the outbox's last row has read everything: its
+    # checkpoint keeps the last row, which stays anyway, and nothing else.
+    test "says nothing of a consumer whose checkpoint is the outbox's last row" do
+      [_first, _second, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map"])
+
+      :ok = ConsumerPositions.save(unique_consumer(), Position.of(last))
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+
+      log =
+        capture_log(fn ->
+          Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+        end)
+
+      refute log =~ "outbox retention keeps rows"
     end
   end
 
