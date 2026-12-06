@@ -1,0 +1,80 @@
+defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
+  use ExUnit.Case, async: true
+
+  import Mox
+
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Infrastructure.EventPublishedHandler
+  alias Janus.Client.EventPublished
+  alias Janus.Client.EventPublishedData
+
+  setup :verify_on_exit!
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
+  @bot_user_id "1578564390074974320"
+
+  # The event is published: the bot creates its post in the forum fixed at
+  # publish, with its status card, and records it.
+  test "draws the forum post of the event published" do
+    published = event()
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, _tag_ids, message ->
+      send(test_pid, {:created, message})
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, published} end)
+
+    assert EventPublishedHandler.handle_event(event_published()) == :ok
+    assert_received {:created, %{embed: %{footer: "Event ID " <> @event_id}}}
+  end
+
+  defp event_published do
+    %EventPublished{
+      id: "0193f1a2-7b3c-7def-8123-000000000001",
+      type: "EventPublished",
+      occurred_at: ~U[2026-12-06 10:00:00Z],
+      data: %EventPublishedData{event_id: @event_id}
+    }
+  end
+
+  defp event do
+    %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "gauging_interest",
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}
+    }
+  end
+
+  defp forum do
+    %Bot.Discord.Domain.Forum{
+      id: @forum_id,
+      guild_id: "1100000000000000001",
+      permission_overwrites: [],
+      available_tags: [
+        %Bot.Discord.Domain.ForumTag{
+          id: "1578694137836731001",
+          name: "Gauging interest",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        }
+      ],
+      flags: 16
+    }
+  end
+end
