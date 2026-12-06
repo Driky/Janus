@@ -65,6 +65,24 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  for {label, discord_user_id, query, pointer} <- [
+        {"a Discord user ID that is not a snowflake", "ada",
+         [discord_server_id: "1100000000000000001"], "/discord_user_id"},
+        {"a Discord server ID that is not a snowflake", "80351110224678912",
+         [discord_server_id: "0123"], "/discord_server_id"}
+      ] do
+    test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers the 422 the API spec describes to #{label}",
+         %{conn: conn} do
+      expected_pointers = [unquote(pointer)]
+
+      conn = get(conn, defaults_path(unquote(discord_user_id), unquote(query)))
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
   defp draft_input(time_zone) do
     %{
       acting_person_id: register_person!("80351110224678913"),
