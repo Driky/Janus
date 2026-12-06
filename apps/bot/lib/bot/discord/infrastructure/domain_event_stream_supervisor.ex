@@ -53,6 +53,20 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
 
   alias Bot.Discord.Infrastructure.DomainEventHandlerSupervisor
   alias Bot.Discord.Infrastructure.DomainEventStream
+  alias Bot.Discord.Infrastructure.ServerClient
+
+  # The longest a stop can wait on the stream: it may come while the stream
+  # reports a crash (the call's timeout), then waits the crash restart
+  # delay, and a graceful stop then saves the checkpoint (the call's
+  # timeout again). A second more, so the stream is never killed before
+  # its terminate/2 is done.
+  @crash_restart_delay Application.compile_env!(:bot, [
+                         :domain_event_stream,
+                         :crash_restart_delay
+                       ])
+  @shutdown_margin 1_000
+  @stream_shutdown ServerClient.stream_call_timeout() + @crash_restart_delay +
+                     ServerClient.stream_call_timeout() + @shutdown_margin
 
   @doc """
   Starts the handler supervisor and the stream, with `stream_options`, the
@@ -65,8 +79,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   def init(stream_options) do
     children = [
       DomainEventHandlerSupervisor,
-      {DomainEventStream,
-       Keyword.put(stream_options, :task_supervisor, DomainEventHandlerSupervisor)}
+      Supervisor.child_spec(
+        {DomainEventStream,
+         Keyword.put(stream_options, :task_supervisor, DomainEventHandlerSupervisor)},
+        shutdown: @stream_shutdown
+      )
     ]
 
     Supervisor.init(children,
