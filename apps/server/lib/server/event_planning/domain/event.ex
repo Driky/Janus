@@ -5,14 +5,15 @@ defmodule Server.EventPlanning.Domain.Event do
   Person who drafted it first, and its status follows the lifecycle of
   `Server.EventPlanning.Domain.EventStatus`.
 
-  An event starts as a draft with a fixed date (`draft/6`). The schedule,
-  place, commitment deadline, settings, invite links and forum post join
+  An event starts as a draft with a fixed start and duration (`draft/6`);
+  its schedule is nil only for the kinds of event that have no start yet
+  (a call for interest, a date poll), which later stories add. The place, commitment deadline, settings, invite links and forum post join
   it with the stories that use them.
   """
 
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
-  alias Server.EventPlanning.Domain.EventDate
+  alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventStatus
   alias Server.EventPlanning.Domain.PersonId
@@ -24,7 +25,7 @@ defmodule Server.EventPlanning.Domain.Event do
     :status,
     :title,
     :description,
-    :date,
+    :schedule,
     :organizer_ids
   ]
   defstruct @enforce_keys
@@ -35,12 +36,12 @@ defmodule Server.EventPlanning.Domain.Event do
           status: EventStatus.t(),
           title: Title.t(),
           description: Description.t(),
-          date: EventDate.t(),
+          schedule: Schedule.t() | nil,
           organizer_ids: [PersonId.t(), ...]
         }
 
   @doc """
-  Drafts an event with a fixed date: a draft, private to its organizers
+  Drafts an event with a fixed schedule: a draft, private to its organizers
   until it is published, whose one organizer is `drafter`.
   """
   @spec draft(
@@ -49,7 +50,7 @@ defmodule Server.EventPlanning.Domain.Event do
           PersonId.t(),
           Title.t(),
           Description.t(),
-          EventDate.t()
+          Schedule.t()
         ) ::
           {t(), nil}
   def draft(
@@ -58,7 +59,7 @@ defmodule Server.EventPlanning.Domain.Event do
         %PersonId{} = drafter,
         %Title{} = title,
         %Description{} = description,
-        %EventDate{} = date
+        %Schedule{} = schedule
       ) do
     event = %__MODULE__{
       id: id,
@@ -66,7 +67,7 @@ defmodule Server.EventPlanning.Domain.Event do
       status: :draft,
       title: title,
       description: description,
-      date: date,
+      schedule: schedule,
       organizer_ids: [drafter]
     }
 

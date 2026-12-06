@@ -10,10 +10,13 @@ defmodule Server.EventPlanning.Domain do
       Description,
       DiscordServerId,
       DomainError,
-      EventDate,
+      Event,
+      EventDuration,
       EventId,
       EventStatus,
       PersonId,
+      Schedule,
+      TimeZone,
       Title
     ]
 end

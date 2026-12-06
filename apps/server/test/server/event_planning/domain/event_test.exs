@@ -4,9 +4,11 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
-  alias Server.EventPlanning.Domain.EventDate
+  alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.Schedule
+  alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
 
   @event_id EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
@@ -14,7 +16,11 @@ defmodule Server.EventPlanning.Domain.EventTest do
   @discord_server_id DiscordServerId.new!("1100000000000000001")
   @title Title.new!("Picnic by the lake")
   @description Description.new!("Bring something to share.")
-  @date %EventDate{value: ~D[2027-06-12]}
+  @schedule %Schedule{
+    starts_at: ~U[2027-06-12 16:00:00Z],
+    time_zone: TimeZone.new!("Europe/Paris"),
+    duration: EventDuration.new!(180)
+  }
 
   test "drafts an event as a draft whose one organizer is the Person who drafted it" do
     expected_event = %Event{
@@ -23,7 +29,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
       status: :draft,
       title: @title,
       description: @description,
-      date: @date,
+      schedule: @schedule,
       organizer_ids: [@drafter]
     }
 
@@ -33,5 +39,5 @@ defmodule Server.EventPlanning.Domain.EventTest do
   end
 
   defp draft,
-    do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @date)
+    do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
 end
