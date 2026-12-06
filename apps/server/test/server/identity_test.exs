@@ -23,4 +23,13 @@ defmodule Server.IdentityTest do
 
     assert Identity.server_admin?(actor, DiscordServerId.new!(discord_server_id))
   end
+
+  # Every other context names Persons by their PersonId; the web layer
+  # asks whether one exists before it acts for them.
+  test "knows that a Person it registered exists" do
+    input = %{discord_user_id: "80351110224678912", display_name: "Ada"}
+    {:ok, %{person: person}} = Identity.resolve_discord_person(input)
+
+    assert Identity.person_exists?(person.id.value)
+  end
 end
