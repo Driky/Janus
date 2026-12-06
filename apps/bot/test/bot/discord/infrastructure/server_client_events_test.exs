@@ -302,6 +302,25 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert_received {:query, ^expected_query}
   end
 
+  test "get_event logs a failed read for a reader acting for no Person as such", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    expected_line =
+      "[warning] Reading event #{@event_id} for a reader acting for no Person at #{base_url} failed: "
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 503, ~s({"errors":{}}))
+    )
+
+    {_result, log} = with_log(fn -> ServerClient.get_event(@event_id, nil) end)
+
+    assert log =~ expected_line
+  end
+
   describe "get_event gives a coarse reason and logs why it failed" do
     for {label, status, body, expected_reason} <- [
           {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
