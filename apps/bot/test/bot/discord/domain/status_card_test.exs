@@ -37,6 +37,16 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert StatusCard.post_title(event(%{title: title})) == words
   end
 
+  # One grapheme can hold more than 100 characters (a letter with a long
+  # run of combining marks), and Discord refuses an empty post name: the
+  # cut then falls back to the first 100 characters, splitting it.
+  test "cuts by characters when not even the first grapheme fits in the post title" do
+    grapheme = "e" <> String.duplicate("\u0301", 120)
+    expected_title = "e" <> String.duplicate("\u0301", 99)
+
+    assert StatusCard.post_title(event(%{title: grapheme})) == expected_title
+  end
+
   # Paris is on UTC+1 in December. The footer is the post marker.
   test "shows the event's title, description, when, duration and organizers, with the post marker as its footer" do
     expected_card = %{
