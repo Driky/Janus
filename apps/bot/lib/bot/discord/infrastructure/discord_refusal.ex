@@ -35,8 +35,9 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusal do
   def from_error(%ApiError{response: %{code: @unknown_message}}), do: :unknown_message
   def from_error(%ApiError{response: %{code: @unknown_channel}}), do: :unknown_channel
 
-  def from_error(%ApiError{status_code: status} = error) when status >= 500 or status == 429,
-    do: {:discord_unavailable, error}
+  def from_error(%ApiError{status_code: status} = error)
+      when is_integer(status) and (status >= 500 or status == 429),
+      do: {:discord_unavailable, error}
 
   def from_error({:connection_died, _reason} = error), do: {:discord_unavailable, error}
   def from_error(:timeout = error), do: {:discord_unavailable, error}
