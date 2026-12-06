@@ -481,6 +481,26 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # A server admin acts as organizer on any event of their Discord server,
+  # as the role check counts them from the admin rights the bot states.
+  test "POST /api/events/:event_id/publish publishes a draft for a server admin of its Discord server who does not organize it",
+       %{conn: conn} do
+    drafted = draft!(conn)
+    set_forum_channel!("1100000000000000001")
+    server_admin_id = register_person!("80351110224678913")
+    server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/publish",
+        publish_request(server_admin_id, server)
+      )
+
+    assert json_response(conn, 200)["status"] == "scheduled"
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
   # Only the bot reads Discord interactions, so only its token may state
   # where a member acts and their admin rights there.
   test "POST /api/events/:event_id/publish answers 403 to a client other than the bot stating a Discord server",
