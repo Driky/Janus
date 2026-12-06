@@ -51,7 +51,7 @@ defmodule Janus.Client.Operations do
 
   """
   @spec get_event(event_id :: String.t(), opts :: keyword) ::
-          :ok | {:error, Janus.Client.Error.t()}
+          {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
   def get_event(event_id, opts \\ []) do
     client = opts[:client] || @default_client
     query = Keyword.take(opts, [:acting_person_id])
@@ -63,7 +63,9 @@ defmodule Janus.Client.Operations do
       method: :get,
       query: query,
       response: [
+        {200, {Janus.Client.Event, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}},
         {501, {Janus.Client.ErrorResponse, :t}}
@@ -109,7 +111,7 @@ defmodule Janus.Client.Operations do
           event_id :: String.t(),
           body :: Janus.Client.PublishEventRequest.t(),
           opts :: keyword
-        ) :: :ok | {:error, Janus.Client.Error.t()}
+        ) :: {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
   def publish_event(event_id, body, opts \\ []) do
     client = opts[:client] || @default_client
 
@@ -121,10 +123,13 @@ defmodule Janus.Client.Operations do
       method: :post,
       request: [{"application/json", {Janus.Client.PublishEventRequest, :t}}],
       response: [
+        {200, {Janus.Client.Event, :t}},
         {400, {Janus.Client.ErrorResponse, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
         {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.ErrorResponse, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}},
         {501, {Janus.Client.ErrorResponse, :t}}

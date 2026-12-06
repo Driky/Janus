@@ -17,6 +17,10 @@ defmodule ServerWeb.EventController do
 
   @not_implemented_description "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
 
+  # A draft is private to its organizers until published: telling it apart
+  # from a missing event would reveal that it exists.
+  @not_found_description "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published"
+
   @event_id_parameter [
     in: :path,
     required: true,
@@ -66,6 +70,8 @@ defmodule ServerWeb.EventController do
       ]
     ],
     responses: [
+      ok: {"The event, as the acting Person may see it", "application/json", Event},
+      not_found: {@not_found_description, "application/json", ErrorResponse},
       unprocessable_entity:
         {"The event ID or the acting Person ID is not a UUID or is missing, or the acting Person does not exist",
          "application/json", ValidationErrorResponse},
@@ -84,9 +90,16 @@ defmodule ServerWeb.EventController do
     request_body:
       {"The Person publishing the event", "application/json", PublishEventRequest, required: true},
     responses: [
+      ok:
+        {"The event is published, as it is once published: an event drafted with a fixed date is scheduled",
+         "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden:
         {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found: {@not_found_description, "application/json", ErrorResponse},
+      conflict:
+        {"The event is not a draft: it is already published, or cancelled. Nothing is recorded",
          "application/json", ErrorResponse},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist",

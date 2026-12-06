@@ -918,6 +918,16 @@
           }
         ],
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "The event, as the acting Person may see it"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -937,6 +947,16 @@
               }
             }
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published"
+          },
           "406": {
             "content": {
               "application/json": {
@@ -945,7 +965,7 @@
                 }
               }
             },
-            "description": "The request's Accept header takes none of the formats this operation answers in"
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
           },
           "422": {
             "content": {
@@ -1001,6 +1021,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "The event is published, as it is once published: an event drafted with a fixed date is scheduled"
+          },
           "400": {
             "content": {
               "application/json": {
@@ -1040,6 +1070,16 @@
             },
             "description": "The client is not the bot, which alone may state a Discord server (server): nothing is recorded"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published"
+          },
           "406": {
             "content": {
               "application/json": {
@@ -1048,7 +1088,17 @@
                 }
               }
             },
-            "description": "The request's Accept header takes none of the formats this operation answers in"
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The event is not a draft: it is already published, or cancelled. Nothing is recorded"
           },
           "413": {
             "content": {
