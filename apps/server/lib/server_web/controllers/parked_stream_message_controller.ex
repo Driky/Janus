@@ -56,9 +56,13 @@ defmodule ServerWeb.ParkedStreamMessageController do
     %{consumer: consumer, position: position} = conn.private.open_api_spex.params
     {:ok, position} = StreamPosition.parse(position)
 
-    case ParkedStreamMessages.report_replay(consumer, position, outcome(request)) do
-      :ok ->
-        send_resp(conn, :no_content, "")
+    with {:ok, outcome} <- outcome(request),
+         :ok <- ParkedStreamMessages.report_replay(consumer, position, outcome) do
+      send_resp(conn, :no_content, "")
+    else
+      :no_error ->
+        message = "a failed outcome says why the replay failed"
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/error", message: message}])
 
       {:error, :not_replaying} ->
         conn
@@ -73,6 +77,7 @@ defmodule ServerWeb.ParkedStreamMessageController do
     end
   end
 
-  defp outcome(%{outcome: "handled"}), do: :handled
-  defp outcome(%{outcome: "failed", error: error}), do: {:failed, error}
+  defp outcome(%{outcome: "handled"}), do: {:ok, :handled}
+  defp outcome(%{outcome: "failed", error: error}), do: {:ok, {:failed, error}}
+  defp outcome(%{outcome: "failed"}), do: :no_error
 end
