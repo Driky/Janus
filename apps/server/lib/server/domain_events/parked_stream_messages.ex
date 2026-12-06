@@ -298,18 +298,20 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   the record as `"replayed"` (a handler failure inside the consumer's
   dispatcher is still a handled replay, as for the stream); `{:failed,
   error}` puts it back `"open"`, with the error, for a Janus admin to
-  replay again or dismiss.
+  replay again or dismiss. Only a record `"replaying"` takes an outcome:
+  any other is `{:error, :not_replaying}`, as is a position with no
+  parked stream message.
   """
-  @spec report_replay(String.t(), Position.t(), replay_outcome()) :: :ok
+  @spec report_replay(String.t(), Position.t(), replay_outcome()) ::
+          :ok | {:error, :not_replaying}
   def report_replay(consumer, %Position{} = position, outcome) do
     now = DateTime.utc_now()
+    replaying = where(at(consumer, position), [parked], parked.status == "replaying")
 
-    {1, _rows} =
-      Repo.update_all(at(consumer, position),
-        set: [updated_at: now] ++ outcome_fields(outcome, now)
-      )
-
-    :ok
+    case Repo.update_all(replaying, set: [updated_at: now] ++ outcome_fields(outcome, now)) do
+      {1, _rows} -> :ok
+      {0, _rows} -> {:error, :not_replaying}
+    end
   end
 
   defp outcome_fields(:handled, now), do: [status: "replayed", closed_at: now]
