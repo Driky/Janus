@@ -203,6 +203,33 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
+  describe "POST /api/events/:event_id/publish with a request the API spec refuses" do
+    for {label, event_id, request, pointer} <- [
+          {"an event ID that is not a UUID", "picnic",
+           %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"}, "/event_id"},
+          {"an acting Person ID that is not a UUID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           %{"acting_person_id" => "80351110224678912"}, "/acting_person_id"},
+          {"no acting Person ID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c", %{},
+           "/acting_person_id"},
+          {"a field the spec does not describe", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b", "notify" => true},
+           "/notify"}
+        ] do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+        event_id = unquote(event_id)
+        request = unquote(Macro.escape(request))
+        expected_status = 422
+        expected_pointers = [unquote(pointer)]
+
+        conn = post_json(conn, ~p"/api/events/#{event_id}/publish", request)
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, expected_status)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @publish_operation_id)
+      end
+    end
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
