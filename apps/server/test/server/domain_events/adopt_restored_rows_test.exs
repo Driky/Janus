@@ -7,7 +7,7 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{ConsumerPositions, Position}
+  alias Server.DomainEvents.{ConsumerPositions, ParkedStreamMessages, Position}
   alias Server.DomainEventsFixture, as: Fixture
 
   describe "adopt_restored_rows/0" do
@@ -47,6 +47,23 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
 
       assert ConsumerPositions.fetch(consumer) == :none
       assert log =~ "cleared the stream checkpoints of #{consumer}"
+    end
+
+    # A parked stream message restored with the backup must still point at
+    # its row, for a replay and for retention to hold it back.
+    @tag :capture_log
+    test "moves the positions of parked stream messages into transaction 0 with their rows" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      restored_transaction_id = 1_000_000_000_000
+      restored_sequence = insert_restored_row!(notebook)
+      restored = %Position{transaction_id: restored_transaction_id, sequence: restored_sequence}
+      _parked = ParkedStreamMessages.park(consumer, restored, "** (RuntimeError) boom", 3)
+
+      _moved = DomainEvents.adopt_restored_rows()
+
+      assert Enum.map(ParkedStreamMessages.list(consumer: consumer), &Position.of/1) ==
+               [%Position{transaction_id: 0, sequence: restored_sequence}]
     end
 
     # It runs at every start of the server: a deploy must not send the bot
