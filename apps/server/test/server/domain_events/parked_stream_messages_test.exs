@@ -160,7 +160,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
-  describe "replay/3" do
+  describe "replay/4" do
     # Out of the stream's order, without moving any checkpoint: the
     # consumer's stream sends it once it claims the request.
     test "marks the record replaying, with who asked and when, and counts the replay" do
@@ -176,7 +176,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
-  describe "replay/3, refused" do
+  describe "replay/4, refused" do
     test "refuses a parked stream message already closed" do
       consumer = unique_consumer()
       position = park!(consumer)
@@ -245,7 +245,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
-  describe "replay/3, again" do
+  describe "replay/4, again" do
     # A replay that got no outcome (the connection dropped before the
     # consumer reported it) can be asked for again.
     test "asks again for the replay of a parked stream message still replaying" do
@@ -259,7 +259,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
-  describe "replay/3, without a name" do
+  describe "replay/4, without a name" do
     test "refuses a replay without the Janus admin's name, leaving the record open" do
       consumer = unique_consumer()
       position = park!(consumer)

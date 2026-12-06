@@ -56,7 +56,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
-  describe "replay/3, in the log" do
+  describe "replay/4, in the log" do
     setup :log_at_info
 
     test "logs at info who asked for the replay of which parked stream message" do
@@ -77,7 +77,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
-  describe "replay/3, refused, in the log" do
+  describe "replay/4, refused, in the log" do
     test "logs a refused replay, with who asked and why it was refused" do
       consumer = unique_consumer()
       position = park!(consumer)
