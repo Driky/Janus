@@ -25,7 +25,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   def card(%Event{status: "draft"} = event) do
     %{
       title: event.title,
-      description: event.description,
+      description: description(event.description),
       fields: [
         %{
           name: "When",
@@ -38,4 +38,8 @@ defmodule Bot.Discord.Domain.SetupCard do
       footer: "Draft: only its organizers see it until it is published."
     }
   end
+
+  # Discord refuses an embed whose description is empty.
+  defp description(""), do: "No description yet."
+  defp description(description), do: description
 end
