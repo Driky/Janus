@@ -75,7 +75,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - **On a graceful stop** (its supervisor shutting it down, as on a
     deploy), the process saves a position whose save failed once more,
     unless the server refused it, within the port's timeout, so the next
-    start loses nothing.
+    start loses nothing. A crash, any crash (one tied to a stream message,
+    the parser's, a timer's), saves nothing on its way out: a crash on a
+    stream message may have parked it, the server then saving the
+    checkpoint at it, and an older position saved after that would send
+    the stream back before it. So a position whose save failed is lost on
+    a crash, and the restart hands on again the stream messages after the
+    checkpoint, which at-least-once covers.
 
   ## Deduplication
 
@@ -484,7 +490,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # worker's shutdown time (see DomainEventStreamSupervisor). A crash gets
   # here too, with the state from before the stream message it crashed on:
   # the server may have parked that stream message and saved the checkpoint
-  # at it, so an older position is not saved over it.
+  # at it, so an older position is not saved over it. Any crash, not only
+  # one tied to a stream message, so drops an unsaved position: telling
+  # them apart is not worth the risk, since the restart hands on again the
+  # stream messages after the checkpoint, which at-least-once covers.
   @impl GenServer
   def terminate(reason, %{unsaved?: true} = state) do
     _saved = if graceful?(reason), do: save_checkpoint(state)
