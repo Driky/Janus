@@ -135,7 +135,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   defp redraw(ports, event, %ForumPost{id: post_id} = post) do
     with {:ok, forum} <- fetch_forum(ports, event),
-         {:ok, tag_ids} <- tag_ids(forum, event, post) do
+         {:ok, tag_ids} <- tag_ids(forum, event, post),
+         :ok <- reopen(ports, post) do
       case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
         :ok -> retitle(ports, event, post, tag_ids)
         # A moderator deleted the status card, which can never be edited
@@ -145,6 +146,15 @@ defmodule Bot.Discord.Application.DrawEventPost do
       end
     end
   end
+
+  # Discord closes a post that goes quiet, and refuses to edit a closed
+  # one, so it is reopened first. Its lock stays: a moderator locked it.
+  # No status wants its post closed yet; Done and Cancelled will, and
+  # change this.
+  defp reopen(ports, %ForumPost{id: post_id, archived?: true}),
+    do: step(:reopen_post, ports.posts.reopen_closed_post(post_id))
+
+  defp reopen(_ports, %ForumPost{archived?: false}), do: :ok
 
   # Discord allows two renames of a channel in 10 minutes, and Nostrum
   # would wait out the limit, so a post already right is left alone.
