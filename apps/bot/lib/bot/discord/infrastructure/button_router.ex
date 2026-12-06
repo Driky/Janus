@@ -19,12 +19,14 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   whose call crashes, is logged as an error.
   """
 
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.NewEventButton
   alias Bot.Discord.Infrastructure.PingButton
+  alias Bot.Discord.Infrastructure.RefreshSetupCardButton
   alias Bot.Discord.Infrastructure.StartHereButtons
   alias Nostrum.Struct.Interaction
 
@@ -48,7 +50,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   @routes %{
     "ping" => {PingButton, :no_event},
     StartHere.new_event_action() => {NewEventButton, :no_event},
-    StartHere.my_to_do_list_action() => {StartHereButtons, :no_event}
+    StartHere.my_to_do_list_action() => {StartHereButtons, :no_event},
+    SetupCard.refresh_action() => {RefreshSetupCardButton, :event}
   }
 
   # Every handler is a ButtonHandler, which the router runs through
