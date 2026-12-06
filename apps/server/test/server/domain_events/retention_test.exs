@@ -176,6 +176,63 @@ defmodule Server.DomainEvents.RetentionTest do
 
       assert_receive {^deleted_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
     end
+
+    # Another process holds the test's connection, so the run waits in the
+    # pool's queue until the pool drops it, as when the database is away.
+    test "logs a warning when the database is away, and prunes at the next interval" do
+      deleted_event = [:server, :domain_events, :retention, :deleted]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [deleted_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      # Past the pool dropping the queued run, about a second.
+      wait = 5_000
+      interval = 100
+      _published = record_notes!(["Bring the tent", "Bring the stove"])
+
+      log =
+        capture_log(fn ->
+          release = hold_connection()
+
+          start_supervised!(
+            {Retention, window: 0, interval: interval, first_run: 0, batch_size: @batch_size}
+          )
+
+          refute_receive {^deleted_event, ^telemetry_ref, _measurements, _metadata}, wait
+          :ok = release.()
+          assert_receive {^deleted_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+        end)
+
+      assert log =~
+               "[warning] outbox retention could not run, the database is away; it tries " <>
+                 "again in #{interval} ms:"
+    end
+  end
+
+  defp hold_connection do
+    test = self()
+
+    holder =
+      start_supervised!(
+        {Task,
+         fn ->
+           Repo.checkout(fn ->
+             send(test, {:holding, self()})
+
+             receive do
+               :release -> :ok
+             end
+           end)
+
+           send(test, {:released, self()})
+         end}
+      )
+
+    assert_receive {:holding, ^holder}
+
+    fn ->
+      send(holder, :release)
+      assert_receive {:released, ^holder}
+      :ok
+    end
   end
 
   defp saved_at(consumer) do
