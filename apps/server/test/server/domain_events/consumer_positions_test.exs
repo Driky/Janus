@@ -90,6 +90,23 @@ defmodule Server.DomainEvents.ConsumerPositionsTest do
     end
   end
 
+  describe "reset/1, with a crash record" do
+    # A consumer sent back to the start counts its crashes afresh.
+    test "removes the consumer's crash record, leaving the others'" do
+      consumer = unique_consumer()
+      other_consumer = unique_consumer()
+      crash_position = %Position{transaction_id: 742, sequence: 18}
+      {:ok, %{crashes: 1}} = StreamCrashes.report(consumer, crash_position, @crash_error)
+      {:ok, %{crashes: 1}} = StreamCrashes.report(other_consumer, crash_position, @crash_error)
+
+      _cleared = ConsumerPositions.reset(consumer)
+
+      assert {Repo.get(StreamCrashRow, consumer),
+              Repo.get(StreamCrashRow, other_consumer).consumer} ==
+               {nil, other_consumer}
+    end
+  end
+
   describe "reset_all/0" do
     test "clears every checkpoint and returns the consumers it cleared, in name order" do
       first_consumer = unique_consumer()
