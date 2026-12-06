@@ -40,6 +40,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.ForumChannelResponse
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
+  alias Janus.Client.ReportParkedStreamMessageReplayRequest
   alias Janus.Client.ReportStreamCrashRequest
   alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ResolveDiscordPersonRequest
@@ -237,6 +238,39 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         {:error, reason}
     end
   end
+
+  @impl Bot.Discord.Infrastructure.ParkedStreamMessages
+  def report_replay(consumer, position, outcome, connection) do
+    options = stream_options(connection)
+
+    # The generated spec types a 204 as :ok, while the transport returns
+    # {:ok, nil} for its empty body: anything but an error is the 204.
+    case Operations.report_parked_stream_message_replay(
+           consumer,
+           position,
+           replay_request(outcome),
+           options
+         ) do
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Reporting the outcome of the replay of the parked stream message of consumer " <>
+              "#{consumer} at position #{position}",
+          response: "empty answer"
+        }
+
+        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
+
+      _no_content ->
+        :ok
+    end
+  end
+
+  defp replay_request(:handled), do: %ReportParkedStreamMessageReplayRequest{outcome: "handled"}
+
+  defp replay_request({:failed, error}),
+    do: %ReportParkedStreamMessageReplayRequest{outcome: "failed", error: error}
 
   # A refused save (a 4xx other than 408 and 429, whether the operation
   # lists it or not: another database's position, a consumer not the
