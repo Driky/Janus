@@ -62,9 +62,11 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   @typedoc """
   What `park/4` found worth a warning, which `announce_parked/2` logs once
   the parking committed: `:no_outbox_row`, the outbox holds no row at the
-  position, so the record has no type, envelope ID or Event.
+  position, so the record has no type, envelope ID or Event;
+  `{:dropped_replay, janus_admin}`, the record was replaying, and parking
+  it again dropped the replay that Janus admin asked for.
   """
-  @type notice :: :no_outbox_row
+  @type notice :: :no_outbox_row | {:dropped_replay, String.t()}
 
   @closed ["replayed", "dismissed"]
 
@@ -82,7 +84,8 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
           {ParkedStreamMessageRow.t(), [notice()]}
   def park(consumer, %Position{} = position, error, crashes) do
     now = DateTime.utc_now()
-    {copied, notices} = copy_outbox_row(position)
+    {copied, outbox_notices} = copy_outbox_row(position)
+    notices = outbox_notices ++ dropped_replay(consumer, position)
 
     row = %ParkedStreamMessageRow{
       consumer: consumer,
@@ -197,6 +200,27 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       nil ->
         {%{type: nil, envelope_id: nil, event_id: nil}, [:no_outbox_row]}
     end
+  end
+
+  # A record replaying loses its pending replay as it opens again: the
+  # Janus admin who asked for it must ask again. Locked, so a replay asked
+  # for meanwhile waits for this parking.
+  defp dropped_replay(consumer, position) do
+    case Repo.one(at(consumer, position) |> lock("FOR UPDATE")) do
+      %ParkedStreamMessageRow{status: "replaying", replay_requested_by: janus_admin} ->
+        [{:dropped_replay, janus_admin}]
+
+      _not_replaying ->
+        []
+    end
+  end
+
+  defp warn_notice({:dropped_replay, janus_admin}, parked, token) do
+    Logger.warning(
+      "parked the stream message at position #{token} of consumer #{parked.consumer} again " <>
+        "while it was replaying: the replay Janus admin #{janus_admin} asked for is dropped, " <>
+        "so ask for it again once the cause is fixed"
+    )
   end
 
   defp warn_notice(:no_outbox_row, parked, token) do
