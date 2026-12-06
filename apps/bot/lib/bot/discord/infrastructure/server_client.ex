@@ -40,11 +40,16 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.DraftEventRequest
   alias Janus.Client.DraftEventSchedule
   alias Janus.Client.Error
+  alias Janus.Client.EventForumPost
+  alias Janus.Client.EventOrganizer
   alias Janus.Client.EventSchedule
   alias Janus.Client.ForumChannelResponse
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
+  alias Janus.Client.PublishEventConflict
+  alias Janus.Client.PublishEventRequest
+  alias Janus.Client.RecordEventForumPostRequest
   alias Janus.Client.ReportParkedStreamMessageReplayRequest
   alias Janus.Client.ReportStreamCrashRequest
   alias Janus.Client.ResolveDiscordPersonRequest
@@ -252,7 +257,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   Reads an event like `get_event/2`, giving up after `timeout_ms`
   milliseconds, with `client_options` as for `ping/2`.
   """
-  @spec get_event(String.t(), String.t(), pos_integer(), keyword()) ::
+  @spec get_event(String.t(), String.t() | nil, pos_integer(), keyword()) ::
           {:ok, Event.t()} | {:error, Server.read_failure()}
   def get_event(event_id, person_id, timeout_ms, client_options \\ []) do
     options = [acting_person_id: person_id] ++ operation_options(timeout_ms, client_options)
@@ -262,11 +267,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         {:ok, to_event(event)}
 
       {:error, %Error{reason: reason} = error} ->
-        call = %{action: "Reading event #{event_id} for Person #{person_id}", response: "Event"}
+        call = %{action: "Reading event #{event_id} #{reader(person_id)}", response: "Event"}
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
         {:error, read_failure(reason)}
     end
   end
+
+  defp reader(nil), do: "for a reader acting for no Person"
+  defp reader(person_id), do: "for Person #{person_id}"
 
   defp read_failure({:error_response, 404}), do: :not_found
   defp read_failure(reason) when reason in [:unreachable, :timeout], do: :unavailable
@@ -277,6 +285,82 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
        do: :unavailable
 
   defp read_failure(_reason), do: :rejected
+
+  @impl true
+  def publish_event(event_id, request), do: publish_event(event_id, request, @timeout_ms)
+
+  @doc """
+  Publishes an event like `publish_event/2`, giving up after `timeout_ms`
+  milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec publish_event(String.t(), Server.publish_request(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.publish_failure()}
+  def publish_event(event_id, request, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    body = %PublishEventRequest{
+      acting_person_id: request.person_id,
+      server: server_context(request.member)
+    }
+
+    case Operations.publish_event(event_id, body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Publishing event #{event_id} for Person #{request.person_id}",
+          response: "Event"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, publish_failure(reason, details)}
+    end
+  end
+
+  # The 409 says which conflict it is, machine readably; a 409 without
+  # that reason, which the spec does not describe, is refused otherwise.
+  defp publish_failure({:error_response, 409}, %PublishEventConflict{errors: %{reason: reason}}),
+    do: conflict(reason)
+
+  defp publish_failure(reason, _details), do: read_failure(reason)
+
+  defp conflict("not_a_draft"), do: :not_a_draft
+  defp conflict("no_forum_channel"), do: :no_forum_channel
+
+  @impl true
+  def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)
+
+  @doc """
+  Records an event's forum post like `record_forum_post/2`, giving up
+  after `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec record_forum_post(String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.record_failure()}
+  def record_forum_post(event_id, post_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %RecordEventForumPostRequest{post_id: post_id}
+
+    case Operations.record_event_forum_post(event_id, body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Recording forum post #{post_id} of event #{event_id}",
+          response: "Event"
+        }
+
+        level = if reason == {:error_response, 409}, do: :info, else: :warning
+        Logger.log(level, failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, record_failure(reason)}
+    end
+  end
+
+  # Another post recorded first is the race DrawEventPost settles, so its
+  # 409 above is logged as information, every other failure as a warning.
+  defp record_failure({:error_response, 409}), do: :conflict
+  defp record_failure(reason), do: read_failure(reason)
 
   @impl true
   def new_event_defaults(user_id, server_id),
@@ -333,7 +417,27 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       title: event.title,
       description: event.description,
       status: event.status,
-      schedule: to_schedule(event.schedule)
+      schedule: to_schedule(event.schedule),
+      discord_server_id: event.discord_server_id,
+      forum_post: to_forum_post(event.forum_post),
+      organizers: Enum.map(event.organizers, &to_organizer/1)
+    }
+  end
+
+  defp to_forum_post(nil), do: nil
+
+  defp to_forum_post(%EventForumPost{} = forum_post) do
+    %Bot.Discord.Domain.EventForumPost{
+      forum_channel_id: forum_post.forum_channel_id,
+      post_id: forum_post.post_id
+    }
+  end
+
+  defp to_organizer(%EventOrganizer{} = organizer) do
+    %Bot.Discord.Domain.EventOrganizer{
+      person_id: organizer.person_id,
+      display_name: organizer.display_name,
+      discord_user_id: organizer.discord_user_id
     }
   end
 

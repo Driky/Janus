@@ -1,0 +1,143 @@
+defmodule Bot.Discord.Infrastructure.PublishEventButton do
+  @moduledoc """
+  The handler of the Publish button on a draft's setup card
+  (`publish_event:<event_id>`, see `Bot.Discord.Domain.SetupCard`). A
+  click asks the server to publish the event for the Person who clicked,
+  in the Discord server the member acts in, so a server admin there may
+  publish it as organizer, then redraws the card in place from the event
+  the server returned: the click is acknowledged with a deferred update
+  (type 6) of the message the button sits on. The server records
+  `EventPublished`, from which the bot creates the forum post.
+
+  An event no longer a draft (a second click, or two clicks racing) is
+  read again and its card redrawn, its post drawn first when the server
+  has none (`Bot.Discord.Infrastructure.SetupCardEvent`); no event the
+  Person may see turns the card into a line saying so; a read again that
+  fails leaves the card as it was, with a private follow-up saying the
+  event is already published and Refresh shows it. Otherwise the card
+  stays as it was, still true, and a private follow-up says why the event
+  was not published (`Bot.Discord.Domain.SetupCard.publish_failure/1`):
+  the Discord server has no forum channel yet, the server failed or
+  refused, the Person could not be resolved, or the bot crashed, which is
+  logged without its arguments.
+  """
+
+  @behaviour Bot.Discord.Infrastructure.ButtonHandler
+
+  alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.SetupCardEvent
+  alias Bot.Discord.Infrastructure.SetupCardMessage
+
+  require Logger
+
+  @impl Bot.Discord.Infrastructure.ButtonHandler
+  def acknowledgement(_interaction, _button_id), do: %{type: 6}
+
+  @impl Bot.Discord.Infrastructure.ButtonHandler
+  def handle(interaction, button_id, {:resolved, member, person}) do
+    case redrawn(interaction, ButtonId.event_id(button_id), member, person) do
+      {:ok, edit} ->
+        edit_card(interaction, edit)
+
+      {:error, reason}
+      when reason in [:no_forum_channel, :already_published, :unavailable, :rejected, :crashed] ->
+        say_not_published(interaction, reason)
+
+      # No event the Person may see: the card says so, with nothing left
+      # to click.
+      {:error, :not_found} ->
+        edit_card(interaction, %{
+          content: SetupCard.no_longer_available(),
+          embeds: [],
+          components: []
+        })
+    end
+  end
+
+  # Without the Person, the event cannot be published for them; the
+  # server client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: say_not_published(interaction, :unavailable)
+
+  def handle(interaction, _button_id, :error), do: say_not_published(interaction, :crashed)
+
+  # Publishing, reading the event and drawing its card are the risky
+  # steps: a crash of any leaves the card as it was, with a private
+  # notice, logged without the arguments its stack frames carry.
+  defp redrawn(interaction, event_id, member, person) do
+    with {:ok, event} <- published(event_id, member, person),
+         do: {:ok, event |> SetupCard.card() |> SetupCardMessage.edit()}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Publishing the event of the button interaction #{interaction.id} crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
+
+  # The event as published, or, when it is no longer a draft (a second
+  # click, or two clicks racing), as it is now, read for the Person, its
+  # post drawn first when the server has none, as Refresh does.
+  defp published(event_id, member, person) do
+    case server().publish_event(event_id, %{person_id: person.person_id, member: member}) do
+      {:ok, event} -> {:ok, event}
+      {:error, :not_a_draft} -> read_again(event_id, person)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  # The event is published already: a read that fails (the server client
+  # logged why) leaves the card as it was, and the member is told it is
+  # published, not that publishing failed.
+  defp read_again(event_id, person) do
+    case SetupCardEvent.read(event_id, person) do
+      {:ok, event} -> {:ok, event}
+      {:error, :not_found} -> {:error, :not_found}
+      {:error, _reason} -> {:error, :already_published}
+    end
+  end
+
+  # The card stays as it was, still true; a private message beside it says
+  # why the event was not published and what to do.
+  defp say_not_published(interaction, reason) do
+    message = %{content: SetupCard.publish_failure(reason), flags: 64}
+
+    # Nostrum answers {:ok} when it does not wait for the created message.
+    case discord_api().create_followup_message(interaction, message) do
+      {:ok} ->
+        :ok
+
+      {:ok, _message} ->
+        :ok
+
+      {:error, why} ->
+        Logger.error(
+          "Could not say that the event of the button interaction #{interaction.id} " <>
+            "was not published: #{inspect(why)}"
+        )
+    end
+  end
+
+  defp edit_card(interaction, edit) do
+    case discord_api().edit_interaction_response(interaction, edit) do
+      {:ok, _message} ->
+        :ok
+
+      {:error, why} ->
+        Logger.error(
+          "Could not redraw the setup card of the button interaction #{interaction.id} " <>
+            "after publishing: #{inspect(why)}"
+        )
+    end
+  end
+
+  defp server, do: Application.fetch_env!(:bot, :server)
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
+end

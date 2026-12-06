@@ -7,16 +7,22 @@ defmodule Server.EventPlanning.Domain.Event do
 
   An event starts as a draft with a fixed start and duration (`draft/6`);
   its schedule is nil only for the kinds of event that have no start yet
-  (a call for interest, a date poll), which later stories add. The place,
-  commitment deadline, settings, invite links and forum post join it with
-  the stories that use them.
+  (a call for interest, a date poll), which later stories add. Publishing
+  it (`publish/2`) makes it visible to every reader and fixes the forum
+  channel it is posted in, its forum post reference
+  (`Server.EventPlanning.Domain.ForumPostReference`). The place,
+  commitment deadline, settings and invite links join it with the stories
+  that use them.
   """
 
+  alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.EventPublished
   alias Server.EventPlanning.Domain.EventStatus
+  alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.Title
@@ -30,7 +36,7 @@ defmodule Server.EventPlanning.Domain.Event do
     :schedule,
     :organizer_ids
   ]
-  defstruct @enforce_keys
+  defstruct @enforce_keys ++ [forum_post: nil]
 
   @type t :: %__MODULE__{
           id: EventId.t(),
@@ -39,7 +45,8 @@ defmodule Server.EventPlanning.Domain.Event do
           title: Title.t(),
           description: Description.t(),
           schedule: Schedule.t() | nil,
-          organizer_ids: [PersonId.t(), ...]
+          organizer_ids: [PersonId.t(), ...],
+          forum_post: ForumPostReference.t() | nil
         }
 
   @doc """
@@ -76,6 +83,63 @@ defmodule Server.EventPlanning.Domain.Event do
 
     {event, %EventDrafted{event_id: id}}
   end
+
+  @doc """
+  Publishes the draft `event` in the forum channel `forum_channel_id`,
+  which its forum post reference keeps for good, and the `EventPublished`
+  it records. A draft with a schedule becomes scheduled, one without
+  gauges interest. Anything but a draft is refused (`:not_a_draft`).
+  """
+  @spec publish(t(), ChannelId.t()) :: {:ok, t(), EventPublished.t()} | {:error, :not_a_draft}
+  def publish(%__MODULE__{status: :draft} = event, %ChannelId{} = forum_channel_id) do
+    published = %{
+      event
+      | status: published_status(event.schedule),
+        forum_post: ForumPostReference.in_forum(forum_channel_id)
+    }
+
+    {:ok, published, %EventPublished{event_id: event.id}}
+  end
+
+  # Only a draft is published: one already published, or cancelled, is
+  # refused, and nothing is recorded.
+  def publish(%__MODULE__{}, %ChannelId{}), do: {:error, :not_a_draft}
+
+  @doc """
+  Records `post_id`, the forum post the bot created for the published
+  `event`, in its forum post reference. The first post recorded wins (see
+  `Server.EventPlanning.Domain.ForumPostReference.record_post/2`). A draft
+  has no post (`:not_published`).
+  """
+  @spec record_forum_post(t(), ChannelId.t()) ::
+          {:ok, t()} | {:error, :another_post_recorded | :not_published}
+  def record_forum_post(
+        %__MODULE__{forum_post: %ForumPostReference{} = forum_post} = event,
+        post_id
+      ) do
+    with {:ok, forum_post} <- ForumPostReference.record_post(forum_post, post_id),
+         do: {:ok, %{event | forum_post: forum_post}}
+  end
+
+  # A draft has no forum channel yet, so no post.
+  def record_forum_post(%__MODULE__{forum_post: nil}, %ChannelId{}), do: {:error, :not_published}
+
+  # A draft with a start is scheduled; one without (a call for interest)
+  # gauges interest, as the lifecycle has it.
+  defp published_status(nil), do: :gauging_interest
+  defp published_status(%Schedule{}), do: :scheduled
+
+  @doc """
+  Whether `acting_person_id` acts as organizer of `event`: one of its
+  organizers, or a server admin of its Discord server. `server_admin_of`
+  is the Discord server the acting Person is server admin of, as the
+  Identity and Access context's role check says it for the Discord server
+  they act in, or nil when they are server admin of none. This context
+  takes it as a fact and never asks that context itself.
+  """
+  @spec acts_as_organizer?(t(), PersonId.t(), DiscordServerId.t() | nil) :: boolean()
+  def acts_as_organizer?(%__MODULE__{} = event, %PersonId{} = acting_person_id, server_admin_of),
+    do: acting_person_id in event.organizer_ids or server_admin_of == event.discord_server_id
 
   @doc """
   Whether `reader`, a Person or nil for a reader acting for no Person, may

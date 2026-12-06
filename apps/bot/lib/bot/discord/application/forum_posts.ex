@@ -10,13 +10,42 @@ defmodule Bot.Discord.Application.ForumPosts do
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.StartHere
+  alias Bot.Discord.Domain.StatusCard
+
+  @typedoc """
+  A post's first message: the Start here post's text and buttons, or an
+  event post's status card, an embed.
+  """
+  @type message :: StartHere.message() | %{embed: StatusCard.t()}
 
   @doc "The forum's open (active) posts, in the guild given."
   @callback list_open_posts(guild_id :: String.t(), forum_id :: String.t()) ::
               {:ok, [ForumPost.t()]} | {:error, ForumSetup.refusal()}
 
+  @doc "The post with the ID given."
+  @callback fetch_post(post_id :: String.t()) ::
+              {:ok, ForumPost.t()} | {:error, ForumSetup.refusal()}
+
+  @typedoc """
+  What the bot reads of a post's first message: the footer text of its
+  embed, where a status card carries its post marker, or nil for a
+  message with none.
+  """
+  @type first_message :: %{footer: String.t() | nil}
+
+  @doc "The first message of the post, which has the post's ID."
+  @callback fetch_first_message(post_id :: String.t()) ::
+              {:ok, first_message()} | {:error, ForumSetup.refusal()}
+
   @doc "Every one of the forum's closed (archived) posts."
   @callback list_closed_posts(forum_id :: String.t()) ::
+              {:ok, [ForumPost.t()]} | {:error, ForumSetup.refusal()}
+
+  @doc """
+  The forum's most recently closed (archived) posts: the first page only,
+  newest first, at most 100.
+  """
+  @callback list_recent_closed_posts(forum_id :: String.t()) ::
               {:ok, [ForumPost.t()]} | {:error, ForumSetup.refusal()}
 
   @doc """
@@ -27,7 +56,7 @@ defmodule Bot.Discord.Application.ForumPosts do
               forum_id :: String.t(),
               title :: String.t(),
               tag_ids :: [String.t()],
-              StartHere.message()
+              message()
             ) :: {:ok, post_id :: String.t()} | {:error, ForumSetup.refusal()}
 
   @doc "Deletes the post, with its messages."
@@ -36,16 +65,23 @@ defmodule Bot.Discord.Application.ForumPosts do
   @doc "Reopens a closed or locked post."
   @callback reopen_post(post_id :: String.t()) :: :ok | {:error, ForumSetup.refusal()}
 
+  @doc """
+  Reopens a closed post and leaves its lock as it is, so a lock a
+  moderator put on it stays.
+  """
+  @callback reopen_closed_post(post_id :: String.t()) :: :ok | {:error, ForumSetup.refusal()}
+
   @doc "Replaces the post's title and tags."
   @callback edit_post(post_id :: String.t(), title :: String.t(), tag_ids :: [String.t()]) ::
               :ok | {:error, ForumSetup.refusal()}
 
   @doc """
-  Replaces the text and buttons of the post's first message, or answers
+  Replaces the text and buttons, or the embed, of the post's first
+  message, or answers
   `:unknown_message` when a moderator deleted that message and kept the
   post.
   """
-  @callback edit_first_message(post_id :: String.t(), StartHere.message()) ::
+  @callback edit_first_message(post_id :: String.t(), message()) ::
               :ok | {:error, ForumSetup.refusal()}
 
   @doc "Replaces the post's channel flags, which say whether it is pinned."

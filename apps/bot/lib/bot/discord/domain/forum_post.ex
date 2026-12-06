@@ -21,6 +21,17 @@ defmodule Bot.Discord.Domain.ForumPost do
           locked?: boolean()
         }
 
+  # Discord's epoch, the first instant of 2015 in Unix milliseconds, from
+  # which a snowflake counts its creation time.
+  @discord_epoch 1_420_070_400_000
+
+  @doc """
+  When the post was created, in Unix milliseconds: the top bits of its ID,
+  a snowflake, count them from Discord's epoch.
+  """
+  @spec created_at(t()) :: integer()
+  def created_at(%__MODULE__{id: id}), do: (String.to_integer(id) >>> 22) + @discord_epoch
+
   # PINNED, a channel flag of forum posts. A forum pins at most one post.
   @pinned 1 <<< 1
 

@@ -26,21 +26,41 @@ defmodule Bot.Discord.Domain.ForumLock do
   @spec bot_permissions() :: 292_057_795_584
   def bot_permissions, do: @bot_permissions
 
-  # The status tags of event posts, and the pinned post's own, since a
-  # forum that requires a tag requires one on every post.
-  @tag_names [
-    "Gauging interest",
-    "Picking a date",
-    "Scheduled",
-    "Settling up",
-    "Done",
-    "Cancelled",
-    "Start here"
+  # The tag an event post carries for each status of its event, in the
+  # forum's order. A draft has no post, and the design names no tag for
+  # Took place (an open point of the glossary), so its post keeps the tag
+  # it has.
+  @status_tags [
+    {"gauging_interest", "Gauging interest"},
+    {"picking_a_date", "Picking a date"},
+    {"scheduled", "Scheduled"},
+    {"settling_up", "Settling up"},
+    {"done", "Done"},
+    {"cancelled", "Cancelled"}
   ]
+
+  @doc """
+  The name of the tag an event post carries while its event has the
+  status `status`, as the server names it, or `:none` for a status with no
+  tag (a draft, which has no post, or Took place, which the design gives
+  none).
+  """
+  @spec status_tag(String.t()) :: {:ok, String.t()} | :none
+  def status_tag(status) do
+    case List.keyfind(@status_tags, status, 0) do
+      {^status, name} -> {:ok, name}
+      nil -> :none
+    end
+  end
 
   # The pinned post's tag, the one left open to members until the forum
   # requires a tag.
   @start_here "Start here"
+
+  # The tags the lock puts on the forum: the status tags of event posts,
+  # and the pinned post's own, since a forum that requires a tag requires
+  # one on every post.
+  @tag_names for({_status, name} <- @status_tags, do: name) ++ [@start_here]
 
   @doc "The name of the Start here post's tag."
   @spec start_here_tag() :: String.t()

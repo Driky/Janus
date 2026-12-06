@@ -1,12 +1,16 @@
 defmodule Server.EventPlanning.Domain.EventTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
+  alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
@@ -83,6 +87,157 @@ defmodule Server.EventPlanning.Domain.EventTest do
       assert Event.visible_to?(published, reader)
     end
   end
+
+  # The forum is fixed at publish: a later /setup that replaces the
+  # Discord server's forum channel must not move a published event.
+  test "publishes a draft with a schedule as scheduled, in the forum given, with no post yet" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    expected_forum_post = %ForumPostReference{forum_channel_id: forum_channel_id, post_id: nil}
+    {event, _event_drafted} = draft()
+
+    {:ok, published, _event_published} = Event.publish(event, forum_channel_id)
+
+    assert {published.status, published.forum_post} == {:scheduled, expected_forum_post}
+  end
+
+  test "records that the event was published, naming it by its ID" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    expected_event_published = %EventPublished{event_id: @event_id}
+    {event, _event_drafted} = draft()
+
+    {:ok, _published, event_published} = Event.publish(event, forum_channel_id)
+
+    assert event_published == expected_event_published
+  end
+
+  # No command drafts an event without a schedule yet, but the aggregate
+  # allows one (a call for interest), which the lifecycle publishes as
+  # gauging interest.
+  test "publishes a draft with no schedule as gauging interest" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    expected_status = :gauging_interest
+    {event, _event_drafted} = draft()
+    unscheduled = %{event | schedule: nil}
+
+    {:ok, published, _event_published} = Event.publish(unscheduled, forum_channel_id)
+
+    assert published.status == expected_status
+  end
+
+  # Already published (a second click, two clicks racing), or cancelled.
+  for status <- [:scheduled, :gauging_interest, :cancelled] do
+    test "refuses to publish an event that is #{status}, not a draft" do
+      forum_channel_id = ChannelId.new!("1578694137836732426")
+      {event, _event_drafted} = draft()
+      not_a_draft = %{event | status: unquote(status)}
+
+      assert Event.publish(not_a_draft, forum_channel_id) == {:error, :not_a_draft}
+    end
+  end
+
+  # A server admin acts as organizer on any event of their Discord server,
+  # and only of theirs. The web layer states which Discord server, if any,
+  # the acting Person is server admin of, as Identity's role check says.
+  for {label, acting_person_id, server_admin_of, expected} <- [
+        {"an organizer", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b", nil, true},
+        {"a server admin of the event's Discord server", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d",
+         "1100000000000000001", true},
+        {"a server admin of another Discord server", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d",
+         "1100000000000000002", false},
+        {"a Person who is neither", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d", nil, false}
+      ] do
+    test "says whether #{label} acts as organizer of the event" do
+      acting_person_id = PersonId.new!(unquote(acting_person_id))
+      server_admin_of = unquote(server_admin_of) && DiscordServerId.new!(unquote(server_admin_of))
+      {event, _event_drafted} = draft()
+
+      assert Event.acts_as_organizer?(event, acting_person_id, server_admin_of) ==
+               unquote(expected)
+    end
+  end
+
+  test "records the post of a published event that has none yet" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    post_id = ChannelId.new!("1578694137836732500")
+
+    expected_forum_post = %ForumPostReference{
+      forum_channel_id: forum_channel_id,
+      post_id: post_id
+    }
+
+    {:ok, published, _event_published} = draft() |> elem(0) |> Event.publish(forum_channel_id)
+
+    {:ok, recorded} = Event.record_forum_post(published, post_id)
+
+    assert recorded.forum_post == expected_forum_post
+  end
+
+  # The bot retries a record it did not hear the answer to: the post
+  # already recorded is the same, so nothing changes.
+  test "keeps the event as it is when the post it records is the one already recorded" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    post_id = ChannelId.new!("1578694137836732500")
+    {:ok, published, _event_published} = draft() |> elem(0) |> Event.publish(forum_channel_id)
+    {:ok, recorded} = Event.record_forum_post(published, post_id)
+
+    assert Event.record_forum_post(recorded, post_id) == {:ok, recorded}
+  end
+
+  # First writer wins: two bots that each created a post during an
+  # overlapping deploy both try to record theirs.
+  test "refuses to record another post once one is recorded" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    post_id = ChannelId.new!("1578694137836732500")
+    other_post_id = ChannelId.new!("1578694137836732501")
+    {:ok, published, _event_published} = draft() |> elem(0) |> Event.publish(forum_channel_id)
+    {:ok, recorded} = Event.record_forum_post(published, post_id)
+
+    assert Event.record_forum_post(recorded, other_post_id) == {:error, :another_post_recorded}
+  end
+
+  # A draft has no forum channel yet, so no post.
+  test "refuses to record a post for a draft" do
+    post_id = ChannelId.new!("1578694137836732500")
+    {event, _event_drafted} = draft()
+
+    assert Event.record_forum_post(event, post_id) == {:error, :not_published}
+  end
+
+  # The invariants the table's checks hold too: a forum post reference
+  # exactly when the event is past the draft, and its first post kept
+  # whatever is recorded after it.
+  property "keeps its forum post reference exactly past the draft, and its first post, whatever is asked" do
+    channel_ids =
+      map(integer(1..20), &ChannelId.new!(Integer.to_string(1_578_694_137_836_732_400 + &1)))
+
+    command =
+      one_of([tuple({constant(:publish), channel_ids}), tuple({constant(:record), channel_ids})])
+
+    check all commands <- list_of(command, max_length: 8) do
+      {event, _event_drafted} = draft()
+
+      {final, first_post} =
+        Enum.reduce(commands, {event, nil}, fn command, {event, first_post} ->
+          case apply_command(event, command) do
+            {:ok, changed} ->
+              {changed, first_post || (changed.forum_post && changed.forum_post.post_id)}
+
+            {:error, _reason} ->
+              {event, first_post}
+          end
+        end)
+
+      assert final.status == :draft == is_nil(final.forum_post)
+      assert first_post == (final.forum_post && final.forum_post.post_id)
+    end
+  end
+
+  defp apply_command(event, {:publish, forum_channel_id}) do
+    with {:ok, published, _event_published} <- Event.publish(event, forum_channel_id),
+         do: {:ok, published}
+  end
+
+  defp apply_command(event, {:record, post_id}), do: Event.record_forum_post(event, post_id)
 
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)

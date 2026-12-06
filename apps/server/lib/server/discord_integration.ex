@@ -21,6 +21,7 @@ defmodule Server.DiscordIntegration do
     deps: [Server.Repo],
     exports: [Domain.ChannelId, Domain.DiscordServerId, Domain.ServerSettings]
 
+  alias Server.DiscordIntegration.Application.ForumChannel
   alias Server.DiscordIntegration.Application.SetForumChannel
   alias Server.DiscordIntegration.Infrastructure.EctoServerSettingsRepository
 
@@ -32,4 +33,13 @@ defmodule Server.DiscordIntegration do
           {:ok, Server.DiscordIntegration.Domain.ServerSettings.t()}
           | {:error, SetForumChannel.error()}
   def set_forum_channel(input), do: SetForumChannel.run(EctoServerSettingsRepository, input)
+
+  @doc """
+  The forum channel of the Discord server `discord_server_id`, both
+  snowflakes as decimal strings, or `:none` when none was set; see
+  `Server.DiscordIntegration.Application.ForumChannel`.
+  """
+  @spec forum_channel(String.t()) :: {:ok, String.t()} | :none
+  def forum_channel(discord_server_id),
+    do: ForumChannel.run(EctoServerSettingsRepository, discord_server_id)
 end

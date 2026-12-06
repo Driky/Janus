@@ -32,7 +32,15 @@ defmodule ServerWeb.Schemas.EventTest do
       "title" => "Picnic by the lake",
       "description" => "",
       "schedule" => nil,
-      "organizer_ids" => ["0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"]
+      "forum_post" => nil,
+      "organizer_ids" => ["0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"],
+      "organizers" => [
+        %{
+          "person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+          "display_name" => "Ada",
+          "discord_user_id" => nil
+        }
+      ]
     }
 
     OpenApiSpex.TestAssertions.assert_schema(event_without_start, "Event", ApiSpec.spec())

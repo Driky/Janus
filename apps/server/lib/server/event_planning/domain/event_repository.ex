@@ -5,11 +5,13 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   storage only through it.
   """
 
+  alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.EventPublished
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
 
@@ -24,6 +26,22 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   """
   @callback add_draft(Event.t(), DraftRequest.t(), [EventDrafted.t()]) ::
               :ok | {:error, :idempotency_key_taken}
+
+  @doc """
+  Stores the publishing of an event, its new status and forum channel, and
+  the domain events publishing it recorded, all or nothing, provided the
+  stored event is still a draft. Refused when it is not, which happens
+  when two publishes of one draft race: nothing is stored then.
+  """
+  @callback publish(Event.t(), [EventPublished.t()]) :: :ok | {:error, :not_a_draft}
+
+  @doc """
+  Stores `post_id` as the forum post of the published event with the ID,
+  unless it has one already, which it keeps: the first post stored wins,
+  even against a record racing with it. Nothing tells which happened; the
+  caller reads the event back.
+  """
+  @callback record_forum_post(EventId.t(), ChannelId.t()) :: :ok
 
   @doc "The event with the ID, whoever may see it."
   @callback fetch(EventId.t()) :: {:ok, Event.t()} | {:error, :not_found}

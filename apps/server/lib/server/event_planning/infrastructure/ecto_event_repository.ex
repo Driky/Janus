@@ -12,12 +12,14 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   import Ecto.Query
 
   alias Server.DomainEvents
+  alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
@@ -63,6 +65,56 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # The status changes only from a draft, in one conditional statement: of
+  # two publishes of one draft at once, the second waits for the first
+  # one's row lock, then finds the row no longer a draft, updates nothing
+  # and rolls back, so exactly one EventPublished is recorded.
+  @impl true
+  @spec publish(Event.t(), [struct()]) :: :ok | {:error, :not_a_draft}
+  def publish(%Event{} = event, events) do
+    result =
+      DomainEvents.transact(fn ->
+        query =
+          from record in EventRecord,
+            where: record.id == ^event.id.value and record.status == ^:draft
+
+        case Repo.update_all(query,
+               set: [
+                 status: event.status,
+                 forum_channel_id: event.forum_post.forum_channel_id.value,
+                 updated_at: DateTime.utc_now()
+               ]
+             ) do
+          {1, nil} -> {:ok, :published, events}
+          {0, nil} -> {:error, :not_a_draft}
+        end
+      end)
+
+    case result do
+      {:ok, :published, _published} -> :ok
+      {:error, :not_a_draft} -> {:error, :not_a_draft}
+    end
+  end
+
+  # First writer wins in the statement itself: a row that has a post keeps
+  # it, so of two records racing with different posts, the second waits
+  # for the first one's row lock, finds a post and updates nothing. The
+  # use case reads the event back to learn which post won.
+  @impl true
+  @spec record_forum_post(EventId.t(), ChannelId.t()) :: :ok
+  def record_forum_post(%EventId{value: event_id}, %ChannelId{value: post_id}) do
+    query =
+      from record in EventRecord,
+        where:
+          record.id == ^event_id and not is_nil(record.forum_channel_id) and
+            is_nil(record.forum_post_id)
+
+    {_count, nil} =
+      Repo.update_all(query, set: [forum_post_id: post_id, updated_at: DateTime.utc_now()])
+
+    :ok
+  end
+
   @impl true
   @spec fetch(EventId.t()) :: {:ok, Event.t()} | {:error, :not_found}
   def fetch(%EventId{value: event_id}) do
@@ -106,7 +158,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       title: Title.new!(record.title),
       description: Description.new!(record.description),
       schedule: schedule(record),
-      organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1)
+      organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1),
+      forum_post: forum_post(record)
     }
   end
 
@@ -121,6 +174,16 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       starts_at: record.starts_at,
       time_zone: record.time_zone,
       duration_minutes: record.duration_minutes
+    }
+  end
+
+  # A draft has no forum channel, and a post only comes with one.
+  defp forum_post(%EventRecord{forum_channel_id: nil}), do: nil
+
+  defp forum_post(%EventRecord{forum_channel_id: forum_channel_id, forum_post_id: post_id}) do
+    %ForumPostReference{
+      forum_channel_id: ChannelId.new!(forum_channel_id),
+      post_id: post_id && ChannelId.new!(post_id)
     }
   end
 

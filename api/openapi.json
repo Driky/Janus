@@ -216,6 +216,9 @@
             "format": "uuid",
             "type": "string"
           },
+          "forum_post": {
+            "$ref": "#/components/schemas/EventForumPost"
+          },
           "organizer_ids": {
             "description": "The internal IDs (PersonId) of the Persons who organize the event, the one who drafted it first.",
             "items": {
@@ -223,6 +226,14 @@
               "type": "string"
             },
             "minItems": 1,
+            "type": "array"
+          },
+          "organizers": {
+            "description": "The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. An organizer whose Person is gone (a merge of two Persons will leave one gone while events still name it) stays in organizer_ids and is left out here, so this list can be shorter than organizer_ids, even empty.",
+            "items": {
+              "$ref": "#/components/schemas/EventOrganizer"
+            },
+            "minItems": 0,
             "type": "array"
           },
           "schedule": {
@@ -254,7 +265,9 @@
           "title",
           "description",
           "schedule",
-          "organizer_ids"
+          "forum_post",
+          "organizer_ids",
+          "organizers"
         ],
         "title": "Event",
         "type": "object"
@@ -357,6 +370,58 @@
           "event_id"
         ],
         "title": "EventDraftedData",
+        "type": "object"
+      },
+      "EventForumPost": {
+        "additionalProperties": false,
+        "description": "Where a published event is posted in Discord, its forum post reference, or null for a draft: the forum channel, fixed when the event was published (a later /setup that picks another forum does not move it), and the forum post, null until the bot records the post it created there. The first post recorded stays.",
+        "nullable": true,
+        "properties": {
+          "forum_channel_id": {
+            "description": "The forum channel the event is posted in: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+            "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+            "type": "string"
+          },
+          "post_id": {
+            "description": "The event's forum post, a thread of the forum channel, as a snowflake's decimal string, or null until the bot records the post it created.",
+            "nullable": true,
+            "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "forum_channel_id",
+          "post_id"
+        ],
+        "title": "EventForumPost",
+        "type": "object"
+      },
+      "EventOrganizer": {
+        "additionalProperties": false,
+        "description": "A Person who organizes an event, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.",
+        "properties": {
+          "discord_user_id": {
+            "description": "The organizer's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only user).",
+            "nullable": true,
+            "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+            "type": "string"
+          },
+          "display_name": {
+            "description": "The name the organizer goes by.",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The organizer's internal ID (PersonId), never a Discord ID.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "display_name",
+          "discord_user_id"
+        ],
+        "title": "EventOrganizer",
         "type": "object"
       },
       "EventPublished": {
@@ -523,6 +588,39 @@
         "title": "PingResponse",
         "type": "object"
       },
+      "PublishEventConflict": {
+        "additionalProperties": false,
+        "description": "Why the event could not be published, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_a_draft: the event is already published, or cancelled; read it to show it as it is. no_forum_channel: the event's Discord server has no forum channel yet, so a server admin must run /setup there first; the event stays a draft.",
+                "enum": [
+                  "not_a_draft",
+                  "no_forum_channel"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "PublishEventConflict",
+        "type": "object"
+      },
       "PublishEventRequest": {
         "additionalProperties": false,
         "description": "The Person publishing a draft event, and, from the bot only, the Discord server they act in (server), so that a server admin of the event's Discord server may publish it as organizer.",
@@ -540,6 +638,22 @@
           "acting_person_id"
         ],
         "title": "PublishEventRequest",
+        "type": "object"
+      },
+      "RecordEventForumPostRequest": {
+        "additionalProperties": false,
+        "description": "The forum post the bot created for a published event.",
+        "properties": {
+          "post_id": {
+            "description": "The forum post's ID, a thread of the event's forum channel: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+            "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "post_id"
+        ],
+        "title": "RecordEventForumPostRequest",
         "type": "object"
       },
       "ReportParkedStreamMessageReplayRequest": {
@@ -1709,10 +1823,143 @@
         "tags": []
       }
     },
+    "/api/events/{event_id}/forum-post": {
+      "put": {
+        "callbacks": {},
+        "description": "The first post recorded wins: the same post again changes nothing, another is refused. Nothing reacts to it, so no domain event is recorded.",
+        "operationId": "recordEventForumPost",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordEventForumPostRequest"
+              }
+            }
+          },
+          "description": "The forum post the bot created",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "The event, with the post recorded: this one, or the same one recorded before, which a retry gets"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The client is not the bot, which alone creates forum posts: nothing is recorded"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Another post is recorded already, which stays (read the event to learn which), or the event is a draft, which has no post. Nothing is recorded"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, naming the field. Nothing is recorded"
+          }
+        },
+        "summary": "Record the forum post the bot created for a published event",
+        "tags": []
+      }
+    },
     "/api/events/{event_id}/publish": {
       "post": {
         "callbacks": {},
-        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).",
+        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. Whether the start has passed is not checked.",
         "operationId": "publishEvent",
         "parameters": [
           {
@@ -1746,7 +1993,7 @@
                 }
               }
             },
-            "description": "The event is published, as it is once published: an event drafted with a fixed date is scheduled"
+            "description": "The event is published, as it is once published: an event drafted with a fixed start is scheduled, one with none gauges interest; its forum_post names the forum channel, with no post yet"
           },
           "400": {
             "content": {
@@ -1795,7 +2042,7 @@
                 }
               }
             },
-            "description": "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published"
+            "description": "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers and the server admins of its Discord server until it is published"
           },
           "406": {
             "content": {
@@ -1811,11 +2058,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/PublishEventConflict"
                 }
               }
             },
-            "description": "The event is not a draft: it is already published, or cancelled. Nothing is recorded"
+            "description": "The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel)"
           },
           "413": {
             "content": {
@@ -1835,17 +2082,7 @@
                 }
               }
             },
-            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist"
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead"
+            "description": "The event ID in the path, or the body, is not what is described here, the acting Person does not exist (/acting_person_id), or the domain refuses the Discord server's ID (/server/discord_server_id)"
           }
         },
         "summary": "Publish a draft event, so that the bot posts it in the Discord server's forum",

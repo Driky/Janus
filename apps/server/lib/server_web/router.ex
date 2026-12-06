@@ -71,6 +71,7 @@ defmodule ServerWeb.Router do
     post "/events", EventController, :draft
     get "/events/:event_id", EventController, :show
     post "/events/:event_id/publish", EventController, :publish
+    put "/events/:event_id/forum-post", EventController, :record_forum_post
   end
 
   # The same order as above: the token check before content negotiation. No

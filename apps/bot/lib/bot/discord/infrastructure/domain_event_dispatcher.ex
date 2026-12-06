@@ -16,7 +16,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   type, its envelope ID and the stream position it was delivered at (the
   SSE message's ID), such as `The domain event handler Bot.StatusCards
   failed on RosterChanged 0193... (position 7421-3): it did not finish
-  within 5000 ms`, and emits the `:telemetry` event
+  within 15000 ms`, and emits the `:telemetry` event
   `failure_telemetry_event/0`. A crash is logged without
   the arguments of its stack frames, and what a handler returned, or the
   reason a linked process exited with, only by its shape, such as

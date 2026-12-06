@@ -60,6 +60,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
     stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, event()} end)
+    stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:ok, event()} end)
 
     :ok
   end

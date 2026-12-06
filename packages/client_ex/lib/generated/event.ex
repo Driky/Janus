@@ -7,7 +7,9 @@ defmodule Janus.Client.Event do
           description: String.t(),
           discord_server_id: String.t(),
           event_id: String.t(),
+          forum_post: Janus.Client.EventForumPost.t() | nil,
           organizer_ids: [String.t()],
+          organizers: [Janus.Client.EventOrganizer.t()],
           schedule: Janus.Client.EventSchedule.t() | nil,
           status: String.t(),
           title: String.t()
@@ -17,7 +19,9 @@ defmodule Janus.Client.Event do
     :description,
     :discord_server_id,
     :event_id,
+    :forum_post,
     :organizer_ids,
+    :organizers,
     :schedule,
     :status,
     :title
@@ -32,7 +36,9 @@ defmodule Janus.Client.Event do
       description: :string,
       discord_server_id: :string,
       event_id: {:string, "uuid"},
+      forum_post: {:union, [{Janus.Client.EventForumPost, :t}, :null]},
       organizer_ids: [string: "uuid"],
+      organizers: [{Janus.Client.EventOrganizer, :t}],
       schedule: {:union, [{Janus.Client.EventSchedule, :t}, :null]},
       status:
         {:enum,
@@ -55,6 +61,16 @@ defmodule Janus.Client.Event do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:description, :discord_server_id, :event_id, :organizer_ids, :schedule, :status, :title]
+    [
+      :description,
+      :discord_server_id,
+      :event_id,
+      :forum_post,
+      :organizer_ids,
+      :organizers,
+      :schedule,
+      :status,
+      :title
+    ]
   end
 end

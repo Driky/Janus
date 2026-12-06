@@ -3,17 +3,19 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   The handler of the Refresh button on a setup card
   (`refresh_setup_card:<event_id>`, see `Bot.Discord.Domain.SetupCard`). A
   private card is a snapshot, so a click reads the event again, for the
-  Person who clicked (`Bot.Discord.Application.ReadEvent`), and redraws the
-  card in place: the click is acknowledged with a deferred update (type 6)
-  of the message the button sits on.
+  Person who clicked (`Bot.Discord.Infrastructure.SetupCardEvent`, which
+  also draws the forum post of a published event that has none, the
+  repair path of a post the `EventPublished` handler could not draw), and
+  redraws the card in place: the click is acknowledged with a deferred
+  update (type 6) of the message the button sits on.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
-  alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.SetupCardEvent
   alias Bot.Discord.Infrastructure.SetupCardMessage
 
   require Logger
@@ -53,7 +55,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   # Reading the event and drawing its card are the risky steps: a crash of
   # either leaves the card as it was, with a private notice.
   defp redrawn(interaction, event_id, person) do
-    with {:ok, event} <- ReadEvent.run(server(), event_id, person),
+    with {:ok, event} <- SetupCardEvent.read(event_id, person),
          do: {:ok, event |> SetupCard.card() |> SetupCardMessage.edit()}
   catch
     kind, reason ->
@@ -102,8 +104,6 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
         )
     end
   end
-
-  defp server, do: Application.fetch_env!(:bot, :server)
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end

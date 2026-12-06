@@ -1,0 +1,230 @@
+defmodule Bot.Discord.Domain.StatusCardTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventOrganizer
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.StatusCard
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+
+  test "titles the post with the event's title" do
+    expected_title = "Picnic by the lake"
+
+    assert StatusCard.post_title(event()) == expected_title
+  end
+
+  # The server caps a title at 100 graphemes, which can be more characters
+  # than the 100 Discord takes in a post's name: an accented letter written
+  # as a letter and a combining accent is one grapheme and two characters.
+  # The cut never splits a grapheme.
+  test "cuts a title Discord would refuse as a post name to its first 100 characters, whole graphemes only" do
+    accented = "e\u0301"
+    title = String.duplicate(accented, 100)
+    expected_title = String.duplicate(accented, 50)
+
+    assert StatusCard.post_title(event(%{title: title})) == expected_title
+  end
+
+  # Discord trims the whitespace ending a post's name, so a name the cut
+  # leaves ending in a space would never match the post's name as Discord
+  # stores it.
+  test "trims the whitespace a cut leaves at the end of the post title" do
+    words = String.duplicate("a", 99)
+    title = words <> " lake"
+
+    assert StatusCard.post_title(event(%{title: title})) == words
+  end
+
+  # One grapheme can hold more than 100 characters (a letter with a long
+  # run of combining marks), and Discord refuses an empty post name: the
+  # cut then falls back to the first 100 characters, splitting it.
+  test "cuts by characters when not even the first grapheme fits in the post title" do
+    grapheme = "e" <> String.duplicate("\u0301", 120)
+    expected_title = "e" <> String.duplicate("\u0301", 99)
+
+    assert StatusCard.post_title(event(%{title: grapheme})) == expected_title
+  end
+
+  # Discord takes at most 256 characters in an embed's title, and the
+  # server's 100 graphemes can be more: four characters each here.
+  test "cuts the card's title to the 256 characters Discord takes, ending it with an ellipsis" do
+    grapheme = "e\u0301\u0302\u0303"
+    title = String.duplicate(grapheme, 100)
+    expected_title = String.duplicate(grapheme, 63) <> "\u2026"
+
+    assert StatusCard.card(event(%{title: title})).title == expected_title
+  end
+
+  # Paris is on UTC+1 in December. The footer is the post marker.
+  test "shows the event's title, description, when, duration and organizers, with the post marker as its footer" do
+    expected_card = %{
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      fields: [
+        %{
+          name: "When",
+          value:
+            "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
+              "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
+        },
+        %{name: "Duration", value: "3 hours"},
+        %{name: "Organizers", value: "<@80351110224678912>"}
+      ],
+      footer: "Event ID #{@event_id}"
+    }
+
+    assert StatusCard.card(event()) == expected_card
+  end
+
+  # An embed's description cannot be empty.
+  for {label, description} <- [{"none", ""}, {"only whitespace", "  \n "}] do
+    test "says the event has no description when it has #{label}" do
+      expected_description = "No description yet."
+
+      card = StatusCard.card(event(%{description: unquote(description)}))
+
+      assert card.description == expected_description
+    end
+  end
+
+  # The server caps a description at 4000 graphemes, which can be more
+  # than the 4096 characters (code points) Discord takes in an embed's
+  # description; over it, Discord refuses the post and the event never
+  # gets one. The cut keeps whole graphemes and ends with an ellipsis.
+  test "cuts a description longer than Discord takes to 4096 characters, ending it with an ellipsis" do
+    accented = "e\u0301"
+    description = String.duplicate(accented, 4000)
+    expected_description = String.duplicate(accented, 2047) <> "\u2026"
+
+    card = StatusCard.card(event(%{description: description}))
+
+    assert card.description == expected_description
+  end
+
+  # A call for interest has no date yet, so no duration either.
+  test "says an event with no schedule has no date yet" do
+    expected_fields = [
+      %{name: "When", value: "No date yet."},
+      %{name: "Organizers", value: "<@80351110224678912>"}
+    ]
+
+    assert StatusCard.card(event(%{schedule: nil})).fields == expected_fields
+  end
+
+  # The server leaves out an organizer whose Person is gone (a merge of two
+  # Persons will leave one gone), so it can name none, and Discord refuses
+  # a field with an empty value.
+  test "says no organizer is known when the server names none" do
+    expected_field = %{name: "Organizers", value: "None known."}
+
+    assert List.last(StatusCard.card(event(%{organizers: []})).fields) == expected_field
+  end
+
+  # A web-only Person has no Discord account to mention.
+  test "names an organizer with no Discord account by their display name, after one it mentions" do
+    organizers =
+      event().organizers ++
+        [
+          %EventOrganizer{
+            person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+            display_name: "Grace",
+            discord_user_id: nil
+          }
+        ]
+
+    expected_field = %{name: "Organizers", value: "<@80351110224678912>, Grace"}
+
+    assert List.last(StatusCard.card(event(%{organizers: organizers})).fields) == expected_field
+  end
+
+  # Discord takes at most 1024 characters in a field's value; many
+  # organizers, or long display names, can write more. A mention cut in
+  # the middle would show as broken markup on the public card, so only
+  # the organizers that fit whole are listed, then how many more there are.
+  test "lists the organizers that fit whole in the 1024 characters Discord takes in a field, then how many more" do
+    organizer_count = 50
+    shown_count = 44
+    mention = &"<@803511102246781#{100 + &1}>"
+
+    organizers =
+      for number <- 1..organizer_count do
+        %EventOrganizer{
+          person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+          display_name: "Organizer",
+          discord_user_id: "803511102246781#{100 + number}"
+        }
+      end
+
+    expected_value = Enum.map_join(1..shown_count, ", ", mention) <> " and 6 more"
+
+    card = StatusCard.card(event(%{organizers: organizers}))
+
+    assert List.last(card.fields) == %{name: "Organizers", value: expected_value}
+  end
+
+  # Discord refuses a message whose embed holds more than 6000 characters
+  # in its title, description, field names and values, and footer.
+  test "stays within the 6000 characters Discord takes in an embed with every part at its longest" do
+    max_embed = 6000
+
+    organizers =
+      for number <- 1..99 do
+        %EventOrganizer{
+          person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+          display_name: String.duplicate("e\u0301", 32) <> Integer.to_string(number),
+          discord_user_id: nil
+        }
+      end
+
+    card =
+      StatusCard.card(
+        event(%{
+          title: String.duplicate("e\u0301\u0302\u0303", 100),
+          description: String.duplicate("e\u0301", 4000),
+          organizers: organizers
+        })
+      )
+
+    parts =
+      [card.title, card.description, card.footer] ++
+        Enum.flat_map(card.fields, &[&1.name, &1.value])
+
+    assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
+  end
+
+  # The tag by its name, as the forum lock spells it; Took place has none.
+  for {status, expected} <- [{"scheduled", {:ok, "Scheduled"}}, {"took_place", :none}] do
+    test "tags the post of an event that is #{status} with its status's tag" do
+      assert StatusCard.tag(event(%{status: unquote(status)})) == unquote(expected)
+    end
+  end
+
+  defp event(changes \\ %{}) do
+    struct!(
+      %Event{
+        event_id: @event_id,
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        status: "scheduled",
+        schedule: %EventSchedule{
+          starts_at: ~U[2026-12-12 18:00:00Z],
+          ends_at: ~U[2026-12-12 21:00:00Z],
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        },
+        discord_server_id: "1100000000000000001",
+        forum_post: %EventForumPost{forum_channel_id: "1578694137836732426", post_id: nil},
+        organizers: [
+          %EventOrganizer{
+            person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f",
+            display_name: "Ada",
+            discord_user_id: "80351110224678912"
+          }
+        ]
+      },
+      changes
+    )
+  end
+end

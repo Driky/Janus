@@ -268,6 +268,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
          %{name: "Start here", applied_tags: ["1", "2"]}},
         {"reopen_post opens and unlocks the post", quote(do: ForumThreads.reopen_post(@post_id)),
          %{archived: false, locked: false}},
+        {"reopen_closed_post opens the post and leaves its lock as it is",
+         quote(do: ForumThreads.reopen_closed_post(@post_id)), %{archived: false}},
         {"set_post_flags sends the post's flags",
          quote(do: ForumThreads.set_post_flags(@post_id, 6)), %{flags: 6}}
       ] do
@@ -340,6 +342,124 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     expect(Bot.DiscordApiMock, :modify_channel, fn _post_id, _changes -> {:error, error} end)
 
     assert ForumThreads.set_post_flags(@post_id, pinned_flags) == expected
+  end
+
+  # GET /channels/{id} answers the post as a thread channel, decoded with
+  # string keys, since Nostrum's channel struct drops its flags and tags.
+  test "fetch_post reads the post with its ID" do
+    thread = %{open_thread(@post_id, @forum_id) | "owner_id" => @bot_user_id}
+
+    expected = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: "Questions",
+      applied_tag_ids: [],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+
+    expect(Bot.DiscordApiMock, :fetch_channel, fn 1_578_694_137_836_750_001 -> {:ok, thread} end)
+
+    assert ForumThreads.fetch_post(@post_id) == {:ok, expected}
+  end
+
+  # A post's first message has the post's own ID. The bot reads the footer
+  # of its embed, where a status card carries its post marker.
+  test "fetch_first_message reads the footer of the embed of the message with the post's ID" do
+    footer_text = "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef"
+
+    message = %Nostrum.Struct.Message{
+      embeds: [%Nostrum.Struct.Embed{footer: %Nostrum.Struct.Embed.Footer{text: footer_text}}]
+    }
+
+    expect(Bot.DiscordApiMock, :fetch_message, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_001 -> {:ok, message}
+    end)
+
+    assert ForumThreads.fetch_first_message(@post_id) == {:ok, %{footer: footer_text}}
+  end
+
+  # The Start here message is text and buttons, with no embed.
+  test "fetch_first_message reads no footer from a message with no embed" do
+    expect(Bot.DiscordApiMock, :fetch_message, fn _channel_id, _message_id ->
+      {:ok, %Nostrum.Struct.Message{embeds: []}}
+    end)
+
+    assert ForumThreads.fetch_first_message(@post_id) == {:ok, %{footer: nil}}
+  end
+
+  # Closed posts come newest first. An event's post the bot created but
+  # could not record is recent, so one page is all it reads; an unrecorded
+  # post deep in the archive is not looked for.
+  test "list_recent_closed_posts reads the first page of the forum's closed posts only" do
+    page = [closed_thread(@post_id, "2026-12-01T10:00:00.000000+00:00")]
+
+    expect(Bot.DiscordApiMock, :list_public_archived_threads, 1, fn 1_578_694_137_836_732_426,
+                                                                    nil ->
+      {:ok, %{"threads" => page, "has_more" => true}}
+    end)
+
+    {:ok, posts} = ForumThreads.list_recent_closed_posts(@forum_id)
+
+    assert Enum.map(posts, & &1.id) == [@post_id]
+  end
+
+  # A status card is an embed, whose description and field values Discord
+  # renders timestamp and mention markup in; it has no buttons yet.
+  test "create_post sends a first message that is an embed, with no text and no buttons" do
+    title = "Picnic by the lake"
+    scheduled_tag_id = "1578694137836731003"
+
+    embed = %{
+      title: title,
+      description: "Bring something to share.",
+      fields: [%{name: "Organizers", value: "<@80351110224678912>"}],
+      footer: "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef"
+    }
+
+    expected_thread = %{
+      name: title,
+      applied_tags: [scheduled_tag_id],
+      message: %{
+        content: "",
+        embeds: [
+          %{
+            title: title,
+            description: "Bring something to share.",
+            fields: [%{name: "Organizers", value: "<@80351110224678912>"}],
+            footer: %{text: "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef"}
+          }
+        ],
+        components: []
+      }
+    }
+
+    expect(Bot.DiscordApiMock, :create_forum_thread, fn
+      1_578_694_137_836_732_426, ^expected_thread -> {:ok, %{"id" => @post_id}}
+    end)
+
+    assert ForumThreads.create_post(@forum_id, title, [scheduled_tag_id], %{embed: embed}) ==
+             {:ok, @post_id}
+  end
+
+  # A redraw replaces the status card in place.
+  test "edit_first_message replaces the first message with an embed, clearing its text and buttons" do
+    embed = %{title: "Picnic", description: "Bring food.", fields: [], footer: "Event ID x"}
+
+    expected_changes = %{
+      content: "",
+      embeds: [
+        %{title: "Picnic", description: "Bring food.", fields: [], footer: %{text: "Event ID x"}}
+      ],
+      components: []
+    }
+
+    expect(Bot.DiscordApiMock, :edit_message, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_001, ^expected_changes -> {:ok, %{}}
+    end)
+
+    assert ForumThreads.edit_first_message(@post_id, %{embed: embed}) == :ok
   end
 
   # An open post of the channel `parent_id`, with no flags and no tags.

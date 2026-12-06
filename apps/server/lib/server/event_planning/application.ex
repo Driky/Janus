@@ -4,5 +4,7 @@ defmodule Server.EventPlanning.Application do
   use the domain layer only; see `Server.Layer`.
   """
 
-  use Server.Layer, layer: :application, exports: [DraftEvent, GetEvent, LatestTimeZone]
+  use Server.Layer,
+    layer: :application,
+    exports: [DraftEvent, GetEvent, LatestTimeZone, PublishEvent, RecordForumPost]
 end

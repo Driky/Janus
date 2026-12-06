@@ -76,7 +76,15 @@ export const calledForInterest: Event = {
   title: "Picnic by the lake",
   description: "",
   schedule: null,
+  forum_post: null,
   organizer_ids: [actingPersonId],
+  organizers: [{ person_id: actingPersonId, display_name: "Ada", discord_user_id: null }],
+};
+
+// A published event names its forum channel, and its post once recorded.
+export const publishedWithoutPost: Event = {
+  ...calledForInterest,
+  forum_post: { forum_channel_id: "1578694137836732426", post_id: null },
 };
 
 export const unknownStatus: Event = {

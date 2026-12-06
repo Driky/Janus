@@ -7,6 +7,8 @@ defmodule Server.DiscordIntegration.Infrastructure.EctoServerSettingsRepository 
 
   @behaviour Server.DiscordIntegration.Domain.ServerSettingsRepository
 
+  alias Server.DiscordIntegration.Domain.ChannelId
+  alias Server.DiscordIntegration.Domain.DiscordServerId
   alias Server.DiscordIntegration.Domain.ServerSettings
   alias Server.DiscordIntegration.Infrastructure.ServerSettingsRecord
   alias Server.Repo
@@ -33,5 +35,20 @@ defmodule Server.DiscordIntegration.Infrastructure.EctoServerSettingsRepository 
     )
 
     :ok
+  end
+
+  # Stored values passed the domain's rules when they were written, so they
+  # are trusted here.
+  @impl true
+  @spec fetch(DiscordServerId.t()) :: {:ok, ServerSettings.t()} | {:error, :not_found}
+  def fetch(%DiscordServerId{value: discord_server_id} = id) do
+    case Repo.get(ServerSettingsRecord, discord_server_id) do
+      nil ->
+        {:error, :not_found}
+
+      record ->
+        {:ok, forum_channel} = ChannelId.new(record.forum_channel_id)
+        {:ok, ServerSettings.new(id, forum_channel)}
+    end
   end
 end

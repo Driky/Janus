@@ -3,6 +3,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.SetupCard
 
@@ -44,6 +45,52 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     end
   end
 
+  # Discord takes at most 256 characters in an embed's title, and the
+  # server's 100 graphemes can be more: four characters each here.
+  test "cuts the card's title to the 256 characters Discord takes, ending it with an ellipsis" do
+    grapheme = "e\u0301\u0302\u0303"
+    title = String.duplicate(grapheme, 100)
+    expected_title = String.duplicate(grapheme, 63) <> "\u2026"
+
+    assert SetupCard.card(event(%{title: title})).title == expected_title
+  end
+
+  # The server's 4000 graphemes can be more than the 4096 characters
+  # Discord takes in an embed's description.
+  test "cuts a description longer than Discord takes to 4096 characters, ending it with an ellipsis" do
+    accented = "e\u0301"
+    description = String.duplicate(accented, 4000)
+    expected_description = String.duplicate(accented, 2047) <> "\u2026"
+
+    assert SetupCard.card(event(%{description: description})).description ==
+             expected_description
+  end
+
+  # Discord refuses a message whose embed holds more than 6000 characters
+  # in its title, description, field names and values, and footer.
+  test "stays within the 6000 characters Discord takes in an embed with every part at its longest" do
+    max_embed = 6000
+
+    card =
+      SetupCard.card(
+        event(%{
+          title: String.duplicate("e\u0301\u0302\u0303", 100),
+          description: String.duplicate("e\u0301", 4000),
+          status: "scheduled",
+          forum_post: %EventForumPost{
+            forum_channel_id: "1578694137836732426",
+            post_id: nil
+          }
+        })
+      )
+
+    parts =
+      [card.title, card.description, card.footer] ++
+        Enum.flat_map(card.fields, &[&1.name, &1.value])
+
+    assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
+  end
+
   # A call for interest or a date poll has no start yet, so nothing to
   # write in either zone, nor a duration.
   test "says an event with no schedule has no start yet" do
@@ -54,17 +101,79 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert card.fields == expected_fields
   end
 
-  # Every private card has a Refresh button, since it is a snapshot. Its
-  # custom ID carries the event, so it works after a restart; the custom
-  # IDs already posted keep it, so this pins it.
-  test "has a Refresh button tied to the event, refresh_setup_card:<event_id>" do
-    expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
+  # A draft's card has Publish, then Refresh, every private card having a
+  # Refresh button, since it is a snapshot. Their custom IDs carry the
+  # event, so they work after a restart; the custom IDs already posted
+  # keep them, so this pins them.
+  test "has Publish, publish_event:<event_id>, and Refresh, refresh_setup_card:<event_id>, while the event is a draft" do
+    expected_controls = [
+      {"Publish", "publish_event:#{@event_id}"},
+      {"Refresh", "refresh_setup_card:#{@event_id}"}
+    ]
 
     controls =
       for control <- SetupCard.card(event()).controls,
           do: {control.label, ButtonId.encode(control.button_id)}
 
     assert controls == expected_controls
+  end
+
+  # Once published (or cancelled), there is nothing to publish.
+  test "has only Refresh once the event is past the draft" do
+    expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
+
+    controls =
+      for control <- SetupCard.card(event(%{status: "scheduled"})).controls,
+          do: {control.label, ButtonId.encode(control.button_id)}
+
+    assert controls == expected_controls
+  end
+
+  # Where the event is posted, as a channel mention Discord shows as the
+  # post's title and links to.
+  test "names the forum post of a published event once the server has its ID" do
+    forum_post = %EventForumPost{
+      forum_channel_id: "1578694137836732426",
+      post_id: "1578694137836732500"
+    }
+
+    expected_field = %{name: "Forum post", value: "<#1578694137836732500>"}
+
+    card = SetupCard.card(event(%{status: "scheduled", forum_post: forum_post}))
+
+    assert List.last(card.fields) == expected_field
+  end
+
+  # The bot creates the post from the stream once the event is published;
+  # until the server has its ID, the card says it is coming.
+  test "says the forum post of a published event is on its way until the server has its ID" do
+    forum_post = %EventForumPost{forum_channel_id: "1578694137836732426", post_id: nil}
+
+    expected_field = %{
+      name: "Forum post",
+      value: "On its way to <#1578694137836732426>. Refresh this card to see it."
+    }
+
+    card = SetupCard.card(event(%{status: "scheduled", forum_post: forum_post}))
+
+    assert List.last(card.fields) == expected_field
+  end
+
+  # What the member is told, privately, when Publish did not publish; the
+  # card stays as it was.
+  for {reason, expected} <- [
+        {:no_forum_channel,
+         "Could not publish this event: this Discord server has no forum for events yet. A server admin must run /setup first, then click Publish again."},
+        {:unavailable,
+         "Could not publish this event: the server could not be reached or failed. Try again in a moment."},
+        {:rejected,
+         "Could not publish this event: the server refused. Ask whoever runs the bot, whose log says why."},
+        {:crashed,
+         "Could not publish this event: something went wrong in the bot. Try again, and if it happens again, ask whoever runs the bot."}
+      ] do
+    test "says why the event was not published: #{reason}" do
+      assert SetupCard.publish_failure(unquote(reason)) == unquote(expected)
+    end
   end
 
   defp event(changes \\ %{}) do

@@ -350,4 +350,22 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       fields
     )
   end
+
+  # An event post carries the tag of its event's status, by the name the
+  # lock gives it. A draft has no post, and the design names no tag for
+  # Took place.
+  for {status, expected} <- [
+        {"gauging_interest", {:ok, "Gauging interest"}},
+        {"picking_a_date", {:ok, "Picking a date"}},
+        {"scheduled", {:ok, "Scheduled"}},
+        {"settling_up", {:ok, "Settling up"}},
+        {"done", {:ok, "Done"}},
+        {"cancelled", {:ok, "Cancelled"}},
+        {"took_place", :none},
+        {"draft", :none}
+      ] do
+    test "names the tag of an event post whose event is #{status}" do
+      assert ForumLock.status_tag(unquote(status)) == unquote(expected)
+    end
+  end
 end

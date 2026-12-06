@@ -7,6 +7,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
 
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ServerClient
 
@@ -27,7 +29,15 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
                   "time_zone" => "Europe/Paris",
                   "duration_minutes" => 150
                 },
-                "organizer_ids" => [@person_id]
+                "forum_post" => nil,
+                "organizer_ids" => [@person_id],
+                "organizers" => [
+                  %{
+                    "person_id" => @person_id,
+                    "display_name" => "Ada",
+                    "discord_user_id" => "80351110224678912"
+                  }
+                ]
               })
 
   @expected_event %Event{
@@ -40,7 +50,16 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
       ends_at: ~U[2027-03-14 21:00:00Z],
       time_zone: "Europe/Paris",
       duration_minutes: 150
-    }
+    },
+    discord_server_id: "1100000000000000001",
+    forum_post: nil,
+    organizers: [
+      %EventOrganizer{
+        person_id: @person_id,
+        display_name: "Ada",
+        discord_user_id: "80351110224678912"
+      }
+    ]
   }
 
   setup do
@@ -223,6 +242,83 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
       assert_received {:query, ^expected_query}
       assert result == {:ok, @expected_event}
     end
+  end
+
+  # The bot posts a published event in its forum and writes its organizers
+  # on the status card.
+  test "get_event gives the event's Discord server, forum post and organizers", %{bypass: bypass} do
+    published_body =
+      @event_body
+      |> JSON.decode!()
+      |> Map.merge(%{
+        "status" => "scheduled",
+        "forum_post" => %{
+          "forum_channel_id" => "1578694137836732426",
+          "post_id" => "1578694137836732500"
+        }
+      })
+      |> JSON.encode!()
+
+    expected = {
+      "1100000000000000001",
+      %EventForumPost{forum_channel_id: "1578694137836732426", post_id: "1578694137836732500"},
+      [
+        %EventOrganizer{
+          person_id: @person_id,
+          display_name: "Ada",
+          discord_user_id: "80351110224678912"
+        }
+      ]
+    }
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 200, published_body)
+    )
+
+    {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+    assert {event.discord_server_id, event.forum_post, event.organizers} == expected
+  end
+
+  # The bot's domain event handlers act for no Person, and see published
+  # events only.
+  test "get_event reads the event for a reader acting for no Person, naming none", %{
+    bypass: bypass
+  } do
+    expected_query = %{}
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}", fn conn ->
+      conn = Plug.Conn.fetch_query_params(conn)
+      send(test_process, {:query, conn.query_params})
+      respond(conn, 200, @event_body)
+    end)
+
+    {:ok, _event} = ServerClient.get_event(@event_id, nil)
+
+    assert_received {:query, ^expected_query}
+  end
+
+  test "get_event logs a failed read for a reader acting for no Person as such", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    expected_line =
+      "[warning] Reading event #{@event_id} for a reader acting for no Person at #{base_url} failed: "
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 503, ~s({"errors":{}}))
+    )
+
+    {_result, log} = with_log(fn -> ServerClient.get_event(@event_id, nil) end)
+
+    assert log =~ expected_line
   end
 
   describe "get_event gives a coarse reason and logs why it failed" do

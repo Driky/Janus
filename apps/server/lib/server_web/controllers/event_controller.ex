@@ -7,22 +7,22 @@ defmodule ServerWeb.EventController do
   alias OpenApiSpex.Header
   alias OpenApiSpex.Schema
   alias Server.EventPlanning.Domain.Schedule
+  alias Server.Identity.Domain.Person
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.Event
+  alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
+  alias ServerWeb.Schemas.RecordEventForumPostRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
 
   # Before the cast, so a client other than the bot gets 403 for any
   # Discord server it states, whatever the spec would make of it.
   plug ServerWeb.RequireBotForDiscordServer
+  # Before the cast too: only the bot creates forum posts, so any other
+  # client gets 403 whatever it sends.
+  plug :require_bot when action in [:record_forum_post]
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
-
-  @not_implemented_description "The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead"
-
-  # A draft is private to its organizers until published: telling it apart
-  # from a missing event would reveal that it exists.
-  @not_found_description "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published"
 
   @event_id_parameter [
     in: :path,
@@ -141,7 +141,49 @@ defmodule ServerWeb.EventController do
       title: event.title.value,
       description: event.description.value,
       schedule: schedule_body(event.schedule),
-      organizer_ids: Enum.map(event.organizer_ids, & &1.value)
+      forum_post: forum_post_body(event.forum_post),
+      organizer_ids: Enum.map(event.organizer_ids, & &1.value),
+      organizers: organizers(event.id.value, event.organizer_ids)
+    }
+  end
+
+  # Event Planning knows organizers by PersonId only: Identity says who
+  # they are, in the same order. A web-only user has no Discord account.
+  # A PersonId no Person has any more (a merge of two Persons will leave
+  # one gone) stays in organizer_ids and is left out here, logged, so the
+  # event is still answered.
+  defp organizers(event_id, organizer_ids) do
+    person_ids = Enum.map(organizer_ids, & &1.value)
+    persons = Server.Identity.persons(person_ids)
+    warn_of_gone_organizers(event_id, person_ids -- Enum.map(persons, & &1.id.value))
+
+    for person <- persons do
+      %{
+        person_id: person.id.value,
+        display_name: person.display_name.value,
+        discord_user_id: discord_user_id(Person.discord_account(person))
+      }
+    end
+  end
+
+  defp warn_of_gone_organizers(_event_id, []), do: :ok
+
+  defp warn_of_gone_organizers(event_id, gone) do
+    Logger.warning(
+      "Event #{event_id} names organizers no Person has any more, left out of its " <>
+        "organizers: " <> Enum.join(gone, ", ")
+    )
+  end
+
+  defp discord_user_id(nil), do: nil
+  defp discord_user_id(account), do: account.user_id.value
+
+  defp forum_post_body(nil), do: nil
+
+  defp forum_post_body(forum_post) do
+    %{
+      forum_channel_id: forum_post.forum_channel_id.value,
+      post_id: forum_post.post_id && forum_post.post_id.value
     }
   end
 
@@ -212,39 +254,182 @@ defmodule ServerWeb.EventController do
     operation_id: "publishEvent",
     summary: "Publish a draft event, so that the bot posts it in the Discord server's forum",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).",
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. Whether the start has passed is not checked.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person publishing the event", "application/json", PublishEventRequest, required: true},
     responses: [
       ok:
-        {"The event is published, as it is once published: an event drafted with a fixed date is scheduled",
+        {"The event is published, as it is once published: an event drafted with a fixed start is scheduled, one with none gauges interest; its forum_post names the forum channel, with no post yet",
          "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden:
         {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
          "application/json", ErrorResponse},
-      not_found: {@not_found_description, "application/json", ErrorResponse},
-      conflict:
-        {"The event is not a draft: it is already published, or cancelled. Nothing is recorded",
+      not_found:
+        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers and the server admins of its Discord server until it is published",
          "application/json", ErrorResponse},
+      conflict:
+        {"The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel)",
+         "application/json", PublishEventConflict},
       unprocessable_entity:
-        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist",
-         "application/json", ValidationErrorResponse},
-      not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
+        {"The event ID in the path, or the body, is not what is described here, the acting Person does not exist (/acting_person_id), or the domain refuses the Discord server's ID (/server/discord_server_id)",
+         "application/json", ValidationErrorResponse}
     ]
 
-  # Publishing an event is not built yet.
-  def publish(conn, _params), do: not_implemented(conn)
+  # The web layer works out who acts, and whether the role check counts
+  # them server admin of the Discord server they act in, from Identity,
+  # then Event Planning publishes, reading the Discord server's forum
+  # channel from Discord Integration through the adapter it is handed:
+  # neither context calls the other.
+  def publish(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
 
-  # Only publishing uses it now: once the request passed every check the
-  # web layer makes (the token, the bot-only Discord server, the spec's
-  # cast), it records nothing and says so with a 501 and the body
-  # ServerWeb.ErrorJSON renders. The story that builds publishing replaces
-  # it, and removes it from the spec.
-  defp not_implemented(conn) do
+    case actor(request) do
+      {:ok, actor} ->
+        input = %{
+          event_id: event_id,
+          acting_person_id: request.acting_person_id,
+          server_admin_of: server_admin_of(actor)
+        }
+
+        published(
+          conn,
+          Server.EventPlanning.publish_event(input, ServerWeb.ForumChannelOfDiscordServer)
+        )
+
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+    end
+  end
+
+  # Who acts, as Identity says it: a Person who does not exist is refused
+  # as the other event operations refuse one, and so is a Discord server
+  # ID the domain refuses.
+  defp actor(request) do
+    case Server.Identity.actor(request.acting_person_id, acting_in(request)) do
+      {:ok, actor} ->
+        {:ok, actor}
+
+      {:error, :person_not_found} ->
+        {:error, {:invalid, [:acting_person_id], "no Person has this ID"}}
+
+      {:error, {:invalid, _field_path, _message}} = refused ->
+        refused
+    end
+  end
+
+  defp published(conn, result) do
+    case result do
+      {:ok, event} ->
+        json(conn, event_body(event))
+
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+
+      {:error, :not_a_draft} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          errors: %{
+            detail: "The event is not a draft: it is already published, or cancelled.",
+            reason: "not_a_draft"
+          }
+        })
+
+      {:error, :no_forum_channel} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          errors: %{
+            detail:
+              "The event's Discord server has no forum channel yet: a server admin must run /setup there first.",
+            reason: "no_forum_channel"
+          }
+        })
+    end
+  end
+
+  # The plain fact Event Planning takes: the Discord server the acting
+  # Person is server admin of, as Identity's role check says it for the
+  # Discord server they act in, or nil.
+  defp server_admin_of(%{discord_server_id: nil}), do: nil
+
+  defp server_admin_of(%{discord_server_id: discord_server_id} = actor) do
+    if Server.Identity.server_admin?(actor, discord_server_id), do: discord_server_id.value
+  end
+
+  # The Discord server the member acts in, as the bot states it, or none.
+  defp acting_in(request) do
+    case Map.get(request, :server) do
+      nil ->
+        nil
+
+      server ->
+        %{discord_server_id: server.discord_server_id, administrator: server.administrator}
+    end
+  end
+
+  operation :record_forum_post,
+    operation_id: "recordEventForumPost",
+    summary: "Record the forum post the bot created for a published event",
+    description:
+      "The first post recorded wins: the same post again changes nothing, another is refused. Nothing reacts to it, so no domain event is recorded.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The forum post the bot created", "application/json", RecordEventForumPostRequest,
+       required: true},
+    responses: [
+      ok:
+        {"The event, with the post recorded: this one, or the same one recorded before, which a retry gets",
+         "application/json", Event},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The client is not the bot, which alone creates forum posts: nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found: {"No event has this ID", "application/json", ErrorResponse},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, naming the field. Nothing is recorded",
+         "application/json", ValidationErrorResponse},
+      conflict:
+        {"Another post is recorded already, which stays (read the event to learn which), or the event is a draft, which has no post. Nothing is recorded",
+         "application/json", ErrorResponse}
+    ]
+
+  # The bot alone creates forum posts.
+  def record_forum_post(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    case Server.EventPlanning.record_forum_post(%{event_id: event_id, post_id: request.post_id}) do
+      {:ok, event} ->
+        json(conn, event_body(event))
+
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, reason} when reason in [:another_post_recorded, :not_published] ->
+        conn
+        |> put_status(:conflict)
+        |> json(ServerWeb.ErrorJSON.render("409.json", %{}))
+    end
+  end
+
+  # ServerWeb.RequireApiToken assigned the client.
+  defp require_bot(%{assigns: %{api_client: :bot}} = conn, _opts), do: conn
+
+  defp require_bot(conn, _opts) do
     conn
-    |> put_status(:not_implemented)
-    |> json(ServerWeb.ErrorJSON.render("501.json", %{}))
+    |> put_status(:forbidden)
+    |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
+    |> halt()
   end
 end

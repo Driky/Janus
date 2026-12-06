@@ -48,12 +48,20 @@ defmodule ServerWeb.Schemas.Event do
           description: "What the event is about, as the organizer wrote it. May be empty."
         },
         schedule: ServerWeb.Schemas.EventSchedule,
+        forum_post: ServerWeb.Schemas.EventForumPost,
         organizer_ids: %Schema{
           type: :array,
           minItems: 1,
           items: %Schema{type: :string, format: :uuid},
           description:
             "The internal IDs (PersonId) of the Persons who organize the event, the one who drafted it first."
+        },
+        organizers: %Schema{
+          type: :array,
+          minItems: 0,
+          items: ServerWeb.Schemas.EventOrganizer,
+          description:
+            "The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. An organizer whose Person is gone (a merge of two Persons will leave one gone while events still name it) stays in organizer_ids and is left out here, so this list can be shorter than organizer_ids, even empty."
         }
       },
       required: [
@@ -63,7 +71,9 @@ defmodule ServerWeb.Schemas.Event do
         :title,
         :description,
         :schedule,
-        :organizer_ids
+        :forum_post,
+        :organizer_ids,
+        :organizers
       ],
       additionalProperties: false
     },

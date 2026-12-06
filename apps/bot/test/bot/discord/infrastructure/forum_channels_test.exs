@@ -95,8 +95,9 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
         {"Missing Permissions",
          %ApiError{status_code: 403, response: %{code: 50_013, message: "Missing Permissions"}},
          :missing_permissions},
-        {"another error", %ApiError{status_code: 500, response: "upstream connect error"},
-         %ApiError{status_code: 500, response: "upstream connect error"}}
+        {"another error",
+         %ApiError{status_code: 400, response: %{code: 50_035, message: "Invalid Form Body"}},
+         %ApiError{status_code: 400, response: %{code: 50_035, message: "Invalid Form Body"}}}
       ] do
     test "fetch_forum reports Discord's #{label} as its refusal" do
       error = unquote(Macro.escape(error))

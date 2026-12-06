@@ -1,0 +1,196 @@
+defmodule Bot.Discord.Infrastructure.EventPostsTest do
+  use ExUnit.Case, async: true
+
+  import ExUnit.CaptureLog
+  import Mox
+
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.StatusCard
+  alias Bot.Discord.Infrastructure.EventPosts
+
+  setup :verify_on_exit!
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
+
+  # Nothing more can be done for a post a moderator deleted: the reference
+  # is first writer wins. The log says so, naming the event and the post.
+  test "logs a warning naming the event and the post when the post recorded is gone from Discord" do
+    published = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "scheduled",
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    expected_line =
+      "[warning] The forum post #{@post_id} of event #{@event_id} is gone from Discord"
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :unknown_channel} end)
+
+    {result, log} = with_log(fn -> EventPosts.draw(@event_id) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
+  # A duplicate whose delete Discord refused stays in the forum until the
+  # next run for the event; only the log says so meanwhile.
+  test "logs a warning naming the event and each duplicate it could not delete" do
+    duplicate_id = "1578694137836750002"
+    bot_user_id = "1578564390074974320"
+
+    published = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "took_place",
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    posts =
+      for id <- [@post_id, duplicate_id] do
+        %ForumPost{
+          id: id,
+          owner_id: bot_user_id,
+          name: published.title,
+          applied_tag_ids: [],
+          flags: 0,
+          archived?: false,
+          locked?: false
+        }
+      end
+
+    expected_line =
+      "[warning] The forum keeps duplicates of the post of event #{@event_id} that Discord " <>
+        "refused to delete: #{duplicate_id} (:missing_permissions)"
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, hd(posts)} end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id ->
+      {:ok,
+       %Forum{
+         id: @forum_id,
+         guild_id: "1100000000000000001",
+         permission_overwrites: [],
+         available_tags: [],
+         flags: 16
+       }}
+    end)
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, bot_user_id} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, posts} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn _post_id ->
+      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
+
+    stub(Bot.ForumPostsMock, :delete_post, fn ^duplicate_id -> {:error, :missing_permissions} end)
+
+    {result, log} = with_log(fn -> EventPosts.draw(@event_id) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
+  # A sweep that stopped leaves the post drawn, so the run is no failure,
+  # but duplicates may stay until the next run for the event sweeps again.
+  test "logs a warning naming the event and why its sweep stopped" do
+    published = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "took_place",
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    recorded = %ForumPost{
+      id: @post_id,
+      owner_id: "1578564390074974320",
+      name: published.title,
+      applied_tag_ids: [],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+
+    expected_line =
+      "[warning] The sweep for duplicates of the post of event #{@event_id} stopped: Discord " <>
+        "refused at list_open_posts: :missing_access. The next run for the event sweeps again."
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, recorded} end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id ->
+      {:ok,
+       %Forum{
+         id: @forum_id,
+         guild_id: "1100000000000000001",
+         permission_overwrites: [],
+         available_tags: [],
+         flags: 16
+       }}
+    end)
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, recorded.owner_id} end)
+
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id ->
+      {:error, :missing_access}
+    end)
+
+    {result, log} = with_log(fn -> EventPosts.draw(@event_id) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
+  test "gives why the run failed" do
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:error, :unavailable} end)
+
+    assert EventPosts.draw(@event_id) == {:error, {:read_event, :unavailable}}
+  end
+
+  # What the log line of a failed run says, to act on.
+  for {failure, expected} <- [
+        {{:tag_missing, "Scheduled"},
+         "the forum has no Scheduled tag (a server admin renamed or deleted it): run /setup again, which puts the tags back"},
+        {{:no_status_tag, "took_place"},
+         "the event has no post yet and its status, took_place, has no tag to create one with"},
+        {{:create_post, :missing_permissions},
+         "Discord refused at create_post: :missing_permissions"},
+        {:out_of_time,
+         "too little time was left before the handler timeout to start, or to go on looking for the post and create it; the next run for the event, or a Refresh of its setup card, draws it"},
+        {{:no_time_to_retry, {:read_event, :unavailable}},
+         "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"}
+      ] do
+    test "says why a run failed: #{inspect(failure)}" do
+      assert EventPosts.describe(unquote(Macro.escape(failure))) == unquote(expected)
+    end
+  end
+
+  # What the log line of a stopped sweep says: the post is drawn, so time
+  # running out only cut the sweep short.
+  for {failure, expected} <- [
+        {:out_of_time, "too little time was left before the handler timeout to finish it"},
+        {{:list_open_posts, :missing_access},
+         "Discord refused at list_open_posts: :missing_access"}
+      ] do
+    test "says why a sweep stopped: #{inspect(failure)}" do
+      assert EventPosts.describe_stopped_sweep(unquote(Macro.escape(failure))) ==
+               unquote(expected)
+    end
+  end
+end

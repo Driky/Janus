@@ -2,6 +2,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   use Server.DataCase, async: true
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
@@ -18,6 +19,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
   @idempotency_key IdempotencyKey.new!("discord-interaction:1300000000000000020")
+  @forum_channel_id ChannelId.new!("1578694137836732426")
 
   # The outbox row is the durable record the bot's event stream reads.
   test "records the EventDrafted of an added draft in the outbox, naming the event" do
@@ -108,6 +110,105 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {{:error, :idempotency_key_taken}, expected_event_count, expected_outbox_count}
   end
 
+  test "records the EventPublished of a published event in the outbox, after its EventDrafted" do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    {published, event_published} = published!(event_id)
+
+    expected_rows = [
+      {"EventDrafted", %{"event_id" => event_id}},
+      {"EventPublished", %{"event_id" => event_id}}
+    ]
+
+    :ok = EctoEventRepository.publish(published, [event_published])
+
+    rows =
+      Repo.all(from row in OutboxRow, order_by: row.sequence, select: {row.type, row.payload})
+
+    assert rows == expected_rows
+  end
+
+  test "fetches a published event equal to the one it stored, with its forum post reference" do
+    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+
+    :ok = EctoEventRepository.publish(published, [event_published])
+
+    assert EctoEventRepository.fetch(published.id) == {:ok, published}
+  end
+
+  # The second of two publishes of one draft that raced: it read a draft,
+  # but the stored event no longer is one, and its EventPublished may not
+  # stay behind.
+  test "refuses to publish an event stored as no longer a draft, storing nothing of it" do
+    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    :ok = EctoEventRepository.publish(published, [event_published])
+    expected_outbox_count = 2
+
+    result = EctoEventRepository.publish(published, [event_published])
+
+    assert {result, Repo.aggregate(OutboxRow, :count)} ==
+             {{:error, :not_a_draft}, expected_outbox_count}
+  end
+
+  test "stores the post of a published event that has none yet" do
+    post_id = ChannelId.new!("1578694137836732500")
+    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    :ok = EctoEventRepository.publish(published, [event_published])
+    {:ok, expected_event} = Event.record_forum_post(published, post_id)
+
+    :ok = EctoEventRepository.record_forum_post(published.id, post_id)
+
+    assert EctoEventRepository.fetch(published.id) == {:ok, expected_event}
+  end
+
+  # First writer wins, in the statement itself: of two records of
+  # different posts that both read the event before either wrote, the
+  # second finds a post already there and changes nothing.
+  test "leaves the post already stored when it is asked to store another" do
+    post_id = ChannelId.new!("1578694137836732500")
+    other_post_id = ChannelId.new!("1578694137836732501")
+    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    :ok = EctoEventRepository.publish(published, [event_published])
+    :ok = EctoEventRepository.record_forum_post(published.id, post_id)
+    {:ok, expected_event} = Event.record_forum_post(published, post_id)
+
+    :ok = EctoEventRepository.record_forum_post(published.id, other_post_id)
+
+    assert EctoEventRepository.fetch(published.id) == {:ok, expected_event}
+  end
+
+  # The table holds the forum post reference's rules too, should anything
+  # write past the repository: a forum channel exactly when the event is
+  # past the draft, a post only with a forum channel, both snowflakes.
+  for {label, status, forum_channel_id, forum_post_id} <- [
+        {"a draft with a forum channel", :draft, "1578694137836732426", nil},
+        {"a published event with no forum channel", :scheduled, nil, nil},
+        {"a post with no forum channel", :draft, nil, "1578694137836732500"},
+        {"a forum channel that is no snowflake", :scheduled, "01578694137836732426", nil},
+        {"a post that is no snowflake", :scheduled, "1578694137836732426", "forum-post"}
+      ] do
+    test "the table refuses #{label}" do
+      row = %{
+        id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+        discord_server_id: "1100000000000000001",
+        status: unquote(status),
+        title: "Picnic by the lake",
+        description: "",
+        organizer_ids: [@drafter.value],
+        forum_channel_id: unquote(forum_channel_id),
+        forum_post_id: unquote(forum_post_id),
+        inserted_at: DateTime.utc_now(),
+        updated_at: DateTime.utc_now()
+      }
+
+      error =
+        assert_raise Postgrex.Error, fn ->
+          Repo.insert_all({"events", EventRecord}, [row], prefix: "event_planning")
+        end
+
+      assert error.postgres.code == :check_violation
+    end
+  end
+
   # The version nibble is the first character of the third group, and the
   # RFC 9562 variant puts 8, 9, a or b first in the fourth.
   test "gives new EventIds that are distinct UUIDv7s" do
@@ -133,6 +234,15 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       Description.new!("Bring something to share."),
       schedule
     )
+  end
+
+  # A draft added, then published in @forum_channel_id, as the use case
+  # hands it to the repository: not stored as published yet.
+  defp published!(event_id) do
+    {event, event_drafted} = draft(event_id)
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+    {:ok, published, event_published} = Event.publish(event, @forum_channel_id)
+    {published, event_published}
   end
 
   # The request that drafted `event`, as the use case keeps it.

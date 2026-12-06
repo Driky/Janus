@@ -155,7 +155,7 @@ defmodule Janus.Client.Operations do
   @doc """
   Publish a draft event, so that the bot posts it in the Discord server's forum
 
-  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. Whether the start has passed is not checked.
 
   ## Request Body
 
@@ -185,10 +185,50 @@ defmodule Janus.Client.Operations do
         {403, {Janus.Client.ErrorResponse, :t}},
         {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.PublishEventConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Record the forum post the bot created for a published event
+
+  The first post recorded wins: the same post again changes nothing, another is refused. Nothing reacts to it, so no domain event is recorded.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The forum post the bot created
+  """
+  @spec record_event_forum_post(
+          event_id :: String.t(),
+          body :: Janus.Client.RecordEventForumPostRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Event.t()} | {:error, Janus.Client.Error.t()}
+  def record_event_forum_post(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :record_event_forum_post},
+      url: "/api/events/#{event_id}/forum-post",
+      body: body,
+      method: :put,
+      request: [{"application/json", {Janus.Client.RecordEventForumPostRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Event, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
         {409, {Janus.Client.ErrorResponse, :t}},
         {413, {Janus.Client.ErrorResponse, :t}},
-        {422, {Janus.Client.ValidationErrorResponse, :t}},
-        {501, {Janus.Client.ErrorResponse, :t}}
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
       ],
       opts: opts
     })

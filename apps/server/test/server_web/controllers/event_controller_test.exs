@@ -1,6 +1,7 @@
 defmodule ServerWeb.EventControllerTest do
   use ServerWeb.ConnCase, async: true
 
+  import ExUnit.CaptureLog
   import OpenApiSpex.TestAssertions
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
@@ -8,6 +9,8 @@ defmodule ServerWeb.EventControllerTest do
   @draft_operation_id "draftEvent"
   @get_operation_id "getEvent"
   @publish_operation_id "publishEvent"
+  @record_post_operation_id "recordEventForumPost"
+  @post_id "1578694137836732500"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
   @not_found_body %{"errors" => %{"detail" => "Not Found"}}
@@ -27,7 +30,15 @@ defmodule ServerWeb.EventControllerTest do
         "time_zone" => "Europe/Paris",
         "duration_minutes" => 180
       },
-      "organizer_ids" => [acting_person_id]
+      "forum_post" => nil,
+      "organizer_ids" => [acting_person_id],
+      "organizers" => [
+        %{
+          "person_id" => acting_person_id,
+          "display_name" => "Ada",
+          "discord_user_id" => "80351110224678912"
+        }
+      ]
     }
 
     conn = post_json(conn, ~p"/api/events", draft_request(acting_person_id))
@@ -325,6 +336,66 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # The bot writes the organizers on the status card: a mention for a
+  # Person with a Discord account, their display name otherwise.
+  test "GET /api/events/:event_id names the event's organizers with their display names and Discord accounts",
+       %{conn: conn} do
+    discord_user_id = "80351110224678912"
+    acting_person_id = register_person!(discord_user_id)
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    expected_organizers = [
+      %{
+        "person_id" => acting_person_id,
+        "display_name" => "Ada",
+        "discord_user_id" => discord_user_id
+      }
+    ]
+
+    conn =
+      get(conn, ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: acting_person_id]}")
+
+    assert json_response(conn, 200)["organizers"] == expected_organizers
+    assert_operation_response(conn, @get_operation_id)
+  end
+
+  # Event Planning keeps an organizer's PersonId whatever becomes of the
+  # Person: a merge of two Persons (PersonsMerged) will leave one gone
+  # while events still name it. The event is still answered, the gone
+  # Person left out of organizers, kept in organizer_ids, and logged.
+  test "GET /api/events/:event_id leaves out of organizers an organizer no Person has any more, and logs it",
+       %{conn: conn} do
+    published = publish!(conn)
+    [organizer_id] = published["organizer_ids"]
+    remove_person!(organizer_id)
+
+    {conn, log} = with_log(fn -> get(conn, ~p"/api/events/#{published["event_id"]}") end)
+
+    body = json_response(conn, 200)
+
+    assert {body["organizer_ids"], body["organizers"]} == {[organizer_id], []}
+    assert log =~ "[warning]"
+    assert log =~ organizer_id
+    assert_operation_response(conn, @get_operation_id)
+  end
+
+  # A draft has no forum post yet: its forum channel is fixed when it is
+  # published.
+  test "GET /api/events/:event_id gives a draft no forum post", %{conn: conn} do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    conn =
+      get(conn, ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: acting_person_id]}")
+
+    assert Map.fetch(json_response(conn, 200), "forum_post") == {:ok, nil}
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   # A draft is private to its organizers, and telling it apart from a
   # missing event would reveal it.
   test "GET /api/events/:event_id answers the 404 the API spec describes to a Person who does not organize the draft",
@@ -403,31 +474,189 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
-  # Both clients may publish; only the bot may add the Discord server the
-  # member acts in, so that a server admin there may publish as organizer.
-  for {label, client, request} <- [
-        {"the web app, stating no Discord server", :web,
-         %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"}},
+  # Both clients may publish: the web app for the Person of its session,
+  # stating no Discord server, the bot for the Person its interaction
+  # resolved, stating the Discord server the member acts in.
+  for {label, client, server} <- [
+        {"the web app, stating no Discord server", :web, nil},
         {"the bot, stating the Discord server the member acts in", :bot,
-         %{
-           "acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
-           "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => true}
-         }}
+         %{"discord_server_id" => "1100000000000000001", "administrator" => false}}
       ] do
-    test "POST /api/events/:event_id/publish answers a valid request from #{label} with the 501 the API spec describes",
+    test "POST /api/events/:event_id/publish publishes an organizer's draft for #{label}, in its Discord server's forum channel, as the API spec describes",
          %{conn: conn} do
-      request = unquote(Macro.escape(request))
-      expected_status = 501
-      expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+      acting_person_id = register_person!()
+
+      drafted =
+        conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+      forum_channel_id = set_forum_channel!("1100000000000000001")
+      request = publish_request(acting_person_id, unquote(Macro.escape(server)))
+      expected_forum_post = %{"forum_channel_id" => forum_channel_id, "post_id" => nil}
 
       conn =
         conn
         |> put_api_token(unquote(client))
-        |> post_json(~p"/api/events/#{@event_id}/publish", request)
+        |> post_json(~p"/api/events/#{drafted["event_id"]}/publish", request)
 
-      assert json_response(conn, expected_status) == expected_body
+      body = json_response(conn, 200)
+      assert {body["status"], body["forum_post"]} == {"scheduled", expected_forum_post}
       assert_operation_response(conn, @publish_operation_id)
     end
+  end
+
+  # A server admin acts as organizer on any event of their Discord server,
+  # as the role check counts them from the admin rights the bot states.
+  test "POST /api/events/:event_id/publish publishes a draft for a server admin of its Discord server who does not organize it",
+       %{conn: conn} do
+    drafted = draft!(conn)
+    set_forum_channel!("1100000000000000001")
+    server_admin_id = register_person!("80351110224678913")
+    server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/publish",
+        publish_request(server_admin_id, server)
+      )
+
+    assert json_response(conn, 200)["status"] == "scheduled"
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
+  # A draft is private to its organizers and the server admins of its
+  # Discord server; telling it apart from a missing event would reveal it.
+  test "POST /api/events/:event_id/publish answers the 404 the API spec describes to a Person who may not see the draft, publishing nothing",
+       %{conn: conn} do
+    drafted = draft!(conn)
+    set_forum_channel!("1100000000000000001")
+    other_person_id = register_person!("80351110224678913")
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/publish",
+        publish_request(other_person_id, nil)
+      )
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
+  test "POST /api/events/:event_id/publish answers the 404 the API spec describes under an ID no event has",
+       %{conn: conn} do
+    acting_person_id = register_person!()
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{@event_id}/publish",
+        publish_request(acting_person_id, nil)
+      )
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
+  # A second click, or two clicks racing: the bot reads the event again
+  # and shows it as it is.
+  test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying it is not a draft, to an event already published",
+       %{conn: conn} do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    set_forum_channel!("1100000000000000001")
+    path = ~p"/api/events/#{drafted["event_id"]}/publish"
+    request = publish_request(acting_person_id, nil)
+    _published = conn |> post_json(path, request) |> json_response(200)
+
+    expected_body = %{
+      "errors" => %{
+        "detail" => "The event is not a draft: it is already published, or cancelled.",
+        "reason" => "not_a_draft"
+      }
+    }
+
+    conn = post_json(conn, path, request)
+
+    assert json_response(conn, 409) == expected_body
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
+  # No server admin ran /setup in the event's Discord server yet: the bot
+  # tells the member so, and the event stays a draft.
+  test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying the Discord server has no forum channel, recording nothing",
+       %{conn: conn} do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    expected_body = %{
+      "errors" => %{
+        "detail" =>
+          "The event's Discord server has no forum channel yet: a server admin must run /setup there first.",
+        "reason" => "no_forum_channel"
+      }
+    }
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/publish",
+        publish_request(acting_person_id, nil)
+      )
+
+    assert json_response(conn, 409) == expected_body
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
+  for {label, acting_person_id} <- [
+        {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
+        {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
+      ] do
+    test "POST /api/events/:event_id/publish answers the 422 the API spec describes to an acting Person ID that #{label}",
+         %{conn: conn} do
+      drafted = draft!(conn)
+      expected_pointers = ["/acting_person_id"]
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{drafted["event_id"]}/publish",
+          publish_request(unquote(acting_person_id), nil)
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @publish_operation_id)
+    end
+  end
+
+  # The spec's pattern lets an ID with a final newline through; the domain
+  # refuses it.
+  test "POST /api/events/:event_id/publish answers the 422 the API spec describes to a Discord server ID the domain refuses",
+       %{conn: conn} do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    server = %{"discord_server_id" => "1100000000000000001\n", "administrator" => false}
+    expected_pointers = ["/server/discord_server_id"]
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/publish",
+        publish_request(acting_person_id, server)
+      )
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @publish_operation_id)
   end
 
   # Only the bot reads Discord interactions, so only its token may state
@@ -478,6 +707,152 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # The bot records the post it created for a published event.
+  test "PUT /api/events/:event_id/forum-post records the post of a published event and answers it, as the API spec describes",
+       %{conn: conn} do
+    published = publish!(conn)
+
+    conn =
+      put_json(conn, ~p"/api/events/#{published["event_id"]}/forum-post", %{"post_id" => @post_id})
+
+    assert json_response(conn, 200)["forum_post"] == %{
+             "forum_channel_id" => published["forum_post"]["forum_channel_id"],
+             "post_id" => @post_id
+           }
+
+    assert_operation_response(conn, @record_post_operation_id)
+  end
+
+  # Only the bot creates forum posts.
+  test "PUT /api/events/:event_id/forum-post answers 403 to a client other than the bot, recording nothing",
+       %{conn: conn} do
+    published = publish!(conn)
+    expected_body = %{"errors" => %{"detail" => "Forbidden"}}
+
+    conn =
+      conn
+      |> put_api_token(:web)
+      |> put_json(~p"/api/events/#{published["event_id"]}/forum-post", %{"post_id" => @post_id})
+
+    assert json_response(conn, 403) == expected_body
+    assert_operation_response(conn, @record_post_operation_id)
+  end
+
+  # First writer wins: the bot whose post lost reads the event to learn
+  # which post won, and deletes its own.
+  test "PUT /api/events/:event_id/forum-post answers the 409 the API spec describes to another post once one is recorded, keeping the first",
+       %{conn: conn} do
+    published = publish!(conn)
+    path = ~p"/api/events/#{published["event_id"]}/forum-post"
+    recorded = conn |> put_json(path, %{"post_id" => @post_id}) |> json_response(200)
+    expected_body = %{"errors" => %{"detail" => "Conflict"}}
+
+    conn = put_json(conn, path, %{"post_id" => "1578694137836732501"})
+
+    assert json_response(conn, 409) == expected_body
+    assert_operation_response(conn, @record_post_operation_id)
+
+    assert conn
+           |> recycle()
+           |> put_api_token(:bot)
+           |> get(~p"/api/events/#{published["event_id"]}")
+           |> json_response(200) ==
+             recorded
+  end
+
+  # A draft has no forum channel yet, so no post.
+  test "PUT /api/events/:event_id/forum-post answers the 409 the API spec describes to a draft",
+       %{conn: conn} do
+    drafted = draft!(conn)
+    expected_body = %{"errors" => %{"detail" => "Conflict"}}
+
+    conn =
+      put_json(conn, ~p"/api/events/#{drafted["event_id"]}/forum-post", %{"post_id" => @post_id})
+
+    assert json_response(conn, 409) == expected_body
+    assert_operation_response(conn, @record_post_operation_id)
+  end
+
+  test "PUT /api/events/:event_id/forum-post answers the 404 the API spec describes under an ID no event has",
+       %{conn: conn} do
+    conn = put_json(conn, ~p"/api/events/#{@event_id}/forum-post", %{"post_id" => @post_id})
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @record_post_operation_id)
+  end
+
+  describe "PUT /api/events/:event_id/forum-post with a request the API spec refuses" do
+    for {label, event_id, request, pointer} <- [
+          {"an event ID that is not a UUID", "picnic", %{"post_id" => "1578694137836732500"},
+           "/event_id"},
+          {"a post ID that is no snowflake", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           %{"post_id" => "01578694137836732500"}, "/post_id"},
+          {"no post ID", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c", %{}, "/post_id"},
+          {"a field the spec does not describe", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           %{"post_id" => "1578694137836732500", "message_id" => "1"}, "/message_id"}
+        ] do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+        expected_pointers = [unquote(pointer)]
+
+        conn =
+          put_json(
+            conn,
+            ~p"/api/events/#{unquote(event_id)}/forum-post",
+            unquote(Macro.escape(request))
+          )
+
+        %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+        assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+        assert_operation_response(conn, @record_post_operation_id)
+      end
+    end
+  end
+
+  # The spec's pattern lets an ID with a final newline through; the domain
+  # refuses it.
+  test "PUT /api/events/:event_id/forum-post answers the 422 the API spec describes to a post ID the domain refuses",
+       %{conn: conn} do
+    published = publish!(conn)
+    expected_pointers = ["/post_id"]
+
+    conn =
+      put_json(conn, ~p"/api/events/#{published["event_id"]}/forum-post", %{
+        "post_id" => @post_id <> "\n"
+      })
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @record_post_operation_id)
+  end
+
+  # The bot retries a record whose answer it did not get.
+  test "PUT /api/events/:event_id/forum-post answers a retry of the post recorded with the event as it is",
+       %{conn: conn} do
+    published = publish!(conn)
+    path = ~p"/api/events/#{published["event_id"]}/forum-post"
+    recorded = conn |> put_json(path, %{"post_id" => @post_id}) |> json_response(200)
+
+    conn = put_json(conn, path, %{"post_id" => @post_id})
+
+    assert json_response(conn, 200) == recorded
+    assert_operation_response(conn, @record_post_operation_id)
+  end
+
+  test "PUT /api/events/:event_id/forum-post answers a malformed JSON body with the 400 the API spec describes",
+       %{conn: conn} do
+    malformed_json = ~s({"post_id": )
+    expected_status = 400
+
+    {_status, _headers, body} =
+      assert_error_sent(expected_status, fn ->
+        conn
+        |> put_req_header("content-type", "application/json")
+        |> put(~p"/api/events/#{@event_id}/forum-post", malformed_json)
+      end)
+
+    assert_error_body_described(body, :put, "/api/events/{event_id}/forum-post", expected_status)
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
@@ -518,9 +893,17 @@ defmodule ServerWeb.EventControllerTest do
            {400, "ErrorResponse"},
            {403, "ErrorResponse"},
            {404, "ErrorResponse"},
+           {409, "PublishEventConflict"},
+           {422, "ValidationErrorResponse"}
+         ]},
+        {"recordEventForumPost", :put, "/api/events/{event_id}/forum-post",
+         [
+           {200, "Event"},
+           {400, "ErrorResponse"},
+           {403, "ErrorResponse"},
+           {404, "ErrorResponse"},
            {409, "ErrorResponse"},
-           {422, "ValidationErrorResponse"},
-           {501, "ErrorResponse"}
+           {422, "ValidationErrorResponse"}
          ]}
       ] do
     test "the API spec gives #{operation_id} every answer its clients must handle, each with its schema" do
@@ -541,6 +924,30 @@ defmodule ServerWeb.EventControllerTest do
       assert operation.operationId == unquote(operation_id)
       assert actual_responses == expected_responses
     end
+  end
+
+  defp put_json(conn, path, request) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> put(path, Jason.encode!(request))
+  end
+
+  # A draft by a newly registered Person, published in the forum channel
+  # of its Discord server, as the API answered it.
+  defp publish!(conn) do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    set_forum_channel!("1100000000000000001")
+
+    conn
+    |> post_json(
+      ~p"/api/events/#{drafted["event_id"]}/publish",
+      publish_request(acting_person_id, nil)
+    )
+    |> json_response(200)
   end
 
   # As the clients send it: a JSON body, said to be one.
@@ -567,6 +974,25 @@ defmodule ServerWeb.EventControllerTest do
     }
   end
 
+  # What a client sends to publish: the acting Person, and, from the bot,
+  # the Discord server the member acts in.
+  defp publish_request(acting_person_id, nil = _server),
+    do: %{"acting_person_id" => acting_person_id}
+
+  defp publish_request(acting_person_id, server),
+    do: %{"acting_person_id" => acting_person_id, "server" => server}
+
+  # The forum channel a server admin's /setup saved for the Discord server.
+  defp set_forum_channel!(discord_server_id, forum_channel_id \\ "1578694137836732426") do
+    {:ok, _settings} =
+      Server.DiscordIntegration.set_forum_channel(%{
+        discord_server_id: discord_server_id,
+        forum_channel_id: forum_channel_id
+      })
+
+    forum_channel_id
+  end
+
   # A draft by a newly registered Person, as the API answered it.
   defp draft!(conn) do
     conn |> post_json(~p"/api/events", draft_request(register_person!())) |> json_response(201)
@@ -577,6 +1003,21 @@ defmodule ServerWeb.EventControllerTest do
       _key, %{} = value, %{} = change -> deep_merge(value, change)
       _key, _value, change -> change
     end)
+  end
+
+  # A Person gone from Identity, as a merge into another will leave one,
+  # their Discord accounts with them.
+  defp remove_person!(person_id) do
+    import Ecto.Query
+
+    Server.Repo.delete_all(
+      from account in Server.Identity.Infrastructure.DiscordAccountRecord,
+        where: account.person_id == ^person_id
+    )
+
+    Server.Repo.delete_all(
+      from person in Server.Identity.Infrastructure.PersonRecord, where: person.id == ^person_id
+    )
   end
 
   # A Person, as the bot's first interaction for a member registers them,

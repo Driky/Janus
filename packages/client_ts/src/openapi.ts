@@ -143,6 +143,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/forum-post": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Record the forum post the bot created for a published event
+     * @description The first post recorded wins: the same post again changes nothing, another is refused. Nothing reacts to it, so no domain event is recorded.
+     */
+    put: operations["recordEventForumPost"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/publish": {
     parameters: {
       query?: never;
@@ -154,7 +174,7 @@ export interface paths {
     put?: never;
     /**
      * Publish a draft event, so that the bot posts it in the Discord server's forum
-     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only the bot may add the Discord server the member acts in (server).
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. Whether the start has passed is not checked.
      */
     post: operations["publishEvent"];
     delete?: never;
@@ -320,8 +340,11 @@ export interface components {
        * @description The event's internal ID (EventId), a UUIDv7.
        */
       event_id: string;
+      forum_post: components["schemas"]["EventForumPost"];
       /** @description The internal IDs (PersonId) of the Persons who organize the event, the one who drafted it first. */
       organizer_ids: string[];
+      /** @description The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. An organizer whose Person is gone (a merge of two Persons will leave one gone while events still name it) stays in organizer_ids and is left out here, so this list can be shorter than organizer_ids, even empty. */
+      organizers: components["schemas"]["EventOrganizer"][];
       schedule: components["schemas"]["EventSchedule"];
       /**
        * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with no start yet. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed start becomes scheduled when it is published. took_place: its date has passed and remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.
@@ -404,6 +427,31 @@ export interface components {
        * @description The event that was drafted.
        */
       event_id: string;
+    };
+    /**
+     * EventForumPost
+     * @description Where a published event is posted in Discord, its forum post reference, or null for a draft: the forum channel, fixed when the event was published (a later /setup that picks another forum does not move it), and the forum post, null until the bot records the post it created there. The first post recorded stays.
+     */
+    EventForumPost: {
+      /** @description The forum channel the event is posted in: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+      forum_channel_id: string;
+      /** @description The event's forum post, a thread of the forum channel, as a snowflake's decimal string, or null until the bot records the post it created. */
+      post_id: string | null;
+    } | null;
+    /**
+     * EventOrganizer
+     * @description A Person who organizes an event, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.
+     */
+    EventOrganizer: {
+      /** @description The organizer's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only user). */
+      discord_user_id: string | null;
+      /** @description The name the organizer goes by. */
+      display_name: string;
+      /**
+       * Format: uuid
+       * @description The organizer's internal ID (PersonId), never a Discord ID.
+       */
+      person_id: string;
     };
     /**
      * EventPublished
@@ -499,6 +547,21 @@ export interface components {
       message: "pong";
     };
     /**
+     * PublishEventConflict
+     * @description Why the event could not be published, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    PublishEventConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_a_draft: the event is already published, or cancelled; read it to show it as it is. no_forum_channel: the event's Discord server has no forum channel yet, so a server admin must run /setup there first; the event stays a draft.
+         * @enum {string}
+         */
+        reason: "not_a_draft" | "no_forum_channel";
+      };
+    };
+    /**
      * PublishEventRequest
      * @description The Person publishing a draft event, and, from the bot only, the Discord server they act in (server), so that a server admin of the event's Discord server may publish it as organizer.
      */
@@ -509,6 +572,14 @@ export interface components {
        */
       acting_person_id: string;
       server?: components["schemas"]["DiscordServerContext"];
+    };
+    /**
+     * RecordEventForumPostRequest
+     * @description The forum post the bot created for a published event.
+     */
+    RecordEventForumPostRequest: {
+      /** @description The forum post's ID, a thread of the event's forum channel: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+      post_id: string;
     };
     /**
      * ReportParkedStreamMessageReplayRequest
@@ -1313,6 +1384,108 @@ export interface operations {
       };
     };
   };
+  recordEventForumPost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The forum post the bot created */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RecordEventForumPostRequest"];
+      };
+    };
+    responses: {
+      /** @description The event, with the post recorded: this one, or the same one recorded before, which a retry gets */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Event"];
+        };
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The client is not the bot, which alone creates forum posts: nothing is recorded */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Another post is recorded already, which stays (read the event to learn which), or the event is a draft, which has no post. Nothing is recorded */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID in the path, or the body, is not what is described here, naming the field. Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
   publishEvent: {
     parameters: {
       query?: never;
@@ -1330,7 +1503,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The event is published, as it is once published: an event drafted with a fixed date is scheduled */
+      /** @description The event is published, as it is once published: an event drafted with a fixed start is scheduled, one with none gauges interest; its forum_post names the forum channel, with no post yet */
       200: {
         headers: {
           [name: string]: unknown;
@@ -1368,7 +1541,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published */
+      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers and the server admins of its Discord server until it is published */
       404: {
         headers: {
           [name: string]: unknown;
@@ -1386,13 +1559,13 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The event is not a draft: it is already published, or cancelled. Nothing is recorded */
+      /** @description The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel) */
       409: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorResponse"];
+          "application/json": components["schemas"]["PublishEventConflict"];
         };
       };
       /** @description The request body is larger than the server reads */
@@ -1404,22 +1577,13 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The event ID in the path, or the body, is not what is described here, or the acting Person does not exist */
+      /** @description The event ID in the path, or the body, is not what is described here, the acting Person does not exist (/acting_person_id), or the domain refuses the Discord server's ID (/server/discord_server_id) */
       422: {
         headers: {
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["ValidationErrorResponse"];
-        };
-      };
-      /** @description The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead */
-      501: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };

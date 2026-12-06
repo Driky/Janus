@@ -1,0 +1,267 @@
+defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
+  use ExUnit.Case, async: false
+
+  import Bot.Test.Interactions
+  import Mox
+
+  alias Bot.Discord.Domain.DiscordMember
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.ButtonRouter
+
+  setup :verify_on_exit!
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @custom_id "publish_event:#{@event_id}"
+  @forum_id "1578694137836732426"
+
+  setup do
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    stub_guild_without_admin_rights()
+  end
+
+  # The click updates the card it sits on (a deferred update, type 6):
+  # the server publishes for the Person who clicked, in the Discord server
+  # the member acts in, so a server admin there may publish as organizer,
+  # and the card shows the event published.
+  test "publishes the event for the Person who clicked and redraws the card in place" do
+    interaction = button_interaction(@custom_id)
+    expected_footer = %{text: "Status: scheduled."}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:acknowledged, response})
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id,
+                                              %{
+                                                person_id: @person_id,
+                                                member: %DiscordMember{server_id: server_id}
+                                              } ->
+      send(test_pid, {:published_in, server_id})
+      {:ok, published()}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:acknowledged, %{type: 6}}
+    assert_received {:published_in, "1100000000000000001"}
+    assert_received {:edited, %{embeds: [%{footer: ^expected_footer}]}}
+  end
+
+  # A second click, or two clicks racing: the event is published already,
+  # so the card is read again and shows it as it is.
+  test "reads the event again and redraws the card when it is no longer a draft" do
+    interaction = button_interaction(@custom_id)
+
+    recorded = %{
+      published()
+      | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: "1578694137836750001"}
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, recorded} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, %{embeds: [%{footer: %{text: "Status: scheduled."}}]}}
+  end
+
+  # Published already (a second click, or two clicks racing), but the read
+  # that would redraw the card failed: the member is told the event is
+  # published, not that publishing failed.
+  test "says privately that the event is already published when reading it again fails" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: SetupCard.publish_failure(:already_published), flags: 64}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:error, :unavailable} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+      {:ok, %{}}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+  end
+
+  # No server admin ran /setup in this Discord server yet: the card stays
+  # a draft as it was, and a private message says what to do.
+  test "leaves the card as it is and says privately that the Discord server has no forum yet" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: SetupCard.publish_failure(:no_forum_channel), flags: 64}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request ->
+      {:error, :no_forum_channel}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+      {:ok, %{}}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+  end
+
+  # No event the Person may see: deleted, or a draft they no longer
+  # organize, which the server does not tell apart. The card says so.
+  test "redraws the card into a line saying the event is no longer available to the Person" do
+    interaction = button_interaction(@custom_id)
+    expected_edit = %{content: SetupCard.no_longer_available(), embeds: [], components: []}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_found} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+  end
+
+  # The card stays as it was, still true; a private message says the
+  # event was not published and what to do.
+  for {label, arrangement, reason} <- [
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the Person could not be resolved", :person_unresolved, :unavailable},
+        {"the server refuses", :server_rejects, :rejected},
+        {"resolving the Person crashed", :resolution_crashed, :crashed}
+      ] do
+    test "leaves the card as it is and says privately that it could not publish when #{label}" do
+      interaction = button_interaction(@custom_id)
+      expected_message = %{content: SetupCard.publish_failure(unquote(reason)), flags: 64}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+        {:ok, %{}}
+      end)
+
+      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+        send(test_pid, {:followed_up, message})
+        {:ok, %{}}
+      end)
+
+      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:followed_up, ^expected_message}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do: stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:error, :unavailable} end)
+
+  defp arrange(:server_rejects),
+    do: stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:error, :rejected} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  # A bug in the bot leaves the card as it was too, and is logged without
+  # the arguments its stack frames carry.
+  test "says privately that it could not publish, and logs the crash, when publishing crashes" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: SetupCard.publish_failure(:crashed), flags: 64}
+
+    expected_line =
+      "[error] Publishing the event of the button interaction 1300000000000000002 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :publish_event, fn _event_id, _request ->
+      raise ArgumentError, "bad port"
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok}
+    end)
+
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert log =~ expected_line
+    refute log =~ "bad port"
+  end
+
+  # A Publish answered not a draft is the organizer's look at a published
+  # event, as Refresh is: one with no post recorded gets it drawn first.
+  test "draws the forum post of an event already published that has none" do
+    interaction = button_interaction(@custom_id)
+    expected_line = "Drawing the forum post of event #{@event_id} from a setup card failed: "
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
+
+    stub(Bot.ServerMock, :get_event, fn
+      @event_id, @person_id -> {:ok, published()}
+      @event_id, nil -> {:error, :unavailable}
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+  end
+
+  defp published do
+    %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      status: "scheduled",
+      schedule: %EventSchedule{
+        starts_at: ~U[2026-12-12 18:00:00Z],
+        ends_at: ~U[2026-12-12 21:00:00Z],
+        time_zone: "Europe/Paris",
+        duration_minutes: 180
+      },
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}
+    }
+  end
+end

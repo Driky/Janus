@@ -14,6 +14,8 @@ defmodule Bot.Discord.Domain do
       DraftEventForm,
       DraftEventReply,
       Event,
+      EventForumPost,
+      EventOrganizer,
       EventSchedule,
       EventTime,
       Forum,
@@ -24,6 +26,7 @@ defmodule Bot.Discord.Domain do
       PermissionOverwrite,
       ServerPing,
       SetupCard,
-      StartHere
+      StartHere,
+      StatusCard
     ]
 end

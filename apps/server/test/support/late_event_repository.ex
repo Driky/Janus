@@ -20,6 +20,13 @@ defmodule Server.EventPlanning.LateEventRepository do
   def add_draft(event, request, events), do: EctoEventRepository.add_draft(event, request, events)
 
   @impl true
+  def publish(event, events), do: EctoEventRepository.publish(event, events)
+
+  @impl true
+  def record_forum_post(event_id, post_id),
+    do: EctoEventRepository.record_forum_post(event_id, post_id)
+
+  @impl true
   def fetch(event_id), do: EctoEventRepository.fetch(event_id)
 
   @impl true

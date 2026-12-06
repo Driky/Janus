@@ -12,6 +12,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Infrastructure.DiscordRefusal
+  alias Nostrum.Struct.Embed
+  alias Nostrum.Struct.Message
 
   require Logger
 
@@ -28,6 +30,16 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
 
   @impl true
   def list_closed_posts(forum_id), do: list_closed_posts(String.to_integer(forum_id), nil, [])
+
+  # One page, the newest closed posts: reading the whole archive for a post
+  # closed long ago is not worth its requests.
+  @impl true
+  def list_recent_closed_posts(forum_id) do
+    case discord_api().list_public_archived_threads(String.to_integer(forum_id), nil) do
+      {:ok, %{"threads" => threads}} -> {:ok, Enum.map(threads, &to_post/1)}
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
 
   # Discord answers a page of at most 100, newest archived first, and says
   # whether older ones remain: the next page asks for those archived before
@@ -69,6 +81,33 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     do: pages |> Enum.reverse() |> Enum.concat() |> Enum.map(&to_post/1)
 
   @impl true
+  def fetch_post(post_id) do
+    case discord_api().fetch_channel(String.to_integer(post_id)) do
+      {:ok, thread} -> {:ok, to_post(thread)}
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  # A post's first message has the post's ID. Only the footer of its first
+  # embed is read, where a status card carries its post marker; a message
+  # with no embed, such as the Start here message, has none.
+  @impl true
+  def fetch_first_message(post_id) do
+    id = String.to_integer(post_id)
+
+    case discord_api().fetch_message(id, id) do
+      {:ok, %Message{embeds: [%Embed{footer: %Embed.Footer{text: text}} | _more]}} ->
+        {:ok, %{footer: text}}
+
+      {:ok, %Message{}} ->
+        {:ok, %{footer: nil}}
+
+      {:error, error} ->
+        {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  @impl true
   def create_post(forum_id, title, tag_ids, message) do
     thread = %{name: title, applied_tags: tag_ids, message: discord_message(message)}
 
@@ -101,6 +140,11 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   @impl true
   def reopen_post(post_id), do: modify(post_id, %{archived: false, locked: false})
 
+  # The bot reopens a locked post too, through Manage Threads, and the lock
+  # stays.
+  @impl true
+  def reopen_closed_post(post_id), do: modify(post_id, %{archived: false})
+
   @impl true
   def set_post_flags(post_id, flags), do: modify(post_id, %{flags: flags})
 
@@ -109,6 +153,23 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
 
   defp written({:ok, _answer}), do: :ok
   defp written({:error, error}), do: {:error, DiscordRefusal.from_error(error)}
+
+  # An embed, such as a status card, with no text and no buttons: an
+  # edit to it clears whatever text and buttons the message had.
+  defp discord_message(%{embed: embed}) do
+    %{
+      content: "",
+      embeds: [
+        %{
+          title: embed.title,
+          description: embed.description,
+          fields: Enum.map(embed.fields, &%{name: &1.name, value: &1.value}),
+          footer: %{text: embed.footer}
+        }
+      ],
+      components: []
+    }
+  end
 
   # The buttons sit in one action row (component type 1), each a primary
   # (style 1) button (component type 2).

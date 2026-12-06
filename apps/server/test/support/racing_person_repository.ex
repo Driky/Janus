@@ -30,6 +30,9 @@ defmodule Server.Identity.RacingPersonRepository do
   def fetch(person_id), do: EctoPersonRepository.fetch(person_id)
 
   @impl true
+  def fetch_all(person_ids), do: EctoPersonRepository.fetch_all(person_ids)
+
+  @impl true
   def save_preferences(person), do: EctoPersonRepository.save_preferences(person)
 
   @impl true

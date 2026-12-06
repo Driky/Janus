@@ -105,6 +105,22 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
   end
 
   @impl true
+  @spec fetch_all([PersonId.t()]) :: [Person.t()]
+  def fetch_all(person_ids) do
+    ids = Enum.map(person_ids, & &1.value)
+
+    # The accounts come in the same query, joined, so a whole event's
+    # organizers cost one round trip.
+    query =
+      from person in PersonRecord,
+        left_join: account in assoc(person, :discord_accounts),
+        where: person.id in ^ids,
+        preload: [discord_accounts: account]
+
+    query |> Repo.all() |> Enum.map(&to_domain/1)
+  end
+
+  @impl true
   @spec save_preferences(Person.t()) :: :ok
   def save_preferences(%Person{} = person) do
     time_zone = if person.time_zone, do: person.time_zone.name
