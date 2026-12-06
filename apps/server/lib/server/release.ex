@@ -167,6 +167,42 @@ defmodule Server.Release do
     end)
   end
 
+  @doc """
+  Dismisses the parked stream message of `consumer` at `position`, for the
+  Janus admin `janus_admin`, with their `reason` (required), and prints so,
+  or why it was refused:
+
+      bin/server eval 'Server.Release.dismiss_parked_stream_message("bot", "742-18", "ada", "the roster is right already")'
+
+  Nothing is deleted: the record stays, closed, with who dismissed it,
+  when and why, the consumer never gets that stream message again, and
+  its outbox row goes later by normal retention. Dismiss once the cause is
+  understood and fixed. Returns what
+  `Server.DomainEvents.ParkedStreamMessages.dismiss/4` returns, or
+  `{:error, :unreadable_position}`.
+  """
+  @spec dismiss_parked_stream_message(String.t(), String.t(), String.t(), String.t()) ::
+          {:ok, ParkedStreamMessageRow.t()} | {:error, term()}
+  def dismiss_parked_stream_message(consumer, position, janus_admin, reason) do
+    with_position(position, fn position ->
+      case with_repo(fn ->
+             ParkedStreamMessages.dismiss(consumer, position, janus_admin, reason)
+           end) do
+        {:ok, dismissed} ->
+          IO.puts(
+            "Dismissed the parked stream message at position #{Position.to_string(position)} " <>
+              "of consumer #{consumer}: the consumer never gets it again, and its record " <>
+              "stays, closed, for the audit trail."
+          )
+
+          {:ok, dismissed}
+
+        {:error, refusal} ->
+          print_refusal(refusal)
+      end
+    end)
+  end
+
   defp with_position(text, fun) do
     case Position.parse(text) do
       {:ok, position} ->
