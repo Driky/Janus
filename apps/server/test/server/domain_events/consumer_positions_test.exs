@@ -12,6 +12,27 @@ defmodule Server.DomainEvents.ConsumerPositionsTest do
 
       assert ConsumerPositions.fetch(consumer) == {:ok, position}
     end
+
+    test "returns :none for a consumer that never saved a position" do
+      consumer = unique_consumer()
+
+      assert ConsumerPositions.fetch(consumer) == :none
+    end
+  end
+
+  describe "save/2" do
+    # A consumer the stream sent back to the start (a 400 for its
+    # Last-Event-ID) saves positions behind the one it saved before.
+    test "replaces a later checkpoint with an earlier one" do
+      consumer = unique_consumer()
+      later = %Position{transaction_id: 742, sequence: 18}
+      earlier = %Position{transaction_id: 0, sequence: 3}
+      :ok = ConsumerPositions.save(consumer, later)
+
+      :ok = ConsumerPositions.save(consumer, earlier)
+
+      assert ConsumerPositions.fetch(consumer) == {:ok, earlier}
+    end
   end
 
   # Each test saves under a consumer name of its own, so async tests never
