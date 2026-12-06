@@ -8,6 +8,7 @@ defmodule Server.EventPlanning.Domain do
     layer: :domain,
     exports: [
       Description,
+      DraftRequest,
       DiscordServerId,
       DomainError,
       Event,
