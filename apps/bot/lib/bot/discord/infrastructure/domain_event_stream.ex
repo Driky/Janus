@@ -476,16 +476,24 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   # On a graceful stop, as on a deploy, a position whose save failed, and
   # which the server did not refuse, is saved once more, so the next start
-  # resumes after it. The process traps
-  # exits, so its supervisor's shutdown gets here; the save gives up within
-  # the port's timeout, shorter than the shutdown's 5 seconds.
+  # resumes after it. The process traps exits, so its supervisor's shutdown
+  # gets here; the save gives up within the port's timeout, within the
+  # worker's shutdown time (see DomainEventStreamSupervisor). A crash gets
+  # here too, with the state from before the stream message it crashed on:
+  # the server may have parked that stream message and saved the checkpoint
+  # at it, so an older position is not saved over it.
   @impl GenServer
-  def terminate(_reason, %{unsaved?: true} = state) do
-    _state = save_checkpoint(state)
+  def terminate(reason, %{unsaved?: true} = state) do
+    _saved = if graceful?(reason), do: save_checkpoint(state)
     :ok
   end
 
   def terminate(_reason, _state), do: :ok
+
+  defp graceful?(:normal), do: true
+  defp graceful?(:shutdown), do: true
+  defp graceful?({:shutdown, _reason}), do: true
+  defp graceful?(_crash), do: false
 
   # A line or message that never ends would grow the parser without bound,
   # and cutting it short would hand on a truncated event: the connection is
