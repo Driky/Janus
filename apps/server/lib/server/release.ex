@@ -21,6 +21,9 @@ defmodule Server.Release do
   transaction) makes them take turns. The server runs one replica.
   """
   alias Server.DomainEvents
+  alias Server.DomainEvents.ConsumerPositions
+
+  require Logger
 
   @app :janus_server
 
@@ -57,6 +60,38 @@ defmodule Server.Release do
       Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :down, to: version))
 
     versions
+  end
+
+  @doc """
+  Clears the stream checkpoint of every consumer of the outbox, so that
+  each reads the stream from the start of the outbox the next time it
+  starts, and returns the consumers it cleared, in name order:
+
+      bin/server eval "Server.Release.reset_consumer_positions()"
+
+  Run it after restoring the database, with the bot stopped (a running bot
+  would save the position it holds in memory again), and after rolling
+  the server back to a version that read the outbox by sequence. See
+  "Backups and restore" in the server's README.
+  """
+  @spec reset_consumer_positions() :: [String.t()]
+  def reset_consumer_positions do
+    load_app()
+
+    {:ok, cleared, _started} =
+      Ecto.Migrator.with_repo(Server.Repo, fn _repo -> ConsumerPositions.reset_all() end)
+
+    log_cleared(cleared)
+    cleared
+  end
+
+  defp log_cleared([]), do: Logger.info("no consumer had a stream checkpoint to clear")
+
+  defp log_cleared(cleared) do
+    Logger.info(
+      "cleared the stream checkpoints of #{Enum.join(cleared, ", ")}: each reads the stream " <>
+        "from the start of the outbox the next time it starts"
+    )
   end
 
   # The outbox lives in Server.Repo: nothing to adopt when it is not among
