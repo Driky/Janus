@@ -133,6 +133,56 @@ defmodule Janus.Client.ClientTest do
     assert_received {:authorization, ^expected_authorization}
   end
 
+  # The event operations as the clients build on them: each reaches its
+  # route with its body, the draft's date written as a calendar day.
+  for {operation, args, method, path, expected_body} <- [
+        {:draft_event,
+         [
+           %Janus.Client.DraftEventRequest{
+             acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+             server: %Janus.Client.DiscordServerContext{
+               discord_server_id: "1100000000000000001",
+               administrator: false
+             },
+             title: "Picnic by the lake",
+             description: "",
+             date: ~D[2027-06-12]
+           }
+         ], "POST", "/api/events",
+         %{
+           "acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
+           "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
+           "title" => "Picnic by the lake",
+           "description" => "",
+           "date" => "2027-06-12"
+         }},
+        {:publish_event,
+         [
+           "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+           %Janus.Client.PublishEventRequest{
+             acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+           }
+         ], "POST", "/api/events/0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c/publish",
+         %{"acting_person_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"}}
+      ] do
+    test "#{operation} sends its body to #{method} #{path}", %{bypass: bypass, base_url: base_url} do
+      args = unquote(Macro.escape(args))
+      expected_body = unquote(Macro.escape(expected_body))
+      not_implemented_body = ~s({"errors":{"detail":"Not Implemented"}})
+      test_process = self()
+
+      Bypass.expect_once(bypass, unquote(method), unquote(path), fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:body, JSON.decode!(body)})
+        Plug.Conn.resp(conn, 501, not_implemented_body)
+      end)
+
+      apply(Operations, unquote(operation), args ++ [[base_url: base_url]])
+
+      assert_received {:body, ^expected_body}
+    end
+  end
+
   # getEvent names the acting Person in a required query parameter, which
   # the generated operation takes from its options.
   test "sends an operation's query parameters in the URL", %{bypass: bypass, base_url: base_url} do
