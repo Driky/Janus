@@ -33,12 +33,14 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
   # An embed's description cannot be empty, and an empty one would read as
   # if something failed to load.
-  test "says a draft has no description when it has none" do
-    expected_description = "No description yet."
+  for {label, description} <- [{"none", ""}, {"only whitespace", "  \n "}] do
+    test "says a draft has no description when it has #{label}" do
+      expected_description = "No description yet."
 
-    card = SetupCard.card(event(%{description: ""}))
+      card = SetupCard.card(event(%{description: unquote(description)}))
 
-    assert card.description == expected_description
+      assert card.description == expected_description
+    end
   end
 
   defp event(changes \\ %{}) do
