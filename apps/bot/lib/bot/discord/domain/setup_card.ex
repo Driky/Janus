@@ -6,19 +6,35 @@ defmodule Bot.Discord.Domain.SetupCard do
   the bot edit for about 15 minutes.
   """
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventTime
 
   @typedoc "A field of the card: its name and its value, which may hold timestamp markup."
   @type field :: %{name: String.t(), value: String.t()}
 
-  @typedoc "The card as an embed's parts: title, description, fields and footer."
+  @typedoc "A button under the card: its label and the ID it carries."
+  @type control :: %{label: String.t(), button_id: ButtonId.t()}
+
+  @typedoc """
+  The card as an embed's parts (title, description, fields and footer) and
+  the buttons under it, in order.
+  """
   @type t :: %{
           title: String.t(),
           description: String.t(),
           fields: [field()],
-          footer: String.t()
+          footer: String.t(),
+          controls: [control(), ...]
         }
+
+  # Never renamed: the cards already posted carry it (see the README's
+  # "Buttons").
+  @refresh "refresh_setup_card"
+
+  @doc "The action of the Refresh button, tied to the event. Never renamed."
+  @spec refresh_action() :: String.t()
+  def refresh_action, do: @refresh
 
   @doc "The card of `event`, as the server lets its organizer see it."
   @spec card(Event.t()) :: t()
@@ -35,8 +51,20 @@ defmodule Bot.Discord.Domain.SetupCard do
         },
         %{name: "Duration", value: EventTime.duration(event.schedule.duration_minutes)}
       ],
-      footer: "Draft: only its organizers see it until it is published."
+      footer: "Draft: only its organizers see it until it is published.",
+      controls: controls(event)
     }
+  end
+
+  # The card's buttons, in order. Each is tied to the event, so the click
+  # says which event it is about. Publishing comes as one more.
+  defp controls(%Event{event_id: event_id}) do
+    [control("Refresh", @refresh, event_id)]
+  end
+
+  defp control(label, action, event_id) do
+    {:ok, button_id} = ButtonId.new(action, event_id)
+    %{label: label, button_id: button_id}
   end
 
   # Discord refuses an embed whose description is empty, and trims one
