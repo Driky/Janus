@@ -56,6 +56,18 @@ defmodule Server.DomainEvents.RetentionTest do
 
       assert {deleted, remaining_sequences()} == {3, [last.sequence]}
     end
+
+    test "keeps the rows newer than the window" do
+      [first, second, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map"])
+
+      now = DateTime.utc_now()
+      backdate!(first, DateTime.add(now, -@window - :timer.hours(1), :millisecond))
+
+      deleted = Retention.prune(window: @window, batch_size: @batch_size, now: now)
+
+      assert {deleted, remaining_sequences()} == {1, [second.sequence, last.sequence]}
+    end
   end
 
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
@@ -67,6 +79,16 @@ defmodule Server.DomainEvents.RetentionTest do
     notebook = Fixture.create_notebook!()
     {:ok, _note_ids, published} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
     published
+  end
+
+  defp backdate!(published, occurred_at) do
+    %{num_rows: 1} =
+      Repo.query!("UPDATE domain_events.outbox SET occurred_at = $1 WHERE sequence = $2", [
+        occurred_at,
+        published.sequence
+      ])
+
+    :ok
   end
 
   defp remaining_sequences do
