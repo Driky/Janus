@@ -65,6 +65,9 @@ defmodule ServerWeb.EventController do
       ]
     ],
     responses: [
+      unprocessable_entity:
+        {"The event ID or the acting Person ID is not a UUID or is missing, or the acting Person does not exist",
+         "application/json", ValidationErrorResponse},
       not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
     ]
 

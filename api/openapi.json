@@ -526,7 +526,7 @@
                       "type": "string"
                     },
                     "pointer": {
-                      "description": "The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. A refused path parameter gets / and its name, such as /discord_server_id.",
+                      "description": "The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. A refused path or query parameter gets / and its name, such as /discord_server_id or /acting_person_id.",
                       "type": "string"
                     }
                   },
@@ -927,6 +927,16 @@
               }
             },
             "description": "The request's Accept header takes none of the formats this operation answers in"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID or the acting Person ID is not a UUID or is missing, or the acting Person does not exist"
           },
           "501": {
             "content": {

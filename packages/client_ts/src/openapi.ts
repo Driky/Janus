@@ -407,7 +407,7 @@ export interface components {
         fields: {
           /** @description Why the field was refused. */
           message: string;
-          /** @description The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. A refused path parameter gets / and its name, such as /discord_server_id. */
+          /** @description The JSON pointer to the field in the body, such as /display_name; / for the request as a whole. A refused path or query parameter gets / and its name, such as /discord_server_id or /acting_person_id. */
           pointer: string;
         }[];
       };
@@ -682,6 +682,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID or the acting Person ID is not a UUID or is missing, or the acting Person does not exist */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
       /** @description The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead. */
