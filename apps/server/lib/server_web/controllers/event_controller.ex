@@ -1,0 +1,29 @@
+defmodule ServerWeb.EventController do
+  use ServerWeb, :controller
+  use OpenApiSpex.ControllerSpecs
+
+  alias ServerWeb.Schemas.DraftEventRequest
+  alias ServerWeb.Schemas.ErrorResponse
+
+  @not_implemented_description "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
+
+  operation :draft,
+    operation_id: "draftEvent",
+    summary: "Draft an event with a fixed date, private to its organizers until it is published",
+    request_body:
+      {"The event to draft, and the Person drafting it", "application/json", DraftEventRequest,
+       required: true},
+    responses: [
+      not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
+    ]
+
+  # Drafting an event is not built yet: the server records nothing and
+  # says so, with the body ServerWeb.ErrorJSON renders for the status.
+  def draft(conn, _params), do: not_implemented(conn)
+
+  defp not_implemented(conn) do
+    conn
+    |> put_status(:not_implemented)
+    |> json(ServerWeb.ErrorJSON.render("501.json", %{}))
+  end
+end

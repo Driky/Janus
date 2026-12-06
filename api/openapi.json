@@ -80,6 +80,46 @@
         "title": "DomainEvent",
         "type": "object"
       },
+      "DraftEventRequest": {
+        "additionalProperties": false,
+        "description": "A new event with a fixed date, drafted by a member in a Discord server: private to its organizers until it is published.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person drafting the event (PersonId, never a Discord ID), who becomes its first organizer. The bot sends the Person its interaction resolved with resolveDiscordPerson.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "date": {
+            "description": "The fixed date the event takes place on: a calendar day, with no time.",
+            "format": "date",
+            "type": "string"
+          },
+          "description": {
+            "description": "What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. May be empty.",
+            "maxLength": 4000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "server": {
+            "$ref": "#/components/schemas/DiscordServerContext"
+          },
+          "title": {
+            "description": "The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count the whole string, whitespace around it included; the server may refuse with a 422 a title that is only whitespace.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id",
+          "server",
+          "title",
+          "description",
+          "date"
+        ],
+        "title": "DraftEventRequest",
+        "type": "object"
+      },
       "ErrorResponse": {
         "additionalProperties": false,
         "description": "Why the server refused or failed a request.",
@@ -644,6 +684,77 @@
           }
         },
         "summary": "Stream the domain events the server publishes, as server-sent events",
+        "tags": []
+      }
+    },
+    "/api/events": {
+      "post": {
+        "callbacks": {},
+        "operationId": "draftEvent",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftEventRequest"
+              }
+            }
+          },
+          "description": "The event to draft, and the Person drafting it",
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
+          }
+        },
+        "summary": "Draft an event with a fixed date, private to its organizers until it is published",
         "tags": []
       }
     },

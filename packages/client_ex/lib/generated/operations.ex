@@ -6,6 +6,37 @@ defmodule Janus.Client.Operations do
   @default_client Janus.Client.Client
 
   @doc """
+  Draft an event with a fixed date, private to its organizers until it is published
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The event to draft, and the Person drafting it
+  """
+  @spec draft_event(body :: Janus.Client.DraftEventRequest.t(), opts :: keyword) ::
+          :ok | {:error, Janus.Client.Error.t()}
+  def draft_event(body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [body: body],
+      call: {Janus.Client.Operations, :draft_event},
+      url: "/api/events",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.DraftEventRequest, :t}}],
+      response: [
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Check that the server answers
   """
   @spec ping(opts :: keyword) ::

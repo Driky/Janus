@@ -41,6 +41,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Draft an event with a fixed date, private to its organizers until it is published */
+    post: operations["draftEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/persons/discord": {
     parameters: {
       query?: never;
@@ -113,6 +130,27 @@ export interface components {
       | components["schemas"]["EventCancelled"]
       | components["schemas"]["EventDrafted"]
       | components["schemas"]["EventPublished"];
+    /**
+     * DraftEventRequest
+     * @description A new event with a fixed date, drafted by a member in a Discord server: private to its organizers until it is published.
+     */
+    DraftEventRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person drafting the event (PersonId, never a Discord ID), who becomes its first organizer. The bot sends the Person its interaction resolved with resolveDiscordPerson.
+       */
+      acting_person_id: string;
+      /**
+       * Format: date
+       * @description The fixed date the event takes place on: a calendar day, with no time.
+       */
+      date: string;
+      /** @description What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. May be empty. */
+      description: string;
+      server: components["schemas"]["DiscordServerContext"];
+      /** @description The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count the whole string, whitespace around it included; the server may refuse with a 422 a title that is only whitespace. */
+      title: string;
+    };
     /**
      * ErrorResponse
      * @description Why the server refused or failed a request.
@@ -453,6 +491,60 @@ export interface operations {
       };
       /** @description The request's Accept header takes none of the formats this operation answers in: `text/event-stream` */
       406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  draftEvent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The event to draft, and the Person drafting it */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DraftEventRequest"];
+      };
+    };
+    responses: {
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead. */
+      501: {
         headers: {
           [name: string]: unknown;
         };
