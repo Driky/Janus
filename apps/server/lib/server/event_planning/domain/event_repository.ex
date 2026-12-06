@@ -1,0 +1,20 @@
+defmodule Server.EventPlanning.Domain.EventRepository do
+  @moduledoc """
+  Where events are kept, with the requests that drafted them. The
+  infrastructure layer implements it over Postgres; the use cases reach
+  storage only through it.
+  """
+
+  alias Server.EventPlanning.Domain.DraftRequest
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventDrafted
+
+  @doc """
+  Stores a new draft, the request that drafted it and the domain events
+  drafting it recorded, all or nothing. Refused when the acting Person
+  already used the request's idempotency key, which happens when two
+  requests with one key race: nothing is stored then.
+  """
+  @callback add_draft(Event.t(), DraftRequest.t(), [EventDrafted.t()]) ::
+              :ok | {:error, :idempotency_key_taken}
+end

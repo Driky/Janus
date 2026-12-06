@@ -15,6 +15,7 @@ defmodule Server.EventPlanning.Domain do
       EventDrafted,
       EventDuration,
       EventId,
+      EventRepository,
       EventStatus,
       IdempotencyKey,
       PersonId,
