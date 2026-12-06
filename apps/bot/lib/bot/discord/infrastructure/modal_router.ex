@@ -16,7 +16,9 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   logged as a warning.
   """
 
+  alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Infrastructure.CustomIdRouting
+  alias Bot.Discord.Infrastructure.DraftEventSubmission
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.ModalHandler
   alias Nostrum.Struct.Interaction
@@ -28,7 +30,9 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   # (:event) or not (:no_event). An action, once a form carrying it has
   # been opened, is never renamed, removed or given another meaning, its
   # tie to an event included: a member may have it open.
-  @routes %{}
+  @routes %{
+    DraftEventForm.action() => {DraftEventSubmission, :no_event}
+  }
 
   # Every handler is a ModalHandler, checked once every module is
   # compiled, as the button router checks its table.
