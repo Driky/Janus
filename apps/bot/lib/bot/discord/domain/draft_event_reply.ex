@@ -5,6 +5,11 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   the form again, empty but for its suggested time zone: Discord cannot
   open a form in answer to a form, and a button's custom ID cannot carry
   what the member typed.
+
+  It also holds the reply to a member whose event was drafted but whose
+  setup card the bot could not draw (`card_not_shown/0`). That reply
+  carries no Try again button: a new form is a new draft request, under a
+  new idempotency key, so trying again would draft a second event.
   """
 
   alias Bot.Discord.Domain.ButtonId
@@ -81,6 +86,16 @@ defmodule Bot.Discord.Domain.DraftEventReply do
       @prefix <>
         "something went wrong in the bot. Try again, and if it happens again, " <>
         "ask whoever runs the bot."
+
+  @doc """
+  The reply's text when the server drafted the event but drawing its setup
+  card crashed in the bot.
+  """
+  @spec card_not_shown() :: String.t()
+  def card_not_shown,
+    do:
+      "Your event was drafted, but something went wrong in the bot while showing its " <>
+        "setup card. Do not draft it again: ask whoever runs the bot, whose log names the event."
 
   @doc """
   The buttons under a reply for a failure: Try again, which carries the New
