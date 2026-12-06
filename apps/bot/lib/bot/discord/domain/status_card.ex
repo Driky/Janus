@@ -21,6 +21,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.EventTime
+  alias Bot.Discord.Domain.ForumLock
 
   @typedoc "A field of the card: its name and its value, which may hold markup."
   @type field :: %{name: String.t(), value: String.t()}
@@ -44,6 +45,15 @@ defmodule Bot.Discord.Domain.StatusCard do
       footer: post_marker(event.event_id)
     }
   end
+
+  @doc """
+  The name of the tag the event's post carries, the status's tag as the
+  forum lock spells it, or `:none` while the event is Took place, which
+  the design gives no tag (an open point): the post then keeps the tag it
+  has. A draft has no post.
+  """
+  @spec tag(Event.t()) :: {:ok, String.t()} | :none
+  def tag(%Event{status: status}), do: ForumLock.status_tag(status)
 
   @doc """
   The post marker of the event `event_id`, the status card's footer, by
