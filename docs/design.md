@@ -45,7 +45,7 @@ An event moves through six phases, from a call for interest to an archived post.
 | Attendance | Participant | Add or remove plus-ones | `PlusOnesChanged` | Adjust headcount; shares fall on the host participant |
 | Attendance | Organizer | Set commitment deadline | `CommitmentDeadlineSet` | Remind people who are only interested before it passes |
 | Attendance | System | Deadline passes | `CommitmentDeadlinePassed` | People still only interested stay listed but are excluded from headcount and splits; flag them to the organizers |
-| Attendance | Participant | Can't make it, or Withdraw | `ParticipationDeclined`, `ParticipantWithdrew` | Release their tasks; keep their expense shares, which one who was Going still settles up; notify the organizers |
+| Attendance | Participant | Can't make it, or Withdraw | `ParticipationDeclined`, `ParticipantWithdrew` | Release their tasks; keep their expense shares (one who was Going still settles up); notify the organizers |
 | Attendance | Organizer | Remove one person, or everyone not going | `ParticipantRemoved` | Offer to reassign their expense shares |
 | Attendance | System | Someone leaves the event post | `PostLeft` | Message them: withdraw or stay in; no answer means they stay in, their status unchanged |
 | Preparation | Organizer or participant | Add task (item, booking, chore) | `TaskAdded` | Show in open tasks |
