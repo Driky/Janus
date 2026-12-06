@@ -56,6 +56,14 @@ defmodule Bot.Discord.Domain.SetupCard do
     }
   end
 
+  @doc """
+  What the card shows once its event is no longer available to the Person:
+  deleted, or a draft they no longer organize, which the server does not
+  tell apart.
+  """
+  @spec no_longer_available() :: String.t()
+  def no_longer_available, do: "This event is no longer available to you."
+
   # The card's buttons, in order. Each is tied to the event, so the click
   # says which event it is about. Publishing comes as one more.
   defp controls(%Event{event_id: event_id}) do

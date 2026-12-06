@@ -20,8 +20,22 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    {:ok, event} = ReadEvent.run(server(), ButtonId.event_id(button_id), person)
-    edit = event |> SetupCard.card() |> SetupCardMessage.edit()
+    case ReadEvent.run(server(), ButtonId.event_id(button_id), person) do
+      {:ok, event} ->
+        edit_card(interaction, event |> SetupCard.card() |> SetupCardMessage.edit())
+
+      # No event the Person may see: the card says so, with nothing left
+      # to click.
+      {:error, :not_found} ->
+        edit_card(interaction, %{
+          content: SetupCard.no_longer_available(),
+          embeds: [],
+          components: []
+        })
+    end
+  end
+
+  defp edit_card(interaction, edit) do
     {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
     :ok
   end
