@@ -33,7 +33,7 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
   acting member it read, whatever the server answered, or `:error` when
   resolving crashed and there is no member.
   """
-  @type resolution :: {:ok, DiscordMember.t()} | :error
+  @type resolution :: {:ok, DiscordMember.t()} | {:unresolved, DiscordMember.t()} | :error
 
   @doc """
   Resolves the Person acting in `interaction`, logs the outcome and returns
@@ -45,8 +45,13 @@ defmodule Bot.Discord.Infrastructure.ActingPerson do
   @spec resolve(Interaction.t()) :: resolution()
   def resolve(interaction) do
     member = ActingMember.from_interaction(interaction)
-    log_resolution(interaction, ResolveActingPerson.run(server(), member))
-    {:ok, member}
+    resolution = ResolveActingPerson.run(server(), member)
+    log_resolution(interaction, resolution)
+
+    case resolution do
+      {:ok, _person} -> {:ok, member}
+      {:error, _reason} -> {:unresolved, member}
+    end
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)

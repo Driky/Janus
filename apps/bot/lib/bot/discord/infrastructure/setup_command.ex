@@ -71,6 +71,9 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
   def handle(interaction, {:ok, member}),
     do: edit_reply(interaction, set_up(interaction, member))
 
+  def handle(interaction, {:unresolved, member}),
+    do: edit_reply(interaction, set_up(interaction, member))
+
   def handle(interaction, :error), do: edit_reply(interaction, :crashed)
 
   defp edit_reply(interaction, outcome) do
