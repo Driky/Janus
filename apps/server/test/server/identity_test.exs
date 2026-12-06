@@ -62,4 +62,18 @@ defmodule Server.IdentityTest do
 
     assert Identity.time_zone_for_discord_user(discord_user_id) == {:ok, time_zone}
   end
+
+  test "refuses to remember a time zone the IANA database does not name" do
+    input = %{discord_user_id: "80351110224678912", display_name: "Ada"}
+    {:ok, %{person: person}} = Identity.resolve_discord_person(input)
+
+    assert {:error, {:invalid, :time_zone, _message}} =
+             Identity.remember_time_zone(person.id.value, "Europe/Pariss")
+  end
+
+  test "remembers no time zone for a PersonId no Person has" do
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
+
+    assert Identity.remember_time_zone(person_id, "Europe/Paris") == {:error, :not_found}
+  end
 end
