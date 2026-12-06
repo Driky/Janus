@@ -242,31 +242,21 @@ defmodule ServerWeb.EventControllerTest do
     assert header.description =~ "/api/events/{event_id}"
   end
 
-  # Both clients read events, the web app for its signed-in Person.
-  test "GET /api/events/:event_id answers a valid request with the 501 the API spec describes",
+  # Both clients read events: the bot for the Person its interaction
+  # resolved, the web app for its signed-in Person.
+  test "GET /api/events/:event_id gives an organizer their draft, as the API spec describes",
        %{conn: conn} do
-    expected_status = 501
-    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
 
     conn =
       conn
       |> put_api_token(:web)
-      |> get(~p"/api/events/#{@event_id}?#{[acting_person_id: @acting_person_id]}")
+      |> get(~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: acting_person_id]}")
 
-    assert json_response(conn, expected_status) == expected_body
-    assert_operation_response(conn, @get_operation_id)
-  end
-
-  # The bot reads an event from its domain event handlers, which act for
-  # no Person: such a reader sees published events only.
-  test "GET /api/events/:event_id answers a request acting for no Person with the 501 the API spec describes",
-       %{conn: conn} do
-    expected_status = 501
-    expected_body = %{"errors" => %{"detail" => "Not Implemented"}}
-
-    conn = get(conn, ~p"/api/events/#{@event_id}")
-
-    assert json_response(conn, expected_status) == expected_body
+    assert json_response(conn, 200) == drafted
     assert_operation_response(conn, @get_operation_id)
   end
 
