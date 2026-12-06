@@ -272,6 +272,23 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         do: query,
         else: where(query, [parked], parked.status not in @closed)
 
-    Repo.all(query)
+    listed = Repo.all(query)
+    Logger.info("listed #{length(listed)} parked stream messages #{listing(options)}")
+    listed
+  end
+
+  defp listing(options) do
+    whose =
+      case Keyword.fetch(options, :consumer) do
+        {:ok, consumer} -> "of consumer #{consumer}"
+        :error -> "of every consumer"
+      end
+
+    which =
+      if Keyword.get(options, :include_closed, false),
+        do: "open, replaying or closed",
+        else: "open or replaying"
+
+    "#{whose}, #{which}"
   end
 end
