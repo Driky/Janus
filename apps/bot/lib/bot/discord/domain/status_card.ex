@@ -37,7 +37,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   def card(%Event{} = event) do
     %{
       title: event.title,
-      description: event.description,
+      description: description(event.description),
       fields:
         schedule_fields(event.schedule) ++
           [%{name: "Organizers", value: organizers(event.organizers)}],
@@ -64,6 +64,12 @@ defmodule Bot.Discord.Domain.StatusCard do
       },
       %{name: "Duration", value: EventTime.duration(schedule.duration_minutes)}
     ]
+  end
+
+  # Discord refuses an embed whose description is empty, and trims one
+  # that is only whitespace to nothing.
+  defp description(description) do
+    if String.trim(description) == "", do: "No description yet.", else: description
   end
 
   # A mention inside an embed shows the member and notifies nobody.
