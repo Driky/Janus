@@ -14,13 +14,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   no function for this endpoint: this module is the thin SSE transport the
   design calls for.
 
-  ## Position and replay
+  ## Position and checkpoint
 
-  The process keeps, in memory only, the position: the ID of the last
-  message it dealt with, an opaque token the server sends as the SSE
-  event ID and the bot sends back as it got it, never parsing or
-  comparing it. A message moves it once it
-  is fully dealt with, whatever happened to it:
+  The process keeps the position: the ID of the last message it dealt
+  with, an opaque token the server sends as the SSE event ID and the bot
+  sends back as it got it, never parsing or comparing it. A message moves
+  it once it is fully dealt with, whatever happened to it:
 
   - an event, once its handlers ran, whether they succeeded or not;
   - an event skipped as already handled (see below);
@@ -37,40 +36,78 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   Every reconnect sends the position as `Last-Event-ID`, so the stream
   resumes after it. The server sends only what is past it, and the bot
   never waits for anything in between (a rolled-back append, rows
-  skipped). The bot holds no state of its
-  own, so nothing is written to disk: a restart of the bot, or of this
-  process, starts with no position, sends no `Last-Event-ID`, and the server
-  replays the whole outbox from the start. Replaying beats losing events,
-  and every handler is idempotent (see `DomainEventHandler`).
+  skipped, rows its retention deleted).
+
+  The bot keeps nothing on disk: the server holds the position for it, as
+  the checkpoint of the consumer `:consumer` (`"bot"`), through
+  `:checkpoints` (`Bot.Discord.Infrastructure.StreamCheckpoints`, which
+  `ServerClient` implements). So a restart of the bot, or of this process,
+  resumes where it stopped:
+
+  - **Load before the first connect.** The process loads the checkpoint
+    before it connects, once in its life: the position it loads (or none,
+    when the consumer has no checkpoint, and then it reads from the start
+    of what the server retains) is the one the first connect sends.
+    Until the load succeeds the process does not connect, since reading
+    from the start would replay the whole outbox, the very thing the
+    checkpoint prevents: each failed load is logged once with its cause
+    (a `401` names `SERVER_API_TOKEN`; a `404` says the server serves no
+    checkpoints, being older than the bot, or that `SERVER_BASE_URL` is
+    wrong) and tried again after the delay a failed connect waits.
+    Reconnects resume from the position in memory, as before.
+  - **Save after every message.** Once a message moves the position, the
+    process saves it, synchronously, before it handles the next message.
+    A restart therefore hands on again at most the event that was in
+    flight: a crash between a handler's effect and its save replays that
+    one event, which is why handlers stay idempotent. Saves are not
+    coalesced within a chunk: a crash mid-chunk would replay the chunk's
+    handled events.
+  - **A failed save** is logged with its cause and the position, as a
+    warning (as an error when the server refuses the position, one of
+    another database), and does not stop the stream: the position stays
+    in memory, and the next message's save carries a newer one. Should no
+    message come, the process saves it again after `:checkpoint_retry`,
+    with one such timer at most, which a successful save cancels.
+  - **On a graceful stop** (its supervisor shutting it down, as on a
+    deploy), the process saves a position whose save failed once more,
+    within the port's timeout, so the next start loses nothing.
 
   ## Deduplication
 
-  The bot may see an event twice: a replay after a restart, or after a
-  `400` (see below). The process remembers the envelope IDs of the events
-  it handled recently (`Bot.Discord.Infrastructure.RecentEventIds`, at
-  most `:recent_event_ids` of them, the oldest forgotten first), and an
-  event whose envelope ID it holds is not dispatched again, logged at
-  debug, while its SSE event ID still moves the position. The envelope ID
+  The bot may see an event twice: the event in flight when it stopped,
+  or a replay after a `400` (see below). The process remembers the
+  envelope IDs of the events it handled recently
+  (`Bot.Discord.Infrastructure.RecentEventIds`, at most
+  `:recent_event_ids` of them, the oldest forgotten first), and an event
+  whose envelope ID it holds is not dispatched again, logged at debug,
+  while its SSE event ID still moves the position. The envelope ID
   decides, as the design prescribes, never the position: the server sends
   only the events past `Last-Event-ID`, in order, so a filter on the
   position would skip nothing the server sends, while the IDs catch an
   event read again while the process still remembers it, as when it reads
-  from the start after a `400`. The set is empty after a
-  restart, which is why handlers must be idempotent on their own.
+  from the start after a `400`. The set is empty after a restart, which
+  is why handlers must be idempotent on their own.
 
   After the server's database is restored from a backup, the operator
-  restarts the bot, so it reads from the start of the outbox: its position
-  in memory may point past events the restored outbox now holds, or sort
-  after them, and a bot that only reconnects would skip them for good.
-  The server cannot always tell: it folds an outbox restored into a new
-  Postgres cluster into transaction 0, which reorders the restored history
-  against the positions the old database handed out, and transaction IDs
-  of another cluster, or of an earlier point in time of the same one,
-  cannot always be told from its own. It answers a `Last-Event-ID` whose
-  transaction ID it has not reached with `400`, and the bot then reads
-  from the start (see below), but that is a safety net for the case it
-  can see, not a replacement for the restart. The same goes after the
-  server is rolled back to a version that read the outbox by sequence.
+  stops the bot first (a running bot would save the position in its
+  memory again), restores, lets the server start, clears every
+  checkpoint (`Server.Release.reset_consumer_positions/0` on the server)
+  and starts the bot, which then reads from the start of the outbox: a
+  position from before the restore may point past events the restored
+  outbox now holds, or sort after them, and resuming from it would skip
+  them for good. The server cannot always tell: it folds an outbox
+  restored into a new Postgres cluster into transaction 0, which reorders
+  the restored history against the positions the old database handed
+  out, and clears every checkpoint as it does, and transaction IDs of
+  another cluster, or of an earlier point in time of the same one, cannot
+  always be told from its own. It answers a `Last-Event-ID`, or refuses a
+  checkpoint, whose transaction ID it has not reached with `400`, and the
+  bot then reads from the start (see below), but those are safety nets
+  for the case it can see, not a replacement for the reset. The same goes
+  after the server is rolled back to a version that read the outbox by
+  sequence. A server rolled back past the checkpoints serves none: the
+  bot then logs every failed load and does not stream, by design, so roll
+  the bot back first.
 
   ## Reconnecting
 
@@ -78,8 +115,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   that this process stays free to notice a stall. It hands over each chunk
   of a `200`'s body and reads the next only once this process acknowledged
   it, after handling its events: the socket is read only as fast as the
-  handlers work, so a replay of the whole outbox waits in the server and
-  TCP's flow control, not in this process's memory. The first chunk logs
+  handlers work, so a backlog, such as the whole outbox when the process
+  reads from the start, waits in the server and TCP's flow control, not
+  in this process's memory. The first chunk logs
   that the stream is connected. Whenever the connection ends, the process
   connects again after a delay:
 
@@ -117,9 +155,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   as `Last-Event-ID`: sending it again would be refused again, so the
   process drops it, logs an error saying so, and its next connect reads
   from the start of the outbox (replaying beats losing events, and the
-  remembered envelope IDs skip what it handled recently). No log line
-  holds the API token, and neither does the process's state when
-  inspected, as in a crash report.
+  remembered envelope IDs skip what it handled recently). It also clears
+  its checkpoint, so a restart before its next save does not load the
+  refused position; a failed clear is logged and not tried again, since
+  the next save overwrites the checkpoint, and a restart would get the
+  same `400` and clear it again. No log line holds the API token, and
+  neither does the process's state when inspected, as in a crash report.
   """
 
   use GenServer
@@ -325,7 +366,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   def handle_info({:save_checkpoint, _token}, state), do: {:noreply, state}
 
   # Nothing sends anything else today. A crash would restart the process,
-  # which then replays the whole outbox, so a stray message is only noted.
+  # which then reloads its checkpoint and replays what it had not saved, so
+  # a stray message is only noted.
   def handle_info(message, state) do
     Logger.debug(
       "The domain event stream ignored an unexpected message: " <>

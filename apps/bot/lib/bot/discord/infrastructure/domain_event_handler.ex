@@ -14,12 +14,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   contained. A handler returns `:ok` once it did its work, or
   `{:error, reason}`.
 
-  **Idempotent:** the bot may see an event twice. The stream skips an event
-  whose envelope ID it handled recently, but it keeps those IDs in memory
-  only, so a restart of the bot replays the whole outbox, and an ID it
-  forgot (past its capacity) is handled again. A handler therefore must
-  have the same effect when it gets the same event again; one that renders
-  current state, as a status card does, already has.
+  **Idempotent:** the bot may see an event twice. The stream saves its
+  position on the server after every event, so a restart resumes after
+  the last one it saved, but a crash between a handler's effect and that
+  save hands the event in flight on again; so does a read from the start,
+  after the server refused the bot's position, or after a restore. The
+  stream skips an event whose envelope ID it handled recently, but it
+  keeps those IDs in memory only, so they are gone after a restart, and
+  an ID it forgot (past its capacity) is handled again. A handler
+  therefore must have the same effect when it gets the same event again;
+  one that renders current state, as a status card does, already has.
   """
 
   alias Janus.Client.DomainEvent

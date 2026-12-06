@@ -727,7 +727,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   # A retry past what a timer can hold would crash the stream, and a crash
-  # replays the whole outbox.
+  # replays what it had not saved, at the least.
   test "never waits more than the backoff cap before it reconnects", context do
     max_backoff = 50
     first_response = {:end, ["retry: 99999999999\n\n"]}
@@ -1284,7 +1284,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   # No process sends the stream anything else today, but a crash would cost
-  # a replay of the whole outbox, so a stray message must not cause one.
+  # a restart and a replay of what it had not saved, so a stray message
+  # must not cause one.
   # The server here takes the request and never answers, so the stream's
   # state holds still while the test compares it.
   test "logs at debug a message it does not expect and keeps going", context do
@@ -1304,7 +1305,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert log =~ "[debug] The domain event stream ignored an unexpected message:"
   end
 
-  # After a restart the server replays the whole outbox at network speed,
+  # When the bot reads from the start (no checkpoint, or after a 400), the
+  # server replays the whole outbox at network speed,
   # while handlers paced by Discord's rate limits take their time: the
   # socket is read only as fast as the stream handles what it read, so the
   # rest waits in the server, not in the stream's memory.
