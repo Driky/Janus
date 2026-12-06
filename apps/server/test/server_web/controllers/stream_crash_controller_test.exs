@@ -126,6 +126,27 @@ defmodule ServerWeb.StreamCrashControllerTest do
     end
   end
 
+  # The server truncates nothing: a client sends a bounded error.
+  describe "POST /api/domain-events/consumers/:consumer/crashes with an error out of bounds" do
+    for {label, error} <- [
+          {"an empty error", ""},
+          {"an error longer than 8000 characters", String.duplicate("e", 8001)}
+        ] do
+      test "answers the 422 the API spec describes to #{label}, counting nothing", %{conn: conn} do
+        consumer = "bot"
+        expected_status = 422
+
+        conn = report_crash(conn, consumer, %{"position" => "742-18", "error" => unquote(error)})
+
+        assert %{"errors" => %{"fields" => [%{"pointer" => "/error"}]}} =
+                 json_response(conn, expected_status)
+
+        assert_operation_response(conn, "reportStreamCrash")
+        assert Repo.get(StreamCrashRow, consumer) == nil
+      end
+    end
+  end
+
   defp report_crash(conn, consumer, body) do
     conn
     |> put_req_header("content-type", "application/json")
