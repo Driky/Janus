@@ -161,6 +161,28 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       end
     end
 
+    # A failed handler is logged and not retried: its event is dealt with,
+    # so a restart does not hand it on again either.
+    @tag :capture_log
+    test "saves its position after an event whose handler failed", context do
+      event = roster_changed("0193f1a2-0000-7000-8000-000000002401")
+      position = "7421-81"
+      test_process = self()
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", saved, _conn ->
+        send(test_process, {:saved, saved})
+        :ok
+      end)
+
+      stub(Bot.DomainEventHandlerMock, :handle_event, fn _event -> raise "the handler broke" end)
+      serve_script(context, [{:last, [message(position, roster_changed_json(event.id))]}])
+
+      start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {:saved, ^position}, @network_wait
+      finish(context)
+    end
+
     # SSE keeps the last ID for a message without one: the position does
     # not move, so there is nothing to save.
     test "saves nothing after an event without an id", context do
