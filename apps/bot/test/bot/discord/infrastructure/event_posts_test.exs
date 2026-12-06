@@ -118,7 +118,8 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
          "the event has no post yet and its status, took_place, has no tag to create one with"},
         {{:create_post, :missing_permissions},
          "Discord refused at create_post: :missing_permissions"},
-        {:out_of_time, "it had no time left to run before the handler timeout"},
+        {:out_of_time,
+         "too little time was left before the handler timeout to start, or to go on looking for the post and create it; the next run for the event, or a Refresh of its setup card, draws it"},
         {{:no_time_to_retry, {:read_event, :unavailable}},
          "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"}
       ] do
