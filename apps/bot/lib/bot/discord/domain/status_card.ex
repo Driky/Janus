@@ -18,16 +18,18 @@ defmodule Bot.Discord.Domain.StatusCard do
   """
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
-  alias Bot.Discord.Domain.EventTime
   alias Bot.Discord.Domain.ForumLock
 
-  @typedoc "A field of the card: its name and its value, which may hold markup."
-  @type field :: %{name: String.t(), value: String.t()}
-
   @typedoc "The card as an embed's parts: title, description, fields and footer."
-  @type t :: %{title: String.t(), description: String.t(), fields: [field()], footer: String.t()}
+  @type t :: %{
+          title: String.t(),
+          description: String.t(),
+          fields: [EventCard.field()],
+          footer: String.t()
+        }
 
   # Discord takes a post's name of at most 100 characters, counted as
   # Unicode code points.
@@ -38,7 +40,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   def card(%Event{} = event) do
     %{
       title: event.title,
-      description: description(event.description),
+      description: EventCard.description(event.description),
       fields:
         schedule_fields(event.schedule) ++
           [%{name: "Organizers", value: organizers(event.organizers)}],
@@ -63,26 +65,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   def post_marker(event_id), do: "Event ID " <> event_id
 
   defp schedule_fields(nil), do: [%{name: "When", value: "No date yet."}]
-
-  # The start in the event's zone, and in each viewer's through Discord
-  # timestamp markup, as the setup card writes them.
-  defp schedule_fields(%EventSchedule{} = schedule) do
-    [
-      %{
-        name: "When",
-        value:
-          EventTime.local_span(schedule) <>
-            "\nIn your time zone: " <> EventTime.start_for_viewer(schedule)
-      },
-      %{name: "Duration", value: EventTime.duration(schedule.duration_minutes)}
-    ]
-  end
-
-  # Discord refuses an embed whose description is empty, and trims one
-  # that is only whitespace to nothing.
-  defp description(description) do
-    if String.trim(description) == "", do: "No description yet.", else: description
-  end
+  defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
 
   # A mention inside an embed shows the member and notifies nobody.
   defp organizers(organizers), do: Enum.map_join(organizers, ", ", &organizer/1)

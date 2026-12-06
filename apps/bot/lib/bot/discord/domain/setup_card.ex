@@ -11,12 +11,9 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
-  alias Bot.Discord.Domain.EventTime
-
-  @typedoc "A field of the card: its name and its value, which may hold timestamp markup."
-  @type field :: %{name: String.t(), value: String.t()}
 
   @typedoc "A button under the card: its label and the ID it carries."
   @type control :: %{label: String.t(), button_id: ButtonId.t()}
@@ -28,7 +25,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   @type t :: %{
           title: String.t(),
           description: String.t(),
-          fields: [field()],
+          fields: [EventCard.field()],
           footer: String.t(),
           controls: [control(), ...]
         }
@@ -55,7 +52,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   def card(%Event{} = event) do
     %{
       title: event.title,
-      description: description(event.description),
+      description: EventCard.description(event.description),
       fields: schedule_fields(event.schedule) ++ forum_post_fields(event.forum_post),
       footer: footer(event.status),
       controls: controls(event)
@@ -153,18 +150,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   # An event with no start yet (a call for interest, a date poll) has
   # nothing to show in either zone, nor a duration.
   defp schedule_fields(nil), do: [%{name: "When", value: "No start yet."}]
-
-  defp schedule_fields(%EventSchedule{} = schedule) do
-    [
-      %{
-        name: "When",
-        value:
-          EventTime.local_span(schedule) <>
-            "\nIn your time zone: " <> EventTime.start_for_viewer(schedule)
-      },
-      %{name: "Duration", value: EventTime.duration(schedule.duration_minutes)}
-    ]
-  end
+  defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
 
   defp footer("draft"), do: "Draft: only its organizers see it until it is published."
 
@@ -183,11 +169,5 @@ defmodule Bot.Discord.Domain.SetupCard do
   defp control(label, action, event_id) do
     {:ok, button_id} = ButtonId.new(action, event_id)
     %{label: label, button_id: button_id}
-  end
-
-  # Discord refuses an embed whose description is empty, and trims one
-  # that is only whitespace to nothing.
-  defp description(description) do
-    if String.trim(description) == "", do: "No description yet.", else: description
   end
 end
