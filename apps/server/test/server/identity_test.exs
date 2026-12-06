@@ -2,6 +2,7 @@ defmodule Server.IdentityTest do
   use Server.DataCase, async: true
 
   alias Server.Identity
+  alias Server.Identity.Domain.Actor
   alias Server.Identity.Domain.DiscordServerId
 
   test "registers a Person on a Discord account's first sight and finds the same one after" do
@@ -92,5 +93,19 @@ defmodule Server.IdentityTest do
     {:ok, actor} = Identity.actor(person.id.value, server)
 
     assert Identity.server_admin?(actor, DiscordServerId.new!(discord_server_id))
+  end
+
+  # The web app states no Discord server: nobody is server admin outside
+  # one.
+  test "says a Person named by PersonId with no Discord server acts outside any" do
+    {:ok, %{person: person}} =
+      Identity.resolve_discord_person(%{
+        discord_user_id: "80351110224678912",
+        display_name: "Ada"
+      })
+
+    expected_actor = Actor.outside_server(person.id)
+
+    assert Identity.actor(person.id.value, nil) == {:ok, expected_actor}
   end
 end
