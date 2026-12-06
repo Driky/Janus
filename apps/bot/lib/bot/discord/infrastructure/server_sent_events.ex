@@ -27,11 +27,13 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   - `data` adds a line to the message's data, joined with line feeds.
   - `id` sets the message's ID, unless it holds a NUL character.
   - `retry`, when only ASCII digits, is returned at once as `{:retry, ms}`.
-  - `event` and any other field are ignored: the envelope's type tells the
-    server's events apart.
+  - `event` sets the message's type. The server sends one with a replay of
+    a parked stream message only (`event: replay`); its other messages have
+    none, and the envelope's type tells its domain events apart.
+  - Any other field is ignored.
   - A blank line ends the message: it is returned as
     `{:message, event, id, data}` when it had an `id` or a `data` field,
-    where either is `nil` when the message had none, and `event` is `nil`. Unlike a browser's `EventSource`, which keeps the last
+    where any of the three is `nil` when the message had none. Unlike a browser's `EventSource`, which keeps the last
     ID for the messages without one, an `id` of `nil` means this message
     carried none, so the caller moves its position only on a message that
     names one. A message with an ID and no data is how the server moves the
@@ -43,6 +45,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
             buffer: binary(),
             after_cr: boolean(),
             at_start: boolean(),
+            event: String.t() | nil,
             id: String.t() | nil,
             data: [String.t()] | nil,
             data_bytes: non_neg_integer()
@@ -59,6 +62,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
             buffer: "",
             after_cr: false,
             at_start: true,
+            event: nil,
             id: nil,
             data: nil,
             data_bytes: 0
@@ -74,7 +78,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   reconnection time a `retry` field sets, in milliseconds, or a comment.
   """
   @type item ::
-          {:message, nil, String.t() | nil, String.t() | nil}
+          {:message, String.t() | nil, String.t() | nil, String.t() | nil}
           | {:retry, non_neg_integer()}
           | :comment
 
@@ -133,11 +137,13 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   defp skip_line_feed(true = _after_cr, "\n" <> chunk), do: chunk
   defp skip_line_feed(_after_cr, chunk), do: chunk
 
-  defp line("", %__MODULE__{id: nil, data: nil} = parser), do: {[], parser}
+  defp line("", %__MODULE__{id: nil, data: nil} = parser), do: {[], %{parser | event: nil}}
 
   defp line("", parser) do
     data = if parser.data, do: parser.data |> Enum.reverse() |> Enum.join("\n")
-    {[{:message, nil, parser.id, data}], %{parser | id: nil, data: nil, data_bytes: 0}}
+
+    {[{:message, parser.event, parser.id, data}],
+     %{parser | event: nil, id: nil, data: nil, data_bytes: 0}}
   end
 
   # A comment, such as the server's keep-alive.
@@ -170,6 +176,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
       else: {[], parser}
   end
 
-  # The event field included: the envelope's type tells events apart.
+  defp field("event", value, parser), do: {[], %{parser | event: value}}
+
   defp field(_name, _value, parser), do: {[], parser}
 end
