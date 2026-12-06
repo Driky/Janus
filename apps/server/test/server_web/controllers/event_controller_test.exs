@@ -562,6 +562,34 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
+  # No server admin ran /setup in the event's Discord server yet: the bot
+  # tells the member so, and the event stays a draft.
+  test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying the Discord server has no forum channel, recording nothing",
+       %{conn: conn} do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    expected_body = %{
+      "errors" => %{
+        "detail" =>
+          "The event's Discord server has no forum channel yet: a server admin must run /setup there first.",
+        "reason" => "no_forum_channel"
+      }
+    }
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/publish",
+        publish_request(acting_person_id, nil)
+      )
+
+    assert json_response(conn, 409) == expected_body
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
   # Only the bot reads Discord interactions, so only its token may state
   # where a member acts and their admin rights there.
   test "POST /api/events/:event_id/publish answers 403 to a client other than the bot stating a Discord server",
