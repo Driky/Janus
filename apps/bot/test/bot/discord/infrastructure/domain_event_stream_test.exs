@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   import Mox
 
   alias Bot.Discord.Infrastructure.DomainEventStream
+  alias Bot.Discord.Infrastructure.ServerClient
   alias Bot.Test.LogForwarder
 
   setup :set_mox_global
@@ -363,6 +364,33 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       finish(context)
       assert_received :reset_failed
       refute_received :reset_failed
+    end
+
+    # A redeploy restarts the stream process. Against a server that keeps
+    # the checkpoint and serves what is past Last-Event-ID, as the real
+    # one does, the new process resumes after the last event the old one
+    # handled, and no handler sees an event at or below it again.
+    test "resumes after the events it handled before a restart, handing none of them on again",
+         context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000002301")
+      second = roster_changed("0193f1a2-0000-7000-8000-000000002302")
+      third = roster_changed("0193f1a2-0000-7000-8000-000000002303")
+      handled_up_to = "7421-72"
+      test_process = self()
+      server = start_fake_server(context, [{"7421-71", first}, {handled_up_to, second}])
+      stub(Bot.DomainEventHandlerMock, :handle_event, &report_handled(&1, test_process))
+      options = [handlers: [Bot.DomainEventHandlerMock], checkpoints: ServerClient]
+
+      start_stream(context, options)
+      assert_receive {:checkpoint_saved, ^handled_up_to}, @network_wait
+      :ok = stop_supervised!(DomainEventStream)
+      Agent.update(server, &%{&1 | events: &1.events ++ [{"7421-73", third}]})
+      start_stream(context, options)
+
+      assert_receive {:stream_requested, ^handled_up_to}, @network_wait
+      assert_receive {:handled, ^third}, @network_wait
+      assert handled_events() == [first, second]
+      refute_received {:handled, _event}
     end
 
     # The position in memory is newer than the checkpoint whenever a save
@@ -1417,6 +1445,63 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_receive {:handled, ^second}, @network_wait
     assert_receive {:handled, ^first}, @network_wait
     finish(context)
+  end
+
+  # A server as the bot sees it: it keeps the stream's checkpoint, and
+  # streams the events past the Last-Event-ID it gets, in order, each with
+  # its position, then a retry field that keeps the stream from
+  # reconnecting during the test. It tells the test process of every
+  # stream request, with its Last-Event-ID, and of every checkpoint saved.
+  defp start_fake_server(context, events) do
+    test_process = self()
+    server = start_supervised!({Agent, fn -> %{checkpoint: nil, events: events} end})
+
+    Bypass.stub(context.bypass, "GET", "/api/domain-events/consumers/bot/position", fn conn ->
+      body =
+        case Agent.get(server, & &1.checkpoint) do
+          nil -> %{"consumer" => "bot"}
+          position -> %{"consumer" => "bot", "position" => position}
+        end
+
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.send_resp(200, JSON.encode!(body))
+    end)
+
+    Bypass.stub(context.bypass, "PUT", "/api/domain-events/consumers/bot/position", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      %{"position" => position} = JSON.decode!(body)
+      Agent.update(server, &%{&1 | checkpoint: position})
+      send(test_process, {:checkpoint_saved, position})
+
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.send_resp(200, JSON.encode!(%{"consumer" => "bot", "position" => position}))
+    end)
+
+    Bypass.stub(context.bypass, "GET", @stream_path, fn conn ->
+      last_event_id =
+        case Plug.Conn.get_req_header(conn, "last-event-id") do
+          [position] -> position
+          [] -> nil
+        end
+
+      send(test_process, {:stream_requested, last_event_id})
+      events = Agent.get(server, & &1.events)
+
+      past =
+        case Enum.find_index(events, fn {position, _event} -> position == last_event_id end) do
+          nil -> events
+          index -> Enum.drop(events, index + 1)
+        end
+
+      chunks =
+        for {position, event} <- past, do: message(position, roster_changed_json(event.id))
+
+      write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
+    end)
+
+    server
   end
 
   # Serves `first_response`, then returns the Last-Event-ID the stream sends
