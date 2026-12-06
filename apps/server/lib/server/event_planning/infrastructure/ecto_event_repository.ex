@@ -48,10 +48,13 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   @impl true
-  @spec find_draft_request(PersonId.t(), IdempotencyKey.t()) :: {:ok, DraftRequest.t()}
+  @spec find_draft_request(PersonId.t(), IdempotencyKey.t()) ::
+          {:ok, DraftRequest.t()} | {:error, :not_found}
   def find_draft_request(%PersonId{value: person_id}, %IdempotencyKey{value: key}) do
-    record = Repo.get_by(DraftRequestRecord, acting_person_id: person_id, idempotency_key: key)
-    {:ok, to_domain(record)}
+    case Repo.get_by(DraftRequestRecord, acting_person_id: person_id, idempotency_key: key) do
+      nil -> {:error, :not_found}
+      record -> {:ok, to_domain(record)}
+    end
   end
 
   # Stored values passed the domain's rules when they were written, so they
