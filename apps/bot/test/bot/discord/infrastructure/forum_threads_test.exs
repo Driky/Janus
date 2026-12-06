@@ -441,6 +441,25 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
              {:ok, @post_id}
   end
 
+  # A redraw replaces the status card in place.
+  test "edit_first_message replaces the first message with an embed, clearing its text and buttons" do
+    embed = %{title: "Picnic", description: "Bring food.", fields: [], footer: "Event ID x"}
+
+    expected_changes = %{
+      content: "",
+      embeds: [
+        %{title: "Picnic", description: "Bring food.", fields: [], footer: %{text: "Event ID x"}}
+      ],
+      components: []
+    }
+
+    expect(Bot.DiscordApiMock, :edit_message, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_001, ^expected_changes -> {:ok, %{}}
+    end)
+
+    assert ForumThreads.edit_first_message(@post_id, %{embed: embed}) == :ok
+  end
+
   # An open post of the channel `parent_id`, with no flags and no tags.
   defp open_thread(id, parent_id) do
     %{
