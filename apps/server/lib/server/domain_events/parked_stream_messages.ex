@@ -12,6 +12,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   alias Server.DomainEvents.{OutboxRow, ParkedStreamMessageRow, Position}
   alias Server.Repo
 
+  # Emitted once per stream message parked; ServerWeb.Telemetry counts it,
+  # and it is the one to alert on.
+  @parked_event [:server, :domain_events, :stream_message, :parked]
+
   @doc """
   Parks the stream message at `position` for `consumer`, with the `error`
   and the number of `crashes` that parked it. It runs in the caller's
@@ -41,6 +45,22 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       conflict_target: [:consumer, :transaction_id, :sequence],
       returning: true
     )
+  end
+
+  @doc """
+  Says that `parked` was parked: emits the telemetry event
+  `[:server, :domain_events, :stream_message, :parked]`. Call it once the
+  transaction that parked it has committed.
+  """
+  @spec announce_parked(ParkedStreamMessageRow.t()) :: :ok
+  def announce_parked(%ParkedStreamMessageRow{} = parked) do
+    :telemetry.execute(@parked_event, %{count: 1, crashes: parked.crashes}, %{
+      consumer: parked.consumer,
+      position: Position.to_string(Position.of(parked)),
+      type: parked.type,
+      envelope_id: parked.envelope_id,
+      event_id: parked.event_id
+    })
   end
 
   # A position parked before (a restore brought the consumer's checkpoint

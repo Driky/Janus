@@ -26,20 +26,28 @@ defmodule Server.DomainEvents.StreamCrashes do
   @spec report(String.t(), Position.t(), String.t()) :: {:ok, report()}
   def report(consumer, %Position{} = position, error)
       when is_binary(consumer) and is_binary(error) do
-    {:ok, report} = Repo.transact(fn -> {:ok, record(consumer, position, error)} end)
-    {:ok, report}
+    case Repo.transact(fn -> {:ok, record(consumer, position, error)} end) do
+      # Announced once the transaction committed, never inside it: a
+      # rollback would leave an alert about a stream message never parked.
+      {:ok, {:parked, parked}} ->
+        :ok = ParkedStreamMessages.announce_parked(parked)
+        {:ok, %{crashes: parked.crashes, parked: true}}
+
+      {:ok, {:counted, crashes}} ->
+        {:ok, %{crashes: crashes, parked: false}}
+    end
   end
 
   defp record(consumer, position, error) do
     crashes = count(consumer, position, error)
 
     if crashes >= park_after_crashes() do
-      _parked = ParkedStreamMessages.park(consumer, position, error, crashes)
+      parked = ParkedStreamMessages.park(consumer, position, error, crashes)
       :ok = ConsumerPositions.save(consumer, position)
       _deleted = Repo.delete_all(from crash in StreamCrashRow, where: crash.consumer == ^consumer)
-      %{crashes: crashes, parked: true}
+      {:parked, parked}
     else
-      %{crashes: crashes, parked: false}
+      {:counted, crashes}
     end
   end
 
