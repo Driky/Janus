@@ -594,9 +594,33 @@ defmodule ServerWeb.DomainEventStream do
         write_replays(state, rest, claimed_at)
 
       {:closed, conn} ->
-        :ok = ParkedStreamMessages.give_back_replays(state.consumer, unsent, claimed_at)
+        give_back = fn ->
+          ParkedStreamMessages.give_back_replays(state.consumer, unsent, claimed_at)
+        end
+
+        :ok = settle_claims(state, "give back", unsent, give_back)
         {:closed, conn}
     end
+  end
+
+  # Settling a claim (giving it back, opening it again) writes once the
+  # claim has committed. A database away at that moment (Postgres
+  # restarting, a pool checkout timing out) must not end the stream with a
+  # crash that leaves the claims behind with nothing said: the replays stay
+  # claimed, which no stream sends again, so the warning names them for a
+  # Janus admin to ask for again. Any other error raises, as a read does.
+  defp settle_claims(state, action, replays, settle) do
+    settle.()
+  rescue
+    error ->
+      if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
+      tokens = Enum.map_join(replays, ", ", &event_id(Position.of(&1)))
+
+      Logger.warning(
+        "domain event stream could not #{action} the replays at positions #{tokens} of " <>
+          "consumer #{state.consumer}, so they may stay claimed and no stream sends them " <>
+          "again: a Janus admin can ask for them again. " <> Exception.message(error)
+      )
   end
 
   defp replay_message(%StoredEvent{} = event) do
