@@ -357,6 +357,21 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # A draft has no forum post yet: its forum channel is fixed when it is
+  # published.
+  test "GET /api/events/:event_id gives a draft no forum post", %{conn: conn} do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    conn =
+      get(conn, ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: acting_person_id]}")
+
+    assert Map.fetch(json_response(conn, 200), "forum_post") == {:ok, nil}
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   # A draft is private to its organizers, and telling it apart from a
   # missing event would reveal it.
   test "GET /api/events/:event_id answers the 404 the API spec describes to a Person who does not organize the draft",
