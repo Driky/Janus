@@ -148,22 +148,14 @@ defmodule Server.Release do
           {:ok, ParkedStreamMessageRow.t()} | {:error, term()}
   def replay_parked_stream_message(consumer, position, janus_admin) do
     with_position(position, fn position ->
-      case with_repo(fn ->
-             ParkedStreamMessages.replay(consumer, position, janus_admin, wake: false)
-           end) do
-        {:ok, replaying} ->
-          IO.puts(
-            "Asked for replay #{replaying.replays} of the parked stream message at position " <>
-              "#{Position.to_string(position)} of consumer #{consumer}. The consumer's stream " <>
-              "sends it at its next poll, within seconds, and the consumer reports how it " <>
-              "went: list the parked stream messages to see it replayed, or open again."
-          )
-
-          {:ok, replaying}
-
-        {:error, refusal} ->
-          print_refusal(refusal)
-      end
+      fn -> ParkedStreamMessages.replay(consumer, position, janus_admin, wake: false) end
+      |> with_repo()
+      |> print_outcome(fn replaying ->
+        "Asked for replay #{replaying.replays} of the parked stream message at position " <>
+          "#{Position.to_string(position)} of consumer #{consumer}. The consumer's stream " <>
+          "sends it at its next poll, within seconds, and the consumer reports how it " <>
+          "went: list the parked stream messages to see it replayed, or open again."
+      end)
     end)
   end
 
@@ -185,23 +177,22 @@ defmodule Server.Release do
           {:ok, ParkedStreamMessageRow.t()} | {:error, term()}
   def dismiss_parked_stream_message(consumer, position, janus_admin, reason) do
     with_position(position, fn position ->
-      case with_repo(fn ->
-             ParkedStreamMessages.dismiss(consumer, position, janus_admin, reason)
-           end) do
-        {:ok, dismissed} ->
-          IO.puts(
-            "Dismissed the parked stream message at position #{Position.to_string(position)} " <>
-              "of consumer #{consumer}: the consumer never gets it again, and its record " <>
-              "stays, closed, for the audit trail."
-          )
-
-          {:ok, dismissed}
-
-        {:error, refusal} ->
-          print_refusal(refusal)
-      end
+      fn -> ParkedStreamMessages.dismiss(consumer, position, janus_admin, reason) end
+      |> with_repo()
+      |> print_outcome(fn _dismissed ->
+        "Dismissed the parked stream message at position #{Position.to_string(position)} " <>
+          "of consumer #{consumer}: the consumer never gets it again, and its record " <>
+          "stays, closed, for the audit trail."
+      end)
     end)
   end
+
+  defp print_outcome({:ok, record} = done, text) do
+    IO.puts(text.(record))
+    done
+  end
+
+  defp print_outcome({:error, refusal}, _text), do: print_refusal(refusal)
 
   defp with_position(text, fun) do
     case Position.parse(text) do
