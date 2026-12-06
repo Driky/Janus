@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   import Bot.Test.Interactions
   import Mox
 
+  alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.ModalRouter
@@ -103,6 +104,76 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
 
     assert_received {:drafted, @person_id, ^expected_key}
     assert_received {:edited, ^expected_card}
+  end
+
+  # Each failure edits the reply into what happened and what to do, with a
+  # Try again button that opens the form again: Discord cannot open a form
+  # in answer to a form.
+  for {label, arrangement, expected_failure} <- [
+        {"the Person could not be resolved", :person_unresolved, :person_unresolved},
+        {"resolving the Person crashed", :resolution_crashed, :person_unresolved},
+        {"the start cannot be read", :unreadable_start, :invalid_start},
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the server refuses the title", :blank_title, :blank_title},
+        {"the server refuses the zone", :unknown_time_zone, :unknown_time_zone},
+        {"the server refuses the start", :past_start,
+         {:refused_start, "the start is in the past"}},
+        {"the server refuses otherwise", :rejected, :rejected}
+      ] do
+    test "edits the reply into what happened and a Try again button when #{label}" do
+      expected_edit = %{
+        content: DraftEventReply.failure(unquote(Macro.escape(expected_failure))),
+        embeds: [],
+        components: [
+          %{
+            type: 1,
+            components: [%{type: 2, style: 2, label: "Try again", custom_id: "new_event"}]
+          }
+        ]
+      }
+
+      test_pid = self()
+      submitted = arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      capture_click_log(fn ->
+        ModalRouter.route(modal_submit_interaction("draft_event", submitted))
+      end)
+
+      assert_received {:edited, ^expected_edit}
+    end
+  end
+
+  # How each failure comes about; returns what the member typed.
+  defp arrange(:person_unresolved) do
+    stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+    @submitted
+  end
+
+  defp arrange(:resolution_crashed) do
+    stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+    @submitted
+  end
+
+  defp arrange(:unreadable_start), do: %{@submitted | "start" => "12/12/2026 19:00"}
+
+  defp arrange(server_failure) do
+    reason =
+      %{
+        server_unavailable: :unavailable,
+        blank_title: :blank_title,
+        unknown_time_zone: :unknown_time_zone,
+        past_start: {:refused_start, "the start is in the past"},
+        rejected: :rejected
+      }
+      |> Map.fetch!(server_failure)
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:error, reason} end)
+    @submitted
   end
 
   defp drafted_event do
