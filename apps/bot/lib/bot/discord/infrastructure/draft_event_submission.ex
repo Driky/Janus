@@ -32,10 +32,10 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   def handle(interaction, _modal_id, {:unresolved, member}),
     do: draft(interaction, member, nil)
 
-  # Resolving crashed, which ActingPerson logged: there is no member to
-  # draft for, and the member is told to try again.
+  # Resolving crashed in the bot, which ActingPerson logged: there is no
+  # member to draft for, and the member is told what a crash tells them.
   def handle(interaction, _modal_id, :error),
-    do: edit_reply(interaction, reply({:error, :person_unresolved}))
+    do: edit_reply(interaction, reply({:error, :crashed}))
 
   defp draft(interaction, member, person),
     do: edit_reply(interaction, drafted(interaction, member, person))
