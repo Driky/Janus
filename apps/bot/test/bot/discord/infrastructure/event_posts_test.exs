@@ -180,4 +180,17 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       assert EventPosts.describe(unquote(Macro.escape(failure))) == unquote(expected)
     end
   end
+
+  # What the log line of a stopped sweep says: the post is drawn, so time
+  # running out only cut the sweep short.
+  for {failure, expected} <- [
+        {:out_of_time, "too little time was left before the handler timeout to finish it"},
+        {{:list_open_posts, :missing_access},
+         "Discord refused at list_open_posts: :missing_access"}
+      ] do
+    test "says why a sweep stopped: #{inspect(failure)}" do
+      assert EventPosts.describe_stopped_sweep(unquote(Macro.escape(failure))) ==
+               unquote(expected)
+    end
+  end
 end
