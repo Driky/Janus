@@ -27,13 +27,11 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
     stub_guild_without_admin_rights()
   end
 
-  # The pinned post's buttons go out before what they open exists, so a
-  # click says so honestly, seen only by the member who clicked
-  # (interaction response type 4, message flag EPHEMERAL), rather than
-  # that the button no longer works.
+  # The pinned post's My to-do list button goes out before the list
+  # exists, so a click says so honestly, seen only by the member who
+  # clicked (interaction response type 4, message flag EPHEMERAL), rather
+  # than that the button no longer works.
   for {label, custom_id, expected_content} <- [
-        {"New event", StartHere.new_event_action(),
-         "Creating an event is not ready yet. It is coming in a next version of Janus."},
         {"My to-do list", StartHere.my_to_do_list_action(),
          "Your to-do list is not ready yet. It is coming in a next version of Janus."}
       ] do
@@ -56,7 +54,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
   # A click may be the member's first interaction with the bot, so it
   # registers their Person, once Discord's 3 seconds no longer run.
   test "resolves the clicking member's Person after answering" do
-    interaction = button_interaction(StartHere.new_event_action())
+    interaction = button_interaction(StartHere.my_to_do_list_action())
     expected_calls = [:answered, :resolved]
     test_pid = self()
 

@@ -49,6 +49,11 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     end)
 
     stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+    stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id ->
+      {:ok, %{time_zone: nil}}
+    end)
+
     :ok
   end
 

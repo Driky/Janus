@@ -23,6 +23,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.NewEventButton
   alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.StartHereButtons
   alias Nostrum.Struct.Interaction
@@ -48,7 +49,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   # keeps the buttons already posted (see the README's "Buttons").
   @routes %{
     "ping" => {PingButton, :no_event},
-    StartHere.new_event_action() => {StartHereButtons, :no_event},
+    StartHere.new_event_action() => {NewEventButton, :no_event},
     StartHere.my_to_do_list_action() => {StartHereButtons, :no_event}
   }
 
