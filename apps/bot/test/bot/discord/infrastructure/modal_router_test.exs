@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.ModalRouterTest do
   use ExUnit.Case, async: true
 
   import Bot.Test.Interactions
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Domain.ButtonId
@@ -31,5 +32,40 @@ defmodule Bot.Discord.Infrastructure.ModalRouterTest do
     capture_click_log(fn -> ModalRouter.route(interaction, routes) end)
 
     assert_received {:handled, ^interaction, ^expected_modal_id}
+  end
+
+  # A form whose action was retired, or a custom ID the bot never made.
+  # Discord shows that the interaction failed for a submission left
+  # unanswered for 3 seconds, so the member is told, privately, instead.
+  for {label, custom_id, reason} <- [
+        {"an action with no route", "rsvp", "unknown_action"},
+        {"a malformed custom ID", "draft_event:42:extra", "malformed"},
+        {"an event ID on an action tied to no event",
+         "draft_event:0193f1a2-7b3c-7def-8123-456789abcdef", "unexpected_event_id"}
+      ] do
+    test "answers privately that the form no longer works, and logs why: #{label}" do
+      routes = %{"draft_event" => {Bot.ModalHandlerMock, :no_event}}
+      interaction = modal_submit_interaction(unquote(custom_id))
+      expected_response = %{type: 4, data: %{content: "This form no longer works.", flags: 64}}
+
+      expected_line =
+        "[warning] The form submission 1300000000000000006 cannot be routed, so it is " <>
+          "answered that the form no longer works: custom ID #{inspect(unquote(custom_id))} " <>
+          "(#{unquote(reason)})."
+
+      test_pid = self()
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn received, response ->
+        send(test_pid, {:answered, received, response})
+        {:ok}
+      end)
+
+      expect(Bot.ModalHandlerMock, :acknowledgement, 0, fn _interaction, _modal_id -> %{} end)
+
+      log = capture_log(fn -> ModalRouter.route(interaction, routes) end)
+
+      assert_received {:answered, ^interaction, ^expected_response}
+      assert log =~ expected_line
+    end
   end
 end
