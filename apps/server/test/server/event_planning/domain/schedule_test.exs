@@ -32,4 +32,17 @@ defmodule Server.EventPlanning.Domain.ScheduleTest do
     assert {:error, {:invalid, _message}} =
              Schedule.new(starts_at_local, @paris, duration, @now)
   end
+
+  # Paris moves its clocks back from 03:00 to 02:00 on October 31, 2027,
+  # so 02:30 comes twice: first on summer time (UTC+2), then on winter
+  # time (UTC+1).
+  test "takes the earlier instant of a local start that comes twice, when the clocks go back" do
+    starts_at_local = ~N[2027-10-31 02:30:00]
+    duration = EventDuration.new!(60)
+    expected_starts_at = ~U[2027-10-31 00:30:00Z]
+
+    {:ok, schedule} = Schedule.new(starts_at_local, @paris, duration, @now)
+
+    assert schedule.starts_at == expected_starts_at
+  end
 end
