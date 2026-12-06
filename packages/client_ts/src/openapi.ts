@@ -552,6 +552,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+      /** @description The body is not the request described here, or the domain refuses it: a title that is only whitespace, or an acting Person who does not exist */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
       /** @description The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead. */
       501: {
         headers: {
