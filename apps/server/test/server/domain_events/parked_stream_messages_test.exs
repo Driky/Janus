@@ -182,6 +182,15 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
       assert refusal == {:error, {:closed, "dismissed"}}
     end
+
+    test "refuses a position the consumer has no parked stream message at" do
+      consumer = unique_consumer()
+      position = %Position{transaction_id: 742, sequence: 18}
+
+      refusal = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      assert refusal == {:error, :not_parked}
+    end
   end
 
   describe "list/1" do
