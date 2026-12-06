@@ -279,6 +279,36 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
   end
 
+  # Discord closes a quiet post on its own, and refuses an edit to a closed
+  # one. The post is reopened first; a lock a moderator put on it stays.
+  test "reopens a closed post recorded before it redraws it, leaving its lock" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    closed = %{post(@post_id, @bot_user_id, published.title) | archived?: true, locked?: true}
+    test_pid = self()
+
+    stub_no_other_posts()
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id ->
+      send(test_pid, :reopened)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_post, 0, fn _post_id -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      send(test_pid, :card_redrawn)
+      :ok
+    end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+    assert received_in_order(2) == [:reopened, :card_redrawn]
+  end
+
   # An event retitled, or whose status moved on, since the post was drawn.
   for {label, post_title, post_tag_ids} <- [
         {"a title that changed", "Picnic", ["1578694137836731003"]},
