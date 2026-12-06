@@ -40,10 +40,15 @@ defmodule Bot.Discord.Infrastructure.ParkedStreamMessages do
               connection()
             ) :: {:ok, crash_report()} | {:error, Error.reason()}
 
-  @doc "Reports how the replay of the parked stream message at `position` went."
+  @doc """
+  Reports how replay number `replay` of the parked stream message at
+  `position` went, the number echoed from the replay message, so that the
+  server never lets the outcome of an earlier replay settle a newer one.
+  """
   @callback report_replay(
               consumer :: String.t(),
               position :: String.t(),
+              replay :: pos_integer(),
               replay_outcome(),
               connection()
             ) :: :ok | {:error, Error.reason()}

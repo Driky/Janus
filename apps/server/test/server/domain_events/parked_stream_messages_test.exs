@@ -108,7 +108,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       {_parked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
       {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
       [_claimed] = ParkedStreamMessages.claim_replays(consumer)
-      :ok = ParkedStreamMessages.report_replay(consumer, position, :handled)
+      :ok = ParkedStreamMessages.report_replay(consumer, position, 1, :handled)
       replayed = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
 
       {reparked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
@@ -131,7 +131,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       replay_error = "the replay is of type RosterChanged, which this bot does not know yet"
       {_parked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
       {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
-      :ok = ParkedStreamMessages.report_replay(consumer, position, {:failed, replay_error})
+      :ok = ParkedStreamMessages.report_replay(consumer, position, 1, {:failed, replay_error})
       {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
       [_claimed] = ParkedStreamMessages.claim_replays(consumer)
 
@@ -494,7 +494,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
       [_claimed] = ParkedStreamMessages.claim_replays(consumer)
 
-      :ok = ParkedStreamMessages.report_replay(consumer, position, :handled)
+      :ok = ParkedStreamMessages.report_replay(consumer, position, 1, :handled)
 
       [record] = ParkedStreamMessages.list(consumer: consumer, include_closed: true)
       assert record.status == "replayed"
@@ -510,7 +510,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
       [_claimed] = ParkedStreamMessages.claim_replays(consumer)
 
-      :ok = ParkedStreamMessages.report_replay(consumer, position, {:failed, replay_error})
+      :ok = ParkedStreamMessages.report_replay(consumer, position, 1, {:failed, replay_error})
 
       [record] = ParkedStreamMessages.list(consumer: consumer)
 
@@ -526,7 +526,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       consumer = unique_consumer()
       position = park!(consumer)
 
-      refusal = ParkedStreamMessages.report_replay(consumer, position, :handled)
+      refusal = ParkedStreamMessages.report_replay(consumer, position, 1, :handled)
 
       assert {refusal, hd(ParkedStreamMessages.list(consumer: consumer)).status} ==
                {{:error, :not_replaying}, "open"}

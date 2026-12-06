@@ -427,7 +427,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   @impl Bot.Discord.Infrastructure.ParkedStreamMessages
-  def report_replay(consumer, position, outcome, connection) do
+  def report_replay(consumer, position, replay, outcome, connection) do
     options = stream_options(connection)
 
     # The generated spec types a 204 as :ok, while the transport returns
@@ -435,14 +435,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     case Operations.report_parked_stream_message_replay(
            consumer,
            position,
-           replay_request(outcome),
+           replay_request(replay, outcome),
            options
          ) do
       {:error, %Error{reason: reason} = error} ->
         call = %{
           action:
-            "Reporting the outcome of the replay of the parked stream message of consumer " <>
-              "#{consumer} at position #{position}",
+            "Reporting the outcome of replay #{replay} of the parked stream message of " <>
+              "consumer #{consumer} at position #{position}",
           response: "empty answer"
         }
 
@@ -466,11 +466,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
-  defp replay_request(:handled), do: %ReportParkedStreamMessageReplayRequest{outcome: "handled"}
+  defp replay_request(replay, :handled),
+    do: %ReportParkedStreamMessageReplayRequest{outcome: "handled", replay: replay}
 
-  defp replay_request({:failed, error}),
+  defp replay_request(replay, {:failed, error}),
     do: %ReportParkedStreamMessageReplayRequest{
       outcome: "failed",
+      replay: replay,
       error: within_error_limit(error)
     }
 

@@ -187,7 +187,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
 
       log =
         capture_log(fn ->
-          :ok = ParkedStreamMessages.report_replay(consumer, position, {:failed, replay_error})
+          :ok = ParkedStreamMessages.report_replay(consumer, position, 1, {:failed, replay_error})
         end)
 
       assert log =~ expected_line
@@ -208,7 +208,7 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
 
       log =
         capture_log([level: :info], fn ->
-          :ok = ParkedStreamMessages.report_replay(consumer, position, :handled)
+          :ok = ParkedStreamMessages.report_replay(consumer, position, 1, :handled)
         end)
 
       assert log =~ expected_line

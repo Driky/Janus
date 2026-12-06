@@ -548,24 +548,45 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   @doc """
-  Records the outcome of a replay the consumer handled: `:handled` closes
-  the record as `"replayed"` (a handler failure inside the consumer's
+  Records the outcome of replay number `replay` (as the stream sent it,
+  see `claim_replays/2`) the consumer handled: `:handled` closes the
+  record as `"replayed"` (a handler failure inside the consumer's
   dispatcher is still a handled replay, as for the stream); `{:failed,
   error}` puts it back `"open"`, with the error, for a Janus admin to
-  replay again or dismiss. Only a record `"replaying"` takes an outcome:
-  any other is `{:error, :not_replaying}`, as is a position with no
-  parked stream message.
+  replay again or dismiss. Only the record `"replaying"` that replay takes
+  an outcome: the outcome of an earlier replay, which a Janus admin asked
+  for again since, is `{:error, :stale_replay}`, and changes nothing, so it
+  never settles the newer one; any other is `{:error, :not_replaying}`, as
+  is a position with no parked stream message.
   """
-  @spec report_replay(String.t(), Position.t(), replay_outcome()) ::
-          :ok | {:error, :not_replaying}
-  def report_replay(consumer, %Position{} = position, outcome) do
+  @spec report_replay(String.t(), Position.t(), pos_integer(), replay_outcome()) ::
+          :ok | {:error, :stale_replay | :not_replaying}
+  def report_replay(consumer, %Position{} = position, replay, outcome) do
     now = DateTime.utc_now()
-    replaying = where(at(consumer, position), [parked], parked.status == "replaying")
+
+    replaying =
+      where(
+        at(consumer, position),
+        [parked],
+        parked.status == "replaying" and parked.replays == ^replay
+      )
 
     case Repo.update_all(replaying, set: [updated_at: now] ++ outcome_fields(outcome, now)) do
       {1, _rows} -> log_outcome(consumer, position, outcome)
-      {0, _rows} -> {:error, :not_replaying}
+      {0, _rows} -> {:error, unsettled(consumer, position, replay)}
     end
+  end
+
+  # Why no record took the outcome: a newer replay replaying there, or none.
+  defp unsettled(consumer, position, replay) do
+    newer =
+      where(
+        at(consumer, position),
+        [parked],
+        parked.status == "replaying" and parked.replays > ^replay
+      )
+
+    if Repo.exists?(newer), do: :stale_replay, else: :not_replaying
   end
 
   defp log_outcome(consumer, position, {:failed, error}) do

@@ -578,9 +578,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   defp replay(data, state) do
     case JSON.decode(data) do
-      {:ok, %{"position" => position, "domain_event" => envelope}} when is_binary(position) ->
+      {:ok, %{"position" => position, "replay" => replay, "domain_event" => envelope}}
+      when is_binary(position) and is_integer(replay) and replay > 0 ->
         outcome = replay_outcome(envelope, position, state)
-        report_replay(position, outcome, state)
+        report_replay(position, replay, outcome, state)
 
       _not_a_replay ->
         Logger.error(
@@ -611,27 +612,28 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     kind, reason -> {:failed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
 
-  defp report_replay(position, {:failed, error} = outcome, state) do
+  defp report_replay(position, replay, {:failed, error} = outcome, state) do
     Logger.error(
-      "The replay of the parked stream message at position #{position} failed: #{error}. " <>
-        "The server opens it again, for a Janus admin to replay again or dismiss."
+      "Replay #{replay} of the parked stream message at position #{position} failed: " <>
+        "#{error}. The server opens it again, for a Janus admin to replay again or dismiss."
     )
 
-    send_replay_report(position, outcome, state)
+    send_replay_report(position, replay, outcome, state)
   end
 
-  defp report_replay(position, :handled = outcome, state) do
-    Logger.info("Replayed the parked stream message at position #{position}.")
-    send_replay_report(position, outcome, state)
+  defp report_replay(position, replay, :handled = outcome, state) do
+    Logger.info("Replayed the parked stream message at position #{position} (replay #{replay}).")
+    send_replay_report(position, replay, outcome, state)
   end
 
   # The port logs a report that failed: it is not tried again, and the
   # server's record stays replaying, which its listing shows.
-  defp send_replay_report(position, outcome, state) do
+  defp send_replay_report(position, replay, outcome, state) do
     _reported =
       state.parked_stream_messages.report_replay(
         state.consumer,
         position,
+        replay,
         outcome,
         connection(state)
       )

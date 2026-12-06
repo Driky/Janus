@@ -23,7 +23,10 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
       expected_status = 204
 
       conn =
-        report_replay(conn, consumer, Position.to_string(position), %{"outcome" => "handled"})
+        report_replay(conn, consumer, Position.to_string(position), %{
+          "outcome" => "handled",
+          "replay" => 1
+        })
 
       assert response(conn, expected_status) == ""
       assert_operation_response(conn, "reportParkedStreamMessageReplay")
@@ -40,7 +43,7 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
       position = "742-18"
       expected_status = 404
 
-      conn = report_replay(conn, consumer, position, %{"outcome" => "handled"})
+      conn = report_replay(conn, consumer, position, %{"outcome" => "handled", "replay" => 1})
 
       assert %{"errors" => %{"detail" => _detail}} = json_response(conn, expected_status)
       assert_operation_response(conn, "reportParkedStreamMessageReplay")
@@ -53,7 +56,11 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
       position = replaying!(consumer)
       expected_status = 422
 
-      conn = report_replay(conn, consumer, Position.to_string(position), %{"outcome" => "failed"})
+      conn =
+        report_replay(conn, consumer, Position.to_string(position), %{
+          "outcome" => "failed",
+          "replay" => 1
+        })
 
       assert %{"errors" => %{"fields" => [%{"pointer" => "/error"}]}} =
                json_response(conn, expected_status)
@@ -72,7 +79,11 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
         consumer = "bot"
         expected_status = 422
 
-        conn = report_replay(conn, consumer, unquote(position), %{"outcome" => "handled"})
+        conn =
+          report_replay(conn, consumer, unquote(position), %{
+            "outcome" => "handled",
+            "replay" => 1
+          })
 
         assert %{"errors" => %{"fields" => [%{"pointer" => "/position"}]}} =
                  json_response(conn, expected_status)
@@ -93,7 +104,8 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
       conn =
         report_replay(conn, consumer, Position.to_string(position), %{
           "outcome" => "failed",
-          "error" => replay_error
+          "error" => replay_error,
+          "replay" => 1
         })
 
       assert response(conn, expected_status) == ""
@@ -141,7 +153,10 @@ defmodule ServerWeb.ParkedStreamMessageControllerTest do
       conn =
         conn
         |> put_api_token(:web)
-        |> report_replay(consumer, Position.to_string(position), %{"outcome" => "handled"})
+        |> report_replay(consumer, Position.to_string(position), %{
+          "outcome" => "handled",
+          "replay" => 1
+        })
 
       assert json_response(conn, expected_status) == expected_body
       assert_operation_response(conn, "reportParkedStreamMessageReplay")

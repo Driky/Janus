@@ -522,6 +522,8 @@ export interface components {
        * @enum {string}
        */
       outcome: "handled" | "failed";
+      /** @description The number of the replay whose outcome this is, as the replay message gave it. The outcome of an earlier replay than the one a Janus admin asked for last is refused with 409. */
+      replay: number;
     };
     /**
      * ReportStreamCrashRequest
@@ -922,7 +924,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description Nothing is recorded: no parked stream message of the consumer at that position is replaying (none is parked there, or a Janus admin dismissed it meanwhile, or its outcome was reported already) */
+      /** @description Nothing is recorded: no parked stream message of the consumer at that position is replaying that replay (none is parked there, or a Janus admin dismissed it meanwhile, or its outcome was reported already) */
       404: {
         headers: {
           [name: string]: unknown;
@@ -933,6 +935,15 @@ export interface operations {
       };
       /** @description The request's Accept header takes none of the formats this operation answers in */
       406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is recorded: the outcome is of an earlier replay than the one a Janus admin asked for since, which is still replaying. The consumer does not report it again */
+      409: {
         headers: {
           [name: string]: unknown;
         };

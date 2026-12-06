@@ -605,7 +605,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         :ok
       end)
 
-      stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, outcome, _conn ->
+      stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, 1, outcome, _conn ->
         send(test_process, {:replay_reported, position, outcome})
         :ok
       end)
@@ -722,7 +722,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         parked_position = "7421-1"
         test_process = self()
 
-        stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, outcome, _conn ->
+        stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot",
+                                                              position,
+                                                              1,
+                                                              outcome,
+                                                              _conn ->
           send(test_process, {:replay_reported, position, outcome})
           :ok
         end)
@@ -749,7 +753,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       test_process = self()
       :ok = CrashingDispatcher.crash_on([parked.id])
 
-      stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, outcome, _conn ->
+      stub(Bot.ParkedStreamMessagesMock, :report_replay, fn "bot", position, 1, outcome, _conn ->
         send(test_process, {:replay_reported, position, outcome})
         :ok
       end)
@@ -2243,10 +2247,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   defp message(id, data), do: "id: #{id}\ndata: #{data}\n\n"
 
   # A replay of the parked stream message at `position`, as the server sends
-  # it: event: replay, no id, its position and envelope in the data.
+  # it: event: replay, no id, its position, replay number (the first) and
+  # envelope in the data.
   defp replay(position, envelope_json) do
     "event: replay\ndata: " <>
-      ~s({"position":"#{position}","domain_event":#{envelope_json}}) <> "\n\n"
+      ~s({"position":"#{position}","replay":1,"domain_event":#{envelope_json}}) <> "\n\n"
   end
 
   # Answers the requests in turn with the responses in `responses`, then

@@ -45,7 +45,10 @@ defmodule ServerWeb.ParkedStreamMessageController do
         {"Nothing is recorded: the consumer is not the requesting client, which may report its own replays only",
          "application/json", ErrorResponse},
       not_found:
-        {"Nothing is recorded: no parked stream message of the consumer at that position is replaying (none is parked there, or a Janus admin dismissed it meanwhile, or its outcome was reported already)",
+        {"Nothing is recorded: no parked stream message of the consumer at that position is replaying that replay (none is parked there, or a Janus admin dismissed it meanwhile, or its outcome was reported already)",
+         "application/json", ErrorResponse},
+      conflict:
+        {"Nothing is recorded: the outcome is of an earlier replay than the one a Janus admin asked for since, which is still replaying. The consumer does not report it again",
          "application/json", ErrorResponse},
       unprocessable_entity:
         {"Nothing is recorded: the body is not what is described here, a failed outcome has no error, or the position is not one the stream sends",
@@ -57,7 +60,7 @@ defmodule ServerWeb.ParkedStreamMessageController do
 
     with {:ok, position} <- read_position(token),
          {:ok, outcome} <- outcome(request),
-         :ok <- ParkedStreamMessages.report_replay(consumer, position, outcome) do
+         :ok <- ParkedStreamMessages.report_replay(consumer, position, request.replay, outcome) do
       send_resp(conn, :no_content, "")
     else
       # The spec's pattern lets through what is too large to be a position.
@@ -68,6 +71,17 @@ defmodule ServerWeb.ParkedStreamMessageController do
       :no_error ->
         message = "a failed outcome says why the replay failed"
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/error", message: message}])
+
+      {:error, :stale_replay} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          errors: %{
+            detail:
+              "replay #{request.replay} of the parked stream message of consumer #{consumer} at " <>
+                "position #{token} is not the latest: a Janus admin asked for it again since"
+          }
+        })
 
       {:error, :not_replaying} ->
         conn

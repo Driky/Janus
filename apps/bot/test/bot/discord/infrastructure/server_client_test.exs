@@ -581,15 +581,16 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
   describe "report_replay" do
     for {label, outcome, expected_body} <- [
-          {"handled", :handled, %{"outcome" => "handled"}},
+          {"handled", :handled, %{"outcome" => "handled", "replay" => 2}},
           {"failed", {:failed, "it is not a DomainEvent envelope"},
-           %{"outcome" => "failed", "error" => "it is not a DomainEvent envelope"}}
+           %{"outcome" => "failed", "replay" => 2, "error" => "it is not a DomainEvent envelope"}}
         ] do
       test "reports a #{label} replay with a PUT to the parked stream message's replay", %{
         bypass: bypass,
         base_url: base_url
       } do
         position = "742-18"
+        replay = 2
         expected_body = unquote(Macro.escape(expected_body))
         test_process = self()
 
@@ -602,6 +603,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         assert ServerClient.report_replay(
                  "bot",
                  position,
+                 replay,
                  unquote(Macro.escape(outcome)),
                  stream_connection(base_url)
                ) == :ok
@@ -633,6 +635,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         ServerClient.report_replay(
           "bot",
           position,
+          1,
           {:failed, error},
           stream_connection(base_url)
         )
@@ -650,7 +653,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       position = "742-18"
 
       expected_line =
-        "[error] Reporting the outcome of the replay of the parked stream message of consumer " <>
+        "[error] Reporting the outcome of replay 1 of the parked stream message of consumer " <>
           "bot at position 742-18 at #{base_url} failed: it answered with status 404"
 
       Bypass.expect_once(bypass, "PUT", "#{@parked_path}/#{position}/replay", fn conn ->
@@ -665,6 +668,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
                    ServerClient.report_replay(
                      "bot",
                      position,
+                     1,
                      :handled,
                      stream_connection(base_url)
                    )
