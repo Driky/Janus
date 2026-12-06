@@ -159,6 +159,30 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
                expected_open
     end
 
+    # A closed record left behind needs nothing from a Janus admin: it is
+    # out of the default listing, and a dismissal of it is refused.
+    test "warns about no closed parked stream message it leaves where it was" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      restored_sequence = insert_restored_row!(notebook)
+      shared_sequence = restored_sequence + 1_000_000
+      dismissed = %Position{transaction_id: 1_000_000_000_001, sequence: shared_sequence}
+      open = %Position{transaction_id: 1_000_000_000_002, sequence: shared_sequence}
+      left_warning = "left the parked stream message"
+
+      {_parked, _notices} =
+        ParkedStreamMessages.park(consumer, dismissed, "** (RuntimeError) boom", 3)
+
+      {_parked, _notices} = ParkedStreamMessages.park(consumer, open, "** (RuntimeError) boom", 3)
+
+      {{:ok, _dismissed}, _log} =
+        with_log(fn -> ParkedStreamMessages.dismiss(consumer, dismissed, "ada", "analyzed") end)
+
+      {_moved, log} = with_log(&DomainEvents.adopt_restored_rows/0)
+
+      refute log =~ left_warning
+    end
+
     # Crashes counted at positions of the old history no longer come in a
     # row once the checkpoints are cleared.
     @tag :capture_log
