@@ -385,7 +385,7 @@ defmodule ServerWeb.EventController do
       {:ok, event} ->
         json(conn, event_body(event))
 
-      {:error, :another_post_recorded} ->
+      {:error, reason} when reason in [:another_post_recorded, :not_published] ->
         conn
         |> put_status(:conflict)
         |> json(ServerWeb.ErrorJSON.render("409.json", %{}))
