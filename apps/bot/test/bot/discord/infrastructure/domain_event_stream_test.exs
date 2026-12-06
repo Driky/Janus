@@ -444,6 +444,45 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert_received {:saved, ^position}
     end
 
+    # The server may have parked the stream message it crashed on and saved
+    # the checkpoint at it: saving an older unsaved position on the way out
+    # would send the restart back before it, to crash and park it again.
+    @tag :capture_log
+    test "saves no unsaved position when it crashes on a stream message", context do
+      unsaved = roster_changed("0193f1a2-0000-7000-8000-000000002211")
+      unsaved_position = "7421-62"
+      crashing = roster_changed("0193f1a2-0000-7000-8000-000000002212")
+      crashing_position = "7421-63"
+      test_process = self()
+      :ok = CrashingDispatcher.crash_on([crashing.id])
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:save_tried, position})
+        {:error, :unreachable}
+      end)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_stream_crash, fn _consumer, _p, _e, _c ->
+        {:ok, %{crashes: 3, parked: true}}
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message(unsaved_position, roster_changed_json(unsaved.id)),
+           message(crashing_position, roster_changed_json(crashing.id))
+         ]}
+      ])
+
+      stream = start_temporary_stream(context, dispatcher: CrashingDispatcher)
+      monitor = Process.monitor(stream)
+
+      assert_receive {:DOWN, ^monitor, :process, ^stream, {%RuntimeError{}, _stack}},
+                     @network_wait
+
+      assert_received {:save_tried, ^unsaved_position}
+      refute_received {:save_tried, ^unsaved_position}
+    end
+
     # The stream refused the position: a restart before the next save would
     # load it again, and be refused again.
     @tag :capture_log
