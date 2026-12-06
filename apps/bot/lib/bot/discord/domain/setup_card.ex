@@ -39,7 +39,9 @@ defmodule Bot.Discord.Domain.SetupCard do
     }
   end
 
-  # Discord refuses an embed whose description is empty.
-  defp description(""), do: "No description yet."
-  defp description(description), do: description
+  # Discord refuses an embed whose description is empty, and trims one
+  # that is only whitespace to nothing.
+  defp description(description) do
+    if String.trim(description) == "", do: "No description yet.", else: description
+  end
 end
