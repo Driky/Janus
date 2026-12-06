@@ -243,6 +243,41 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       finish(context)
     end
 
+    # Every failed save would otherwise arm a timer of its own, and a burst
+    # of failures would turn into a burst of retries.
+    test "tries an unsaved position again once, however many saves failed before", context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000002101")
+      second = roster_changed("0193f1a2-0000-7000-8000-000000002102")
+      last_position = "7421-52"
+      checkpoint_retry = 50
+      # Several retry delays: a second timer would have fired by then.
+      quiet_time = 300
+      test_process = self()
+
+      Bot.StreamCheckpointsMock
+      |> expect(:save_stream_checkpoint, 2, fn "bot", _position, _conn ->
+        {:error, :unreachable}
+      end)
+      |> stub(:save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7421-51", roster_changed_json(first.id)),
+           message(last_position, roster_changed_json(second.id))
+         ]}
+      ])
+
+      start_stream(context, checkpoint_retry: checkpoint_retry)
+
+      assert_receive {:saved, ^last_position}, @network_wait
+      refute_receive {:saved, _position}, quiet_time
+      finish(context)
+    end
+
     # The position in memory is newer than the checkpoint whenever a save
     # failed: a reconnect resumes from memory, as it always did.
     test "loads its checkpoint once, not on every reconnect", context do
