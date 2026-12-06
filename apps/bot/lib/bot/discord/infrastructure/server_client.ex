@@ -34,6 +34,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.PingResponse
   alias Janus.Client.ResolveDiscordPersonRequest
   alias Janus.Client.SetForumChannelRequest
+  alias Janus.Client.ValidationErrorResponse
 
   @ping_call %{action: "Ping to the server", response: "PingResponse"}
 
@@ -165,9 +166,30 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       idempotency_key: request.idempotency_key
     }
 
-    {:ok, event} = Operations.draft_event(body, options)
-    {:ok, to_event(event)}
+    case Operations.draft_event(body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{action: "Drafting an event for Person #{request.person_id}", response: "Event"}
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, draft_failure(reason, details)}
+    end
   end
+
+  # What the member can put right gets its own reason, from the field the
+  # server named; the server's words on a refused start say whether it is
+  # past or skipped by the zone's clocks, and the reply quotes them.
+  defp draft_failure({:error_response, 422}, %ValidationErrorResponse{errors: errors}) do
+    case errors.fields do
+      [%{pointer: "/title"} | _more] -> :blank_title
+      [%{pointer: "/schedule/time_zone"} | _more] -> :unknown_time_zone
+      [%{pointer: "/schedule/starts_at_local", message: why} | _more] -> {:refused_start, why}
+      _other_fields -> :rejected
+    end
+  end
+
+  defp draft_failure(_reason, _details), do: :rejected
 
   # The server's event as plain data, for the inner layers.
   defp to_event(%Janus.Client.Event{} = event) do
