@@ -89,6 +89,38 @@ defmodule Server.DomainEvents.RetentionTest do
       assert {deleted, remaining_sequences()} == {3, [last.sequence]}
     end
 
+    # An open parked stream message nobody acts on would keep every row
+    # from it on for good, silently.
+    test "warns, naming the parked stream message and how to act on it, when it holds back rows past the window" do
+      consumer = unique_consumer()
+
+      [_first, parked, _third, last] =
+        record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
+
+      token = Position.to_string(Position.of(parked))
+      record = ParkedStreamMessages.park(consumer, Position.of(parked), @crash_error, 3)
+      :ok = ConsumerPositions.save(consumer, Position.of(last))
+      past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
+      cutoff = DateTime.add(past_the_window, -@window, :millisecond)
+
+      expected_line =
+        "[warning] outbox retention keeps rows recorded before #{DateTime.to_iso8601(cutoff)} " <>
+          "from the parked stream message at position #{token} of consumer #{consumer} on: " <>
+          "it is open since #{DateTime.to_iso8601(record.parked_at)}. Replay or dismiss it " <>
+          "with bin/server eval " <>
+          ~s|'Server.Release.replay_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>")' or bin/server eval | <>
+          ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+          ~s|"<Janus admin>", "<reason>")'|
+
+      log =
+        capture_log(fn ->
+          Retention.prune(window: @window, batch_size: @batch_size, now: past_the_window)
+        end)
+
+      assert log =~ expected_line
+    end
+
     # A large backlog is deleted a batch at a time, each its own statement,
     # so no one statement holds the outbox for long.
     test "deletes batch after batch until a batch deletes fewer rows than the batch size" do
