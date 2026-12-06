@@ -1441,15 +1441,6 @@ export interface operations {
           "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
-      /** @description The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead */
-      501: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorResponse"];
-        };
-      };
     };
   };
   resolveDiscordPerson: {

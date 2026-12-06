@@ -570,8 +570,7 @@ defmodule ServerWeb.EventControllerTest do
            {403, "ErrorResponse"},
            {404, "ErrorResponse"},
            {409, "ErrorResponse"},
-           {422, "ValidationErrorResponse"},
-           {501, "ErrorResponse"}
+           {422, "ValidationErrorResponse"}
          ]}
       ] do
     test "the API spec gives #{operation_id} every answer its clients must handle, each with its schema" do

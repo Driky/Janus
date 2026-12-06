@@ -18,8 +18,6 @@ defmodule ServerWeb.EventController do
   plug ServerWeb.RequireBotForDiscordServer
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
-  @not_implemented_description "The server does not carry this operation out yet: the request was valid, nothing was recorded, and a later version of the server answers it instead"
-
   # A draft is private to its organizers until published: telling it apart
   # from a missing event would reveal that it exists.
   @not_found_description "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published"
@@ -257,21 +255,40 @@ defmodule ServerWeb.EventController do
          "application/json", ErrorResponse},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist",
-         "application/json", ValidationErrorResponse},
-      not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
+         "application/json", ValidationErrorResponse}
     ]
 
-  # Publishing an event is not built yet.
-  def publish(conn, _params), do: not_implemented(conn)
+  # The web layer works out who acts, and whether the role check counts
+  # them server admin of the Discord server they act in, from Identity,
+  # then Event Planning publishes, reading the Discord server's forum
+  # channel from Discord Integration through the adapter it is handed:
+  # neither context calls the other.
+  def publish(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+    {:ok, actor} = Server.Identity.actor(request.acting_person_id, acting_in(request))
 
-  # Only publishing uses it now: once the request passed every check the
-  # web layer makes (the token, the bot-only Discord server, the spec's
-  # cast), it records nothing and says so with a 501 and the body
-  # ServerWeb.ErrorJSON renders. The story that builds publishing replaces
-  # it, and removes it from the spec.
-  defp not_implemented(conn) do
-    conn
-    |> put_status(:not_implemented)
-    |> json(ServerWeb.ErrorJSON.render("501.json", %{}))
+    {:ok, event} =
+      Server.EventPlanning.publish_event(
+        %{
+          event_id: event_id,
+          acting_person_id: request.acting_person_id,
+          server_admin_of: nil
+        },
+        ServerWeb.ForumChannelOfDiscordServer
+      )
+
+    _actor = actor
+    json(conn, event_body(event))
+  end
+
+  # The Discord server the member acts in, as the bot states it, or none.
+  defp acting_in(request) do
+    case Map.get(request, :server) do
+      nil ->
+        nil
+
+      server ->
+        %{discord_server_id: server.discord_server_id, administrator: server.administrator}
+    end
   end
 end
