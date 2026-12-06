@@ -6,5 +6,5 @@ defmodule Server.EventPlanning.Application do
 
   use Server.Layer,
     layer: :application,
-    exports: [DraftEvent, GetEvent, LatestTimeZone, PublishEvent]
+    exports: [DraftEvent, GetEvent, LatestTimeZone, PublishEvent, RecordForumPost]
 end
