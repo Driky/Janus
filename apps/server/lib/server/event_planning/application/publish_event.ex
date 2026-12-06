@@ -35,22 +35,31 @@ defmodule Server.EventPlanning.Application.PublishEvent do
   `Server.EventPlanning.Domain.EventRepository`, and `forum_channels`, one
   of `Server.EventPlanning.Domain.ForumChannels`.
   """
-  @spec run(module(), module(), input()) :: {:ok, Event.t()} | {:error, :not_found | :not_a_draft}
+  @spec run(module(), module(), input()) ::
+          {:ok, Event.t()} | {:error, :not_found | :not_a_draft | :no_forum_channel}
   def run(events, forum_channels, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
     server_admin_of = input.server_admin_of && DiscordServerId.new!(input.server_admin_of)
 
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
-         :ok <- may_see(event, acting_person_id, server_admin_of) do
-      {:ok, forum_channel_id} = forum_channels.forum_channel(event.discord_server_id.value)
+         :ok <- may_see(event, acting_person_id, server_admin_of),
+         {:ok, forum_channel_id} <- forum_channel(forum_channels, event),
+         {:ok, published, event_published} <- Event.publish(event, forum_channel_id),
+         # The repository stores it only while the stored event is a draft:
+         # of two publishes racing, the second is refused there.
+         :ok <- events.publish(published, [event_published]) do
+      {:ok, published}
+    end
+  end
 
-      # The repository stores it only while the stored event is a draft:
-      # of two publishes racing, the second is refused there.
-      with {:ok, published, event_published} <-
-             Event.publish(event, ChannelId.new!(forum_channel_id)),
-           :ok <- events.publish(published, [event_published]),
-           do: {:ok, published}
+  # The forum channel its Discord server has now, fixed on the event for
+  # good once it is published. Without one, a server admin must run /setup
+  # there first.
+  defp forum_channel(forum_channels, %Event{discord_server_id: discord_server_id}) do
+    case forum_channels.forum_channel(discord_server_id.value) do
+      {:ok, forum_channel_id} -> {:ok, ChannelId.new!(forum_channel_id)}
+      :none -> {:error, :no_forum_channel}
     end
   end
 
