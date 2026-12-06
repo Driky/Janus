@@ -166,6 +166,36 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp about_event(_payload), do: nil
 
   @doc """
+  Asks for a replay of the parked stream message of `consumer` at
+  `position`, for the Janus admin `janus_admin`: marks its record
+  `"replaying"`, with who asked and when, and counts the replay. The
+  consumer's stream (`ServerWeb.DomainEventStream`) then sends it once, out
+  of the stream's order and without moving any checkpoint, and the
+  consumer reports its outcome (`report_replay/3`).
+  """
+  @spec replay(String.t(), Position.t(), String.t()) ::
+          {:ok, ParkedStreamMessageRow.t()} | {:error, refusal()}
+  def replay(consumer, %Position{} = position, janus_admin) do
+    Repo.transact(fn -> request_replay(consumer, position, janus_admin) end)
+  end
+
+  defp request_replay(consumer, position, janus_admin) do
+    now = DateTime.utc_now()
+    parked = Repo.one!(at(consumer, position) |> lock("FOR UPDATE"))
+
+    parked
+    |> Ecto.Changeset.change(
+      status: "replaying",
+      replay_requested_at: now,
+      replay_requested_by: janus_admin,
+      replay_sent_at: nil,
+      replays: parked.replays + 1,
+      updated_at: now
+    )
+    |> Repo.update()
+  end
+
+  @doc """
   Dismisses the parked stream message of `consumer` at `position`: closes
   its record as `"dismissed"`, with the name of the Janus admin who
   dismissed it and their `reason`. Nothing is deleted: the record stays
