@@ -229,9 +229,27 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           {:ok, Event.t()} | {:error, Server.read_failure()}
   def get_event(event_id, person_id, timeout_ms, client_options \\ []) do
     options = [acting_person_id: person_id] ++ operation_options(timeout_ms, client_options)
-    {:ok, event} = Operations.get_event(event_id, options)
-    {:ok, to_event(event)}
+
+    case Operations.get_event(event_id, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{action: "Reading event #{event_id} for Person #{person_id}", response: "Event"}
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, read_failure(reason)}
+    end
   end
+
+  defp read_failure({:error_response, 404}), do: :not_found
+  defp read_failure(reason) when reason in [:unreachable, :timeout], do: :unavailable
+
+  defp read_failure({status_kind, status})
+       when status_kind in [:unexpected_status, :error_response] and
+              (status >= 500 or status == 429),
+       do: :unavailable
+
+  defp read_failure(_reason), do: :rejected
 
   # The server's event as plain data, for the inner layers.
   defp to_event(%Janus.Client.Event{} = event) do
