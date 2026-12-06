@@ -181,18 +181,23 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   defp request_replay(consumer, position, janus_admin) do
     now = DateTime.utc_now()
-    parked = Repo.one!(at(consumer, position) |> lock("FOR UPDATE"))
 
-    parked
-    |> Ecto.Changeset.change(
-      status: "replaying",
-      replay_requested_at: now,
-      replay_requested_by: janus_admin,
-      replay_sent_at: nil,
-      replays: parked.replays + 1,
-      updated_at: now
-    )
-    |> Repo.update()
+    case Repo.one!(at(consumer, position) |> lock("FOR UPDATE")) do
+      %ParkedStreamMessageRow{status: status} when status in @closed ->
+        {:error, {:closed, status}}
+
+      %ParkedStreamMessageRow{} = parked ->
+        parked
+        |> Ecto.Changeset.change(
+          status: "replaying",
+          replay_requested_at: now,
+          replay_requested_by: janus_admin,
+          replay_sent_at: nil,
+          replays: parked.replays + 1,
+          updated_at: now
+        )
+        |> Repo.update()
+    end
   end
 
   @doc """
