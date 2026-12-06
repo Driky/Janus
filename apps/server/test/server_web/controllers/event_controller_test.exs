@@ -612,6 +612,30 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # The spec's pattern lets an ID with a final newline through; the domain
+  # refuses it.
+  test "POST /api/events/:event_id/publish answers the 422 the API spec describes to a Discord server ID the domain refuses",
+       %{conn: conn} do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+
+    server = %{"discord_server_id" => "1100000000000000001\n", "administrator" => false}
+    expected_pointers = ["/server/discord_server_id"]
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/publish",
+        publish_request(acting_person_id, server)
+      )
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
   # Only the bot reads Discord interactions, so only its token may state
   # where a member acts and their admin rights there.
   test "POST /api/events/:event_id/publish answers 403 to a client other than the bot stating a Discord server",
