@@ -181,7 +181,16 @@ defmodule Server.EventPlanning.Application.DraftEvent do
       duration_minutes: input.schedule.duration_minutes
     }
 
-    :ok = events.add_draft(event, request, [event_drafted])
-    {:ok, event}
+    case events.add_draft(event, request, [event_drafted]) do
+      :ok ->
+        {:ok, event}
+
+      # Another request with the key committed after this one looked: it
+      # won, and this one answers as its retry. The winner cannot be gone
+      # by the time of this read: nothing deletes a draft request.
+      {:error, :idempotency_key_taken} ->
+        {:ok, drafted} = events.find_draft_request(acting_person_id, idempotency_key)
+        replay(events, drafted, input)
+    end
   end
 end
