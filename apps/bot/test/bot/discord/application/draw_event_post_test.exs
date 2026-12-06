@@ -770,15 +770,17 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
-  # The ports a run takes, the mocks and no wait before its one retry,
-  # with `changes`.
+  # The ports a run takes, the mocks, no wait before its one retry and a
+  # deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
     Map.merge(
       %{
         server: Bot.ServerMock,
         forums: Bot.ForumsMock,
         posts: Bot.ForumPostsMock,
-        retry_delay: 0
+        retry_delay: 0,
+        deadline: System.monotonic_time(:millisecond) + 60_000,
+        attempt_time: 0
       },
       changes
     )

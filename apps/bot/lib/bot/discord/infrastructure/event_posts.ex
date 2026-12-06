@@ -59,6 +59,12 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
       "the forum has no #{name} tag (a server admin renamed or deleted it): run /setup " <>
         "again, which puts the tags back"
 
+  def describe(:out_of_time), do: "it had no time left to run before the handler timeout"
+
+  def describe({:no_time_to_retry, failure}),
+    do:
+      "#{describe(failure)}, and too little time was left before the handler timeout to try again"
+
   def describe({:no_status_tag, status}),
     do: "the event has no post yet and its status, #{status}, has no tag to create one with"
 
@@ -67,14 +73,22 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
   def describe({step, reason}), do: "Discord refused at #{step}: #{inspect(reason)}"
 
+  # The run's deadline is the stream's handler timeout from now: a run for
+  # the EventPublished handler is killed then, and a setup card's repair
+  # gets no more time, so a Refresh never waits on it longer either.
   defp ports do
     config = Application.fetch_env!(:bot, :event_post)
+
+    handler_timeout =
+      Keyword.fetch!(Application.fetch_env!(:bot, :domain_event_stream), :handler_timeout)
 
     %{
       server: Application.fetch_env!(:bot, :server),
       forums: Keyword.fetch!(config, :forums),
       posts: Keyword.fetch!(config, :forum_posts),
-      retry_delay: Keyword.fetch!(config, :retry_delay)
+      retry_delay: Keyword.fetch!(config, :retry_delay),
+      deadline: System.monotonic_time(:millisecond) + handler_timeout,
+      attempt_time: Keyword.fetch!(config, :attempt_time)
     }
   end
 end

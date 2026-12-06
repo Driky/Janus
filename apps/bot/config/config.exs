@@ -80,18 +80,29 @@ config :bot, :domain_event_stream,
 # How the bot draws an event's forum post (Bot.Discord.Infrastructure.
 # EventPosts): through the forums and forum posts ports, and, for the one
 # retry of a run a failure that may pass stopped (the server or Discord
-# away for a moment), after retry_delay milliseconds. The tests use the
-# mocks of test/test_helper.exs and retry at once.
+# away for a moment), after retry_delay milliseconds. A run must be over
+# by the stream's handler_timeout, which kills a handler that runs past
+# it, maybe between creating a post and recording it: an attempt starts
+# only with attempt_time milliseconds left, so the retry only when the
+# first attempt failed within handler_timeout - retry_delay - attempt_time
+# (9 seconds). An attempt is about ten Discord and server calls, well
+# within 5 seconds unless Discord limits the bot's rate, when Nostrum
+# waits each call out for up to 5 seconds: such an attempt can still be
+# killed, and the next run for the event (or a Refresh) finds the post it
+# left by its marker, or deletes a duplicate. The tests use the mocks of
+# test/test_helper.exs, retry at once and give an attempt no time.
 if config_env() == :test do
   config :bot, :event_post,
     forums: Bot.ForumsMock,
     forum_posts: Bot.ForumPostsMock,
-    retry_delay: 0
+    retry_delay: 0,
+    attempt_time: 0
 else
   config :bot, :event_post,
     forums: Bot.Discord.Infrastructure.ForumChannels,
     forum_posts: Bot.Discord.Infrastructure.ForumThreads,
-    retry_delay: :timer.seconds(1)
+    retry_delay: :timer.seconds(1),
+    attempt_time: :timer.seconds(5)
 end
 
 # The handlers each domain event the server streams goes to, each a

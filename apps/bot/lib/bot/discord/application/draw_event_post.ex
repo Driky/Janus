@@ -38,15 +38,20 @@ defmodule Bot.Discord.Application.DrawEventPost do
   alias Bot.Discord.Domain.StatusCard
 
   @typedoc """
-  The ports it runs with: the server, Discord's forums and their posts,
-  and how long to wait, in milliseconds, before the one retry of a run a
-  passing failure stopped.
+  The ports it runs with: the server, Discord's forums and their posts;
+  how long to wait, in milliseconds, before the one retry of a run a
+  passing failure stopped; the deadline by which the run must be over,
+  an instant of `System.monotonic_time(:millisecond)`; and the time, in
+  milliseconds, an attempt is given: one is started only with at least
+  that much left before the deadline.
   """
   @type ports :: %{
           server: module(),
           forums: module(),
           posts: module(),
-          retry_delay: non_neg_integer()
+          retry_delay: non_neg_integer(),
+          deadline: integer(),
+          attempt_time: non_neg_integer()
         }
 
   @typedoc """
@@ -70,29 +75,49 @@ defmodule Bot.Discord.Application.DrawEventPost do
   (`{:tag_missing, name}`); the event has no post and a status with no
   tag (Took place), while a locked forum requires one on every post
   (`{:no_status_tag, status}`); or the step the server or Discord
-  refused, and why.
+  refused, and why. A run past its deadline before it started is
+  `:out_of_time`; one whose retry would not have finished in time ends
+  with `{:no_time_to_retry, failure}`, the failure that stopped it.
   """
   @type failure ::
-          {:tag_missing, tag_name :: String.t()}
+          :out_of_time
+          | {:no_time_to_retry, failure()}
+          | {:tag_missing, tag_name :: String.t()}
           | {:no_status_tag, status :: String.t()}
           | {step :: atom(), reason :: term()}
 
   @doc "Draws the post of the event `event_id` with `ports`."
   @spec run(ports(), String.t()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, event_id) do
+    if time_left(ports) >= ports.attempt_time,
+      do: run_with_retry(ports, event_id),
+      else: {:error, :out_of_time}
+  end
+
+  defp run_with_retry(ports, event_id) do
     case attempt(ports, event_id) do
       {:error, {_step, reason} = failure} ->
-        if passing?(reason) do
-          Process.sleep(ports.retry_delay)
-          attempt(ports, event_id)
-        else
-          {:error, failure}
+        cond do
+          not passing?(reason) ->
+            {:error, failure}
+
+          time_left(ports) < ports.retry_delay + ports.attempt_time ->
+            {:error, {:no_time_to_retry, failure}}
+
+          true ->
+            Process.sleep(ports.retry_delay)
+            attempt(ports, event_id)
         end
 
       outcome ->
         outcome
     end
   end
+
+  # The handler running it is killed at its timeout, which could stop a
+  # run between creating a post and recording it: an attempt, the retry
+  # above all, starts only with an attempt's time left.
+  defp time_left(%{deadline: deadline}), do: deadline - System.monotonic_time(:millisecond)
 
   # A failure a moment later may not meet: the server away, timing out,
   # failing or limiting the bot's rate, Discord failing for a moment, or
