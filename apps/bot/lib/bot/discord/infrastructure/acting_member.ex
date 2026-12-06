@@ -49,11 +49,11 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   end
 
   @doc """
-  Who acts and in which Discord server, as decimal strings, the server nil
-  in a DM, without their display name or admin rights: a read that touches
-  neither Nostrum's guild cache nor Discord, for an acknowledgement that
-  must leave within Discord's 3 seconds, such as a form prefilled with the
-  member's time zone.
+  Who acts and in which Discord server, as decimal strings, the Discord
+  server nil in a direct message, without their display name or admin
+  rights: a read that touches neither Nostrum's guild cache nor Discord,
+  for an acknowledgement that must leave within Discord's 3 seconds, such
+  as a form prefilled with the member's time zone.
   """
   @spec ids(Interaction.t()) :: %{user_id: String.t(), server_id: String.t() | nil}
   def ids(%Interaction{user: %User{id: user_id}, guild_id: guild_id}),
