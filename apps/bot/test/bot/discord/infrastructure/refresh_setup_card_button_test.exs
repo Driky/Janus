@@ -1,0 +1,68 @@
+defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
+  # Not async: capture_click_log/1 fails on any handler crash it captures,
+  # and a log capture takes every process's lines.
+  use ExUnit.Case, async: false
+
+  import Bot.Test.Interactions
+  import Mox
+
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Infrastructure.ButtonRouter
+
+  setup :verify_on_exit!
+
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @custom_id "refresh_setup_card:#{@event_id}"
+
+  setup do
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    stub_guild_without_admin_rights()
+  end
+
+  # The card is a snapshot: a click reads the event again, for the Person
+  # who clicked, and redraws the card in place (a deferred update, type 6).
+  test "reads the event again for the Person who clicked and redraws the card in place" do
+    interaction = button_interaction(@custom_id)
+    retitled = %{event() | title: "Picnic by the river"}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:acknowledged, response})
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, retitled} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_click_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:acknowledged, %{type: 6}}
+    assert_received {:edited, %{embeds: [%{title: "Picnic by the river"}]}}
+  end
+
+  defp event do
+    %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      status: "draft",
+      schedule: %EventSchedule{
+        starts_at: ~U[2026-12-12 18:00:00Z],
+        ends_at: ~U[2026-12-12 21:00:00Z],
+        time_zone: "Europe/Paris",
+        duration_minutes: 180
+      }
+    }
+  end
+end
