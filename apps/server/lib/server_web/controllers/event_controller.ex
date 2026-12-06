@@ -7,6 +7,7 @@ defmodule ServerWeb.EventController do
   alias OpenApiSpex.Header
   alias OpenApiSpex.Schema
   alias Server.EventPlanning.Domain.Schedule
+  alias Server.Identity.Domain.Person
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.Event
@@ -147,8 +148,7 @@ defmodule ServerWeb.EventController do
   end
 
   # Event Planning knows organizers by PersonId only: Identity says who
-  # they are, in the same order. A Person has one Discord account at most
-  # so far; a web-only user has none. A PersonId no Person has any more (a
+  # they are, in the same order. A web-only user has no Discord account. A PersonId no Person has any more (a
   # merge of two Persons will leave one gone) stays in organizer_ids and is
   # left out here, logged, so the event is still answered.
   defp organizers(event_id, organizer_ids) do
@@ -160,7 +160,7 @@ defmodule ServerWeb.EventController do
       %{
         person_id: person.id.value,
         display_name: person.display_name.value,
-        discord_user_id: discord_user_id(person.identities)
+        discord_user_id: discord_user_id(Person.discord_account(person))
       }
     end
   end
@@ -174,8 +174,8 @@ defmodule ServerWeb.EventController do
     )
   end
 
-  defp discord_user_id([%{user_id: user_id} | _more]), do: user_id.value
-  defp discord_user_id([]), do: nil
+  defp discord_user_id(nil), do: nil
+  defp discord_user_id(account), do: account.user_id.value
 
   defp forum_post_body(nil), do: nil
 

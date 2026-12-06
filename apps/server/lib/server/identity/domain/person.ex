@@ -49,6 +49,15 @@ defmodule Server.Identity.Domain.Person do
     end
   end
 
+  @doc """
+  The Discord account linked to the Person, picked by its kind among
+  their identities (email and passkeys will join it), or nil for a Person
+  with none, such as a web-only user. A Person has one at most so far.
+  """
+  @spec discord_account(t()) :: DiscordAccount.t() | nil
+  def discord_account(%__MODULE__{identities: identities}),
+    do: Enum.find(identities, &match?(%DiscordAccount{}, &1))
+
   @doc "The Person, remembering `time_zone` as the zone they live in."
   @spec remember_time_zone(t(), TimeZone.t()) :: t()
   def remember_time_zone(%__MODULE__{} = person, %TimeZone{} = time_zone),
