@@ -3,6 +3,77 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
 
   alias Bot.Discord.Domain.DraftEventForm
 
+  # Discord keeps nothing of a form but its custom ID, which a submission
+  # hands back: the router routes exactly this action, so this pins it.
+  test "the form's action is draft_event" do
+    assert DraftEventForm.action() == "draft_event"
+  end
+
+  # Discord caps a form at five fields and a label at 45 characters. The
+  # time zone is prefilled with the zone the server suggests.
+  test "the form asks for a title, a description, a start, a duration and a time zone" do
+    time_zone = "Europe/Paris"
+
+    expected_form = %{
+      action: "draft_event",
+      title: "New event",
+      fields: [
+        %{
+          id: "title",
+          label: "Title",
+          style: :short,
+          required?: true,
+          min_length: 1,
+          max_length: 100,
+          placeholder: nil,
+          value: nil
+        },
+        %{
+          id: "description",
+          label: "Description",
+          style: :paragraph,
+          required?: false,
+          min_length: 0,
+          max_length: 4000,
+          placeholder: nil,
+          value: nil
+        },
+        %{
+          id: "start",
+          label: "Start (YYYY-MM-DD HH:MM, 24h)",
+          style: :short,
+          required?: true,
+          min_length: 16,
+          max_length: 20,
+          placeholder: "2027-03-14 19:30",
+          value: nil
+        },
+        %{
+          id: "duration",
+          label: "Duration (such as 2h30, 90m or 1d)",
+          style: :short,
+          required?: true,
+          min_length: 2,
+          max_length: 20,
+          placeholder: "2h30",
+          value: nil
+        },
+        %{
+          id: "time_zone",
+          label: "Time zone (IANA, e.g. Europe/Paris)",
+          style: :short,
+          required?: true,
+          min_length: 1,
+          max_length: 64,
+          placeholder: "Europe/Paris",
+          value: time_zone
+        }
+      ]
+    }
+
+    assert DraftEventForm.form(time_zone) == expected_form
+  end
+
   # Members type the start with a space, as people write it, or with the T
   # of ISO 8601; the server takes the T.
   for {typed, expected} <- [
