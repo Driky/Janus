@@ -18,10 +18,58 @@ defmodule Bot.Discord.Domain.StatusCard do
   """
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventOrganizer
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.EventTime
+
+  @typedoc "A field of the card: its name and its value, which may hold markup."
+  @type field :: %{name: String.t(), value: String.t()}
+
+  @typedoc "The card as an embed's parts: title, description, fields and footer."
+  @type t :: %{title: String.t(), description: String.t(), fields: [field()], footer: String.t()}
 
   # Discord takes a post's name of at most 100 characters, counted as
   # Unicode code points.
   @max_post_title 100
+
+  @doc "The status card of `event`, as the server says it is now."
+  @spec card(Event.t()) :: t()
+  def card(%Event{} = event) do
+    %{
+      title: event.title,
+      description: event.description,
+      fields:
+        schedule_fields(event.schedule) ++
+          [%{name: "Organizers", value: organizers(event.organizers)}],
+      footer: post_marker(event.event_id)
+    }
+  end
+
+  @doc """
+  The post marker of the event `event_id`, the status card's footer, by
+  which the bot recognises the event's post.
+  """
+  @spec post_marker(String.t()) :: String.t()
+  def post_marker(event_id), do: "Event ID " <> event_id
+
+  # The start in the event's zone, and in each viewer's through Discord
+  # timestamp markup, as the setup card writes them.
+  defp schedule_fields(%EventSchedule{} = schedule) do
+    [
+      %{
+        name: "When",
+        value:
+          EventTime.local_span(schedule) <>
+            "\nIn your time zone: " <> EventTime.start_for_viewer(schedule)
+      },
+      %{name: "Duration", value: EventTime.duration(schedule.duration_minutes)}
+    ]
+  end
+
+  # A mention inside an embed shows the member and notifies nobody.
+  defp organizers(organizers), do: Enum.map_join(organizers, ", ", &organizer/1)
+
+  defp organizer(%EventOrganizer{discord_user_id: discord_user_id}), do: "<@#{discord_user_id}>"
 
   @doc """
   The title of the event's post: the event's title, cut to the 100
