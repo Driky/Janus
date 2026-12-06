@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Domain.DraftEventReplyTest do
   use ExUnit.Case, async: true
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DraftEventReply
 
   # Each says what happened and what to do; none repeats what the member
@@ -35,5 +36,17 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
     test "answers #{inspect(outcome)} with what happened and what to do" do
       assert DraftEventReply.failure(unquote(Macro.escape(outcome))) == unquote(expected)
     end
+  end
+
+  # Discord cannot open a form in answer to a form: the button opens it
+  # again, through the New event button's own action.
+  test "offers a Try again button that opens the form again, new_event" do
+    expected_controls = [{"Try again", "new_event"}]
+
+    controls =
+      for control <- DraftEventReply.controls(),
+          do: {control.label, ButtonId.encode(control.button_id)}
+
+    assert controls == expected_controls
   end
 end
