@@ -141,6 +141,29 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     end
   end
 
+  # A first attempt that failed on the server's side may still have
+  # committed; the same key makes the retry draft once either way.
+  @tag :capture_log
+  test "draft_event tries once more with the same key when the server fails, returning the event the retry got",
+       %{bypass: bypass} do
+    test_process = self()
+    answers = [{503, ~s({"errors":{"detail":"Service Unavailable"}})}, {201, @event_body}]
+    {:ok, answers} = Agent.start_link(fn -> answers end)
+
+    Bypass.expect(bypass, "POST", "/api/events", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:key, JSON.decode!(body)["idempotency_key"]})
+      {status, answer} = Agent.get_and_update(answers, fn [next | later] -> {next, later} end)
+      respond(conn, status, answer)
+    end)
+
+    result = ServerClient.draft_event(draft_request())
+
+    assert_received {:key, first_key}
+    assert_received {:key, ^first_key}
+    assert result == {:ok, @expected_event}
+  end
+
   defp draft_request do
     %{
       person_id: @person_id,
