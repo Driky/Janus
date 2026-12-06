@@ -1466,6 +1466,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+      /** @description The event ID in the path, or the body, is not what is described here, naming the field. Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
     };
   };
   publishEvent: {

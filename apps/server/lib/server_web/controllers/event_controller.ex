@@ -373,6 +373,9 @@ defmodule ServerWeb.EventController do
         {"The client is not the bot, which alone creates forum posts: nothing is recorded",
          "application/json", ErrorResponse},
       not_found: {"No event has this ID", "application/json", ErrorResponse},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, naming the field. Nothing is recorded",
+         "application/json", ValidationErrorResponse},
       conflict:
         {"Another post is recorded already, which stays (read the event to learn which), or the event is a draft, which has no post. Nothing is recorded",
          "application/json", ErrorResponse}

@@ -1930,6 +1930,16 @@
               }
             },
             "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, naming the field. Nothing is recorded"
           }
         },
         "summary": "Record the forum post the bot created for a published event",
