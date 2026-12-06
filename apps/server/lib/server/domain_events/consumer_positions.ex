@@ -15,7 +15,7 @@ defmodule Server.DomainEvents.ConsumerPositions do
 
   import Ecto.Query
 
-  alias Server.DomainEvents.{ConsumerPositionRow, Position}
+  alias Server.DomainEvents.{ConsumerPositionRow, Position, StreamCrashRow}
   alias Server.Repo
 
   @doc "The position `consumer` saved last, or `:none` when it saved none, or it was reset."
@@ -30,6 +30,12 @@ defmodule Server.DomainEvents.ConsumerPositions do
   @doc """
   Saves `position` as the checkpoint of `consumer`, replacing the one
   before, whichever of the two comes first in the outbox.
+
+  A position at or past the consumer's crash record
+  (`Server.DomainEvents.StreamCrashes`) removes it, in the same
+  transaction: the consumer got past the stream message it crashed on, so
+  a later crash there is no longer one more in a row. A position before it
+  leaves it.
   """
   @spec save(String.t(), Position.t()) :: :ok
   def save(consumer, %Position{} = position) when is_binary(consumer) do
@@ -40,13 +46,32 @@ defmodule Server.DomainEvents.ConsumerPositions do
       updated_at: DateTime.utc_now()
     }
 
-    _row =
-      Repo.insert!(row,
-        on_conflict: {:replace, [:transaction_id, :sequence, :updated_at]},
-        conflict_target: :consumer
-      )
+    {:ok, :ok} =
+      Repo.transact(fn ->
+        _row =
+          Repo.insert!(row,
+            on_conflict: {:replace, [:transaction_id, :sequence, :updated_at]},
+            conflict_target: :consumer
+          )
+
+        _deleted = Repo.delete_all(crashes_passed(consumer, position))
+        {:ok, :ok}
+      end)
 
     :ok
+  end
+
+  defp crashes_passed(consumer, position) do
+    from crash in StreamCrashRow,
+      where:
+        crash.consumer == ^consumer and
+          fragment(
+            "(?, ?) <= (?::xid8, ?::bigint)",
+            crash.transaction_id,
+            crash.sequence,
+            ^position.transaction_id,
+            ^position.sequence
+          )
   end
 
   @doc """
