@@ -468,6 +468,27 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:error, {:no_status_tag, "took_place"}}
   end
 
+  # The design gives Took place no tag: its post keeps the one it has.
+  test "keeps the tag of the post recorded while the event took place" do
+    took_place =
+      event(%{
+        status: "took_place",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, took_place} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, took_place.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    expect(Bot.ForumPostsMock, :edit_post, 0, fn _post_id, _title, _tag_ids -> :ok end)
+
+    assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
