@@ -33,6 +33,24 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
 
       assert log =~ expected_line
     end
+
+    test "logs a refused dismissal, with who asked and why it was refused" do
+      consumer = unique_consumer()
+      position = %Position{transaction_id: 742, sequence: 18}
+
+      expected_line =
+        "[warning] refused Janus admin #{@janus_admin}'s dismissal of the stream message at " <>
+          "position 742-18 of consumer #{consumer}: no stream message of that consumer is " <>
+          "parked there"
+
+      log =
+        capture_log([level: :info], fn ->
+          {:error, :not_parked} =
+            ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
+        end)
+
+      assert log =~ expected_line
+    end
   end
 
   defp log_at_info(_context) do
