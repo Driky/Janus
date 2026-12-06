@@ -1439,6 +1439,15 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
+      /** @description Another post is recorded already, which stays (read the event to learn which), or the event is a draft, which has no post. Nothing is recorded */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
       /** @description The request body is larger than the server reads */
       413: {
         headers: {

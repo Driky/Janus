@@ -371,6 +371,9 @@ defmodule ServerWeb.EventController do
       ok: {"The event, with the post recorded", "application/json", Event},
       forbidden:
         {"The client is not the bot, which alone creates forum posts: nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"Another post is recorded already, which stays (read the event to learn which), or the event is a draft, which has no post. Nothing is recorded",
          "application/json", ErrorResponse}
     ]
 
@@ -378,10 +381,15 @@ defmodule ServerWeb.EventController do
   def record_forum_post(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
 
-    {:ok, event} =
-      Server.EventPlanning.record_forum_post(%{event_id: event_id, post_id: request.post_id})
+    case Server.EventPlanning.record_forum_post(%{event_id: event_id, post_id: request.post_id}) do
+      {:ok, event} ->
+        json(conn, event_body(event))
 
-    json(conn, event_body(event))
+      {:error, :another_post_recorded} ->
+        conn
+        |> put_status(:conflict)
+        |> json(ServerWeb.ErrorJSON.render("409.json", %{}))
+    end
   end
 
   # ServerWeb.RequireApiToken assigned the client.

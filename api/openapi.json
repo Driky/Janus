@@ -1901,6 +1901,16 @@
             },
             "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Another post is recorded already, which stays (read the event to learn which), or the event is a draft, which has no post. Nothing is recorded"
+          },
           "413": {
             "content": {
               "application/json": {
