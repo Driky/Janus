@@ -551,7 +551,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   describe "a replay of a parked stream message" do
-    # Out of the stream's order: the operator asked for it, so the
+    # Out of the stream's order: a Janus admin asked for it, so the
     # remembered envelope IDs do not skip it, and the position stays.
     test "dispatches it to the handlers, keeps its position and saves no checkpoint, and reports it handled",
          context do

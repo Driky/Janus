@@ -481,6 +481,53 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     tied_to(position, decoded, state, fn -> deal_with(decoded, position, state) end)
   end
 
+  # A replay of a parked stream message, which a Janus admin asked for:
+  # out of the stream's order, so it moves no position and saves no
+  # checkpoint, and it never crashes the process.
+  defp handle_item({:message, "replay", _id, data}, state) when is_binary(data) do
+    :ok = replay(data, state)
+    state
+  end
+
+  defp replay(data, state) do
+    case JSON.decode(data) do
+      {:ok, %{"position" => position, "domain_event" => envelope}} when is_binary(position) ->
+        outcome = replay_outcome(envelope, position, state)
+        report_replay(position, outcome, state)
+
+      _not_a_replay ->
+        Logger.error(
+          "Ignored a replay message of the domain event stream whose data is not a " <>
+            "ParkedStreamMessageReplay, so its outcome cannot be reported."
+        )
+    end
+
+    :ok
+  end
+
+  # The envelope IDs the process remembers do not skip a replay: it was
+  # asked for. A handler failure is caught by the dispatcher, as on the
+  # stream, so the replay is handled.
+  defp replay_outcome(envelope, position, state) do
+    case decode_envelope(envelope) do
+      {:ok, event} ->
+        :ok = state.dispatcher.dispatch(event, position, state.dispatch_options)
+        :handled
+    end
+  end
+
+  defp report_replay(position, outcome, state) do
+    _reported =
+      state.parked_stream_messages.report_replay(
+        state.consumer,
+        position,
+        outcome,
+        connection(state)
+      )
+
+    :ok
+  end
+
   defp deal_with(decoded, position, state) do
     state =
       case decoded do
