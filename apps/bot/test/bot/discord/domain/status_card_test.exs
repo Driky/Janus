@@ -151,6 +151,36 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert List.last(card.fields) == %{name: "Organizers", value: expected_value}
   end
 
+  # Discord refuses a message whose embed holds more than 6000 characters
+  # in its title, description, field names and values, and footer.
+  test "stays within the 6000 characters Discord takes in an embed with every part at its longest" do
+    max_embed = 6000
+
+    organizers =
+      for number <- 1..99 do
+        %EventOrganizer{
+          person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+          display_name: String.duplicate("e\u0301", 32) <> Integer.to_string(number),
+          discord_user_id: nil
+        }
+      end
+
+    card =
+      StatusCard.card(
+        event(%{
+          title: String.duplicate("e\u0301\u0302\u0303", 100),
+          description: String.duplicate("e\u0301", 4000),
+          organizers: organizers
+        })
+      )
+
+    parts =
+      [card.title, card.description, card.footer] ++
+        Enum.flat_map(card.fields, &[&1.name, &1.value])
+
+    assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
+  end
+
   # The tag by its name, as the forum lock spells it; Took place has none.
   for {status, expected} <- [{"scheduled", {:ok, "Scheduled"}}, {"took_place", :none}] do
     test "tags the post of an event that is #{status} with its status's tag" do

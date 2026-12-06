@@ -55,6 +55,42 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert SetupCard.card(event(%{title: title})).title == expected_title
   end
 
+  # The server's 4000 graphemes can be more than the 4096 characters
+  # Discord takes in an embed's description.
+  test "cuts a description longer than Discord takes to 4096 characters, ending it with an ellipsis" do
+    accented = "e\u0301"
+    description = String.duplicate(accented, 4000)
+    expected_description = String.duplicate(accented, 2047) <> "\u2026"
+
+    assert SetupCard.card(event(%{description: description})).description ==
+             expected_description
+  end
+
+  # Discord refuses a message whose embed holds more than 6000 characters
+  # in its title, description, field names and values, and footer.
+  test "stays within the 6000 characters Discord takes in an embed with every part at its longest" do
+    max_embed = 6000
+
+    card =
+      SetupCard.card(
+        event(%{
+          title: String.duplicate("e\u0301\u0302\u0303", 100),
+          description: String.duplicate("e\u0301", 4000),
+          status: "scheduled",
+          forum_post: %EventForumPost{
+            forum_channel_id: "1578694137836732426",
+            post_id: nil
+          }
+        })
+      )
+
+    parts =
+      [card.title, card.description, card.footer] ++
+        Enum.flat_map(card.fields, &[&1.name, &1.value])
+
+    assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
+  end
+
   # A call for interest or a date poll has no start yet, so nothing to
   # write in either zone, nor a duration.
   test "says an event with no schedule has no start yet" do
