@@ -13,8 +13,9 @@ defmodule Bot.Discord.Domain.EventCard do
   @typedoc "A field of a card: its name and its value, which may hold markup."
   @type field :: %{name: String.t(), value: String.t()}
 
-  # Discord's limit on an embed's description.
+  # Discord's limits on an embed's description and on a field's value.
   @max_description 4096
+  @max_field_value 1024
 
   @doc """
   The card's description: the event's, or a line saying it has none,
@@ -31,6 +32,13 @@ defmodule Bot.Discord.Domain.EventCard do
   end
 
   @doc """
+  A field of a card named `name`, its value cut to the 1024 characters
+  Discord takes in a field's value.
+  """
+  @spec field(String.t(), String.t()) :: field()
+  def field(name, value), do: %{name: name, value: DiscordText.cut(value, @max_field_value)}
+
+  @doc """
   The `When` and `Duration` fields of an event with a start: the start and
   end in the event's zone, the start in each viewer's, and the duration.
   An event with no start has neither, and each card says so its own way.
@@ -38,13 +46,12 @@ defmodule Bot.Discord.Domain.EventCard do
   @spec schedule_fields(EventSchedule.t()) :: [field()]
   def schedule_fields(%EventSchedule{} = schedule) do
     [
-      %{
-        name: "When",
-        value:
-          EventTime.local_span(schedule) <>
-            "\nIn your time zone: " <> EventTime.start_for_viewer(schedule)
-      },
-      %{name: "Duration", value: EventTime.duration(schedule.duration_minutes)}
+      field(
+        "When",
+        EventTime.local_span(schedule) <>
+          "\nIn your time zone: " <> EventTime.start_for_viewer(schedule)
+      ),
+      field("Duration", EventTime.duration(schedule.duration_minutes))
     ]
   end
 end

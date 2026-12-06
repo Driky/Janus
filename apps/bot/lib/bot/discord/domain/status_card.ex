@@ -44,7 +44,7 @@ defmodule Bot.Discord.Domain.StatusCard do
       description: EventCard.description(event.description),
       fields:
         schedule_fields(event.schedule) ++
-          [%{name: "Organizers", value: organizers(event.organizers)}],
+          [EventCard.field("Organizers", organizers(event.organizers))],
       footer: post_marker(event.event_id)
     }
   end
@@ -65,7 +65,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   @spec post_marker(String.t()) :: String.t()
   def post_marker(event_id), do: "Event ID " <> event_id
 
-  defp schedule_fields(nil), do: [%{name: "When", value: "No date yet."}]
+  defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
   defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
 
   # A mention inside an embed shows the member and notifies nobody.

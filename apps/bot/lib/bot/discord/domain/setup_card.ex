@@ -138,18 +138,18 @@ defmodule Bot.Discord.Domain.SetupCard do
   # fixed at publish.
   defp forum_post_fields(%EventForumPost{post_id: nil, forum_channel_id: forum_channel_id}),
     do: [
-      %{
-        name: "Forum post",
-        value: "On its way to <##{forum_channel_id}>. Refresh this card to see it."
-      }
+      EventCard.field(
+        "Forum post",
+        "On its way to <##{forum_channel_id}>. Refresh this card to see it."
+      )
     ]
 
   defp forum_post_fields(%EventForumPost{post_id: post_id}),
-    do: [%{name: "Forum post", value: "<##{post_id}>"}]
+    do: [EventCard.field("Forum post", "<##{post_id}>")]
 
   # An event with no start yet (a call for interest, a date poll) has
   # nothing to show in either zone, nor a duration.
-  defp schedule_fields(nil), do: [%{name: "When", value: "No start yet."}]
+  defp schedule_fields(nil), do: [EventCard.field("When", "No start yet.")]
   defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
 
   defp footer("draft"), do: "Draft: only its organizers see it until it is published."
