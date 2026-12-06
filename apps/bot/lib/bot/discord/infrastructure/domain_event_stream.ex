@@ -115,7 +115,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   A server rolled back past the checkpoints serves none, nor the reset:
   this process then logs every failed load and does not stream, by
   design. So the operator rolls the bot back first, to a version that
-  keeps its position in memory only, then the server; a rollback to a
+  keeps its position in memory only, which starts with no position and so
+  replays the whole outbox once, as the first start of a bot with
+  checkpoints does (see below), then the server; a rollback to a
   server that read the outbox by sequence also restarts that bot after
   the server's rollback, so it reads from the start. Rolling forward
   again deploys the server first; after a rollback to a version that read
