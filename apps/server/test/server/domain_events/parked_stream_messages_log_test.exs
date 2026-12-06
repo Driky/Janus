@@ -53,6 +53,23 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
     end
   end
 
+  describe "list/1, in the log" do
+    setup :log_at_info
+
+    test "logs at info how many parked stream messages it listed, and of which consumer" do
+      consumer = unique_consumer()
+      _first = park!(consumer)
+      _second = park!(consumer)
+
+      expected_line =
+        "[info] listed 2 parked stream messages of consumer #{consumer}, open or replaying"
+
+      log = capture_log([level: :info], fn -> ParkedStreamMessages.list(consumer: consumer) end)
+
+      assert log =~ expected_line
+    end
+  end
+
   defp log_at_info(_context) do
     previous_level = Logger.level()
     Logger.configure(level: :info)
