@@ -514,6 +514,15 @@ export interface operations {
       };
     };
     responses: {
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
       /** @description The request has no valid API token */
       401: {
         headers: {

@@ -20,6 +20,7 @@ defmodule ServerWeb.EventController do
       {"The event to draft, and the Person drafting it", "application/json", DraftEventRequest,
        required: true},
     responses: [
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden:
         {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
          "application/json", ErrorResponse},
