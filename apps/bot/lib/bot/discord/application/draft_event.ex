@@ -7,6 +7,7 @@ defmodule Bot.Discord.Application.DraftEvent do
   alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.DraftEventForm
+  alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.Event
 
   @typedoc """
@@ -25,15 +26,15 @@ defmodule Bot.Discord.Application.DraftEvent do
   Runs the use case with `server`, an implementation of
   `Bot.Discord.Application.Server`.
   """
-  @spec run(module(), input()) :: {:ok, Event.t()}
+  @spec run(module(), input()) :: {:ok, Event.t()} | {:error, DraftEventReply.failure()}
   def run(server, input) do
-    {:ok, draft} = DraftEventForm.read(input.submitted)
-
-    server.draft_event(%{
-      person_id: input.person.person_id,
-      member: input.member,
-      idempotency_key: input.idempotency_key,
-      draft: draft
-    })
+    with {:ok, draft} <- DraftEventForm.read(input.submitted) do
+      server.draft_event(%{
+        person_id: input.person.person_id,
+        member: input.member,
+        idempotency_key: input.idempotency_key,
+        draft: draft
+      })
+    end
   end
 end
