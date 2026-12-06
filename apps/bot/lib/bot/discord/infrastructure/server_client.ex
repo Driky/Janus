@@ -393,6 +393,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
+  @doc """
+  How long each call of the domain event stream (loading, saving or
+  clearing its checkpoint, reporting a crash or a replay) may take, in ms,
+  before it gives up.
+  """
+  @spec stream_call_timeout() :: pos_integer()
+  def stream_call_timeout, do: @timeout_ms
+
   @impl Bot.Discord.Infrastructure.ParkedStreamMessages
   def report_stream_crash(consumer, position, error, connection) do
     options = stream_options(connection)
