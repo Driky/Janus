@@ -2,6 +2,8 @@ defmodule ServerWeb.EventController do
   use ServerWeb, :controller
   use OpenApiSpex.ControllerSpecs
 
+  require Logger
+
   alias OpenApiSpex.Header
   alias OpenApiSpex.Schema
   alias Server.EventPlanning.Domain.Schedule
@@ -64,6 +66,8 @@ defmodule ServerWeb.EventController do
   def draft(%{body_params: request} = conn, _params) do
     with :ok <- acting_person_exists(request.acting_person_id),
          {:ok, event} <- Server.EventPlanning.draft_event(draft_input(request)) do
+      remember_time_zone(request.acting_person_id, event)
+
       conn
       |> put_status(:created)
       |> put_resp_header("location", "/api/events/#{event.id.value}")
@@ -73,6 +77,28 @@ defmodule ServerWeb.EventController do
         pointer = "/" <> Enum.join(field_path, "/")
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
     end
+  end
+
+  # The draft's zone becomes its organizer's, to prefill their next form.
+  # It is only a prefill, so a failure is logged and never fails the draft,
+  # which has committed; a retried draft remembers it again, which is
+  # harmless. Identity remembers it, through its public API: Event Planning
+  # never reaches into another context.
+  defp remember_time_zone(acting_person_id, event) do
+    time_zone = event.schedule.time_zone.name
+
+    case Server.Identity.remember_time_zone(acting_person_id, time_zone) do
+      :ok -> :ok
+      {:error, reason} -> log_time_zone_not_remembered(acting_person_id, inspect(reason))
+    end
+  rescue
+    exception -> log_time_zone_not_remembered(acting_person_id, Exception.message(exception))
+  end
+
+  defp log_time_zone_not_remembered(acting_person_id, why) do
+    Logger.warning(
+      "Could not remember the time zone of Person #{acting_person_id} after their draft: #{why}"
+    )
   end
 
   # The body is read by field, not matched: Plug types body_params with
