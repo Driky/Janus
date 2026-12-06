@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Domain do
   use Server.Layer,
     layer: :domain,
     exports: [
+      ChannelId,
       Description,
       DraftRequest,
       DiscordServerId,
