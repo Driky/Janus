@@ -84,5 +84,9 @@ defmodule ServerWeb.Router do
     put "/domain-events/consumers/:consumer/position", ConsumerPositionController, :update
     delete "/domain-events/consumers/:consumer/position", ConsumerPositionController, :delete
     post "/domain-events/consumers/:consumer/crashes", StreamCrashController, :create
+
+    put "/domain-events/consumers/:consumer/parked/:position/replay",
+        ParkedStreamMessageController,
+        :report_replay
   end
 end

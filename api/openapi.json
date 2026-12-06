@@ -434,6 +434,31 @@
         "title": "PublishEventRequest",
         "type": "object"
       },
+      "ReportParkedStreamMessageReplayRequest": {
+        "additionalProperties": false,
+        "description": "How the consumer's replay of a parked stream message went, once it handled the replay message its stream sent.",
+        "properties": {
+          "error": {
+            "description": "Why the replay failed, at most 8000 characters. Required when the outcome is failed.",
+            "maxLength": 8000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "outcome": {
+            "description": "handled: the consumer dispatched it to its handlers (a handler failure, which the consumer logs, still counts as handled, as on the stream); the record closes as replayed. failed: the consumer could not handle it (it could not decode it, or the replay crashed); the record opens again.",
+            "enum": [
+              "handled",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "ReportParkedStreamMessageReplayRequest",
+        "type": "object"
+      },
       "ReportStreamCrashRequest": {
         "additionalProperties": false,
         "description": "A crash of a consumer's stream process while it handled the stream message at a position.",
@@ -978,6 +1003,131 @@
           }
         },
         "summary": "Report a crash of a consumer's stream process on one stream message",
+        "tags": []
+      }
+    },
+    "/api/domain-events/consumers/{consumer}/parked/{position}/replay": {
+      "put": {
+        "callbacks": {},
+        "description": "A Janus admin asked for the replay of a parked stream message, and the consumer's stream sent it as an `event: replay` message (see `streamDomainEvents`). The consumer reports here how handling it went: handled closes the parked stream message as replayed, failed opens it again, with the error, for the Janus admin to replay again or dismiss.",
+        "operationId": "reportParkedStreamMessageReplay",
+        "parameters": [
+          {
+            "description": "The consumer, named after the API client that reads the stream, such as bot.",
+            "in": "path",
+            "name": "consumer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The opaque position token of the parked stream message, as the replay message gave it.",
+            "in": "path",
+            "name": "position",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,20}(-[0-9]{1,19})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportParkedStreamMessageReplayRequest"
+              }
+            }
+          },
+          "description": "How the replay went",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The outcome is recorded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is recorded: the consumer is not the requesting client, which may report its own replays only"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is recorded: no parked stream message of the consumer at that position is replaying (none is parked there, or a Janus admin dismissed it meanwhile, or its outcome was reported already)"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is recorded: the body is not what is described here, a failed outcome has no error, or the position is not one the stream sends"
+          }
+        },
+        "summary": "Report how the replay of a parked stream message went",
         "tags": []
       }
     },

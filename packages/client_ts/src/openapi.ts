@@ -61,6 +61,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/domain-events/consumers/{consumer}/parked/{position}/replay": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Report how the replay of a parked stream message went
+     * @description A Janus admin asked for the replay of a parked stream message, and the consumer's stream sent it as an `event: replay` message (see `streamDomainEvents`). The consumer reports here how handling it went: handled closes the parked stream message as replayed, failed opens it again, with the error, for the Janus admin to replay again or dismiss.
+     */
+    put: operations["reportParkedStreamMessageReplay"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/domain-events/consumers/{consumer}/position": {
     parameters: {
       query?: never;
@@ -426,6 +446,19 @@ export interface components {
       server?: components["schemas"]["DiscordServerContext"];
     };
     /**
+     * ReportParkedStreamMessageReplayRequest
+     * @description How the consumer's replay of a parked stream message went, once it handled the replay message its stream sent.
+     */
+    ReportParkedStreamMessageReplayRequest: {
+      /** @description Why the replay failed, at most 8000 characters. Required when the outcome is failed. */
+      error?: string;
+      /**
+       * @description handled: the consumer dispatched it to its handlers (a handler failure, which the consumer logs, still counts as handled, as on the stream); the record closes as replayed. failed: the consumer could not handle it (it could not decode it, or the replay crashed); the record opens again.
+       * @enum {string}
+       */
+      outcome: "handled" | "failed";
+    };
+    /**
      * ReportStreamCrashRequest
      * @description A crash of a consumer's stream process while it handled the stream message at a position.
      */
@@ -765,6 +798,99 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  reportParkedStreamMessageReplay: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The consumer, named after the API client that reads the stream, such as bot. */
+        consumer: string;
+        /** @description The opaque position token of the parked stream message, as the replay message gave it. */
+        position: string;
+      };
+      cookie?: never;
+    };
+    /** @description How the replay went */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReportParkedStreamMessageReplayRequest"];
+      };
+    };
+    responses: {
+      /** @description The outcome is recorded */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The body is not valid JSON */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is recorded: the consumer is not the requesting client, which may report its own replays only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is recorded: no parked stream message of the consumer at that position is replaying (none is parked there, or a Janus admin dismissed it meanwhile, or its outcome was reported already) */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is recorded: the body is not what is described here, a failed outcome has no error, or the position is not one the stream sends */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
         };
       };
     };
