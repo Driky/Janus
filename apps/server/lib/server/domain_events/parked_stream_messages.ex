@@ -76,10 +76,11 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   What `park/4` found worth a warning, which `announce_parked/2` logs once
   the parking committed: `:no_outbox_row`, the outbox holds no row at the
   position, so the record has no type, envelope ID or Event;
-  `{:dropped_replay, janus_admin}`, the record was replaying, and parking
-  it again dropped the replay that Janus admin asked for.
+  `{:dropped_replay, janus_admin, sent_at}`, the record was replaying,
+  and parking it again dropped the replay that Janus admin asked for,
+  which its consumer's stream sent at `sent_at`, or `nil` when not yet.
   """
-  @type notice :: :no_outbox_row | {:dropped_replay, String.t()}
+  @type notice :: :no_outbox_row | {:dropped_replay, String.t(), DateTime.t() | nil}
 
   @closed ["replayed", "dismissed"]
 
@@ -228,19 +229,28 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   # A record replaying loses its pending replay as it opens again: the
   # Janus admin who asked for it must ask again.
-  defp dropped_replay(%ParkedStreamMessageRow{
-         status: "replaying",
-         replay_requested_by: janus_admin
-       }),
-       do: [{:dropped_replay, janus_admin}]
+  defp dropped_replay(%ParkedStreamMessageRow{status: "replaying"} = replaying),
+    do: [{:dropped_replay, replaying.replay_requested_by, replaying.replay_sent_at}]
 
   defp dropped_replay(_not_replaying), do: []
 
-  defp warn_notice({:dropped_replay, janus_admin}, parked, token) do
+  defp warn_notice({:dropped_replay, janus_admin, nil = _sent_at}, parked, token) do
     Logger.warning(
       "parked the stream message at position #{token} of consumer #{parked.consumer} again " <>
         "while it was replaying: the replay Janus admin #{janus_admin} asked for is dropped, " <>
         "so ask for it again once the cause is fixed"
+    )
+  end
+
+  # Sent, the replay is the consumer's: it may still handle it, and its
+  # outcome then finds the record open, which refuses it.
+  defp warn_notice({:dropped_replay, janus_admin, sent_at}, parked, token) do
+    Logger.warning(
+      "parked the stream message at position #{token} of consumer #{parked.consumer} again " <>
+        "while it was replaying: the replay Janus admin #{janus_admin} asked for was sent at " <>
+        "#{DateTime.to_iso8601(sent_at)} and has no outcome yet, so the consumer may still " <>
+        "handle it, and its outcome will be refused. Ask for it again once the cause is " <>
+        "fixed, knowing the consumer may then handle it twice"
     )
   end
 
