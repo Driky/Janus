@@ -120,6 +120,27 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert List.last(StatusCard.card(event(%{organizers: organizers})).fields) == expected_field
   end
 
+  # Discord takes at most 1024 characters in a field's value; many
+  # organizers, or long display names, can write more.
+  test "cuts the organizers to the 1024 characters Discord takes in a field, ending them with an ellipsis" do
+    name = &("Organizer " <> String.pad_leading(Integer.to_string(&1), 2, "0"))
+
+    organizers =
+      for number <- 1..99 do
+        %EventOrganizer{
+          person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+          display_name: name.(number),
+          discord_user_id: nil
+        }
+      end
+
+    expected_value = Enum.map_join(1..73, ", ", name) <> ", O\u2026"
+
+    card = StatusCard.card(event(%{organizers: organizers}))
+
+    assert List.last(card.fields) == %{name: "Organizers", value: expected_value}
+  end
+
   # The tag by its name, as the forum lock spells it; Took place has none.
   for {status, expected} <- [{"scheduled", {:ok, "Scheduled"}}, {"took_place", :none}] do
     test "tags the post of an event that is #{status} with its status's tag" do
