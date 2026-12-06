@@ -13,6 +13,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   @behaviour Bot.Discord.Infrastructure.ModalHandler
 
   alias Bot.Discord.Application.DraftEvent
+  alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.SetupCardMessage
@@ -22,8 +23,19 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   def acknowledgement(_interaction, _modal_id), do: CommandHandler.deferred_private_response()
 
   @impl Bot.Discord.Infrastructure.ModalHandler
-  def handle(interaction, _modal_id, {:resolved, member, person}) do
-    {:ok, event} =
+  def handle(interaction, _modal_id, {:resolved, member, person}),
+    do: draft(interaction, member, person)
+
+  def handle(interaction, _modal_id, {:unresolved, member}),
+    do: draft(interaction, member, nil)
+
+  # Resolving crashed, which ActingPerson logged: there is no member to
+  # draft for, and the member is told to try again.
+  def handle(interaction, _modal_id, :error),
+    do: edit_reply(interaction, {:error, :person_unresolved})
+
+  defp draft(interaction, member, person) do
+    outcome =
       DraftEvent.run(server(), %{
         member: member,
         person: person,
@@ -31,13 +43,24 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
         idempotency_key: "discord-interaction:#{interaction.id}"
       })
 
-    {:ok, _message} =
-      discord_api().edit_interaction_response(
-        interaction,
-        event |> SetupCard.card() |> SetupCardMessage.edit()
-      )
+    edit_reply(interaction, outcome)
+  end
 
+  defp edit_reply(interaction, outcome) do
+    {:ok, _message} = discord_api().edit_interaction_response(interaction, reply(outcome))
     :ok
+  end
+
+  defp reply({:ok, event}), do: event |> SetupCard.card() |> SetupCardMessage.edit()
+
+  # A failure replaces the reply's whole content, so no card of an earlier
+  # edit stays behind.
+  defp reply({:error, failure}) do
+    %{
+      content: DraftEventReply.failure(failure),
+      embeds: [],
+      components: SetupCardMessage.components(DraftEventReply.controls())
+    }
   end
 
   # What the member typed, by each text input's custom ID: Discord hands a
