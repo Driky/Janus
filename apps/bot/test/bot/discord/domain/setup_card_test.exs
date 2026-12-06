@@ -1,0 +1,51 @@
+defmodule Bot.Discord.Domain.SetupCardTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.SetupCard
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+
+  # Paris is on UTC+1 in December. The start shows twice: in the event's
+  # zone, and in the viewer's, which Discord writes from the markup, so an
+  # organizer who typed the wrong zone sees the two disagree.
+  test "shows a draft's title, description, time in its zone and in the viewer's, and duration" do
+    expected_card = %{
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      fields: [
+        %{
+          name: "When",
+          value:
+            "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
+              "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
+        },
+        %{name: "Duration", value: "3 hours"}
+      ],
+      footer: "Draft: only its organizers see it until it is published."
+    }
+
+    card = SetupCard.card(event())
+
+    assert Map.take(card, [:title, :description, :fields, :footer]) == expected_card
+  end
+
+  defp event(changes \\ %{}) do
+    struct!(
+      %Event{
+        event_id: @event_id,
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        status: "draft",
+        schedule: %EventSchedule{
+          starts_at: ~U[2026-12-12 18:00:00Z],
+          ends_at: ~U[2026-12-12 21:00:00Z],
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        }
+      },
+      changes
+    )
+  end
+end
