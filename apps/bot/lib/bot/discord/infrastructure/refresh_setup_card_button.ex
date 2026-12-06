@@ -13,15 +13,18 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.SetupCardMessage
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id), do: %{type: 6}
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case ReadEvent.run(server(), ButtonId.event_id(button_id), person) do
-      {:error, reason} when reason in [:unavailable, :rejected] ->
+    case read_event(interaction, ButtonId.event_id(button_id), person) do
+      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
         say_not_refreshed(interaction, reason)
 
       {:ok, event} ->
@@ -36,6 +39,19 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
           components: []
         })
     end
+  end
+
+  defp read_event(interaction, event_id, person) do
+    ReadEvent.run(server(), event_id, person)
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Refreshing the setup card of the button interaction #{interaction.id} crashed: #{crash}"
+      )
+
+      {:error, :crashed}
   end
 
   # Without the Person, the event cannot be read for them; the server
