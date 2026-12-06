@@ -159,6 +159,32 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
 
       assert log =~ expected_warning
     end
+
+    # Sent, the replay is no longer the server's to drop: the consumer may
+    # still be handling it, and its outcome then finds the record open.
+    test "warns, once the parking committed, that a replay already sent may still be handled and its outcome refused" do
+      consumer = unique_consumer()
+      published = record!(WireEvent.roster_changed())
+      position = Position.of(published)
+      {_parked, _notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer)
+
+      expected_warning =
+        "[warning] parked the stream message at position #{Position.to_string(position)} of " <>
+          "consumer #{consumer} again while it was replaying: the replay Janus admin " <>
+          "#{@janus_admin} asked for was sent at "
+
+      expected_consequence =
+        "the consumer may still handle it, and its outcome will be refused. Ask for it again " <>
+          "once the cause is fixed, knowing the consumer may then handle it twice"
+
+      {reparked, notices} = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+      log = capture_log(fn -> ParkedStreamMessages.announce_parked(reparked, notices) end)
+
+      assert log =~ expected_warning
+      assert log =~ expected_consequence
+    end
   end
 
   describe "park/4, with no outbox row at the position" do
