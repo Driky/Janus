@@ -57,8 +57,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisor do
   after four rounds and stops the bot, Discord connection included,
   rather than leave it up without the server's events. Each crash is
   logged. A handler that fails on an event (raises, throws, exits,
-  returns an error or runs past its timeout) never crashes the stream: `Bot.Discord.Infrastructure.DomainEventDispatcher`
-  catches and logs it, and the stream moves past the event.
+  returns an error or runs past its timeout) never crashes the stream:
+  `Bot.Discord.Infrastructure.DomainEventDispatcher` catches and logs it,
+  and the stream moves past the event.
   """
 
   use Supervisor
