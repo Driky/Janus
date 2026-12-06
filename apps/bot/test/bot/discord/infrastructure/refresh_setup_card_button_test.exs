@@ -135,6 +135,33 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     assert log =~ expected_line
   end
 
+  # Discord edits a private card for about 15 minutes only; past that, or
+  # for any other refusal, nothing can answer, so the bot logs it.
+  for {label, arrangement, expected_line} <- [
+        {"the redrawn card", :edit_refused,
+         "[error] Could not refresh the setup card of the button interaction 1300000000000000002: "},
+        {"the private notice", :notice_refused,
+         "[error] Could not say that the setup card of the button interaction 1300000000000000002 was not refreshed: "}
+      ] do
+    test "logs that Discord refused #{label}" do
+      interaction = button_interaction(@custom_id)
+      refusal = {:error, %Nostrum.Error.ApiError{status_code: 404, response: %{code: 10_015}}}
+
+      arrange(unquote(arrangement))
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> refusal end)
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> refusal end)
+
+      log = capture_click_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert log =~ unquote(expected_line)
+    end
+  end
+
+  defp arrange(:edit_refused),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, event()} end)
+
+  defp arrange(:notice_refused), do: arrange(:server_unavailable)
+
   defp arrange(:server_unavailable),
     do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :unavailable} end)
 
