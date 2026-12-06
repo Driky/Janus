@@ -106,7 +106,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 - **Expense** (in the ledger): what a payer spent for others: payer, amount, split method, beneficiaries and their head counts. Shares sum to the amount. `ExpenseRecorded`. An expense changed after **Settle up** keeps the existing transfers as they are; Janus proposes new transfers for the difference the change creates, and a debtor who disagrees is a matter of moderation for the organizers.
 - **Ledger** (aggregate): one per Event: expenses, transfers, audit log.
 - **Payer:** the Person who paid an expense.
-- **Reassign shares:** the organizers changing who owes a share, any share and not only a removed Person's, every change kept in the audit log. `ExpenseSharesReassigned`.
+- **Reassign shares:** the organizers changing who owes a share, any share and not only a removed Person's, every change kept in the audit log. `ExpenseSharesReassigned`. What a reassignment after Settle up does: see [Open](#open).
 - **Require payment confirmation:** an Event setting: a Sent transfer is **closed** only once the creditor confirms it (or waives it). Off by default: marking it sent closes it.
 - **Settle up:** an organizer's action that proposes the fewest **transfers**, one payment from a debtor to a creditor each, that bring every **balance** to zero. `SettlementProposed`. The Event is settled when every transfer is **closed** (`EventSettled`).
 - **Share:** the part of an expense a beneficiary owes. A participant who withdrew or was removed after having been Going keeps their shares and still settles up, until the organizers **reassign shares**.
@@ -249,5 +249,6 @@ Points the design leaves unclear. Ask before settling one.
 - **Frozen Event:** the Janus admin's duties include frozen Events, but the design does not define a frozen Event.
 - **Participants off the roster:** whether participants off the roster (Declined, Withdrawn, Removed), in particular those who still hold shares and settle up, see the audit view and the balance sheet, and which rights a Declined participant keeps, is not stated.
 - **Re-entry after withdrawal or removal:** the design allows re-entry, while a participant who withdrew or was removed after having been Going no longer RSVPs; whether such a participant may re-enter is not stated.
+- **Share reassignment after Settle up:** what reassigning shares after **Settle up** does (`ExpenseSharesReassigned`) is not stated: the decided rule covers an expense that changes after Settle up (existing transfers kept, new ones for the difference), not a change of who owes a share.
 - **Tag while Took place:** there is a tag for every lifecycle status but Draft (which has no post) and Took place; which tag the post carries while the Event is Took place is not stated.
 - **Who may edit or void an expense:** the design lets the payer, an organizer or a Discord server admin edit or void an expense; whether the bot admin may too is not stated.
