@@ -48,6 +48,7 @@ defmodule ServerWeb.Schemas.Event do
           description: "What the event is about, as the organizer wrote it. May be empty."
         },
         schedule: ServerWeb.Schemas.EventSchedule,
+        forum_post: ServerWeb.Schemas.EventForumPost,
         organizer_ids: %Schema{
           type: :array,
           minItems: 1,
@@ -70,6 +71,7 @@ defmodule ServerWeb.Schemas.Event do
         :title,
         :description,
         :schedule,
+        :forum_post,
         :organizer_ids,
         :organizers
       ],

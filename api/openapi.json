@@ -216,6 +216,9 @@
             "format": "uuid",
             "type": "string"
           },
+          "forum_post": {
+            "$ref": "#/components/schemas/EventForumPost"
+          },
           "organizer_ids": {
             "description": "The internal IDs (PersonId) of the Persons who organize the event, the one who drafted it first.",
             "items": {
@@ -262,6 +265,7 @@
           "title",
           "description",
           "schedule",
+          "forum_post",
           "organizer_ids",
           "organizers"
         ],
@@ -366,6 +370,30 @@
           "event_id"
         ],
         "title": "EventDraftedData",
+        "type": "object"
+      },
+      "EventForumPost": {
+        "additionalProperties": false,
+        "description": "Where a published event is posted in Discord, its forum post reference, or null for a draft: the forum channel, fixed when the event was published (a later /setup that picks another forum does not move it), and the forum post, null until the bot records the post it created there. The first post recorded stays.",
+        "nullable": true,
+        "properties": {
+          "forum_channel_id": {
+            "description": "The forum channel the event is posted in: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+            "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+            "type": "string"
+          },
+          "post_id": {
+            "description": "The event's forum post, a thread of the forum channel, as a snowflake's decimal string, or null until the bot records the post it created.",
+            "nullable": true,
+            "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "forum_channel_id",
+          "post_id"
+        ],
+        "title": "EventForumPost",
         "type": "object"
       },
       "EventOrganizer": {

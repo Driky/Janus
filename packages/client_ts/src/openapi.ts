@@ -320,6 +320,7 @@ export interface components {
        * @description The event's internal ID (EventId), a UUIDv7.
        */
       event_id: string;
+      forum_post: components["schemas"]["EventForumPost"];
       /** @description The internal IDs (PersonId) of the Persons who organize the event, the one who drafted it first. */
       organizer_ids: string[];
       /** @description The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. */
@@ -407,6 +408,16 @@ export interface components {
        */
       event_id: string;
     };
+    /**
+     * EventForumPost
+     * @description Where a published event is posted in Discord, its forum post reference, or null for a draft: the forum channel, fixed when the event was published (a later /setup that picks another forum does not move it), and the forum post, null until the bot records the post it created there. The first post recorded stays.
+     */
+    EventForumPost: {
+      /** @description The forum channel the event is posted in: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+      forum_channel_id: string;
+      /** @description The event's forum post, a thread of the forum channel, as a snowflake's decimal string, or null until the bot records the post it created. */
+      post_id: string | null;
+    } | null;
     /**
      * EventOrganizer
      * @description A Person who organizes an event, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.

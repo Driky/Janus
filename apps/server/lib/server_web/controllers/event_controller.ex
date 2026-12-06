@@ -141,6 +141,7 @@ defmodule ServerWeb.EventController do
       title: event.title.value,
       description: event.description.value,
       schedule: schedule_body(event.schedule),
+      forum_post: forum_post_body(event.forum_post),
       organizer_ids: Enum.map(event.organizer_ids, & &1.value),
       organizers: organizers(event.organizer_ids)
     }
@@ -161,6 +162,15 @@ defmodule ServerWeb.EventController do
 
   defp discord_user_id([%{user_id: user_id} | _more]), do: user_id.value
   defp discord_user_id([]), do: nil
+
+  defp forum_post_body(nil), do: nil
+
+  defp forum_post_body(forum_post) do
+    %{
+      forum_channel_id: forum_post.forum_channel_id.value,
+      post_id: forum_post.post_id && forum_post.post_id.value
+    }
+  end
 
   defp schedule_body(nil), do: nil
 
