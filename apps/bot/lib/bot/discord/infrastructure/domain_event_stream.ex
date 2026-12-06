@@ -225,13 +225,25 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   @impl GenServer
   def handle_continue(:load, state) do
-    {:ok, position} =
-      state.checkpoints.load_stream_checkpoint(state.consumer,
-        base_url: state.base_url,
-        api_token: state.api_token
-      )
+    case state.checkpoints.load_stream_checkpoint(state.consumer, connection(state)) do
+      {:ok, position} ->
+        {:noreply, %{state | position: position, failures: 0}, {:continue, :connect}}
 
-    {:noreply, %{state | position: position}, {:continue, :connect}}
+      # The port logged why. Reading from the start instead would replay
+      # the whole outbox: the load is tried again, backed off as a failed
+      # connect is.
+      {:error, _reason} ->
+        failures = state.failures + 1
+        delay = reconnect_delay(state, failures)
+
+        Logger.info(
+          "Loading the domain event stream's checkpoint from #{state.base_url} again in " <>
+            "#{delay} ms; the stream does not connect before it loaded."
+        )
+
+        _timer = Process.send_after(self(), :load, delay)
+        {:noreply, %{state | failures: failures}}
+    end
   end
 
   def handle_continue(:connect, state) do
@@ -295,6 +307,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   def handle_info(:reconnect, state), do: {:noreply, state, {:continue, :connect}}
+
+  def handle_info(:load, state), do: {:noreply, state, {:continue, :load}}
 
   # Nothing sends anything else today. A crash would restart the process,
   # which then replays the whole outbox, so a stray message is only noted.
@@ -552,6 +566,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
     %{state | connected?: true}
   end
+
+  # What the checkpoint's calls need to reach the server.
+  defp connection(state), do: [base_url: state.base_url, api_token: state.api_token]
 
   # Req retries nothing on its own: this process owns reconnecting. No
   # receive timeout either, since the stream stays open for as long as the
