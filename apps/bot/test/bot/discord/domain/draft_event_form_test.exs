@@ -33,4 +33,21 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
       assert DraftEventForm.parse_start(unquote(typed)) == {:error, :invalid_start}
     end
   end
+
+  for {typed, expected_minutes} <- [
+        {"90m", 90},
+        {"2h", 120},
+        {"2h30", 150},
+        {"2h30m", 150},
+        {"1d", 1_440},
+        {"1d4h", 1_680},
+        {"1d 4h 30m", 1_710},
+        {" 2H30M ", 150},
+        {"1m", 1},
+        {"30d", 43_200}
+      ] do
+    test "reads the duration #{inspect(typed)} as #{expected_minutes} minutes" do
+      assert DraftEventForm.parse_duration(unquote(typed)) == {:ok, unquote(expected_minutes)}
+    end
+  end
 end
