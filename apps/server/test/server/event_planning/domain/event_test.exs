@@ -61,6 +61,13 @@ defmodule Server.EventPlanning.Domain.EventTest do
     refute Event.visible_to?(event, other_person)
   end
 
+  # Such as the bot's domain event handlers, which act for nobody.
+  test "hides a draft from a reader acting for no Person" do
+    {event, _event_drafted} = draft()
+
+    refute Event.visible_to?(event, nil)
+  end
+
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
 end
