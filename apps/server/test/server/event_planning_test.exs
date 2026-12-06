@@ -29,4 +29,9 @@ defmodule Server.EventPlanningTest do
 
     assert read == {:ok, drafted}
   end
+
+  # The zone that prefills a new event's form when its organizer has none.
+  test "knows no time zone of a Discord server where no event was drafted" do
+    assert EventPlanning.latest_time_zone("1100000000000000001") == {:ok, nil}
+  end
 end
