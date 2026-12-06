@@ -47,6 +47,16 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert StatusCard.post_title(event(%{title: grapheme})) == expected_title
   end
 
+  # Discord takes at most 256 characters in an embed's title, and the
+  # server's 100 graphemes can be more: four characters each here.
+  test "cuts the card's title to the 256 characters Discord takes, ending it with an ellipsis" do
+    grapheme = "e\u0301\u0302\u0303"
+    title = String.duplicate(grapheme, 100)
+    expected_title = String.duplicate(grapheme, 63) <> "\u2026"
+
+    assert StatusCard.card(event(%{title: title})).title == expected_title
+  end
+
   # Paris is on UTC+1 in December. The footer is the post marker.
   test "shows the event's title, description, when, duration and organizers, with the post marker as its footer" do
     expected_card = %{
