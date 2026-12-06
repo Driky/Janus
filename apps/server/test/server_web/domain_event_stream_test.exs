@@ -8,7 +8,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Announcer, Outbox, Position}
+  alias Server.DomainEvents.{Announcer, Outbox, ParkedStreamMessages, Position}
   alias Server.DomainEventsFixture.WireEvent
   alias ServerWeb.{ChunkSpy, DomainEventStream, Sse, StreamPosition}
 
@@ -372,6 +372,41 @@ defmodule ServerWeb.DomainEventStreamTest do
 
     assert {:ok, %Plug.Conn{}} = result
     assert log == ""
+  end
+
+  describe "replays of parked stream messages" do
+    # Out of the stream's order: no id, so no client's Last-Event-ID moves.
+    @tag :capture_log
+    test "sends a replay asked for the stream's consumer as an event: replay message with no id",
+         %{pubsub: pubsub, tasks: tasks} do
+      consumer = "bot"
+      event = WireEvent.roster_changed()
+      {:ok, _result, [parked]} = record([event], pubsub)
+      position = Position.of(parked)
+      spec = ServerWeb.ApiSpec.spec()
+      _record = ParkedStreamMessages.park(consumer, position, "** (RuntimeError) boom", 3)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, "ada", pubsub: pubsub)
+
+      expected = %{
+        "event" => "replay",
+        "data" => %{
+          "position" => id_of(parked),
+          "domain_event" => %{
+            "type" => event.type,
+            "id" => parked.event_id,
+            "occurred_at" => DateTime.to_iso8601(parked.occurred_at),
+            "data" => event.payload
+          }
+        }
+      }
+
+      _stream = start_stream(tasks, position, pubsub: pubsub, consumer: consumer)
+
+      [message] = receive_events(1)
+
+      assert message == expected
+      assert_schema(message["data"], "ParkedStreamMessageReplay", spec)
+    end
   end
 
   # A PubSub of the test's own, named after the test, so no other command
