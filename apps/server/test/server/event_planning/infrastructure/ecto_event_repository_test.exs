@@ -52,6 +52,14 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert EctoEventRepository.find_draft_request(@drafter, @idempotency_key) == {:ok, request}
   end
 
+  test "finds no request under a key the acting Person never used" do
+    other_key = IdempotencyKey.new!("discord-interaction:1300000000000000021")
+    {event, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+    assert EctoEventRepository.find_draft_request(@drafter, other_key) == {:error, :not_found}
+  end
+
   defp draft(event_id) do
     schedule = %Schedule{
       starts_at: ~U[2027-06-12 16:00:00Z],
