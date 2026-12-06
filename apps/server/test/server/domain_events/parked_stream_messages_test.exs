@@ -96,6 +96,25 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
       assert {parked.type, parked.envelope_id, parked.event_id} == {nil, nil, nil}
       assert log =~ expected_warning
     end
+
+    # Logged after the commit, as every other log of parking: a rollback
+    # must not leave a line saying the stream message was parked.
+    test "warns nothing when the transaction that parked it rolls back" do
+      consumer = unique_consumer()
+      position = %Position{transaction_id: 742, sequence: 18}
+      unexpected_warning = "but the outbox holds no row there"
+
+      log =
+        capture_log(fn ->
+          {:error, :rolled_back} =
+            Repo.transact(fn ->
+              _parked = ParkedStreamMessages.park(consumer, position, @error, @crashes)
+              {:error, :rolled_back}
+            end)
+        end)
+
+      refute log =~ unexpected_warning
+    end
   end
 
   describe "dismiss/4" do
