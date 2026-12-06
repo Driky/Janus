@@ -2,6 +2,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   use Server.DataCase, async: true
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
@@ -18,6 +19,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
   @idempotency_key IdempotencyKey.new!("discord-interaction:1300000000000000020")
+  @forum_channel_id ChannelId.new!("1578694137836732426")
 
   # The outbox row is the durable record the bot's event stream reads.
   test "records the EventDrafted of an added draft in the outbox, naming the event" do
@@ -108,6 +110,23 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {{:error, :idempotency_key_taken}, expected_event_count, expected_outbox_count}
   end
 
+  test "records the EventPublished of a published event in the outbox, after its EventDrafted" do
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    {published, event_published} = published!(event_id)
+
+    expected_rows = [
+      {"EventDrafted", %{"event_id" => event_id}},
+      {"EventPublished", %{"event_id" => event_id}}
+    ]
+
+    :ok = EctoEventRepository.publish(published, [event_published])
+
+    rows =
+      Repo.all(from row in OutboxRow, order_by: row.sequence, select: {row.type, row.payload})
+
+    assert rows == expected_rows
+  end
+
   # The version nibble is the first character of the third group, and the
   # RFC 9562 variant puts 8, 9, a or b first in the fourth.
   test "gives new EventIds that are distinct UUIDv7s" do
@@ -133,6 +152,15 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       Description.new!("Bring something to share."),
       schedule
     )
+  end
+
+  # A draft added, then published in @forum_channel_id, as the use case
+  # hands it to the repository: not stored as published yet.
+  defp published!(event_id) do
+    {event, event_drafted} = draft(event_id)
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+    {:ok, published, event_published} = Event.publish(event, @forum_channel_id)
+    {published, event_published}
   end
 
   # The request that drafted `event`, as the use case keeps it.
