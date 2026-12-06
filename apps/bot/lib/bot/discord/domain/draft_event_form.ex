@@ -9,6 +9,8 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   # differently from one country to the next.
   @start_format ~r/\A(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})\z/
 
+  @duration_format ~r/\A(?:(\d+)d)?\s*(?:(\d+)h)?\s*(?:(\d+)m?)?\z/
+
   @doc """
   The start as typed, `YYYY-MM-DD HH:MM` on a 24-hour clock, or with a `T`
   in place of the space, as the server takes it: `YYYY-MM-DDTHH:MM`.
@@ -23,4 +25,19 @@ defmodule Bot.Discord.Domain.DraftEventForm do
       _not_a_start -> {:error, :invalid_start}
     end
   end
+
+  @doc """
+  The duration as typed, in days (`d`), hours (`h`) and minutes (`m`), in
+  that order, each optional, such as `90m`, `2h`, `2h30`, `2h30m`, `1d` or
+  `1d4h`, in minutes. Minutes after hours may leave out their `m`.
+  """
+  @spec parse_duration(String.t()) :: {:ok, pos_integer()}
+  def parse_duration(typed) do
+    [_all | parts] = Regex.run(@duration_format, typed |> String.trim() |> String.downcase())
+    [days, hours, minutes] = Enum.map(Enum.take(parts ++ ["", "", ""], 3), &to_integer/1)
+    {:ok, days * 1_440 + hours * 60 + minutes}
+  end
+
+  defp to_integer(""), do: 0
+  defp to_integer(digits), do: String.to_integer(digits)
 end
