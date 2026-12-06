@@ -9,7 +9,10 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   # differently from one country to the next.
   @start_format ~r/\A(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})\z/
 
-  @duration_format ~r/\A(?:(\d+)d)?\s*(?:(\d+)h)?\s*(?:(\d+)m?)?\z/
+  @duration_format ~r/\A(?:(?<days>\d+)d)?\s*(?:(?<hours>\d+)h)?\s*(?:(?<minutes>\d+)(?<m>m)?)?\z/
+
+  # The bounds the server takes: 1 minute to 30 days.
+  @max_duration_minutes 43_200
 
   @doc """
   The start as typed, `YYYY-MM-DD HH:MM` on a 24-hour clock, or with a `T`
@@ -31,12 +34,26 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   that order, each optional, such as `90m`, `2h`, `2h30`, `2h30m`, `1d` or
   `1d4h`, in minutes. Minutes after hours may leave out their `m`.
   """
-  @spec parse_duration(String.t()) :: {:ok, pos_integer()}
+  @spec parse_duration(String.t()) :: {:ok, pos_integer()} | {:error, :invalid_duration}
   def parse_duration(typed) do
-    [_all | parts] = Regex.run(@duration_format, typed |> String.trim() |> String.downcase())
-    [days, hours, minutes] = Enum.map(Enum.take(parts ++ ["", "", ""], 3), &to_integer/1)
-    {:ok, days * 1_440 + hours * 60 + minutes}
+    with %{} = parts <-
+           Regex.named_captures(@duration_format, typed |> String.trim() |> String.downcase()),
+         true <- units_given?(parts),
+         minutes = to_minutes(parts),
+         true <- minutes in 1..@max_duration_minutes do
+      {:ok, minutes}
+    else
+      _not_a_duration -> {:error, :invalid_duration}
+    end
   end
+
+  # Some unit is given, and minutes leave out their m only after hours.
+  defp units_given?(%{"days" => "", "hours" => "", "minutes" => ""}), do: false
+  defp units_given?(%{"hours" => "", "minutes" => minutes, "m" => ""}), do: minutes == ""
+  defp units_given?(_parts), do: true
+
+  defp to_minutes(%{"days" => days, "hours" => hours, "minutes" => minutes}),
+    do: to_integer(days) * 1_440 + to_integer(hours) * 60 + to_integer(minutes)
 
   defp to_integer(""), do: 0
   defp to_integer(digits), do: String.to_integer(digits)
