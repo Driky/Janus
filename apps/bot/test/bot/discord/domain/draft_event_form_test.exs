@@ -14,4 +14,23 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
       assert DraftEventForm.parse_start(unquote(typed)) == {:ok, unquote(expected)}
     end
   end
+
+  # Only ISO's order: 03/04 is March 4 in some places and April 3 in
+  # others. A day or time the calendar does not have is refused here too,
+  # without asking the server.
+  for typed <- [
+        "14/03/2027 19:30",
+        "2027-03-14",
+        "2027-03-14 7:30",
+        "2027-03-14 19:30:00",
+        "2027-02-30 19:30",
+        "2027-03-14 24:00",
+        "2027-03-14 19:60",
+        "tomorrow at 7",
+        ""
+      ] do
+    test "refuses the start #{inspect(typed)}" do
+      assert DraftEventForm.parse_start(unquote(typed)) == {:error, :invalid_start}
+    end
+  end
 end
