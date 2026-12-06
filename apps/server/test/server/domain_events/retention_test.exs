@@ -205,6 +205,32 @@ defmodule Server.DomainEvents.RetentionTest do
                "[warning] outbox retention could not run, the database is away; it tries " <>
                  "again in #{interval} ms:"
     end
+
+    # A failure the database will give again, such as a missing table or
+    # grant, is no reason to restart the process, which would run again at
+    # once and crash the same way: it waits for the next interval, logging
+    # the failure each time, as an error. A negative batch size is one such
+    # failure the test can cause: Postgres refuses a negative LIMIT.
+    test "logs an error when a run fails otherwise, and keeps running" do
+      interval = 50
+      # Several intervals: the process would crash, and restart, in that time.
+      quiet_time = 500
+
+      log =
+        capture_log(fn ->
+          retention =
+            start_supervised!(
+              {Retention, window: 0, interval: interval, first_run: 0, batch_size: -1}
+            )
+
+          monitor = Process.monitor(retention)
+          refute_receive {:DOWN, ^monitor, :process, ^retention, _reason}, quiet_time
+        end)
+
+      failures = Regex.scan(~r/\[error\] outbox retention failed; it tries again in 50 ms:/, log)
+      assert length(failures) > 1
+      refute log =~ "terminating"
+    end
   end
 
   defp hold_connection do
