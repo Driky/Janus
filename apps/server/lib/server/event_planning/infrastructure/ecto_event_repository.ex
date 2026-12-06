@@ -124,6 +124,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     }
   end
 
+  # The table's check keeps the three columns all null or all set.
+  defp schedule(%EventRecord{starts_at: nil, time_zone: nil, duration_minutes: nil}), do: nil
+
   defp schedule(%EventRecord{starts_at: starts_at} = record) do
     %Schedule{
       starts_at: starts_at,
