@@ -155,6 +155,32 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     assert log =~ expected_line
   end
 
+  # Drawing the card is guarded like reading the event. A server that
+  # breaks the contract, answering a duration of 0 minutes, which the
+  # generated client does not check, makes the card refuse the event.
+  test "says privately that the card could not refresh, and logs the crash, when drawing the card crashes" do
+    interaction = button_interaction(@custom_id)
+    unwritable = %{event() | schedule: %{event().schedule | duration_minutes: 0}}
+    expected_message = %{content: SetupCard.refresh_failure(:crashed), flags: 64}
+
+    expected_line =
+      "[error] Refreshing the setup card of the button interaction 1300000000000000002 crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, unwritable} end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok}
+    end)
+
+    log = capture_click_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert log =~ expected_line
+  end
+
   # Discord edits a private card for about 15 minutes only; past that, or
   # for any other refusal, nothing can answer, so the bot logs it.
   for {label, arrangement, expected_line} <- [
