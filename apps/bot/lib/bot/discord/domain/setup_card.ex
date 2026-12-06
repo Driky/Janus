@@ -8,6 +8,7 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.EventTime
 
   @typedoc "A field of the card: its name and its value, which may hold timestamp markup."
@@ -46,15 +47,7 @@ defmodule Bot.Discord.Domain.SetupCard do
     %{
       title: event.title,
       description: description(event.description),
-      fields: [
-        %{
-          name: "When",
-          value:
-            EventTime.local_span(event.schedule) <>
-              "\nIn your time zone: " <> EventTime.start_for_viewer(event.schedule)
-        },
-        %{name: "Duration", value: EventTime.duration(event.schedule.duration_minutes)}
-      ],
+      fields: schedule_fields(event.schedule),
       footer: footer(event.status),
       controls: controls(event)
     }
@@ -89,6 +82,22 @@ defmodule Bot.Discord.Domain.SetupCard do
     do:
       "Could not refresh this card: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
+
+  # An event with no start yet (a call for interest, a date poll) has
+  # nothing to show in either zone, nor a duration.
+  defp schedule_fields(nil), do: [%{name: "When", value: "No start yet."}]
+
+  defp schedule_fields(%EventSchedule{} = schedule) do
+    [
+      %{
+        name: "When",
+        value:
+          EventTime.local_span(schedule) <>
+            "\nIn your time zone: " <> EventTime.start_for_viewer(schedule)
+      },
+      %{name: "Duration", value: EventTime.duration(schedule.duration_minutes)}
+    ]
+  end
 
   defp footer("draft"), do: "Draft: only its organizers see it until it is published."
 
