@@ -61,24 +61,26 @@ defmodule ServerWeb.EventController do
 
   operation :show,
     operation_id: "getEvent",
-    summary: "Read an event as the acting Person may see it",
+    summary: "Read an event as the acting Person may see it, or as a reader acting for no Person",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session.",
+      "Both clients may call it: the bot for the Person its interaction resolved, or for no Person from its domain event handlers, which render current state with no actor; the web app for the Person of its signed-in session. A reader acting for no Person sees published events only.",
     parameters: [
       event_id: @event_id_parameter,
       acting_person_id: [
         in: :query,
-        required: true,
+        required: false,
         description:
-          "The internal ID of the Person reading the event (PersonId, never a Discord ID): a draft is private to its organizers.",
+          "The internal ID of the Person reading the event (PersonId, never a Discord ID): a draft is private to its organizers. Absent for a reader acting for no Person, such as the bot's domain event handlers, who sees published events only.",
         schema: %Schema{type: :string, format: :uuid}
       ]
     ],
     responses: [
       ok: {"The event, as the acting Person may see it", "application/json", Event},
-      not_found: {@not_found_description, "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft the reader may not see: a draft is private to its organizers until it is published, so a reader acting for no Person sees none",
+         "application/json", ErrorResponse},
       unprocessable_entity:
-        {"The event ID or the acting Person ID is not a UUID or is missing, or the acting Person does not exist",
+        {"The event ID or the acting Person ID is not a UUID, or the acting Person does not exist",
          "application/json", ValidationErrorResponse},
       not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
     ]

@@ -69,8 +69,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Read an event as the acting Person may see it
-     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session.
+     * Read an event as the acting Person may see it, or as a reader acting for no Person
+     * @description Both clients may call it: the bot for the Person its interaction resolved, or for no Person from its domain event handlers, which render current state with no actor; the web app for the Person of its signed-in session. A reader acting for no Person sees published events only.
      */
     get: operations["getEvent"];
     put?: never;
@@ -686,9 +686,9 @@ export interface operations {
   };
   getEvent: {
     parameters: {
-      query: {
-        /** @description The internal ID of the Person reading the event (PersonId, never a Discord ID): a draft is private to its organizers. */
-        acting_person_id: string;
+      query?: {
+        /** @description The internal ID of the Person reading the event (PersonId, never a Discord ID): a draft is private to its organizers. Absent for a reader acting for no Person, such as the bot's domain event handlers, who sees published events only. */
+        acting_person_id?: string;
       };
       header?: never;
       path: {
@@ -719,7 +719,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published */
+      /** @description No event has this ID, or it is a draft the reader may not see: a draft is private to its organizers until it is published, so a reader acting for no Person sees none */
       404: {
         headers: {
           [name: string]: unknown;
@@ -737,7 +737,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The event ID or the acting Person ID is not a UUID or is missing, or the acting Person does not exist */
+      /** @description The event ID or the acting Person ID is not a UUID, or the acting Person does not exist */
       422: {
         headers: {
           [name: string]: unknown;

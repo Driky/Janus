@@ -16,9 +16,12 @@ const eventId = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c";
 const actingPersonId = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b";
 const discordServerId = "1100000000000000001";
 
-// The web app names its signed-in Person in the query, and the event in
-// the path, both required.
-expectTypeOf<GetEvent["parameters"]["query"]>().toEqualTypeOf<{ acting_person_id: string }>();
+// The web app names its signed-in Person in the query; the bot's domain
+// event handlers, acting for no Person, leave it out. The event is in the
+// path, required.
+expectTypeOf<GetEvent["parameters"]["query"]>().toEqualTypeOf<
+  { acting_person_id?: string } | undefined
+>();
 expectTypeOf<GetEvent["parameters"]["path"]>().toEqualTypeOf<{ event_id: string }>();
 
 // Every operation answers the same Event.
