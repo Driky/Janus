@@ -1,5 +1,6 @@
 defmodule Server.EventPlanning.Domain.EventTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
@@ -201,6 +202,42 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
     assert Event.record_forum_post(event, post_id) == {:error, :not_published}
   end
+
+  # The invariants the table's checks hold too: a forum post reference
+  # exactly when the event is past the draft, and its first post kept
+  # whatever is recorded after it.
+  property "keeps its forum post reference exactly past the draft, and its first post, whatever is asked" do
+    channel_ids =
+      map(integer(1..20), &ChannelId.new!(Integer.to_string(1_578_694_137_836_732_400 + &1)))
+
+    command =
+      one_of([tuple({constant(:publish), channel_ids}), tuple({constant(:record), channel_ids})])
+
+    check all commands <- list_of(command, max_length: 8) do
+      {event, _event_drafted} = draft()
+
+      {final, first_post} =
+        Enum.reduce(commands, {event, nil}, fn command, {event, first_post} ->
+          case apply_command(event, command) do
+            {:ok, changed} ->
+              {changed, first_post || (changed.forum_post && changed.forum_post.post_id)}
+
+            {:error, _reason} ->
+              {event, first_post}
+          end
+        end)
+
+      assert final.status == :draft == is_nil(final.forum_post)
+      assert first_post == (final.forum_post && final.forum_post.post_id)
+    end
+  end
+
+  defp apply_command(event, {:publish, forum_channel_id}) do
+    with {:ok, published, _event_published} <- Event.publish(event, forum_channel_id),
+         do: {:ok, published}
+  end
+
+  defp apply_command(event, {:record, post_id}), do: Event.record_forum_post(event, post_id)
 
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
