@@ -9,6 +9,7 @@ defmodule Server.Identity.Domain.Person do
   alias Server.Identity.Domain.DisplayName
   alias Server.Identity.Domain.DomainError
   alias Server.Identity.Domain.PersonId
+  alias Server.Identity.Domain.TimeZone
 
   @typedoc """
   An identity linked to a Person. A Discord account is the only kind yet;
@@ -17,12 +18,17 @@ defmodule Server.Identity.Domain.Person do
   @type identity :: DiscordAccount.t()
 
   @enforce_keys [:id, :display_name, :identities]
-  defstruct [:id, :display_name, :identities]
+  defstruct [:id, :display_name, :identities, time_zone: nil]
 
+  @typedoc """
+  A Person's `time_zone` is a preference: the IANA zone they live in, which
+  prefills what asks for a zone, nil until they give one.
+  """
   @type t :: %__MODULE__{
           id: PersonId.t(),
           display_name: DisplayName.t(),
-          identities: [identity()]
+          identities: [identity()],
+          time_zone: TimeZone.t() | nil
         }
 
   @doc """
@@ -42,4 +48,9 @@ defmodule Server.Identity.Domain.Person do
       {:error, {:invariant_violation, "a Person has each identity linked once"}}
     end
   end
+
+  @doc "The Person, remembering `time_zone` as the zone they live in."
+  @spec remember_time_zone(t(), TimeZone.t()) :: t()
+  def remember_time_zone(%__MODULE__{} = person, %TimeZone{} = time_zone),
+    do: %{person | time_zone: time_zone}
 end

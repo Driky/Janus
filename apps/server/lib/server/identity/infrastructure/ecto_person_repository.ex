@@ -14,6 +14,7 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
   alias Server.Identity.Domain.DisplayName
   alias Server.Identity.Domain.Person
   alias Server.Identity.Domain.PersonId
+  alias Server.Identity.Domain.TimeZone
   alias Server.Identity.Infrastructure.DiscordAccountRecord
   alias Server.Identity.Infrastructure.PersonRecord
   alias Server.Repo
@@ -91,6 +92,32 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
   def exists?(%PersonId{value: person_id}),
     do: Repo.exists?(from person in PersonRecord, where: person.id == ^person_id)
 
+  @impl true
+  @spec fetch(PersonId.t()) :: {:ok, Person.t()} | {:error, :not_found}
+  def fetch(%PersonId{value: person_id}) do
+    query =
+      from person in PersonRecord, where: person.id == ^person_id, preload: :discord_accounts
+
+    case Repo.one(query) do
+      nil -> {:error, :not_found}
+      record -> {:ok, to_domain(record)}
+    end
+  end
+
+  @impl true
+  @spec save_preferences(Person.t()) :: :ok
+  def save_preferences(%Person{} = person) do
+    time_zone = if person.time_zone, do: person.time_zone.name
+
+    {1, nil} =
+      Repo.update_all(
+        from(record in PersonRecord, where: record.id == ^person.id.value),
+        set: [time_zone: time_zone, updated_at: DateTime.utc_now()]
+      )
+
+    :ok
+  end
+
   # Stored values passed the domain's rules when they were written, so they
   # are trusted here.
   defp to_domain(%PersonRecord{} = record) do
@@ -101,6 +128,9 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepository do
     {:ok, person} =
       Person.new(PersonId.new!(record.id), DisplayName.new!(record.display_name), identities)
 
-    person
+    case record.time_zone do
+      nil -> person
+      time_zone -> Person.remember_time_zone(person, TimeZone.new!(time_zone))
+    end
   end
 end

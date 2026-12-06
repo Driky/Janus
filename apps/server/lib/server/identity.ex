@@ -38,7 +38,9 @@ defmodule Server.Identity do
     ]
 
   alias Server.Identity.Application.PersonExists
+  alias Server.Identity.Application.RememberTimeZone
   alias Server.Identity.Application.ResolveDiscordPerson
+  alias Server.Identity.Application.TimeZoneForDiscordUser
   alias Server.Identity.Domain.Actor
   alias Server.Identity.Domain.DiscordServerId
   alias Server.Identity.Domain.RoleCheck
@@ -73,5 +75,15 @@ defmodule Server.Identity do
   none. It registers nobody.
   """
   @spec time_zone_for_discord_user(String.t()) :: {:ok, String.t() | nil}
-  def time_zone_for_discord_user(_discord_user_id), do: {:ok, nil}
+  def time_zone_for_discord_user(discord_user_id),
+    do: TimeZoneForDiscordUser.run(EctoPersonRepository, discord_user_id)
+
+  @doc """
+  Remembers `time_zone`, an IANA zone name, as the zone the Person with the
+  PersonId `person_id` lives in; see
+  `Server.Identity.Application.RememberTimeZone`.
+  """
+  @spec remember_time_zone(String.t(), String.t()) :: :ok | {:error, RememberTimeZone.error()}
+  def remember_time_zone(person_id, time_zone),
+    do: RememberTimeZone.run(EctoPersonRepository, person_id, time_zone)
 end
