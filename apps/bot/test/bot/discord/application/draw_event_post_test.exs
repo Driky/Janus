@@ -123,6 +123,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
 
     expected_message = %{embed: StatusCard.card(published)}
 
+    stub_no_other_posts()
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
 
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
@@ -150,6 +151,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
         | applied_tag_ids: unquote(post_tag_ids)
       }
 
+      stub_no_other_posts()
       expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
       expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, recorded} end)
       stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
@@ -243,22 +245,37 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
   end
 
   # Two bots running at once during an overlapping deploy each created a
-  # post; the server kept the one recorded first. The loser deletes the
-  # post it created and redraws the winner, so the forum ends with one.
+  # post; the server kept the one recorded first. The loser redraws the
+  # winner, then its sweep deletes the post it created, so the forum ends
+  # with one.
   test "deletes the post it created when another was recorded first, and redraws the one recorded" do
     published = event()
     winner_id = "1578694137836750009"
     won = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: winner_id}})
+
+    both = [
+      post(@post_id, @bot_user_id, published.title),
+      post(winner_id, @bot_user_id, published.title)
+    ]
+
     test_pid = self()
 
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil ->
       if Process.put(:read_once?, true), do: {:ok, won}, else: {:ok, published}
     end)
 
-    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
-    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
-    expect(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :list_open_posts, 2, fn @guild_id, @forum_id ->
+      if Process.put(:listed_once?, true), do: {:ok, both}, else: {:ok, []}
+    end)
+
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, 2, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn _post_id ->
+      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
 
     expect(Bot.ForumPostsMock, :create_post, fn _forum_id, _title, _tag_ids, _message ->
       {:ok, @post_id}
@@ -281,7 +298,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     end)
 
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
-    assert received_in_order(2) == [{:deleted, @post_id}, {:redrawn, winner_id}]
+    assert received_in_order(2) == [{:redrawn, winner_id}, {:deleted, @post_id}]
   end
 
   # A run created a post and was killed before recording it; meanwhile
@@ -499,6 +516,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
         forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
       })
 
+    stub_no_other_posts()
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, took_place} end)
 
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
@@ -510,6 +528,14 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     expect(Bot.ForumPostsMock, :edit_post, 0, fn _post_id, _title, _tag_ids -> :ok end)
 
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
+  end
+
+  # The forum holds no other post of the bot's titled as the event, so the
+  # sweep after a post recorded is redrawn deletes nothing.
+  defp stub_no_other_posts do
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
   end
 
   defp event(changes \\ %{}) do

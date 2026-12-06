@@ -106,19 +106,19 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # No post recorded: Discord is looked in first, else the post is
   # created; either is then recorded.
   defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: nil}} = event) do
-    with {:ok, bot_user_id} <- step(:bot_user, ports.forums.bot_user_id()),
-         {:ok, found} <- find_post(ports, event, bot_user_id) do
-      case found do
-        {:found, post_id} -> record(ports, event, post_id, :found)
-        :none -> create_post(ports, event)
+    with {:ok, marked} <- marked_posts(ports, event) do
+      case marked do
+        [post_id | _more] -> record(ports, event, post_id)
+        [] -> create_post(ports, event)
       end
     end
   end
 
-  # A post recorded: redrawn in place.
+  # A post recorded: redrawn in place, then the bot's other posts of the
+  # event swept away.
   defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: post_id}} = event) do
     case ports.posts.fetch_post(post_id) do
-      {:ok, post} -> redraw(ports, event, post)
+      {:ok, post} -> with {:ok, :drawn} <- redraw(ports, event, post), do: sweep(ports, event)
       # A moderator deleted it. The reference is first writer wins, so no
       # other post could be recorded: none is created.
       {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
@@ -161,13 +161,34 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
-  # The bot's posts titled as the event, open or recently closed (one page
-  # of the closed ones, newest first: a post closed long ago is not looked
-  # for), whose first message carries the event's post marker.
-  defp find_post(ports, %Event{forum_post: forum_post} = event, bot_user_id) do
+  # The bot's posts of the event other than the one recorded are
+  # duplicates (a run's that lost the record, or one a killed run left
+  # unrecorded) and are deleted. The recorded one never is, nor a post
+  # the bot does not own: so whichever run reaches the recorded post
+  # cleans up what any run left, and the next run tries again what this
+  # one could not.
+  defp sweep(ports, %Event{forum_post: %EventForumPost{post_id: recorded_id}} = event) do
+    with {:ok, marked} <- marked_posts(ports, event) do
+      marked
+      |> Enum.reject(&(&1 == recorded_id))
+      |> Enum.reduce_while({:ok, :drawn}, fn post_id, drawn ->
+        case step(:delete_post, ports.posts.delete_post(post_id)) do
+          :ok -> {:cont, drawn}
+          {:error, _failure} = failed -> {:halt, failed}
+        end
+      end)
+    end
+  end
+
+  # The IDs of the bot's posts titled as the event, open or recently closed
+  # (one page of the closed ones, newest first: a post closed long ago is
+  # not looked for), whose first message carries the event's post marker,
+  # in the order listed.
+  defp marked_posts(ports, %Event{forum_post: forum_post} = event) do
     forum_id = forum_post.forum_channel_id
 
-    with {:ok, open_posts} <-
+    with {:ok, bot_user_id} <- step(:bot_user, ports.forums.bot_user_id()),
+         {:ok, open_posts} <-
            step(:list_open_posts, ports.posts.list_open_posts(event.discord_server_id, forum_id)),
          {:ok, closed_posts} <-
            step(:list_closed_posts, ports.posts.list_recent_closed_posts(forum_id)) do
@@ -180,17 +201,22 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
-  # The first of `posts` whose status card carries `marker`.
+  # The IDs of those of `posts` whose status card carries `marker`.
   defp marked(posts, ports, marker) do
-    Enum.reduce_while(posts, {:ok, :none}, fn post, found ->
+    posts
+    |> Enum.reduce_while({:ok, []}, fn post, {:ok, marked} ->
       case step(:fetch_first_message, ports.posts.fetch_first_message(post.id)) do
-        {:ok, %{footer: ^marker}} -> {:halt, {:ok, {:found, post.id}}}
+        {:ok, %{footer: ^marker}} -> {:cont, {:ok, [post.id | marked]}}
         # A post whose first message is gone carries no marker.
-        {:error, {_step, :unknown_message}} -> {:cont, found}
-        {:ok, _first_message} -> {:cont, found}
+        {:error, {_step, :unknown_message}} -> {:cont, {:ok, marked}}
+        {:ok, _first_message} -> {:cont, {:ok, marked}}
         {:error, _failure} = failed -> {:halt, failed}
       end
     end)
+    |> case do
+      {:ok, marked} -> {:ok, Enum.reverse(marked)}
+      failed -> failed
+    end
   end
 
   defp create_post(ports, event) do
@@ -206,34 +232,26 @@ defmodule Bot.Discord.Application.DrawEventPost do
                %{embed: StatusCard.card(event)}
              )
            ) do
-      record(ports, event, post_id, :created)
+      record(ports, event, post_id)
     end
   end
 
   # The server keeps the first post recorded. When another won, the event
-  # read again names the winner: the post this run created is deleted,
-  # never one it found, and the winner is redrawn, so the forum ends with
-  # one post.
-  defp record(ports, %Event{event_id: event_id}, post_id, how) do
+  # read again names the winner, which is redrawn, and the sweep that
+  # follows deletes the post this run recorded in vain, so the forum ends
+  # with one post.
+  defp record(ports, %Event{event_id: event_id}, post_id) do
     case ports.server.record_forum_post(event_id, post_id) do
       {:ok, _recorded} -> {:ok, :drawn}
-      {:error, :conflict} -> another_post_won(ports, event_id, post_id, how)
+      {:error, :conflict} -> another_post_won(ports, event_id)
       {:error, reason} -> {:error, {:record_post, reason}}
     end
   end
 
-  defp another_post_won(ports, event_id, post_id, how) do
-    with {:ok, %Event{forum_post: %EventForumPost{post_id: winner_id}} = current} <-
-           step(:read_event, ports.server.get_event(event_id, nil)),
-         :ok <- delete_lost(ports, post_id, winner_id, how) do
-      ensure_post(ports, current)
-    end
+  defp another_post_won(ports, event_id) do
+    with {:ok, %Event{} = current} <- step(:read_event, ports.server.get_event(event_id, nil)),
+         do: ensure_post(ports, current)
   end
-
-  defp delete_lost(ports, post_id, winner_id, :created) when winner_id != post_id,
-    do: step(:delete_post, ports.posts.delete_post(post_id))
-
-  defp delete_lost(_ports, _post_id, _winner_id, _how), do: :ok
 
   defp fetch_forum(ports, %Event{forum_post: forum_post}),
     do: step(:fetch_forum, ports.forums.fetch_forum(forum_post.forum_channel_id))
