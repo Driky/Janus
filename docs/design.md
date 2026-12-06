@@ -16,7 +16,7 @@ A Discord bot and a web app let a group of friends plan an event together: find 
 | Notifications | Mentions in the event post first, direct messages as opt-in, email for web-only Persons. At most one digest a day per event, and only when something changed. |
 | Web app | Always linked, with a line saying it offers more control: full availability grid, uneven splits, long lists. |
 | Roster | Starts when someone clicks Interested. There is no "invited" list. |
-| Participants | A participant is a person with a participation in the event, whatever its status: a Discord member, or a web-only Person who joined by invite link. The roster is the participants who are Interested or Going; the attendees are those Going. A plus-one is not a participant: it is a count on its host's participation. |
+| Participants | A participant is a Person with a participation in the event, whatever its status: a Discord member, or a web-only Person who joined by invite link. The roster is the participants who are Interested or Going; the attendees are those Going. A plus-one is not a participant: it is a count on its host's participation. |
 | Commitment | Interested and Going are separate steps, with a commitment deadline. An event can start as a call for interest before anything is organised. |
 | Date choice | The organizers pick by default. Auto-accepting the leading option is a per-poll setting; a tie falls back to the organizers. |
 | Money | One ledger per event. A participant who withdraws or is removed after having been Going keeps their shares and still settles up; the organizers can remove people and change who owes any share. Every expense change is audited. |
