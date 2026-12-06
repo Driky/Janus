@@ -1,6 +1,6 @@
 defmodule Bot.Discord.Infrastructure.ModalRouterTest do
-  # Not async: capture_click_log/1 fails on any handler crash it captures,
-  # and a log capture takes every process's lines.
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
@@ -31,14 +31,14 @@ defmodule Bot.Discord.Infrastructure.ModalRouterTest do
       :ok
     end)
 
-    capture_click_log(fn -> ModalRouter.route(interaction, routes) end)
+    capture_interaction_log(fn -> ModalRouter.route(interaction, routes) end)
 
     assert_received {:handled, ^interaction, ^expected_modal_id}
   end
 
   # The handling catches whatever a form handler raises, a mock's
   # unexpected call included, so the tests that run a submission rely on
-  # capture_click_log/1 to fail on the crash line it leaves.
+  # capture_interaction_log/1 to fail on the crash line it leaves.
   test "fails a captured submission whose form handler crashed" do
     routes = %{"draft_event" => {Bot.ModalHandlerMock, :no_event}}
     interaction = modal_submit_interaction("draft_event")
@@ -53,7 +53,7 @@ defmodule Bot.Discord.Infrastructure.ModalRouterTest do
     end)
 
     assert_raise ExUnit.AssertionError, fn ->
-      capture_click_log(fn -> ModalRouter.route(interaction, routes) end)
+      capture_interaction_log(fn -> ModalRouter.route(interaction, routes) end)
     end
   end
 

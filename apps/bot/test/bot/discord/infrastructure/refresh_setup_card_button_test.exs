@@ -1,6 +1,6 @@
 defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
-  # Not async: capture_click_log/1 fails on any handler crash it captures,
-  # and a log capture takes every process's lines.
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
@@ -46,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       {:ok, %{}}
     end)
 
-    capture_click_log(fn -> ButtonRouter.route(interaction) end)
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:acknowledged, %{type: 6}}
     assert_received {:edited, %{embeds: [%{title: "Picnic by the river"}]}}
@@ -67,7 +67,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       {:ok, %{}}
     end)
 
-    capture_click_log(fn -> ButtonRouter.route(interaction) end)
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:edited, %{embeds: [%{footer: ^expected_footer}]}}
   end
@@ -92,7 +92,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       {:ok, %{}}
     end)
 
-    capture_click_log(fn -> ButtonRouter.route(interaction) end)
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:edited, ^expected_edit}
   end
@@ -125,7 +125,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
         {:ok, %{}}
       end)
 
-      capture_click_log(fn -> ButtonRouter.route(interaction) end)
+      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert_received {:followed_up, ^expected_message}
     end
@@ -151,7 +151,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       {:ok}
     end)
 
-    log = capture_click_log(fn -> ButtonRouter.route(interaction) end)
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:followed_up, ^expected_message}
     assert log =~ expected_line
@@ -177,7 +177,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       {:ok}
     end)
 
-    log = capture_click_log(fn -> ButtonRouter.route(interaction) end)
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:followed_up, ^expected_message}
     assert log =~ expected_line
@@ -199,7 +199,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> refusal end)
       stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> refusal end)
 
-      log = capture_click_log(fn -> ButtonRouter.route(interaction) end)
+      log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert log =~ unquote(expected_line)
     end

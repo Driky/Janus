@@ -1,6 +1,6 @@
 defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
-  # Not async: capture_click_log/1 fails on any handler crash it captures,
-  # and a log capture takes every process's lines.
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
@@ -50,7 +50,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
       {:ok}
     end)
 
-    capture_click_log(fn -> ModalRouter.route(interaction) end)
+    capture_interaction_log(fn -> ModalRouter.route(interaction) end)
 
     assert_received {:acknowledged, ^expected_response}
   end
@@ -100,7 +100,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
       {:ok, %{}}
     end)
 
-    capture_click_log(fn -> ModalRouter.route(interaction) end)
+    capture_interaction_log(fn -> ModalRouter.route(interaction) end)
 
     assert_received {:drafted, @person_id, ^expected_key}
     assert_received {:edited, ^expected_card}
@@ -140,7 +140,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
         {:ok, %{}}
       end)
 
-      capture_click_log(fn ->
+      capture_interaction_log(fn ->
         ModalRouter.route(modal_submit_interaction("draft_event", submitted))
       end)
 
@@ -167,7 +167,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     end)
 
     log =
-      capture_click_log(fn ->
+      capture_interaction_log(fn ->
         ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
       end)
 
@@ -198,7 +198,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     end)
 
     log =
-      capture_click_log(fn ->
+      capture_interaction_log(fn ->
         ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
       end)
 
@@ -219,7 +219,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     end)
 
     log =
-      capture_click_log(fn ->
+      capture_interaction_log(fn ->
         ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
       end)
 

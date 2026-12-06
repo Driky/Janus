@@ -1,7 +1,8 @@
 defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
-  # Not async: capture_click_log/1 fails on any handler crash it captures,
-  # and a log capture takes every process's lines, the router tests' own
-  # deliberate crashes included, should they run at the same time.
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines, the router
+  # tests' own deliberate crashes included, should they run at the same
+  # time.
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
@@ -45,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
         {:ok}
       end)
 
-      capture_click_log(fn -> ButtonRouter.route(interaction) end)
+      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert_received {:answered, ^interaction, ^expected_response}
     end
@@ -68,7 +69,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
       {:ok, %{person_id: @person_id, created?: false, roles: []}}
     end)
 
-    capture_click_log(fn -> ButtonRouter.route(interaction) end)
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert received_in_order(length(expected_calls)) == expected_calls
   end
@@ -95,7 +96,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
 
     expect(Bot.ServerMock, :resolve_person, 0, fn _member -> :unexpected end)
 
-    log = capture_click_log(fn -> ButtonRouter.route(interaction) end)
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert log =~ expected_line
   end

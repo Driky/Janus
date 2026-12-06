@@ -1,6 +1,6 @@
 defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
-  # Not async: capture_click_log/1 fails on any handler crash it captures,
-  # and a log capture takes every process's lines.
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
@@ -49,7 +49,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
       :ok
     end)
 
-    capture_click_log(fn -> ButtonRouter.route(interaction, routes) end)
+    capture_interaction_log(fn -> ButtonRouter.route(interaction, routes) end)
 
     assert_received {:handled, ^interaction, ^expected_button_id}
     refute_received {:other_handled, _interaction, _button_id}

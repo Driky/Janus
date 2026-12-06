@@ -1,7 +1,7 @@
 defmodule Bot.Test.Interactions do
   @moduledoc """
   Interactions as Nostrum hands them to consumers, for the tests that feed
-  the consumer or the button router a click.
+  the consumer or a router a click, a form submission or a slash command.
   """
 
   # Test code, outside the bot's layers, as the server's test support is.
@@ -140,7 +140,7 @@ defmodule Bot.Test.Interactions do
   end
 
   @doc """
-  Runs `click`, which hands an interaction (a button click, a form
+  Runs `handing`, which hands an interaction (a button click, a form
   submission or a slash command) to the consumer or a router, and returns
   what it logged, failing if an interaction handler crashed. The
   interaction handling catches whatever a handler raises, a mock's
@@ -150,8 +150,8 @@ defmodule Bot.Test.Interactions do
   on it there. A log capture takes every process's lines, so a test
   module that uses it is not async.
   """
-  def capture_click_log(click) do
-    log = capture_log(click)
+  def capture_interaction_log(handing) do
+    log = capture_log(handing)
     refute log =~ @handler_crash, "An interaction handler crashed:\n#{log}"
     log
   end

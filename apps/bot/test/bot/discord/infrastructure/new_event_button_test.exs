@@ -1,6 +1,6 @@
 defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
-  # Not async: capture_click_log/1 fails on any handler crash it captures,
-  # and a log capture takes every process's lines.
+  # Not async: capture_interaction_log/1 fails on any handler crash it
+  # captures, and a log capture takes every process's lines.
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
@@ -40,7 +40,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
       {:ok}
     end)
 
-    capture_click_log(fn -> ButtonRouter.route(interaction) end)
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:answered, %{type: 9, data: %{custom_id: "draft_event"} = form}}
     assert time_zone_input(form).value == time_zone
@@ -67,7 +67,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
         {:ok}
       end)
 
-      capture_click_log(fn -> ButtonRouter.route(interaction) end)
+      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert_received {:answered, %{type: 9, data: form}}
       refute Map.has_key?(time_zone_input(form), :value)
