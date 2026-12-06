@@ -134,6 +134,26 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "dismiss/4, without a name or a reason" do
+    # The record must say who dismissed it and why.
+    for {label, janus_admin, reason, expected_refusal} <- [
+          {"a reason", "ada", "", :no_reason},
+          {"a reason other than blanks", "ada", "  ", :no_reason},
+          {"the Janus admin's name", "", "fixed", :no_janus_admin}
+        ] do
+      test "refuses a dismissal without #{label}, leaving the record open" do
+        consumer = unique_consumer()
+        position = park!(consumer)
+
+        refusal =
+          ParkedStreamMessages.dismiss(consumer, position, unquote(janus_admin), unquote(reason))
+
+        assert {refusal, hd(ParkedStreamMessages.list(consumer: consumer)).status} ==
+                 {{:error, unquote(expected_refusal)}, "open"}
+      end
+    end
+  end
+
   # Parks a stream message recorded in the outbox and returns its position.
   defp park!(consumer) do
     position = Position.of(record!(WireEvent.roster_changed()))
