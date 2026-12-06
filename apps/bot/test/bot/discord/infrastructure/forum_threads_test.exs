@@ -268,6 +268,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
          %{name: "Start here", applied_tags: ["1", "2"]}},
         {"reopen_post opens and unlocks the post", quote(do: ForumThreads.reopen_post(@post_id)),
          %{archived: false, locked: false}},
+        {"reopen_closed_post opens the post and leaves its lock as it is",
+         quote(do: ForumThreads.reopen_closed_post(@post_id)), %{archived: false}},
         {"set_post_flags sends the post's flags",
          quote(do: ForumThreads.set_post_flags(@post_id, 6)), %{flags: 6}}
       ] do
