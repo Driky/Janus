@@ -1,6 +1,10 @@
 defmodule Server.DomainEvents.ConsumerPositionsTest do
   use Server.DataCase, async: true
 
+  # Parking and refusing log errors and warnings, which the tests that
+  # check them capture themselves.
+  @moduletag :capture_log
+
   alias Server.DomainEvents.{ConsumerPositions, Position, StreamCrashes, StreamCrashRow}
 
   @crash_error "** (RuntimeError) the stream could not get past it"

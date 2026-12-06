@@ -1,6 +1,10 @@
 defmodule ServerWeb.StreamCrashControllerTest do
   use ServerWeb.ConnCase, async: true
 
+  # Parking and refusing log errors and warnings, which the tests that
+  # check them capture themselves.
+  @moduletag :capture_log
+
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents.{ConsumerPositions, Outbox, Position, StreamCrashRow}

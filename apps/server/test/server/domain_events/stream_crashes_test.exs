@@ -1,6 +1,10 @@
 defmodule Server.DomainEvents.StreamCrashesTest do
   use Server.DataCase, async: true
 
+  # Parking and refusing log errors and warnings, which the tests that
+  # check them capture themselves.
+  @moduletag :capture_log
+
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents.{

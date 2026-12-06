@@ -1,6 +1,10 @@
 defmodule ServerWeb.ParkedStreamMessageControllerTest do
   use ServerWeb.ConnCase, async: true
 
+  # Parking and refusing log errors and warnings, which the tests that
+  # check them capture themselves.
+  @moduletag :capture_log
+
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents.{Outbox, ParkedStreamMessages, Position}

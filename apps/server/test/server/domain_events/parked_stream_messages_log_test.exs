@@ -3,6 +3,9 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
   # every process, and the log is captured from every process.
   use Server.DataCase, async: false
 
+  # The setup of a test logs too: only what a test captures is checked.
+  @moduletag :capture_log
+
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents.{Outbox, ParkedStreamMessages, Position}
