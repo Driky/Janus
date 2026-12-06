@@ -20,6 +20,19 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # Only the bot reads Discord interactions, so only its token may state
+  # where a member acts and their admin rights there.
+  test "POST /api/events answers 403 to a client other than the bot stating a Discord server",
+       %{conn: conn} do
+    expected_status = 403
+    expected_body = %{"errors" => %{"detail" => "Forbidden"}}
+
+    conn = conn |> put_api_token(:web) |> post_json(~p"/api/events", draft_request())
+
+    assert json_response(conn, expected_status) == expected_body
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp post_json(conn, path, request) do
     conn
