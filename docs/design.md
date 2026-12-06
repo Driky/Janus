@@ -138,7 +138,7 @@ flowchart LR
   ID -. resolves who is acting .- EX
 ```
 
-Event Planning publishes the roster that the other two core contexts depend on. Every core context emits domain events that the inbox turns into to-do items and notifications, which go out through Discord or email.
+Event Planning publishes the roster that the other two core contexts depend on. Every core context emits domain events that the inbox turns into to-do items and notifications, which go out through Discord or email. Expenses and Settlement is a core subdomain, modeled by the Expenses and Settlement bounded context.
 
 | Context | Type | Owns | Relationships |
 | --- | --- | --- | --- |
