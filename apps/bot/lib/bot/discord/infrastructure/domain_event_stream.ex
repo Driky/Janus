@@ -489,6 +489,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     state
   end
 
+  # A kind of message a later server may send: skipped, as a domain event
+  # type the bot does not know is.
+  defp handle_item({:message, event, _id, _data}, state) do
+    Logger.warning(
+      "Skipped a message of the domain event stream whose event is #{event}, which this " <>
+        "bot does not know."
+    )
+
+    state
+  end
+
   defp replay(data, state) do
     case JSON.decode(data) do
       {:ok, %{"position" => position, "domain_event" => envelope}} when is_binary(position) ->
