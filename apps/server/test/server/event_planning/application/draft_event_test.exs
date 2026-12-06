@@ -54,6 +54,30 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     assert {retried, Repo.aggregate(EventRecord, :count)} == {{:ok, first}, expected_event_count}
   end
 
+  # The rules held when the first request drafted the event; a retry that
+  # comes once its start has passed still gets it.
+  test "answers a retry that comes after the start passed with the event the first one drafted" do
+    later = ~U[2027-06-13 12:00:00Z]
+
+    {:ok, first} = DraftEvent.run(EctoEventRepository, request(), @now)
+
+    assert DraftEvent.run(EctoEventRepository, request(), later) == {:ok, first}
+  end
+
+  # Keys are unique per acting Person: two Persons' clients may happen on
+  # the same one.
+  test "drafts again for another Person under a key the first Person used" do
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+    expected_event_count = 2
+
+    {:ok, _first} = DraftEvent.run(EctoEventRepository, request(), @now)
+
+    {:ok, _second} =
+      DraftEvent.run(EctoEventRepository, request(%{acting_person_id: other_person_id}), @now)
+
+    assert Repo.aggregate(EventRecord, :count) == expected_event_count
+  end
+
   # A key names one draft: reusing it for another request is a client's
   # mistake, which a replay would hide.
   for {label, changes} <- [
