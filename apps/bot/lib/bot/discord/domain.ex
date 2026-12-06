@@ -14,6 +14,8 @@ defmodule Bot.Discord.Domain do
       DraftEventForm,
       DraftEventReply,
       Event,
+      EventForumPost,
+      EventOrganizer,
       EventSchedule,
       EventTime,
       Forum,

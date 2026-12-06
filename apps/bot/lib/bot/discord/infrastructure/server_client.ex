@@ -40,6 +40,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.DraftEventRequest
   alias Janus.Client.DraftEventSchedule
   alias Janus.Client.Error
+  alias Janus.Client.EventForumPost
+  alias Janus.Client.EventOrganizer
   alias Janus.Client.EventSchedule
   alias Janus.Client.ForumChannelResponse
   alias Janus.Client.NewEventDefaults
@@ -333,7 +335,27 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       title: event.title,
       description: event.description,
       status: event.status,
-      schedule: to_schedule(event.schedule)
+      schedule: to_schedule(event.schedule),
+      discord_server_id: event.discord_server_id,
+      forum_post: to_forum_post(event.forum_post),
+      organizers: Enum.map(event.organizers, &to_organizer/1)
+    }
+  end
+
+  defp to_forum_post(nil), do: nil
+
+  defp to_forum_post(%EventForumPost{} = forum_post) do
+    %Bot.Discord.Domain.EventForumPost{
+      forum_channel_id: forum_post.forum_channel_id,
+      post_id: forum_post.post_id
+    }
+  end
+
+  defp to_organizer(%EventOrganizer{} = organizer) do
+    %Bot.Discord.Domain.EventOrganizer{
+      person_id: organizer.person_id,
+      display_name: organizer.display_name,
+      discord_user_id: organizer.discord_user_id
     }
   end
 

@@ -50,7 +50,16 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
       ends_at: ~U[2027-03-14 21:00:00Z],
       time_zone: "Europe/Paris",
       duration_minutes: 150
-    }
+    },
+    discord_server_id: "1100000000000000001",
+    forum_post: nil,
+    organizers: [
+      %EventOrganizer{
+        person_id: @person_id,
+        display_name: "Ada",
+        discord_user_id: "80351110224678912"
+      }
+    ]
   }
 
   setup do
