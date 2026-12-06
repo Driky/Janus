@@ -74,6 +74,38 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
                [%Position{transaction_id: 0, sequence: restored_sequence}]
     end
 
+    # Two records of one consumer at one sequence in two transactions of the
+    # old history, which takes records parked at positions no row held (see
+    # park/4): moving both would break the unique constraint, abort the fold
+    # and so the server's start. The first parked moves, the other stays
+    # where it is, pointing at nothing either way.
+    test "moves one of two parked stream messages of one consumer at one sequence, and warns about the other" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      restored_sequence = insert_restored_row!(notebook)
+      shared_sequence = restored_sequence + 1_000_000
+      first = %Position{transaction_id: 1_000_000_000_001, sequence: shared_sequence}
+      second = %Position{transaction_id: 1_000_000_000_002, sequence: shared_sequence}
+      expected_positions = [%Position{transaction_id: 0, sequence: shared_sequence}, second]
+
+      expected_warning =
+        "left the parked stream message of consumer #{consumer} at position " <>
+          "#{Position.to_string(second)} where it is"
+
+      {_parked, _notices} =
+        ParkedStreamMessages.park(consumer, first, "** (RuntimeError) boom", 3)
+
+      {_parked, _notices} =
+        ParkedStreamMessages.park(consumer, second, "** (RuntimeError) boom", 3)
+
+      {_moved, log} = with_log(&DomainEvents.adopt_restored_rows/0)
+
+      assert Enum.map(ParkedStreamMessages.list(consumer: consumer), &Position.of/1) ==
+               expected_positions
+
+      assert log =~ expected_warning
+    end
+
     # Crashes counted at positions of the old history no longer come in a
     # row once the checkpoints are cleared.
     @tag :capture_log
