@@ -208,6 +208,20 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
     end
   end
 
+  describe "replay/3, again" do
+    # A replay that got no outcome (the connection dropped before the
+    # consumer reported it) can be asked for again.
+    test "asks again for the replay of a parked stream message still replaying" do
+      consumer = unique_consumer()
+      position = park!(consumer)
+      {:ok, _replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      {:ok, replaying} = ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+      assert {replaying.status, replaying.replays} == {"replaying", 2}
+    end
+  end
+
   describe "list/1" do
     # What a Janus admin still has to act on.
     test "lists the open parked stream messages of the consumer, not the closed ones, in position order" do
