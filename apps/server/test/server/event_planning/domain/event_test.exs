@@ -68,6 +68,22 @@ defmodule Server.EventPlanning.Domain.EventTest do
     refute Event.visible_to?(event, nil)
   end
 
+  # No command publishes an event yet: the struct stands for one that a
+  # later command has published, as the repository would load it.
+  for {label, reader} <- [
+        {"a Person who does not organize it",
+         PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")},
+        {"a reader acting for no Person", nil}
+      ] do
+    test "shows a published event to #{label}" do
+      reader = unquote(Macro.escape(reader))
+      {draft, _event_drafted} = draft()
+      published = %{draft | status: :scheduled}
+
+      assert Event.visible_to?(published, reader)
+    end
+  end
+
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
 end
