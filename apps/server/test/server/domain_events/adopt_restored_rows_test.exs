@@ -135,6 +135,30 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
                expected_positions
     end
 
+    # Where neither record's position holds a row, the one a Janus admin
+    # still has to deal with moves, whatever the order they were parked in.
+    @tag :capture_log
+    test "moves, of two parked stream messages of one consumer at one sequence, an open one over a closed one" do
+      notebook = Fixture.create_notebook!()
+      consumer = "consumer_#{System.unique_integer([:positive])}"
+      restored_sequence = insert_restored_row!(notebook)
+      shared_sequence = restored_sequence + 1_000_000
+      dismissed = %Position{transaction_id: 1_000_000_000_001, sequence: shared_sequence}
+      open = %Position{transaction_id: 1_000_000_000_002, sequence: shared_sequence}
+      expected_open = [%Position{transaction_id: 0, sequence: shared_sequence}]
+
+      {_parked, _notices} =
+        ParkedStreamMessages.park(consumer, dismissed, "** (RuntimeError) boom", 3)
+
+      {_parked, _notices} = ParkedStreamMessages.park(consumer, open, "** (RuntimeError) boom", 3)
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, dismissed, "ada", "analyzed")
+
+      _moved = DomainEvents.adopt_restored_rows()
+
+      assert Enum.map(ParkedStreamMessages.list(consumer: consumer), &Position.of/1) ==
+               expected_open
+    end
+
     # Crashes counted at positions of the old history no longer come in a
     # row once the checkpoints are cleared.
     @tag :capture_log
