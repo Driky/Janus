@@ -9,7 +9,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   require Logger
 
-  alias Server.DomainEvents.{OutboxRow, ParkedStreamMessageRow, Position}
+  alias Server.DomainEvents.{Announcer, OutboxRow, ParkedStreamMessageRow, Position}
   alias Server.Repo
 
   @typedoc """
@@ -174,10 +174,19 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   consumer's stream (`ServerWeb.DomainEventStream`) then sends it once, out
   of the stream's order and without moving any checkpoint, and the
   consumer reports its outcome (`report_replay/3`).
+
+  Once the request has committed, it wakes the readers of the outbox, as
+  a command that recorded domain events does, so the consumer's stream
+  sends it at once rather than at its next poll.
+
+  Options:
+
+    * `:pubsub`: the `Phoenix.PubSub` to wake the readers on, as in
+      `Server.DomainEvents.transact/2`. Defaults to `Server.PubSub`.
   """
-  @spec replay(String.t(), Position.t(), String.t()) ::
+  @spec replay(String.t(), Position.t(), String.t(), keyword()) ::
           {:ok, ParkedStreamMessageRow.t()} | {:error, refusal()}
-  def replay(consumer, %Position{} = position, janus_admin) do
+  def replay(consumer, %Position{} = position, janus_admin, options \\ []) do
     with :ok <- require_text(janus_admin, :no_janus_admin),
          {:ok, replaying} <-
            Repo.transact(fn -> request_replay(consumer, position, janus_admin) end) do
@@ -186,6 +195,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
           "stream message at position #{Position.to_string(position)} of consumer #{consumer}"
       )
 
+      :ok = wake(Keyword.take(options, [:pubsub]))
       {:ok, replaying}
     end
     |> log_refusal("replay", janus_admin, consumer, position)
@@ -248,6 +258,24 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       end
     end
     |> log_refusal("dismissal", janus_admin, consumer, position)
+  end
+
+  # Best effort, after the commit: the stream also polls, so a lost wake-up
+  # only delays the replay, and is logged.
+  defp wake(feed_options) do
+    case Announcer.announce(feed_options) do
+      :ok -> :ok
+      {:error, reason} -> warn_wake_failure(inspect(reason))
+    end
+  catch
+    kind, reason -> warn_wake_failure(Exception.format_banner(kind, reason))
+  end
+
+  defp warn_wake_failure(reason) do
+    Logger.warning(
+      "could not wake the domain event streams after a replay was asked for: #{reason}. " <>
+        "The consumer's stream sends it at its next poll."
+    )
   end
 
   # Every refused action of a Janus admin is logged, as their actions are.
