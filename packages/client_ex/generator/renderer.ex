@@ -2,7 +2,9 @@ defmodule Janus.Client.Generator.Renderer do
   @moduledoc """
   The oapi_generator renderer `mix generate` uses (`renderer` in
   `config/config.exs`): the default renderer, plus a `__required__/1`
-  function beside each schema's `__fields__/1`.
+  function beside each schema's `__fields__/1`, and a nullable field typed
+  as the union of its type and null in `__fields__/1`, which the default
+  renderer leaves out.
 
   `__fields__/1` lists every field and its type but not whether the schema
   requires it, so `Janus.Client.Decoder` could not tell a missing required
@@ -64,8 +66,24 @@ defmodule Janus.Client.Generator.Renderer do
 
   @impl OpenAPI.Renderer
   def render_schema_field_function(state, schemas) do
-    fields_function = OpenAPI.Renderer.Schema.render_field_function(state, schemas)
+    fields_function =
+      OpenAPI.Renderer.Schema.render_field_function(state, Enum.map(schemas, &with_null_types/1))
+
     Util.clean_list([fields_function, render_required_function(schemas)])
+  end
+
+  # The default renderer writes a nullable field's type in __fields__/1
+  # without null, though its typespec allows nil, so the decoder would
+  # refuse the null the spec allows. A nullable field's type is written as
+  # the union of its type and null instead, as the typespec reads it.
+  defp with_null_types(%Schema{fields: fields} = schema) do
+    fields =
+      Enum.map(fields, fn
+        %Field{nullable: true, type: type} = field -> %{field | type: {:union, [type, :null]}}
+        field -> field
+      end)
+
+    %{schema | fields: fields}
   end
 
   defp render_required_function([]), do: []

@@ -133,6 +133,39 @@ defmodule Janus.Client.DecoderTest do
     end
   end
 
+  # The spec makes an Event's date nullable and required: null while the
+  # event has no date yet. The generated Event must take both.
+  describe "a nullable field of a generated schema" do
+    for {label, date, expected_date} <- [
+          {"null", nil, nil},
+          {"a calendar day", "2027-06-12", ~D[2027-06-12]}
+        ] do
+      test "decodes an Event whose date is #{label}" do
+        body = %{
+          "event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+          "discord_server_id" => "1100000000000000001",
+          "status" => "gauging_interest",
+          "title" => "Picnic by the lake",
+          "description" => "",
+          "date" => unquote(date),
+          "organizer_ids" => ["0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"]
+        }
+
+        expected_event = %Janus.Client.Event{
+          event_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+          discord_server_id: "1100000000000000001",
+          status: "gauging_interest",
+          title: "Picnic by the lake",
+          description: "",
+          date: unquote(Macro.escape(expected_date)),
+          organizer_ids: ["0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"]
+        }
+
+        assert Decoder.decode(body, {Janus.Client.Event, :t}) == {:ok, expected_event}
+      end
+    end
+  end
+
   # The generated typespecs declare these formats as Date, DateTime and Time.
   describe "a date or time string" do
     for {format, value, expected} <- [

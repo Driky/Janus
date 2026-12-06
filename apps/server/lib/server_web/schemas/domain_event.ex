@@ -12,11 +12,11 @@ defmodule ServerWeb.Schemas.DomainEvent do
   @behaviour OpenApiSpex.Schema
 
   alias OpenApiSpex.{Discriminator, Schema}
-  alias ServerWeb.Schemas.{EventCancelled, RosterChanged}
+  alias ServerWeb.Schemas.{EventCancelled, EventDrafted, EventPublished, RosterChanged}
 
   @title "DomainEvent"
   @discriminator_property "type"
-  @variants [RosterChanged, EventCancelled]
+  @variants [RosterChanged, EventCancelled, EventDrafted, EventPublished]
 
   # Built at runtime rather than with OpenApiSpex.schema/2: the variants'
   # titles come from their own schemas.
