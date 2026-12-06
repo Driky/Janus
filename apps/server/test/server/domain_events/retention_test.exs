@@ -209,18 +209,24 @@ defmodule Server.DomainEvents.RetentionTest do
     # A failure the database will give again, such as a missing table or
     # grant, is no reason to restart the process, which would run again at
     # once and crash the same way: it waits for the next interval, logging
-    # the failure each time, as an error. A negative batch size is one such
-    # failure the test can cause: Postgres refuses a negative LIMIT.
+    # the failure each time, as an error. Here the checkpoints' table is
+    # renamed in the test's transaction, which the process shares, and
+    # which rolls back with the test.
     test "logs an error when a run fails otherwise, and keeps running" do
       interval = 50
       # Several intervals: the process would crash, and restart, in that time.
       quiet_time = 500
 
+      _renamed =
+        Repo.query!(
+          "ALTER TABLE domain_events.consumer_positions RENAME TO consumer_positions_gone"
+        )
+
       log =
         capture_log(fn ->
           retention =
             start_supervised!(
-              {Retention, window: 0, interval: interval, first_run: 0, batch_size: -1}
+              {Retention, window: 0, interval: interval, first_run: 0, batch_size: @batch_size}
             )
 
           monitor = Process.monitor(retention)
