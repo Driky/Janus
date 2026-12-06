@@ -10,4 +10,18 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusalTest do
 
     assert DiscordRefusal.from_error(error) == :unknown_channel
   end
+
+  # Discord failing on its side, limiting the bot's rate past what Nostrum
+  # waits out, or the connection dying: a moment later it may succeed.
+  for {label, error} <- [
+        {"a 5xx", %ApiError{status_code: 503, response: "Service Unavailable"}},
+        {"a 429",
+         %ApiError{status_code: 429, response: %{message: "You are being rate limited."}}},
+        {"a connection that died", {:connection_died, :closed}},
+        {"a timeout", :timeout}
+      ] do
+    test "reads #{label} as Discord unavailable for a moment" do
+      assert DiscordRefusal.from_error(unquote(Macro.escape(error))) == :discord_unavailable
+    end
+  end
 end
