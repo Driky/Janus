@@ -98,4 +98,20 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback get_event(event_id :: String.t(), person_id :: String.t()) ::
               {:ok, Event.t()} | {:error, read_failure()}
+
+  @typedoc """
+  What the form of a new event is prefilled with: the IANA time zone the
+  server suggests for the member, or nil when it suggests none.
+  """
+  @type new_event_defaults :: %{time_zone: String.t() | nil}
+
+  @doc """
+  Reads what the form of a new event is prefilled with for the Discord
+  user `user_id` in the Discord server `server_id` (nil outside any). The
+  server registers nobody for it, so it can come before the Person is
+  resolved. The implementation waits briefly, since the form must reach
+  Discord within its 3 seconds, and logs a failure.
+  """
+  @callback new_event_defaults(user_id :: String.t(), server_id :: String.t() | nil) ::
+              {:ok, new_event_defaults()} | {:error, reason :: term()}
 end

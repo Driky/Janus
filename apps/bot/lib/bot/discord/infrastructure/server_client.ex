@@ -30,6 +30,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.Error
   alias Janus.Client.EventSchedule
   alias Janus.Client.ForumChannelResponse
+  alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
   alias Janus.Client.ResolveDiscordPersonRequest
@@ -42,6 +43,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   # Discord first, so this need not fit in Discord's 3 seconds; it matches
   # the web app's.
   @timeout_ms 3_000
+
+  # A new event's defaults prefill the form, which is the click's first
+  # answer and must reach Discord within its 3 seconds: the server gets
+  # half of them, and the form opens empty past that.
+  @defaults_timeout_ms 1_500
 
   @impl true
   def ping, do: ping(@timeout_ms)
@@ -250,6 +256,25 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
        do: :unavailable
 
   defp read_failure(_reason), do: :rejected
+
+  @impl true
+  def new_event_defaults(user_id, server_id),
+    do: new_event_defaults(user_id, server_id, @defaults_timeout_ms)
+
+  @doc """
+  Reads a new event's defaults like `new_event_defaults/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec new_event_defaults(String.t(), String.t() | nil, pos_integer(), keyword()) ::
+          {:ok, Server.new_event_defaults()} | {:error, Error.reason()}
+  def new_event_defaults(user_id, server_id, timeout_ms, client_options \\ []) do
+    options = [discord_server_id: server_id] ++ operation_options(timeout_ms, client_options)
+
+    {:ok, %NewEventDefaults{time_zone: time_zone}} =
+      Operations.get_new_event_defaults(user_id, options)
+
+    {:ok, %{time_zone: time_zone}}
+  end
 
   # The server's event as plain data, for the inner layers.
   defp to_event(%Janus.Client.Event{} = event) do
