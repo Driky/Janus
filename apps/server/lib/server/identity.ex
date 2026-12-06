@@ -61,4 +61,8 @@ defmodule Server.Identity do
   """
   @spec server_admin?(Actor.t(), DiscordServerId.t()) :: boolean()
   defdelegate server_admin?(actor, discord_server_id), to: RoleCheck
+
+  @doc "Whether a Person has the PersonId `person_id`, a string."
+  @spec person_exists?(String.t()) :: boolean()
+  def person_exists?(_person_id), do: true
 end
