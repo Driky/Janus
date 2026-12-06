@@ -41,6 +41,37 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Read an event as the acting Person may see it
+
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session.
+
+  ## Options
+
+    * `acting_person_id`: The internal ID of the Person reading the event (PersonId, never a Discord ID): a draft is private to its organizers.
+
+  """
+  @spec get_event(event_id :: String.t(), opts :: keyword) ::
+          :ok | {:error, Janus.Client.Error.t()}
+  def get_event(event_id, opts \\ []) do
+    client = opts[:client] || @default_client
+    query = Keyword.take(opts, [:acting_person_id])
+
+    client.request(%{
+      args: [event_id: event_id],
+      call: {Janus.Client.Operations, :get_event},
+      url: "/api/events/#{event_id}",
+      method: :get,
+      query: query,
+      response: [
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {501, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Check that the server answers
   """
   @spec ping(opts :: keyword) ::

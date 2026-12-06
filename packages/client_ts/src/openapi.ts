@@ -58,6 +58,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read an event as the acting Person may see it
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session.
+     */
+    get: operations["getEvent"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/persons/discord": {
     parameters: {
       query?: never;
@@ -616,6 +636,52 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead. */
+      501: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  getEvent: {
+    parameters: {
+      query: {
+        /** @description The internal ID of the Person reading the event (PersonId, never a Discord ID): a draft is private to its organizers. */
+        acting_person_id: string;
+      };
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
       /** @description The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead. */

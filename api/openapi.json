@@ -871,6 +871,78 @@
         "tags": []
       }
     },
+    "/api/events/{event_id}": {
+      "get": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session.",
+        "operationId": "getEvent",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The internal ID of the Person reading the event (PersonId, never a Discord ID): a draft is private to its organizers.",
+            "in": "query",
+            "name": "acting_person_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
+          }
+        },
+        "summary": "Read an event as the acting Person may see it",
+        "tags": []
+      }
+    },
     "/api/persons/discord": {
       "post": {
         "callbacks": {},

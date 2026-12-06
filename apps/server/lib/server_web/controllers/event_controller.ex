@@ -16,6 +16,13 @@ defmodule ServerWeb.EventController do
 
   @not_implemented_description "The server does not carry this operation out yet: the request was valid and nothing was recorded. A later version of the server answers it instead."
 
+  @event_id_parameter [
+    in: :path,
+    required: true,
+    description: "The event's internal ID (EventId), a UUIDv7.",
+    schema: %Schema{type: :string, format: :uuid}
+  ]
+
   operation :draft,
     operation_id: "draftEvent",
     summary: "Draft an event with a fixed date, private to its organizers until it is published",
@@ -41,6 +48,28 @@ defmodule ServerWeb.EventController do
          "application/json", ValidationErrorResponse},
       not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
     ]
+
+  operation :show,
+    operation_id: "getEvent",
+    summary: "Read an event as the acting Person may see it",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session.",
+    parameters: [
+      event_id: @event_id_parameter,
+      acting_person_id: [
+        in: :query,
+        required: true,
+        description:
+          "The internal ID of the Person reading the event (PersonId, never a Discord ID): a draft is private to its organizers.",
+        schema: %Schema{type: :string, format: :uuid}
+      ]
+    ],
+    responses: [
+      not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
+    ]
+
+  # Reading an event is not built yet.
+  def show(conn, _params), do: not_implemented(conn)
 
   # Drafting an event is not built yet: the server records nothing and
   # says so, with the body ServerWeb.ErrorJSON renders for the status.
