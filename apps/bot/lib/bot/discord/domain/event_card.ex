@@ -6,20 +6,28 @@ defmodule Bot.Discord.Domain.EventCard do
   viewer's (Discord timestamp markup), and how long it lasts.
   """
 
+  alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.EventTime
 
   @typedoc "A field of a card: its name and its value, which may hold markup."
   @type field :: %{name: String.t(), value: String.t()}
 
+  # Discord's limit on an embed's description.
+  @max_description 4096
+
   @doc """
   The card's description: the event's, or a line saying it has none,
   since Discord refuses an embed whose description is empty and trims one
-  that is only whitespace to nothing.
+  that is only whitespace to nothing. The server caps a description at
+  4000 graphemes, which can be more than the 4096 characters Discord
+  takes, so it is cut to that (`Bot.Discord.Domain.DiscordText.cut/2`).
   """
   @spec description(String.t()) :: String.t()
   def description(description) do
-    if String.trim(description) == "", do: "No description yet.", else: description
+    if String.trim(description) == "",
+      do: "No description yet.",
+      else: DiscordText.cut(description, @max_description)
   end
 
   @doc """
