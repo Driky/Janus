@@ -1,0 +1,24 @@
+defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
+  @moduledoc """
+  The handler of `EventPublished`: an event was published, so the bot
+  draws its forum post (`Bot.Discord.Infrastructure.EventPosts`), which
+  creates it with its status card and tag in the forum fixed at publish,
+  and records it. Every other domain event is left alone.
+
+  A run converges, so the handler is idempotent: a second delivery, or a
+  second bot of an overlapping deploy, finds the post recorded, or by its
+  post marker, and redraws it. A failure is logged here, with what fixes
+  it, and returned, so the dispatcher logs and counts it and the stream
+  moves on (see the design's Handler failures): the organizer's Refresh
+  on the setup card draws the post again, the repair path until later
+  handlers for the event do.
+  """
+
+  @behaviour Bot.Discord.Infrastructure.DomainEventHandler
+
+  alias Bot.Discord.Infrastructure.EventPosts
+  alias Janus.Client.EventPublished
+
+  @impl true
+  def handle_event(%EventPublished{data: %{event_id: event_id}}), do: EventPosts.draw(event_id)
+end
