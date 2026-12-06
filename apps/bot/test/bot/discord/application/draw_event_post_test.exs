@@ -320,6 +320,81 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
   end
 
+  # Two bots during an overlapping deploy handle the same EventPublished at
+  # once: both look in the forum before either creates, so both create a
+  # post; the server records the first, and the other run deletes its own
+  # and redraws the winner. The forum ends with the one post recorded.
+  test "two runs at once for one event end with one post, the one recorded" do
+    published = event()
+    {:ok, discord} = Agent.start_link(fn -> %{posts: [], recorded: nil, next: 1} end)
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      recorded = Agent.get(discord, & &1.recorded)
+
+      {:ok,
+       %{published | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: recorded}}}
+    end)
+
+    stub(Bot.ServerMock, :record_forum_post, fn @event_id, post_id ->
+      Agent.get_and_update(discord, fn
+        %{recorded: nil} = state -> {{:ok, published}, %{state | recorded: post_id}}
+        %{recorded: ^post_id} = state -> {{:ok, published}, state}
+        state -> {{:error, :conflict}, state}
+      end)
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id ->
+      {:ok, Agent.get(discord, & &1.posts)}
+    end)
+
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn _post_id ->
+      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
+
+    # Each run waits, once it has created its post, until both have.
+    stub(Bot.ForumPostsMock, :create_post, fn _forum_id, title, _tag_ids, _message ->
+      post_id =
+        Agent.get_and_update(discord, fn state ->
+          post_id = Integer.to_string(1_578_694_137_836_750_100 + state.next)
+          post = post(post_id, @bot_user_id, title)
+          {post_id, %{state | posts: [post | state.posts], next: state.next + 1}}
+        end)
+
+      send(test_pid, {:created, self()})
+
+      receive do
+        :go -> {:ok, post_id}
+      end
+    end)
+
+    stub(Bot.ForumPostsMock, :delete_post, fn post_id ->
+      Agent.update(discord, fn state ->
+        %{state | posts: Enum.reject(state.posts, &(&1.id == post_id))}
+      end)
+    end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn post_id ->
+      {:ok, Enum.find(Agent.get(discord, & &1.posts), &(&1.id == post_id))}
+    end)
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn _post_id, _message -> :ok end)
+
+    runs = for _bot <- 1..2, do: Task.async(fn -> DrawEventPost.run(@ports, @event_id) end)
+    assert_receive {:created, first}
+    assert_receive {:created, second}
+    for run <- [first, second], do: send(run, :go)
+    results = Task.await_many(runs)
+
+    %{posts: posts, recorded: recorded} = Agent.get(discord, & &1)
+    assert {results, Enum.map(posts, & &1.id)} == {[{:ok, :drawn}, {:ok, :drawn}], [recorded]}
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
