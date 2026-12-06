@@ -289,6 +289,31 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     end
   end
 
+  # The form then opens with its zone empty: a prefill is no reason to keep
+  # the member waiting, or to fail the click.
+  test "new_event_defaults logs why it failed and returns the reason", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    user_id = "80351110224678912"
+    expected_reason = {:error_response, 403}
+
+    expected_line =
+      "[warning] Reading the new event defaults of Discord user #{user_id} at #{base_url} failed: " <>
+        "it answered with status 403"
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/persons/discord/#{user_id}/new-event-defaults",
+      &respond(&1, 403, ~s({"errors":{"detail":"Forbidden"}}))
+    )
+
+    {result, log} = with_log(fn -> ServerClient.new_event_defaults(user_id, nil) end)
+
+    assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+  end
+
   defp never_answer(bypass) do
     test_pid = self()
     Bypass.pass(bypass)
