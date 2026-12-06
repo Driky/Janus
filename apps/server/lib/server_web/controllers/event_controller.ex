@@ -145,12 +145,24 @@ defmodule ServerWeb.EventController do
          "application/json", ErrorResponse},
       unprocessable_entity:
         {"The event ID or the acting Person ID is not a UUID, or the acting Person does not exist",
-         "application/json", ValidationErrorResponse},
-      not_implemented: {@not_implemented_description, "application/json", ErrorResponse}
+         "application/json", ValidationErrorResponse}
     ]
 
-  # Reading an event is not built yet.
-  def show(conn, _params), do: not_implemented(conn)
+  # CastAndValidate leaves the parameters, cast by the spec, in
+  # conn.private.open_api_spex.params under atom keys; the query's acting
+  # Person is absent for a reader acting for no Person.
+  def show(conn, _params) do
+    params = conn.private.open_api_spex.params
+    acting_person_id = Map.get(params, :acting_person_id)
+
+    {:ok, event} =
+      Server.EventPlanning.get_event(%{
+        event_id: params.event_id,
+        acting_person_id: acting_person_id
+      })
+
+    json(conn, event_body(event))
+  end
 
   operation :publish,
     operation_id: "publishEvent",

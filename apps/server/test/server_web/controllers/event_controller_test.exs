@@ -391,8 +391,7 @@ defmodule ServerWeb.EventControllerTest do
          [
            {200, "Event"},
            {404, "ErrorResponse"},
-           {422, "ValidationErrorResponse"},
-           {501, "ErrorResponse"}
+           {422, "ValidationErrorResponse"}
          ]},
         {"publishEvent", :post, "/api/events/{event_id}/publish",
          [
