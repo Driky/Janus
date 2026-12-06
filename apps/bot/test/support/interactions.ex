@@ -33,9 +33,10 @@ defmodule Bot.Test.Interactions do
   @user_id 80_351_110_224_678_912
   @owner_id 1_500_000_000_000_000_001
 
-  # The start of the line logged when a button handler crashes (see
+  # The line logged when an interaction handler crashes, whatever the
+  # interaction: a click, a form submission or a slash command (see
   # Bot.Discord.Infrastructure.InteractionHandling).
-  @handler_crash "The handler of the button interaction"
+  @handler_crash ~r/The handler of the .+ crashed/
 
   @doc """
   A click on a button whose custom ID is `custom_id`: a message component
@@ -139,16 +140,19 @@ defmodule Bot.Test.Interactions do
   end
 
   @doc """
-  Runs `click`, which hands a button click to the consumer or the button
-  router, and returns what it logged, failing if a button handler crashed.
-  The interaction handling catches whatever a handler raises, a mock's unexpected call or
-  unmatched arguments included, so a mistake made inside a handler would
-  otherwise pass unseen. A mock reached through a handler therefore sends
-  what it gets to the test process, which asserts on it there.
+  Runs `click`, which hands an interaction (a button click, a form
+  submission or a slash command) to the consumer or a router, and returns
+  what it logged, failing if an interaction handler crashed. The
+  interaction handling catches whatever a handler raises, a mock's
+  unexpected call or unmatched arguments included, so a mistake made
+  inside a handler would otherwise pass unseen. A mock reached through a
+  handler therefore sends what it gets to the test process, which asserts
+  on it there. A log capture takes every process's lines, so a test
+  module that uses it is not async.
   """
   def capture_click_log(click) do
     log = capture_log(click)
-    refute log =~ @handler_crash, "A button handler crashed:\n#{log}"
+    refute log =~ @handler_crash, "An interaction handler crashed:\n#{log}"
     log
   end
 end
