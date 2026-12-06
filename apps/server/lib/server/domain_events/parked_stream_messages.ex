@@ -573,11 +573,12 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
     case Repo.update_all(replaying, set: [updated_at: now] ++ outcome_fields(outcome, now)) do
       {1, _rows} -> log_outcome(consumer, position, outcome)
-      {0, _rows} -> {:error, unsettled(consumer, position, replay)}
+      {0, _rows} -> unsettled(consumer, position, replay)
     end
   end
 
-  # Why no record took the outcome: a newer replay replaying there, or none.
+  # Why no record took the outcome: a newer replay replaying there, which
+  # is routine once a Janus admin asked again (logged at info), or none.
   defp unsettled(consumer, position, replay) do
     newer =
       where(
@@ -586,7 +587,19 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         parked.status == "replaying" and parked.replays > ^replay
       )
 
-    if Repo.exists?(newer), do: :stale_replay, else: :not_replaying
+    case Repo.one(select(newer, [parked], parked.replays)) do
+      nil ->
+        {:error, :not_replaying}
+
+      newer_replay ->
+        Logger.info(
+          "refused the outcome of replay #{replay} of the parked stream message at position " <>
+            "#{Position.to_string(position)} of consumer #{consumer}: a Janus admin asked for " <>
+            "replay #{newer_replay} since, which is still replaying, so nothing changed"
+        )
+
+        {:error, :stale_replay}
+    end
   end
 
   defp log_outcome(consumer, position, {:failed, error}) do
