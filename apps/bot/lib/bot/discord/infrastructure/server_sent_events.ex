@@ -29,9 +29,9 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   - `retry`, when only ASCII digits, is returned at once as `{:retry, ms}`.
   - `event` and any other field are ignored: the envelope's type tells the
     server's events apart.
-  - A blank line ends the message: it is returned as `{:message, id, data}`
-    when it had an `id` or a `data` field, where either is `nil` when the
-    message had none. Unlike a browser's `EventSource`, which keeps the last
+  - A blank line ends the message: it is returned as
+    `{:message, event, id, data}` when it had an `id` or a `data` field,
+    where either is `nil` when the message had none, and `event` is `nil`. Unlike a browser's `EventSource`, which keeps the last
     ID for the messages without one, an `id` of `nil` means this message
     carried none, so the caller moves its position only on a message that
     names one. A message with an ID and no data is how the server moves the
@@ -74,7 +74,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   reconnection time a `retry` field sets, in milliseconds, or a comment.
   """
   @type item ::
-          {:message, String.t() | nil, String.t() | nil}
+          {:message, nil, String.t() | nil, String.t() | nil}
           | {:retry, non_neg_integer()}
           | :comment
 
@@ -137,7 +137,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
 
   defp line("", parser) do
     data = if parser.data, do: parser.data |> Enum.reverse() |> Enum.join("\n")
-    {[{:message, parser.id, data}], %{parser | id: nil, data: nil, data_bytes: 0}}
+    {[{:message, nil, parser.id, data}], %{parser | id: nil, data: nil, data_bytes: 0}}
   end
 
   # A comment, such as the server's keep-alive.

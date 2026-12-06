@@ -443,10 +443,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp handle_item({:retry, retry}, state), do: %{state | retry: min(retry, state.max_backoff)}
 
   # No data: the server moves the position past rows it skipped.
-  defp handle_item({:message, position, nil = _data}, state) when is_binary(position),
-    do: move_position(state, position)
+  defp handle_item({:message, nil = _event, position, nil = _data}, state)
+       when is_binary(position),
+       do: move_position(state, position)
 
-  defp handle_item({:message, position, data}, state) when is_binary(data) do
+  defp handle_item({:message, nil = _event, position, data}, state) when is_binary(data) do
     state =
       case decode(data) do
         {:ok, event} ->
