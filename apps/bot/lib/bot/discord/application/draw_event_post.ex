@@ -260,9 +260,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
   end
 
   # The post it created was drawn from the event as read: only the sweep
-  # is left to do.
+  # is left to do. One it found was drawn by an earlier run, from the
+  # event as it was then, and is redrawn as any post recorded.
   defp recorded_post(ports, recorded, :created), do: sweep(ports, recorded)
-  defp recorded_post(_ports, _recorded, :found), do: {:ok, :drawn}
+  defp recorded_post(ports, recorded, :found), do: ensure_post(ports, recorded)
 
   # The event as read, with the post this run recorded: the sweep keeps
   # the post it knows it recorded, whatever else the answer says.

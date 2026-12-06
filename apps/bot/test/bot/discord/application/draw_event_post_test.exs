@@ -132,12 +132,12 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     closed_posts = [post(found_id, @bot_user_id, title)]
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
-    expect(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
-    expect(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, open_posts} end)
-    expect(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, closed_posts} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, open_posts} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, closed_posts} end)
 
-    expect(Bot.ForumPostsMock, :fetch_first_message, 2, fn
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn
       ^other_event_id ->
         {:ok, %{footer: StatusCard.post_marker("0193f1a2-7b3c-7def-8123-000000000000")}}
 
@@ -153,6 +153,10 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
       {:ok,
        %{published | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: found_id}}}
     end)
+
+    # Once recorded, it is redrawn and the forum swept, as any post recorded.
+    stub(Bot.ForumPostsMock, :fetch_post, fn ^found_id -> {:ok, hd(closed_posts)} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn ^found_id, _message -> :ok end)
 
     assert DrawEventPost.run(@ports, @event_id) == {:ok, :drawn}
   end
