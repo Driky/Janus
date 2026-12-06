@@ -23,6 +23,10 @@ defmodule Server.EventPlanning.LateEventRepository do
   def fetch(event_id), do: EctoEventRepository.fetch(event_id)
 
   @impl true
+  def latest_time_zone(discord_server_id),
+    do: EctoEventRepository.latest_time_zone(discord_server_id)
+
+  @impl true
   def find_draft_request(acting_person_id, idempotency_key) do
     if Process.put(:looked_once?, true) do
       EctoEventRepository.find_draft_request(acting_person_id, idempotency_key)

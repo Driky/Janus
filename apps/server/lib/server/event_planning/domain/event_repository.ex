@@ -5,6 +5,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   storage only through it.
   """
 
+  alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDrafted
@@ -30,4 +31,10 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   @doc "The request the acting Person made under the idempotency key, if any."
   @callback find_draft_request(PersonId.t(), IdempotencyKey.t()) ::
               {:ok, DraftRequest.t()} | {:error, :not_found}
+
+  @doc """
+  The time zone of the event drafted last in the Discord server, or nil
+  when none was, or none drafted there has a schedule.
+  """
+  @callback latest_time_zone(DiscordServerId.t()) :: String.t() | nil
 end

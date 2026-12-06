@@ -9,6 +9,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
   @behaviour Server.EventPlanning.Domain.EventRepository
 
+  import Ecto.Query
+
   alias Server.DomainEvents
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Description
@@ -78,6 +80,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       nil -> {:error, :not_found}
       record -> {:ok, to_domain(record)}
     end
+  end
+
+  # The index on (discord_server_id, inserted_at) serves it. Two drafts in
+  # the same microsecond are told apart by their UUIDv7, ordered by time.
+  @impl true
+  @spec latest_time_zone(DiscordServerId.t()) :: String.t() | nil
+  def latest_time_zone(%DiscordServerId{value: discord_server_id}) do
+    Repo.one(
+      from event in EventRecord,
+        where: event.discord_server_id == ^discord_server_id and not is_nil(event.time_zone),
+        order_by: [desc: event.inserted_at, desc: event.id],
+        limit: 1,
+        select: event.time_zone
+    )
   end
 
   # Stored values passed the domain's rules when they were written, so they

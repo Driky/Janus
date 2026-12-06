@@ -19,6 +19,7 @@ defmodule Server.EventPlanning do
 
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetEvent
+  alias Server.EventPlanning.Application.LatestTimeZone
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
@@ -45,5 +46,6 @@ defmodule Server.EventPlanning do
   `discord_server_id`, or nil when none was.
   """
   @spec latest_time_zone(String.t()) :: {:ok, String.t() | nil}
-  def latest_time_zone(_discord_server_id), do: {:ok, nil}
+  def latest_time_zone(discord_server_id),
+    do: LatestTimeZone.run(EctoEventRepository, discord_server_id)
 end
