@@ -237,7 +237,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-103 | Close the event when settled | All transfers closed: EventSettled, then archived Done | S-102, S-060 | 19 |
 | S-104 | Require payment confirmation | Event setting makes Sent wait for the creditor | S-102 | 19 |
 | S-105 | Confirm or dispute a transfer | Only the creditor confirms or disputes | S-104 | 20 |
-| S-106 | Resolve a dispute as organizer | The organizers resolve it as moderation, audited; the bot admin and the Janus admin may too | S-105 | 21 |
+| S-106 | Resolve a dispute as organizer | The organizers resolve it, closing it as moderation if needed, audited; the bot admin and the Janus admin may close it as moderation too | S-105 | 21 |
 
 ### E10 Web app and web-only guests
 
