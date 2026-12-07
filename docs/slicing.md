@@ -158,7 +158,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-059 | Mark events as taken place after their date | Scheduler emits EventTookPlace when the date passes | S-043 | 13 |
 | S-046 | Follow the post when interested | Interested makes the person follow the post | S-045, S-027 | 14 |
 | S-047 | Confirm attendance with Going | Going is offered only when scheduled; headcount updates | S-045 | 14 |
-| S-048 | Decline with Can't make it | Can't make it sets Declined; I can re-enter later | S-045 | 14 |
+| S-048 | Decline with Can't make it | Can't make it sets Declined; I can come back later with Interested | S-045 | 14 |
 | S-051 | Refresh private cards and validate clicks | Refresh redraws the card; a stale click is checked against current state | S-050 | 14 |
 | S-052 | Withdraw from an event | Withdraw from the Overview tab sets Withdrawn and notifies the organizer | S-050 | 14 |
 | S-053 | Open an event with /event view | /event view autocompletes the name and opens my private view | S-050 | 14 |
@@ -223,7 +223,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-098 | Keep shares of people who withdraw | Withdrawn people keep owing their shares | S-092, S-052 | 16 |
 | S-099 | Prompt for remaining expenses after the event | EventTookPlace prompts expense entry and suggests settling | S-059, S-092 | 16 |
 | S-095 | Void an expense | Void is audited; balances recomputed | S-094 | 17 |
-| S-096 | Edit any expense as organizer | Organizer and admins can amend or void any expense, audited | S-094, S-040 | 17 |
+| S-096 | Edit any expense as organizer | The organizers, the bot admin and the Janus admin can amend or void any expense, audited | S-094, S-040 | 17 |
 | S-097 | Record an expense from a done task | Done with a cost prompts a prefilled expense | S-084, S-092 | 17 |
 
 ### E9 Settlement
@@ -237,7 +237,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-103 | Close the event when settled | All transfers closed: EventSettled, then archived Done | S-102, S-060 | 19 |
 | S-104 | Require payment confirmation | Event setting makes Sent wait for the creditor | S-102 | 19 |
 | S-105 | Confirm or dispute a transfer | Only the creditor confirms or disputes | S-104 | 20 |
-| S-106 | Resolve a dispute as organizer | Organizer decides; decision audited | S-105 | 21 |
+| S-106 | Resolve a dispute as organizer | The organizers resolve it as moderation, audited; the bot admin and the Janus admin may too | S-105 | 21 |
 
 ### E10 Web app and web-only guests
 
@@ -261,7 +261,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 
 | ID | Story | Acceptance | Blocked by | Wave |
 | --- | --- | --- | --- | --- |
-| S-128 | Let the bot admin moderate | Bot admin can act on any event; every action audited | S-040 | 10 |
+| S-128 | Let the bot admin moderate | The bot admin and the Janus admin can take every moderation action on any event; every action audited | S-040 | 10 |
 | S-125 | Detect people leaving the post | PostLeft DMs withdraw-or-stay; blocked DMs flagged on /me and to the organizer | S-035, S-028, S-070 | 11 |
 | S-126 | Switch off member tracking per server | Server setting disables the Server Members feature | S-125 | 12 |
 | S-122 | Name co-organizers | Co-organizers get organizer rights | S-043, S-040 | 13 |
