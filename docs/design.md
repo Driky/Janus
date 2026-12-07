@@ -41,13 +41,13 @@ An event moves through six phases, from a call for interest to an archived post.
 | Date | Organizer | Set a fixed date directly | `EventScheduled` | Same confirmation request |
 | Attendance | Anyone, except one the organizers removed, and one who withdrew while the event does not accept new attendees | Interested button | `InterestDeclared` | Add to the roster; make them follow the post |
 | Attendance | Web-only Person | Open invite link, sign in by email | `JoinedByInviteLink`, `InterestDeclared` | Create a person with a web identity; someone who opens the link and does not sign in is not stored |
-| Attendance | Participant on the roster, while the event accepts new attendees | Going | `AttendanceConfirmed` | Count in headcount; eligible for cost splits |
-| Attendance | Participant | Add or remove plus-ones | `PlusOnesChanged` | Adjust headcount; shares fall on the host participant |
+| Attendance | Participant on the roster, while the event accepts new attendees and within its maximum headcount | Going | `AttendanceConfirmed` | Count in headcount; eligible for cost splits |
+| Attendance | Participant | Add or remove plus-ones | `PlusOnesChanged` | Adjust headcount, refusing an addition that would take it past the maximum headcount; shares fall on the host participant |
 | Attendance | Organizer | Set commitment deadline | `CommitmentDeadlineSet` | Remind people who are only interested before it passes |
 | Attendance | System | Deadline passes | `CommitmentDeadlinePassed` | People still only interested stay listed but are excluded from headcount and splits; flag them to the organizers |
 | Attendance | Participant | Can't make it, or Withdraw | `ParticipationDeclined`, `ParticipantWithdrew` | Release their tasks; keep their expense shares (one who withdraws after having been Going still settles up); notify the organizers |
 | Attendance | Organizer | Remove one person, or everyone not going | `ParticipantRemoved` | Offer to reassign their expense shares |
-| Attendance | Organizer | Bring back a participant the organizers removed | `ParticipantReinstated` | Give them back the status they had before the removal; make them follow the post if that puts them on the roster; notify them |
+| Attendance | Organizer | Bring back a participant the organizers removed | `ParticipantReinstated` | Give them back the status they had before the removal, unless their return, with their plus-ones, would take the headcount past the maximum headcount (then refused); make them follow the post if that puts them on the roster; notify them |
 | Attendance | System | Someone leaves the event post | `PostLeft` | Message them: withdraw or stay in; no answer means they stay in, their status unchanged |
 | Preparation | Organizer or participant | Add task (item, booking, chore) | `TaskAdded` | Show in open tasks |
 | Preparation | Participant on the roster | Claim from a dropdown | `TaskClaimed` | Add to their action list |
@@ -223,7 +223,7 @@ Private cards are snapshots: they can vanish, and without a new click the bot ca
 6. **Settling up** (only if expenses exist): transfers proposed, then closed: confirmed or waived, or sent when the event does not require payment confirmation.
 7. **Done:** post closed and locked.
 
-Cancelled is reachable from any state before Took place. Other state sets: participation is Interested, Going, Declined, Withdrawn or Removed; a task is Open, Claimed or Done; a transfer is Proposed, Sent, then Confirmed or Disputed, or Waived when its creditor forgives it; it is closed when Confirmed or Waived, or Sent when the event does not require payment confirmation. A participant who declined comes back the way anyone joins (Interested, then Going). One who withdrew comes back the same way, and only on their own, while the event accepts new attendees. One the organizers removed comes back only when an organizer brings them back (`ParticipantReinstated`), with the status they had before the removal.
+Cancelled is reachable from any state before Took place. Other state sets: participation is Interested, Going, Declined, Withdrawn or Removed; a task is Open, Claimed or Done; a transfer is Proposed, Sent, then Confirmed or Disputed, or Waived when its creditor forgives it; it is closed when Confirmed or Waived, or Sent when the event does not require payment confirmation. A participant who declined comes back the way anyone joins (Interested, then Going). One who withdrew comes back the same way, and only on their own, while the event accepts new attendees. One the organizers removed comes back only when an organizer brings them back (`ParticipantReinstated`), with the status they had before the removal, and never past the maximum headcount.
 
 ### Architecture
 
@@ -314,7 +314,7 @@ Elixir apps are separate Mix projects linked by path dependencies; TypeScript us
 | Level | Elixir | TypeScript | Used for |
 | --- | --- | --- | --- |
 | Unit (TDD) | ExUnit | Vitest | Every domain rule, written test-first |
-| Property-based | StreamData | fast-check | Invariants: ledger always balances, nobody confirms Going while the event does not accept new attendees, deadlines ordered |
+| Property-based | StreamData | fast-check | Invariants: ledger always balances, nobody confirms Going while the event does not accept new attendees, the headcount never exceeds the maximum headcount, deadlines ordered |
 | Integration | ExUnit + Ecto SQL sandbox against real Postgres | Vitest against a running server | API endpoints, outbox delivery, bot command handling with Discord mocked at the Nostrum boundary |
 | Contract | Spec validation of responses in controller tests | Type check against the generated client | Server never returns what the spec does not describe |
 | End-to-end | None | Playwright | Main web flows: sign-in link, event page, commitment, ledger view |
