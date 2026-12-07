@@ -41,7 +41,7 @@ The project is cut into 134 thin stories under 13 epics, ordered in waves. Stori
 | 1 | Merging persons in the same event keeps the Discord identity's RSVP and votes, sums expense shares, audits the merge |
 | 2 | Plus-ones are split by head; adjustable per expense |
 | 3 | A removed person's share is spread evenly over the remaining beneficiaries of that expense |
-| 4 | The organizer resolves disputed transfers, audited |
+| 4 | The organizers resolve disputed transfers as moderation, audited |
 | 5 | One currency per event |
 | 6 | Invite links expire at the event date; guests see display names only |
 | 7 | Private events are not supported in v1 |
