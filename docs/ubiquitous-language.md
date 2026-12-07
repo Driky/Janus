@@ -97,14 +97,14 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 
 A core subdomain, modeled by the Expenses and Settlement bounded context. [Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline)
 
-- **Amendment:** a change to an expense, recorded with who, when, before and after. Expenses are never edited in place. Only the expense's **payer**, the organizers, the **bot admin** and the **Janus admin** may edit or **void** it. `ExpenseAmended`.
+- **Amendment:** a change to an expense, recorded with who, when, before and after. Expenses are never edited in place. Who may make one: see **Expense**. `ExpenseAmended`.
 - **Audit log:** the append-only record of an Event's expense changes, held by its ledger. The audit view shows it with the roster changes.
 - **Balance:** how much a Person is up or down in an Event. Derived from the ledger, never stored; balances always sum to zero.
 - **Beneficiary:** a Person an expense is shared by, with their head count.
 - **Closed** (transfer): a transfer that is Confirmed or Waived, or Sent when the Event does not **require payment confirmation** (the default). The Event is settled when every transfer is closed (`EventSettled`). Whether a transfer closed as Sent can still be disputed, and which status a Disputed transfer closed as moderation gets: see [Open](#open).
 - **Creditor:** the Person a transfer is owed to. Only they confirm, dispute or **waive** it.
 - **Debtor:** the Person who owes a transfer. Only they mark it sent.
-- **Expense** (in the ledger): what a payer spent for others: payer, amount, split method, beneficiaries and their head counts. Shares sum to the amount. `ExpenseRecorded`. An expense changed after **Settle up** keeps the existing transfers as they are; Janus proposes new transfers for the difference the change creates, and a debtor who disagrees is a matter of moderation for the organizers.
+- **Expense** (in the ledger): what a payer spent for others: payer, amount, split method, beneficiaries and their head counts. Shares sum to the amount. Only its **payer**, the organizers (a **Discord server admin** acts as one on any Event in their Discord server), the **bot admin** and the **Janus admin** may edit or **void** it. `ExpenseRecorded`. An expense changed after **Settle up** keeps the existing transfers as they are; Janus proposes new transfers for the difference the change creates, and a debtor who disagrees is a matter of moderation for the organizers.
 - **Ledger** (aggregate): one per Event: expenses, transfers, audit log.
 - **Payer:** the Person who paid an expense; they may edit or **void** it.
 - **Reassign shares:** the organizers changing who owes a share, any share and not only a removed Person's, every change kept in the audit log. `ExpenseSharesReassigned`. What a reassignment after Settle up does: see [Open](#open).
@@ -113,7 +113,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 - **Share:** the part of an expense a beneficiary owes. A participant who withdrew or was removed after having been Going keeps their shares, off the roster or back on it, and still settles up, until the organizers **reassign shares**.
 - **Split method:** how an expense is divided: **equal**, **by shares** or **exact**. Uneven splits are done in the web app.
 - **Transfer** (in the ledger): one payment from a **debtor** to a **creditor**, with an amount, proposed by **Settle up**. Statuses: **Proposed**; **Sent** when the debtor says they paid; then **Confirmed** or **Disputed** by the creditor; **Waived** when the creditor forgives it ("It's on me"), so nobody fakes a payment. A Disputed transfer leaves Disputed only when the debtor, the creditor and the organizers agree (for example the creditor confirms or waives it after all, or the organizers close it as moderation, audited). Janus helps people settle and does not guarantee that everyone paid: it records, it does not arbitrate. `TransferMarkedSent`, `TransferConfirmed`, `TransferDisputed`, `TransferWaived`. Two points on closing a transfer are undecided: see [Open](#open).
-- **Void:** cancelling an expense, kept in the audit log. `ExpenseVoided`. Only the expense's **payer**, the organizers, the **bot admin** and the **Janus admin** may edit or void it.
+- **Void:** cancelling an expense, kept in the audit log. `ExpenseVoided`. Who may void an expense: see **Expense**.
 - **Waive:** a creditor forgiving a transfer ("It's on me") rather than have the debtor fake a payment; the transfer becomes Waived, and so **closed**. `TransferWaived`.
 
 ## People, identities and roles
