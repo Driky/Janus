@@ -76,7 +76,7 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
   - **Interested:** on the roster, not yet committed (`InterestDeclared`).
   - **Going:** committed, counted in headcount and cost splits; possible only once the Event is Scheduled (`AttendanceConfirmed`).
   - **Declined:** answered Can't make it (`ParticipationDeclined`).
-  - **Withdrawn:** withdrew from the Event (`ParticipantWithdrew`).
+  - **Withdrawn:** withdrew from the Event (`ParticipantWithdrew`). The participation is kept, not deleted: they stay a participant.
   - **Removed:** taken off by an organizer (`ParticipantRemoved`).
 - **Plus-one:** someone who comes with a participant, held as a count (with optional names) on the host's Participation: not a Person, so not a participant. Counted in headcount. `PlusOnesChanged`.
 - **Publish:** making a draft visible to everyone, by an organizer or a Discord server admin of its Discord server: it fixes the forum channel of its **forum post reference**, records `EventPublished`, from which the bot creates the event post with its status card and a tag. A draft with a start becomes Scheduled, one without Gauging interest. Code: `Server.EventPlanning.Application.PublishEvent`, `publishEvent`; the setup card's Publish button (`publish_event`), `Bot.Discord.Infrastructure.PublishEventButton`.
