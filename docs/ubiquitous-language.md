@@ -41,12 +41,12 @@ The value types every context shares. [Design: Domain model](design.md#domain-mo
 
 [Design: Aggregates](design.md#aggregates), [Event timeline](design.md#event-timeline), [Event lifecycle](design.md#event-lifecycle)
 
-- **Accepting new attendees:** an Event setting the organizers set: on by default, and they can turn it off, and on again. An Event accepts new attendees while it is on and its **headcount** is below its **maximum headcount**, if it has one. A participant who withdrew comes back on their own only while the Event accepts new attendees. Once it does not, a Person who is not a participant, or one who declined, may still click Interested, but cannot become Going until it accepts new attendees again. What it leaves undecided: see [Open](#open).
+- **Accepting new attendees:** an Event setting the organizers set: on by default, and they can turn it off, and on again. An Event accepts new attendees while it is on and its **headcount** is below its **maximum headcount**, if it has one. A participant who withdrew comes back on their own only while the Event accepts new attendees. Once it does not, a Person who is not a participant, or one who declined, may still click Interested, but cannot become Going until it accepts new attendees again.
 - **Attendee:** a participant who is Going: counted in **headcount** and in cost splits. The **roster** also holds the participants who are only Interested.
 - **Auto-accept:** a setting by which, at the poll deadline, a date poll's clear leading option becomes the chosen date. A tie is never auto-accepted and goes to the organizers. The design lists it both on the Event's settings and on the Date poll (see [Open](#open)).
 - **Availability:** a participant's answers to a date poll's options: yes or no in Discord, yes, if needed or no in the web grid. Domain events `AvailabilitySubmitted`, `AvailabilityChanged`.
 - **Ballot:** one Person's availability in one date poll; a date poll holds one per Person. Casting it is voting.
-- **Bring back:** an organizer undoing a removal, at any time: the participant gets back the status they had before it (one removed while Declined comes back Declined, off the **roster**). Never for a participant who withdrew, who comes back only on their own (see **Participation**). Whether it may take the Event past its maximum number of attendees: see [Open](#open). `ParticipantReinstated`.
+- **Bring back:** an organizer undoing a removal, at any time: the participant gets back the status they had before it (one removed while Declined comes back Declined, off the **roster**). Never for a participant who withdrew, who comes back only on their own (see **Participation**). Bringing back one who was Going is refused while their return, with their plus-ones, would take the **headcount** past the **maximum headcount**. `ParticipantReinstated`.
 - **Call for interest:** an Event published with no date yet, to see who would come. Its status is Gauging interest.
 - **Commitment deadline:** the date by which people who are only Interested should confirm Going. Once it passes (`CommitmentDeadlinePassed`) they stay listed but are left out of headcount and splits.
 - **Date option:** one candidate date of a date poll. The chosen date is always one of them.
@@ -247,7 +247,6 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 
 Points the design leaves unclear. Ask before settling one.
 
-- **Accepting new attendees:** the Event's settings decide when it accepts new attendees, but whether bringing back a removed participant who was Going may exceed the maximum headcount is not stated.
 - **Auto-accept's owner:** it is listed both in the Event's settings and as the Date poll's flag, and called a per-poll setting.
 - **Dispute after a transfer closed as Sent:** a transfer is closed once Sent when the Event does not require payment confirmation (the default); whether its creditor can still dispute it, and what that does to `EventSettled` and the Event being Done, is not stated.
 - **Disputed transfer closed as moderation:** the organizers, the bot admin and the Janus admin can close a Disputed transfer as moderation, but a **closed** transfer is only one that is Confirmed or Waived, or Sent when the Event does not require payment confirmation; which status, and which domain event, such a transfer gets is not stated.
