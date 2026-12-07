@@ -108,7 +108,7 @@ A member is Discord server admin of a Discord server when they hold the Administ
 - **Personal event view:** the private card one person sees for one event, with the tabs their role allows.
 - **Event list:** events in the Discord server with the viewer's status in each.
 - **Action list:** per person, everything waiting on them. Feeds `/me`, digests, direct messages and emails.
-- **Balance sheet:** per event, who is up or down and by how much. Visible to the roster and to every participant who owes or is owed money in the event (who holds a share, paid an expense, or has an open transfer), on the roster or not. What a participant off the roster who owes and is owed nothing sees is an open question (see [Open](ubiquitous-language.md#open)).
+- **Balance sheet:** per event, who is up or down and by how much. Visible to the roster, to the organizers, and to every participant off the roster who owes or is owed money in the event (who holds a share, paid an expense, or has an open transfer). What a participant off the roster who owes and is owed nothing sees is an open question (see [Open](ubiquitous-language.md#open)).
 - **Audit view:** per event, the ordered list of expense and roster changes, visible to the same people as the balance sheet.
 
 ## Bounded contexts

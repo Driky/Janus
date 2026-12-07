@@ -203,7 +203,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 
 - **Action list:** per Person, everything waiting on them (pending votes, answers, tasks, transfers). Opened with `/me` or the My to-do list button; feeds digests, direct messages and emails. Say "action list" in prose; "My to-do list" is the button's label.
 - **Audit view:** per Event, the ordered list of expense and roster changes, visible to the same people as the **balance sheet**.
-- **Balance sheet:** per Event, who is up or down and by how much. Visible to the **roster** and to every participant who owes or is owed money in the Event (holds a share, paid an expense, or has an open transfer), on the roster or not; for one off the roster who owes and is owed nothing, see [Open](#open).
+- **Balance sheet:** per Event, who is up or down and by how much. Visible to the **roster**, to the organizers, and to every participant off the roster who owes or is owed money in the Event (holds a share, paid an expense, or has an open transfer); for one off the roster who owes and is owed nothing, see [Open](#open).
 - **Digest:** a summary in the event post, at most once a day per Event, only when something changed or a deadline is near.
 - **Direct message:** a private Discord message from the bot to one Person; opt-in for most notifications.
 - **Event list:** the Events in a Discord server with the viewer's status in each (`/events`).
