@@ -96,7 +96,7 @@ The model rests on a person who is independent of Discord, an event with its ros
 | Organizer or co-organizer | One event | Everything a participant can, plus: pick the date, set deadlines and settings, assign tasks, remove participants, bring back a participant who withdrew or was removed (as Participation in Aggregates says), edit or void any expense, change who owes any share, settle up, close a Disputed transfer as moderation (audited), cancel |
 | Discord server admin | One Discord server | Configure server settings; act as organizer on any event in the Discord server |
 | Bot admin | Every event | The moderation role on any event: may take every moderation action there, such as editing or voiding any expense; not involved in normal operation. Every action is audited like any other. |
-| Janus admin | The Janus installation and every event | The highest authority in Janus: operate the installation (parked stream messages, frozen events, restores, retention) and take every moderation action on any event, everything the bot admin may, such as editing or voiding any expense. Every action is audited like any other. |
+| Janus admin | The Janus installation and every event | The highest authority in Janus: operate the installation (parked stream messages, frozen events, restores, retention) and take every moderation action on any event, everything the bot admin may, such as editing or voiding any expense. Every moderation action is audited like any other. |
 
 The bot admin and the Janus admin stay separate roles even when one human holds both: the bot admin is the role whose job is moderation; the Janus admin operates the installation and may also act wherever the bot admin may.
 
