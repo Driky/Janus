@@ -92,7 +92,7 @@ The model rests on a person who is independent of Discord, an event with its ros
 
 | Role | Scope | Can do |
 | --- | --- | --- |
-| Participant | One event | On the roster: RSVP, vote, claim tasks, answer questions, add expenses, edit their own expenses, mark the transfers they owe as sent, and confirm, dispute or waive the transfers owed to them. While off the roster, one who withdrew or was removed after having been Going still settles up: keeps their shares, marks the transfers they owe as sent, and confirms, disputes or waives those owed to them, but does not RSVP, vote or claim tasks, except that one who withdrew may come back on their own (see Participation in Aggregates); once back on the roster, they do all of these again. Anyone may still click Interested, as the Event timeline says, but a participant who withdrew or was removed comes back only as the Participation rules say |
+| Participant | One event | On the roster: RSVP, vote, claim tasks, answer questions, add expenses, edit their own expenses, mark the transfers they owe as sent, and confirm, dispute or waive the transfers owed to them. While off the roster, one who withdrew or was removed after having been Going still settles up: keeps their shares, marks the transfers they owe as sent, and confirms, disputes or waives those owed to them, but does not RSVP, vote or claim tasks, except that one who withdrew may come back on their own (see Participation in Aggregates); once back on the roster, they do all of these again. A participant off the roster who owes or is owed money sees the balance sheet and the audit view (see Read models). Anyone may still click Interested, as the Event timeline says, but a participant who withdrew or was removed comes back only as the Participation rules say |
 | Organizer or co-organizer | One event | Everything a participant can, plus: pick the date, set deadlines and settings, assign tasks, remove participants, bring back a participant who withdrew or was removed, edit any expense, change who owes any share, settle up, close a Disputed transfer as moderation (audited), cancel |
 | Discord server admin | One Discord server | Configure server settings; act as organizer on any event in the Discord server |
 | Bot admin | Everything | Last line of moderation on any event; not involved in normal operation. Every action is audited like any other. |
@@ -106,8 +106,8 @@ A member is Discord server admin of a Discord server when they hold the Administ
 - **Personal event view:** the private card one person sees for one event, with the tabs their role allows.
 - **Event list:** events in the Discord server with the viewer's status in each.
 - **Action list:** per person, everything waiting on them. Feeds `/me`, digests, direct messages and emails.
-- **Balance sheet:** per event, who is up or down and by how much.
-- **Audit view:** per event, the ordered list of expense and roster changes, visible to the roster.
+- **Balance sheet:** per event, who is up or down and by how much. Visible to the roster and to every participant who owes or is owed money in the event (who holds a share, paid an expense, or has an open transfer), on the roster or not. What a participant off the roster who owes and is owed nothing sees is an open question (see [Open](ubiquitous-language.md#open)).
+- **Audit view:** per event, the ordered list of expense and roster changes, visible to the same people as the balance sheet.
 
 ## Bounded contexts
 
