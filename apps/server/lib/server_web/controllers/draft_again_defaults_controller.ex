@@ -8,6 +8,10 @@ defmodule ServerWeb.DraftAgainDefaultsController do
   alias ServerWeb.Schemas.DraftAgainDefaultsConflict
   alias ServerWeb.Schemas.ErrorResponse
 
+  # Only the bot reads Discord interactions, so only it names members by
+  # their Discord ID.
+  plug :require_bot
+
   operation :show,
     operation_id: "getDraftAgainDefaults",
     summary:
@@ -31,6 +35,9 @@ defmodule ServerWeb.DraftAgainDefaultsController do
     ],
     responses: [
       ok: {"The form's defaults, from the draft", "application/json", DraftAgainDefaults},
+      forbidden:
+        {"The client is not the bot, which alone may name Discord members", "application/json",
+         ErrorResponse},
       not_found:
         {"No Person is linked to the Discord account, no event has this ID, or it is a draft the member's Person does not organize: a draft is private to its organizers, and only they draft again from it, whatever their role in its Discord server",
          "application/json", ErrorResponse},
@@ -71,5 +78,15 @@ defmodule ServerWeb.DraftAgainDefaultsController do
           }
         })
     end
+  end
+
+  # ServerWeb.RequireApiToken assigned the client.
+  defp require_bot(%{assigns: %{api_client: :bot}} = conn, _opts), do: conn
+
+  defp require_bot(conn, _opts) do
+    conn
+    |> put_status(:forbidden)
+    |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
+    |> halt()
   end
 end
