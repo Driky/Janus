@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
 
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   # Long enough that no handler of a test runs into it.

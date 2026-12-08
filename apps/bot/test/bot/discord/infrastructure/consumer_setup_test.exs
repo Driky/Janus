@@ -23,6 +23,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   alias Nostrum.Struct.User
   alias Nostrum.Struct.WSState
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   # Every interaction in a guild reads the acting member's admin rights

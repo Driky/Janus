@@ -10,6 +10,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   alias Bot.Discord.Domain.ForumLock
   alias Bot.Discord.Domain.ForumTag
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   @guild_id "1100000000000000001"

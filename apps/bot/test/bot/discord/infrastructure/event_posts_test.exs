@@ -11,6 +11,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
   alias Bot.Discord.Domain.StatusCard
   alias Bot.Discord.Infrastructure.EventPosts
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"

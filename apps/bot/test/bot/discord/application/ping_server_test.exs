@@ -5,6 +5,7 @@ defmodule Bot.Discord.Application.PingServerTest do
 
   alias Bot.Discord.Application.PingServer
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   test "replies with what the server answered" do

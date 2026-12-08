@@ -27,4 +27,12 @@ Mox.defmock(Bot.StreamCheckpointsMock, for: Bot.Discord.Infrastructure.StreamChe
 # stream messages, which the event stream's tests configure.
 Mox.defmock(Bot.ParkedStreamMessagesMock, for: Bot.Discord.Infrastructure.ParkedStreamMessages)
 
+# Every test module that uses these mocks states its Mox mode in its first
+# setup, `setup :set_mox_private` or `setup :set_mox_global`, never relying
+# on the mode it finds. A module in global mode leaves Mox global, owned by
+# its last test's process, until Mox sees that process go down, and ExUnit
+# can start the next module's tests before then: a stub there would raise
+# because Mox is in global mode. mox_mode_test.exs fails on a module that
+# does not.
+
 ExUnit.start()

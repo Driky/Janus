@@ -9,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
   alias Bot.Discord.Infrastructure.ForumChannels
   alias Nostrum.Error.ApiError
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   @forum_id "1578694137836732426"

@@ -10,6 +10,7 @@ defmodule Bot.Discord.Infrastructure.ModalRouterTest do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.ModalRouter
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   # A form's custom ID is an action, as a button's is: nothing else

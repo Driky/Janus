@@ -10,6 +10,7 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
   alias Nostrum.Struct.Guild.Role
   alias Nostrum.Struct.Interaction
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   @guild_id 1_100_000_000_000_000_001

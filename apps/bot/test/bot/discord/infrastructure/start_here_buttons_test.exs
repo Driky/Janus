@@ -13,6 +13,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Nostrum.Error.ApiError
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
