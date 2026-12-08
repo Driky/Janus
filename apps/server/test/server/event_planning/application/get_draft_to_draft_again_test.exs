@@ -3,6 +3,8 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgainTest do
 
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
+  alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
@@ -46,6 +48,25 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgainTest do
       })
 
     assert result == {:error, :not_found}
+  end
+
+  # Every reader sees a published event, so it is not hidden: the reader
+  # learns it is no longer a draft, whoever organizes it.
+  test "refuses a published event as no longer a draft to draft again from" do
+    draft = draft!()
+    reader = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+    input = %{event_id: draft.id.value, acting_person_id: @organizer_id}
+
+    {:ok, _published} =
+      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input, @now)
+
+    result =
+      GetDraftToDraftAgain.run(EctoEventRepository, %{
+        event_id: draft.id.value,
+        acting_person_id: reader
+      })
+
+    assert result == {:error, :not_a_draft}
   end
 
   defp draft! do
