@@ -5,6 +5,7 @@ defmodule ServerWeb.DraftAgainDefaultsController do
   alias OpenApiSpex.Schema
   alias Server.Identity.Domain.DiscordUserId
   alias ServerWeb.Schemas.DraftAgainDefaults
+  alias ServerWeb.Schemas.ErrorResponse
 
   operation :show,
     operation_id: "getDraftAgainDefaults",
@@ -28,26 +29,33 @@ defmodule ServerWeb.DraftAgainDefaultsController do
       ]
     ],
     responses: [
-      ok: {"The form's defaults, from the draft", "application/json", DraftAgainDefaults}
+      ok: {"The form's defaults, from the draft", "application/json", DraftAgainDefaults},
+      not_found:
+        {"No Person is linked to the Discord account, no event has this ID, or it is a draft the member's Person does not organize: a draft is private to its organizers, and only they draft again from it, whatever their role in its Discord server",
+         "application/json", ErrorResponse}
     ]
 
   # The web layer asks the two contexts in turn: who the member is from
   # Identity, then the draft they organize from Event Planning. Neither
   # calls the other.
   def show(conn, %{"discord_user_id" => discord_user_id, "event_id" => event_id}) do
-    {:ok, person_id} = Server.Identity.person_id_for_discord_user(discord_user_id)
-
-    {:ok, draft} =
-      Server.EventPlanning.get_draft_to_draft_again(%{
-        event_id: event_id,
-        acting_person_id: person_id
+    with {:ok, person_id} <- Server.Identity.person_id_for_discord_user(discord_user_id),
+         {:ok, draft} <-
+           Server.EventPlanning.get_draft_to_draft_again(%{
+             event_id: event_id,
+             acting_person_id: person_id
+           }) do
+      json(conn, %{
+        title: draft.title.value,
+        description: draft.description.value,
+        duration_minutes: draft.schedule.duration.minutes,
+        time_zone: draft.schedule.time_zone.name
       })
-
-    json(conn, %{
-      title: draft.title.value,
-      description: draft.description.value,
-      duration_minutes: draft.schedule.duration.minutes,
-      time_zone: draft.schedule.time_zone.name
-    })
+    else
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+    end
   end
 end
