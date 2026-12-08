@@ -65,6 +65,37 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Read what the form of a new event is prefilled with when a Discord member drafts again from a draft
+
+  Only the bot may call it: it names Discord IDs. A draft whose start has passed cannot be published, and its start cannot be changed yet, so its organizer drafts a new event from it. The bot reads this before it opens the form, which is the first answer to a click and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody.
+  """
+  @spec get_draft_again_defaults(
+          discord_user_id :: String.t(),
+          event_id :: String.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.DraftAgainDefaults.t()} | {:error, Janus.Client.Error.t()}
+  def get_draft_again_defaults(discord_user_id, event_id, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [discord_user_id: discord_user_id, event_id: event_id],
+      call: {Janus.Client.Operations, :get_draft_again_defaults},
+      url: "/api/persons/discord/#{discord_user_id}/events/#{event_id}/draft-again-defaults",
+      method: :get,
+      response: [
+        {200, {Janus.Client.DraftAgainDefaults, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.DraftAgainDefaultsConflict, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Read an event as the acting Person may see it, or as a reader acting for no Person
 
   Both clients may call it: the bot for the Person its interaction resolved, or for no Person from its domain event handlers, which render current state with no actor; the web app for the Person of its signed-in session. A reader acting for no Person sees published events only.

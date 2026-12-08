@@ -200,6 +200,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/persons/discord/{discord_user_id}/events/{event_id}/draft-again-defaults": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read what the form of a new event is prefilled with when a Discord member drafts again from a draft
+     * @description Only the bot may call it: it names Discord IDs. A draft whose start has passed cannot be published, and its start cannot be changed yet, so its organizer drafts a new event from it. The bot reads this before it opens the form, which is the first answer to a click and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody.
+     */
+    get: operations["getDraftAgainDefaults"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/persons/discord/{discord_user_id}/new-event-defaults": {
     parameters: {
       query?: never;
@@ -285,6 +305,35 @@ export interface components {
       | components["schemas"]["EventCancelled"]
       | components["schemas"]["EventDrafted"]
       | components["schemas"]["EventPublished"];
+    /**
+     * DraftAgainDefaults
+     * @description What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, duration and time zone. There is no start: the draft's has passed, and the organizer types a new one.
+     */
+    DraftAgainDefaults: {
+      /** @description The draft's description, which may be empty. */
+      description: string;
+      /** @description The draft's duration, in whole minutes, or null for a draft with no start yet (a call for interest), which has none. */
+      duration_minutes: number | null;
+      /** @description The IANA time zone the draft's start was stated in, such as Europe/Paris, or null for a draft with no start yet (a call for interest), which has none. */
+      time_zone: string | null;
+      /** @description The draft's title. */
+      title: string;
+    };
+    /**
+     * DraftAgainDefaultsConflict
+     * @description Why the form cannot be prefilled from the event: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    DraftAgainDefaultsConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_a_draft: the event is no longer a draft, already published or cancelled, so nobody drafts again from it.
+         * @enum {string}
+         */
+        reason: "not_a_draft";
+      };
+    };
     /**
      * DraftEventRequest
      * @description A new event with a fixed start and duration, drafted by a member in a Discord server: private to its organizers until it is published.
@@ -1658,6 +1707,87 @@ export interface operations {
         };
       };
       /** @description The body is not the request described here */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  getDraftAgainDefaults: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
+        discord_user_id: string;
+        /** @description The draft's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The form's defaults, from the draft */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DraftAgainDefaults"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The client is not the bot, which alone may name Discord members */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No Person is linked to the Discord account, no event has this ID, or it is a draft the member's Person does not organize: a draft is private to its organizers, and only they draft again from it, whatever their role in its Discord server */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event is not a draft: it is already published, or cancelled (reason not_a_draft). Every reader sees a published event, so this is answered whoever organizes it */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DraftAgainDefaultsConflict"];
+        };
+      };
+      /** @description The Discord user ID is not a snowflake, or the event ID is not a UUID */
       422: {
         headers: {
           [name: string]: unknown;

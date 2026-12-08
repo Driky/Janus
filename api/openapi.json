@@ -99,6 +99,72 @@
         "title": "DomainEvent",
         "type": "object"
       },
+      "DraftAgainDefaults": {
+        "additionalProperties": false,
+        "description": "What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, duration and time zone. There is no start: the draft's has passed, and the organizer types a new one.",
+        "properties": {
+          "description": {
+            "description": "The draft's description, which may be empty.",
+            "type": "string"
+          },
+          "duration_minutes": {
+            "description": "The draft's duration, in whole minutes, or null for a draft with no start yet (a call for interest), which has none.",
+            "maximum": 43200,
+            "minimum": 1,
+            "nullable": true,
+            "type": "integer"
+          },
+          "time_zone": {
+            "description": "The IANA time zone the draft's start was stated in, such as Europe/Paris, or null for a draft with no start yet (a call for interest), which has none.",
+            "nullable": true,
+            "type": "string"
+          },
+          "title": {
+            "description": "The draft's title.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "duration_minutes",
+          "time_zone"
+        ],
+        "title": "DraftAgainDefaults",
+        "type": "object"
+      },
+      "DraftAgainDefaultsConflict": {
+        "additionalProperties": false,
+        "description": "Why the form cannot be prefilled from the event: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_a_draft: the event is no longer a draft, already published or cancelled, so nobody drafts again from it.",
+                "enum": [
+                  "not_a_draft"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "DraftAgainDefaultsConflict",
+        "type": "object"
+      },
       "DraftEventRequest": {
         "additionalProperties": false,
         "description": "A new event with a fixed start and duration, drafted by a member in a Discord server: private to its organizers until it is published.",
@@ -2185,6 +2251,118 @@
           }
         },
         "summary": "Resolve the Person behind a Discord account, creating it on first sight",
+        "tags": []
+      }
+    },
+    "/api/persons/discord/{discord_user_id}/events/{event_id}/draft-again-defaults": {
+      "get": {
+        "callbacks": {},
+        "description": "Only the bot may call it: it names Discord IDs. A draft whose start has passed cannot be published, and its start cannot be changed yet, so its organizer drafts a new event from it. The bot reads this before it opens the form, which is the first answer to a click and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody.",
+        "operationId": "getDraftAgainDefaults",
+        "parameters": [
+          {
+            "description": "The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero.",
+            "in": "path",
+            "name": "discord_user_id",
+            "required": true,
+            "schema": {
+              "pattern": "^(?:[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4]|18446744073709551615)$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The draft's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftAgainDefaults"
+                }
+              }
+            },
+            "description": "The form's defaults, from the draft"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The client is not the bot, which alone may name Discord members"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No Person is linked to the Discord account, no event has this ID, or it is a draft the member's Person does not organize: a draft is private to its organizers, and only they draft again from it, whatever their role in its Discord server"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftAgainDefaultsConflict"
+                }
+              }
+            },
+            "description": "The event is not a draft: it is already published, or cancelled (reason not_a_draft). Every reader sees a published event, so this is answered whoever organizes it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The Discord user ID is not a snowflake, or the event ID is not a UUID"
+          }
+        },
+        "summary": "Read what the form of a new event is prefilled with when a Discord member drafts again from a draft",
         "tags": []
       }
     },
