@@ -500,41 +500,6 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
-  # Being Discord server admin of the event's Discord server, as the role
-  # check counts the member from the admin rights the bot states, makes
-  # nobody an organizer: the draft stays hidden, and stays a draft.
-  test "POST /api/events/:event_id/publish answers the 404 the API spec describes to a Discord server admin of its Discord server who does not organize the draft, publishing nothing",
-       %{conn: conn} do
-    organizer_id = register_person!()
-
-    drafted =
-      conn |> post_json(~p"/api/events", draft_request(organizer_id)) |> json_response(201)
-
-    set_forum_channel!("1100000000000000001")
-    server_admin_id = register_person!("80351110224678913")
-    server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
-    expected_status = "draft"
-    expected_published_count = 0
-
-    conn =
-      post_json(
-        conn,
-        ~p"/api/events/#{drafted["event_id"]}/publish",
-        publish_request(server_admin_id, server)
-      )
-
-    {:ok, read} =
-      Server.EventPlanning.get_event(%{
-        event_id: drafted["event_id"],
-        acting_person_id: organizer_id
-      })
-
-    assert {json_response(conn, 404), Atom.to_string(read.status), published_count()} ==
-             {@not_found_body, expected_status, expected_published_count}
-
-    assert_operation_response(conn, @publish_operation_id)
-  end
-
   # A draft is private to its organizers; telling it apart from a missing
   # event would reveal it.
   test "POST /api/events/:event_id/publish answers the 404 the API spec describes to a Person who may not see the draft, publishing nothing",
@@ -702,49 +667,38 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
-  # The spec's pattern lets an ID with a final newline through; the domain
-  # refuses it.
-  test "POST /api/events/:event_id/publish answers the 422 the API spec describes to a Discord server ID the domain refuses",
-       %{conn: conn} do
-    acting_person_id = register_person!()
+  # Only the event's organizers publish it, whatever their role in its
+  # Discord server, so publishing takes no Discord server context: it is a
+  # field the spec does not describe, from the bot as from any client, even
+  # for an organizer who is Discord server admin there.
+  for client <- [:bot, :web] do
+    test "POST /api/events/:event_id/publish answers the 422 the API spec describes, naming /server, to a Discord server the #{client} client states, publishing nothing",
+         %{conn: conn} do
+      organizer_id = register_person!()
 
-    drafted =
-      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+      drafted =
+        conn |> post_json(~p"/api/events", draft_request(organizer_id)) |> json_response(201)
 
-    server = %{"discord_server_id" => "1100000000000000001\n", "administrator" => false}
-    expected_pointers = ["/server/discord_server_id"]
+      set_forum_channel!("1100000000000000001")
+      server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+      expected_pointers = ["/server"]
+      expected_published_count = 0
 
-    conn =
-      post_json(
-        conn,
-        ~p"/api/events/#{drafted["event_id"]}/publish",
-        publish_request(acting_person_id, server)
-      )
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(
+          ~p"/api/events/#{drafted["event_id"]}/publish",
+          publish_request(organizer_id, server)
+        )
 
-    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
-    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
-    assert_operation_response(conn, @publish_operation_id)
-  end
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
 
-  # Only the bot reads Discord interactions, so only its token may state
-  # where a member acts and their admin rights there.
-  test "POST /api/events/:event_id/publish answers 403 to a client other than the bot stating a Discord server",
-       %{conn: conn} do
-    request = %{
-      "acting_person_id" => @acting_person_id,
-      "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => true}
-    }
+      assert {Enum.map(fields, & &1["pointer"]), published_count()} ==
+               {expected_pointers, expected_published_count}
 
-    expected_status = 403
-    expected_body = %{"errors" => %{"detail" => "Forbidden"}}
-
-    conn =
-      conn
-      |> put_api_token(:web)
-      |> post_json(~p"/api/events/#{@event_id}/publish", request)
-
-    assert json_response(conn, expected_status) == expected_body
-    assert_operation_response(conn, @publish_operation_id)
+      assert_operation_response(conn, @publish_operation_id)
+    end
   end
 
   describe "POST /api/events/:event_id/publish with a request the API spec refuses" do
