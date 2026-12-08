@@ -83,6 +83,23 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  for {label, discord_user_id, event_id, pointer} <- [
+        {"a Discord user ID that is not a snowflake", "ada",
+         "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e", "/discord_user_id"},
+        {"an event ID that is not a UUID", "80351110224678912", "picnic", "/event_id"}
+      ] do
+    test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers the 422 the API spec describes to #{label}",
+         %{conn: conn} do
+      expected_pointers = [unquote(pointer)]
+
+      conn = get(conn, defaults_path(unquote(discord_user_id), unquote(event_id)))
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
   # A draft drafted by another member, for the member who asks.
   defp path_for(:unknown_member) do
     draft = draft!(register_person!("80351110224678913"))
