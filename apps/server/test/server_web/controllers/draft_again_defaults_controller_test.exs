@@ -66,6 +66,23 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # Only the bot reads Discord interactions, so only it names members by
+  # their Discord ID.
+  test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers 403 to a client other than the bot",
+       %{conn: conn} do
+    organizer_id = register_person!(@discord_user_id)
+    draft = draft!(organizer_id)
+    expected_body = %{"errors" => %{"detail" => "Forbidden"}}
+
+    conn =
+      conn
+      |> put_api_token(:web)
+      |> get(defaults_path(@discord_user_id, draft.id.value))
+
+    assert json_response(conn, 403) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
   # A draft drafted by another member, for the member who asks.
   defp path_for(:unknown_member) do
     draft = draft!(register_person!("80351110224678913"))
