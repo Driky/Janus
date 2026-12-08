@@ -539,8 +539,8 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
-  # A draft is private to its organizers and the server admins of its
-  # Discord server; telling it apart from a missing event would reveal it.
+  # A draft is private to its organizers; telling it apart from a missing
+  # event would reveal it.
   test "POST /api/events/:event_id/publish answers the 404 the API spec describes to a Person who may not see the draft, publishing nothing",
        %{conn: conn} do
     drafted = draft!(conn)
