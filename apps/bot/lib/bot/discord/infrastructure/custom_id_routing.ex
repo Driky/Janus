@@ -52,6 +52,17 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
     end
   end
 
+  @doc """
+  The answer, seen only by the member who acted (interaction response type
+  4, message flag EPHEMERAL), that the `noun` (`"button"`, `"form"`) they
+  used no longer works. A handler whose button no longer leads anywhere,
+  such as Draft again on a draft gone or published since, answers with it
+  too.
+  """
+  @spec no_longer_works(String.t()) :: %{type: 4, data: %{content: String.t(), flags: 64}}
+  def no_longer_works(noun),
+    do: %{type: 4, data: %{content: "This #{noun} no longer works.", flags: 64}}
+
   defp fetch_route(routes, action) do
     case Map.fetch(routes, action) do
       {:ok, route} -> {:ok, route}
@@ -88,17 +99,11 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
     end
   end
 
-  # Seen only by the member who acted (interaction response type 4,
-  # message flag EPHEMERAL). Discord may refuse the answer, and the call may
-  # also exit, as one to Nostrum's rate limiter timing out does, so a crash
-  # is caught as a handler's is and logged as an answer not given.
+  # Discord may refuse the answer, and the call may also exit, as one to
+  # Nostrum's rate limiter timing out does, so a crash is caught as a
+  # handler's is and logged as an answer not given.
   defp send_no_longer_works(interaction, kind) do
-    response = %{
-      type: 4,
-      data: %{content: "This #{kind.noun} no longer works.", flags: 64}
-    }
-
-    case discord_api().create_interaction_response(interaction, response) do
+    case discord_api().create_interaction_response(interaction, no_longer_works(kind.noun)) do
       {:error, reason} -> {:not_answered, inspect(reason)}
       _answered -> :ok
     end
