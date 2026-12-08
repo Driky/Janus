@@ -10,6 +10,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
   alias Bot.Discord.Infrastructure.ForumThreads
   alias Nostrum.Error.ApiError
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   @guild_id "1100000000000000001"

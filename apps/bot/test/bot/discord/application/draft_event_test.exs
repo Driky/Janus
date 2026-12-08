@@ -8,6 +8,7 @@ defmodule Bot.Discord.Application.DraftEventTest do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   @member %DiscordMember{

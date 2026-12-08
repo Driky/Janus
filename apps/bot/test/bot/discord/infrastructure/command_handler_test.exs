@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.CommandHandlerTest do
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.PingCommand
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   # The consumer checks its command table with it, so two handlers of one

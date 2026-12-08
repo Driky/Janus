@@ -6,6 +6,7 @@ defmodule Bot.Discord.Application.ResolveActingPersonTest do
   alias Bot.Discord.Application.ResolveActingPerson
   alias Bot.Discord.Domain.DiscordMember
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   test "resolves the acting member's Person through the server" do

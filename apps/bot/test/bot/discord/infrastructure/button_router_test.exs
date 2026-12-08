@@ -11,6 +11,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Nostrum.Error.ApiError
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   # Nothing but the custom ID on the message decides the route, so a button

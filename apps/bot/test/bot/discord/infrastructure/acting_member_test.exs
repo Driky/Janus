@@ -12,6 +12,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
   import Bot.Test.Interactions, only: [stub_guild_without_admin_rights: 0]
   import Mox
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   # The tests about something else find no admin rights in the guild.

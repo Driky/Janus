@@ -10,6 +10,7 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
   alias Janus.Client.EventPublished
   alias Janus.Client.EventPublishedData
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"

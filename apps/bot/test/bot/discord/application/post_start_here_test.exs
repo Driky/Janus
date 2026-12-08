@@ -11,6 +11,7 @@ defmodule Bot.Discord.Application.PostStartHereTest do
   alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.StartHere
 
+  setup :set_mox_private
   setup :verify_on_exit!
 
   @guild_id "1100000000000000001"
