@@ -282,64 +282,60 @@ defmodule ServerWeb.EventController do
   # handed: neither context calls the other.
   def publish(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
+    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
 
-    case acting_person_exists(request.acting_person_id) do
-      :ok ->
-        input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, event} <-
+           Server.EventPlanning.publish_event(input, ServerWeb.ForumChannelOfDiscordServer) do
+      json(conn, event_body(event))
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
 
-        published(
-          conn,
-          Server.EventPlanning.publish_event(input, ServerWeb.ForumChannelOfDiscordServer)
-        )
-
-      {:error, {:invalid, [:acting_person_id], message}} ->
-        ServerWeb.RenderValidationErrors.call(conn, [
-          %{pointer: "/acting_person_id", message: message}
-        ])
+      {:error, reason} ->
+        not_published(conn, reason)
     end
   end
 
-  defp published(conn, result) do
-    case result do
-      {:ok, event} ->
-        json(conn, event_body(event))
+  defp not_published(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
 
-      {:error, :not_found} ->
-        conn
-        |> put_status(:not_found)
-        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  defp not_published(conn, :not_a_draft) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail: "The event is not a draft: it is already published, or cancelled.",
+        reason: "not_a_draft"
+      }
+    })
+  end
 
-      {:error, :not_a_draft} ->
-        conn
-        |> put_status(:conflict)
-        |> json(%{
-          errors: %{
-            detail: "The event is not a draft: it is already published, or cancelled.",
-            reason: "not_a_draft"
-          }
-        })
+  defp not_published(conn, :start_passed) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail: "The event's start has passed: it can no longer be published.",
+        reason: "start_passed"
+      }
+    })
+  end
 
-      {:error, :start_passed} ->
-        conn
-        |> put_status(:conflict)
-        |> json(%{
-          errors: %{
-            detail: "The event's start has passed: it can no longer be published.",
-            reason: "start_passed"
-          }
-        })
-
-      {:error, :no_forum_channel} ->
-        conn
-        |> put_status(:conflict)
-        |> json(%{
-          errors: %{
-            detail:
-              "The event's Discord server has no forum channel yet: a server admin must run /setup there first.",
-            reason: "no_forum_channel"
-          }
-        })
-    end
+  defp not_published(conn, :no_forum_channel) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail:
+          "The event's Discord server has no forum channel yet: a server admin must run /setup there first.",
+        reason: "no_forum_channel"
+      }
+    })
   end
 
   operation :record_forum_post,
