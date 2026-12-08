@@ -446,6 +446,43 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     end
   end
 
+  # The button answers a draft the member may not see, or no longer a
+  # draft, as a button that no longer works, and any other failure as the
+  # server's.
+  describe "draft_again_defaults gives a coarse reason and logs why the server did not answer" do
+    for {label, status, body, expected_reason} <- [
+          {"no draft the member may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+          {"an event that is not a draft", 409,
+           ~s({"errors":{"detail":"The event is not a draft.","reason":"not_a_draft"}}),
+           :not_a_draft},
+          {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
+          {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
+          {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
+          {"a conflict it does not describe", 409, ~s({"errors":{"detail":"Conflict"}}),
+           :rejected}
+        ] do
+      test "when the server answers #{label}", %{bypass: bypass, base_url: base_url} do
+        user_id = "80351110224678912"
+        expected_reason = unquote(expected_reason)
+
+        expected_line =
+          "[warning] Reading what drafting again from event #{@event_id} prefills for " <>
+            "Discord user #{user_id} at #{base_url} failed: "
+
+        Bypass.expect_once(
+          bypass,
+          "GET",
+          "/api/persons/discord/#{user_id}/events/#{@event_id}/draft-again-defaults",
+          &respond(&1, unquote(status), unquote(body))
+        )
+
+        {result, log} = with_log(fn -> ServerClient.draft_again_defaults(user_id, @event_id) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+  end
+
   defp never_answer(bypass) do
     test_pid = self()
     Bypass.pass(bypass)
