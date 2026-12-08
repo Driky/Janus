@@ -114,32 +114,64 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
 
   # The server refused to publish the draft: the card stays a draft as it
   # was, still true, and a private message says why and what to do.
-  for {label, reason} <- [
-        {"the draft's start has passed", :start_passed},
-        {"the Discord server has no forum yet, as no Discord server admin ran /setup there",
-         :no_forum_channel}
-      ] do
-    test "leaves the card as it is and says privately that #{label}" do
-      reason = unquote(reason)
-      interaction = button_interaction(@custom_id)
-      expected_message = %{content: SetupCard.publish_failure(reason), flags: 64}
-      test_pid = self()
+  test "leaves the card as it is and says privately that the Discord server has no forum yet, as no Discord server admin ran /setup there" do
+    reason = :no_forum_channel
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: SetupCard.publish_failure(reason), flags: 64}
+    test_pid = self()
 
-      expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, reason} end)
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, reason} end)
 
-      expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
-        {:ok, %{}}
-      end)
+    expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+      {:ok, %{}}
+    end)
 
-      expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
-        send(test_pid, {:followed_up, message})
-        {:ok, %{}}
-      end)
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
 
-      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
-      assert_received {:followed_up, ^expected_message}
-    end
+    assert_received {:followed_up, ^expected_message}
+  end
+
+  # A draft's start cannot be changed yet, so the way on is a new draft:
+  # the private message carries the button that opens the New event form
+  # prefilled from this one.
+  test "leaves the card as it is and says privately that the draft's start has passed, with a Draft again button" do
+    reason = :start_passed
+    interaction = button_interaction(@custom_id)
+
+    expected_message = %{
+      content: SetupCard.publish_failure(reason),
+      flags: 64,
+      components: [
+        %{
+          type: 1,
+          components: [
+            %{type: 2, style: 2, label: "Draft again", custom_id: "draft_again:#{@event_id}"}
+          ]
+        }
+      ]
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, reason} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, 0, fn _interaction, _edit ->
+      {:ok, %{}}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
   end
 
   # No event the Person may see: deleted, or a draft they no longer
