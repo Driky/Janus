@@ -410,6 +410,42 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
   end
 
+  describe "draft_again_defaults" do
+    # The form of a new event is prefilled from the draft, before the
+    # member's Person is resolved.
+    test "reads what the form is prefilled with from the draft, for the member who drafts again",
+         %{bypass: bypass} do
+      user_id = "80351110224678912"
+
+      expected_defaults = %{
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        duration_minutes: 150,
+        time_zone: "Europe/Paris"
+      }
+
+      Bypass.expect_once(
+        bypass,
+        "GET",
+        "/api/persons/discord/#{user_id}/events/#{@event_id}/draft-again-defaults",
+        &respond(
+          &1,
+          200,
+          JSON.encode!(%{
+            "title" => "Picnic by the lake",
+            "description" => "Bring something to share.",
+            "duration_minutes" => 150,
+            "time_zone" => "Europe/Paris"
+          })
+        )
+      )
+
+      result = ServerClient.draft_again_defaults(user_id, @event_id)
+
+      assert result == {:ok, expected_defaults}
+    end
+  end
+
   defp never_answer(bypass) do
     test_pid = self()
     Bypass.pass(bypass)
