@@ -36,11 +36,13 @@ defmodule Bot.Discord.Domain.DraftEventForm do
 
   @typedoc """
   What the form is prefilled with: the time zone the server suggests for
-  the member, and when the member drafts again from a draft, its duration
-  in minutes. A field left out of it, or nil, is left empty, showing its
+  the member, and when the member drafts again from a draft, its title,
+  description and duration in minutes too, never its start. A field left out of it, or nil, is left empty, showing its
   example: the bot never guesses a zone.
   """
   @type prefill :: %{
+          optional(:title) => String.t() | nil,
+          optional(:description) => String.t() | nil,
           optional(:duration_minutes) => pos_integer() | nil,
           optional(:time_zone) => String.t() | nil
         }
@@ -52,8 +54,10 @@ defmodule Bot.Discord.Domain.DraftEventForm do
       action: @action,
       title: "New event",
       fields: [
-        field("title", "Title", :short, true, 1, 100),
-        field("description", "Description", :paragraph, false, 0, 4000),
+        field("title", "Title", :short, true, 1, 100, value: Map.get(prefill, :title)),
+        field("description", "Description", :paragraph, false, 0, 4000,
+          value: Map.get(prefill, :description)
+        ),
         field("start", "Start (YYYY-MM-DD HH:MM, 24h)", :short, true, 16, 20,
           placeholder: "2027-03-14 19:30"
         ),
