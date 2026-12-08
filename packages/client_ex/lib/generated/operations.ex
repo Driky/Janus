@@ -155,7 +155,7 @@ defmodule Janus.Client.Operations do
   @doc """
   Publish a draft event, so that the bot posts it in the Discord server's forum
 
-  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may publish it: being Discord server admin of its Discord server makes nobody an organizer. The bot may still state the Discord server the member acts in (server), which is accepted, from the bot only, and ignored; a later version will refuse it. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. A draft whose start has passed is refused, as drafting refuses such a start; a draft with no start is not.
+  Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may publish it: being Discord server admin of its Discord server makes nobody an organizer. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. A draft whose start has passed is refused, as drafting refuses such a start; a draft with no start is not.
 
   ## Request Body
 
@@ -182,7 +182,6 @@ defmodule Janus.Client.Operations do
         {200, {Janus.Client.Event, :t}},
         {400, {Janus.Client.ErrorResponse, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
-        {403, {Janus.Client.ErrorResponse, :t}},
         {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {409, {Janus.Client.PublishEventConflict, :t}},

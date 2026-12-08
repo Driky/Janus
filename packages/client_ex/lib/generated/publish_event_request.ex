@@ -3,19 +3,16 @@ defmodule Janus.Client.PublishEventRequest do
   Provides struct and type for a PublishEventRequest
   """
 
-  @type t :: %__MODULE__{
-          acting_person_id: String.t(),
-          server: Janus.Client.DiscordServerContext.t() | nil
-        }
+  @type t :: %__MODULE__{acting_person_id: String.t()}
 
-  defstruct [:acting_person_id, :server]
+  defstruct [:acting_person_id]
 
   @doc false
   @spec __fields__(atom) :: keyword
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [acting_person_id: {:string, "uuid"}, server: {Janus.Client.DiscordServerContext, :t}]
+    [acting_person_id: {:string, "uuid"}]
   end
 
   @doc false
