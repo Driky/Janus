@@ -6,7 +6,6 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
   import Bot.Test.Interactions
   import Mox
 
-  alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
@@ -32,11 +31,12 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
   end
 
   # The click updates the card it sits on (a deferred update, type 6):
-  # the server publishes for the Person who clicked, in the Discord server
-  # the member acts in, so a server admin there may publish as organizer,
-  # and the card shows the event published.
+  # the server publishes for the Person who clicked, stated alone, since
+  # no role in the Discord server makes anyone an organizer, and the card
+  # shows the event published.
   test "publishes the event for the Person who clicked and redraws the card in place" do
     interaction = button_interaction(@custom_id)
+    expected_request = %{person_id: @person_id}
     expected_footer = %{text: "Status: scheduled."}
     test_pid = self()
 
@@ -45,12 +45,8 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
       {:ok}
     end)
 
-    expect(Bot.ServerMock, :publish_event, fn @event_id,
-                                              %{
-                                                person_id: @person_id,
-                                                member: %DiscordMember{server_id: server_id}
-                                              } ->
-      send(test_pid, {:published_in, server_id})
+    expect(Bot.ServerMock, :publish_event, fn @event_id, request ->
+      send(test_pid, {:published_for, request})
       {:ok, published()}
     end)
 
@@ -62,7 +58,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:acknowledged, %{type: 6}}
-    assert_received {:published_in, "1100000000000000001"}
+    assert_received {:published_for, ^expected_request}
     assert_received {:edited, %{embeds: [%{footer: ^expected_footer}]}}
   end
 

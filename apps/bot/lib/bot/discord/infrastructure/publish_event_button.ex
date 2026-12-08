@@ -3,9 +3,9 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   The handler of the Publish button on a draft's setup card
   (`publish_event:<event_id>`, see `Bot.Discord.Domain.SetupCard`). A
   click asks the server to publish the event for the Person who clicked,
-  in the Discord server the member acts in, so a server admin there may
-  publish it as organizer, then redraws the card in place from the event
-  the server returned: the click is acknowledged with a deferred update
+  which it does only for one of the event's organizers, whatever their
+  role in its Discord server, then redraws the card in place from the
+  event the server returned: the click is acknowledged with a deferred update
   (type 6) of the message the button sits on. The server records
   `EventPublished`, from which the bot creates the forum post.
 
@@ -36,8 +36,8 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   def acknowledgement(_interaction, _button_id), do: %{type: 6}
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
-  def handle(interaction, button_id, {:resolved, member, person}) do
-    case redrawn(interaction, ButtonId.event_id(button_id), member, person) do
+  def handle(interaction, button_id, {:resolved, _member, person}) do
+    case redrawn(interaction, ButtonId.event_id(button_id), person) do
       {:ok, edit} ->
         edit_card(interaction, edit)
 
@@ -74,8 +74,8 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   # Publishing, reading the event and drawing its card are the risky
   # steps: a crash of any leaves the card as it was, with a private
   # notice, logged without the arguments its stack frames carry.
-  defp redrawn(interaction, event_id, member, person) do
-    with {:ok, event} <- published(event_id, member, person),
+  defp redrawn(interaction, event_id, person) do
+    with {:ok, event} <- published(event_id, person),
          do: {:ok, event |> SetupCard.card() |> SetupCardMessage.edit()}
   catch
     kind, reason ->
@@ -91,8 +91,8 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   # The event as published, or, when it is no longer a draft (a second
   # click, or two clicks racing), as it is now, read for the Person, its
   # post drawn first when the server has none, as Refresh does.
-  defp published(event_id, member, person) do
-    case server().publish_event(event_id, %{person_id: person.person_id, member: member}) do
+  defp published(event_id, person) do
+    case server().publish_event(event_id, %{person_id: person.person_id}) do
       {:ok, event} -> {:ok, event}
       {:error, :not_a_draft} -> read_again(event_id, person)
       {:error, reason} -> {:error, reason}

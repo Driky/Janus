@@ -5,7 +5,6 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
 
   import ExUnit.CaptureLog
 
-  alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ServerClient
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -187,17 +186,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
     end
   end
 
-  defp publish_request do
-    %{
-      person_id: @person_id,
-      member: %DiscordMember{
-        user_id: "80351110224678912",
-        display_name: "Ada",
-        server_id: "1100000000000000001",
-        server_admin?: true
-      }
-    }
-  end
+  defp publish_request, do: %{person_id: @person_id}
 
   defp respond(conn, status, body) do
     conn

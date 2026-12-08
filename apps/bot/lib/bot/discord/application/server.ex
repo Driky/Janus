@@ -101,11 +101,11 @@ defmodule Bot.Discord.Application.Server do
               {:ok, Event.t()} | {:error, read_failure()}
 
   @typedoc """
-  Who publishes: the acting Person, and the member (the Discord server they
-  act in and their admin rights there), so a server admin of the event's
-  Discord server may publish it as organizer.
+  Who publishes: the acting Person. Only the event's organizers publish
+  it, whatever their role in its Discord server, so the Discord server
+  the member acts in does not go with it.
   """
-  @type publish_request :: %{person_id: String.t(), member: DiscordMember.t()}
+  @type publish_request :: %{person_id: String.t()}
 
   @typedoc """
   Why the server did not publish: no event the Person may see
