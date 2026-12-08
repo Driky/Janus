@@ -87,7 +87,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
 
   # Only a draft's organizers draft again from it, and telling a hidden
   # draft apart from a missing event would reveal it.
-  for {label, defaults_path} <- [
+  for {label, scenario} <- [
         {"no Person is linked to the Discord account", :unknown_member},
         {"no event has the ID", :unknown_event},
         {"the draft is one the member does not organize", :someone_elses_draft}
@@ -95,7 +95,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers 404 when #{label}",
          %{conn: conn} do
       expected_body = %{"errors" => %{"detail" => "Not Found"}}
-      path = path_for(unquote(defaults_path))
+      path = path_for(unquote(scenario))
 
       conn = get(conn, path)
 
