@@ -174,7 +174,7 @@ export interface paths {
     put?: never;
     /**
      * Publish a draft event, so that the bot posts it in the Discord server's forum
-     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. A draft whose start has passed is refused, as drafting refuses such a start; a draft with no start is not.
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may publish it: being Discord server admin of its Discord server makes nobody an organizer. The bot may still state the Discord server the member acts in (server), which is accepted, from the bot only, and ignored; a later version will refuse it. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. A draft whose start has passed is refused, as drafting refuses such a start; a draft with no start is not.
      */
     post: operations["publishEvent"];
     delete?: never;
@@ -563,7 +563,7 @@ export interface components {
     };
     /**
      * PublishEventRequest
-     * @description The Person publishing a draft event, and, from the bot only, the Discord server they act in (server), so that a server admin of the event's Discord server may publish it as organizer.
+     * @description The Person publishing a draft event. From the bot only, it may still state the Discord server they act in (server), which is accepted and ignored, since only the event's organizers publish it, whatever their role in its Discord server; a later version will refuse it.
      */
     PublishEventRequest: {
       /**
@@ -1541,7 +1541,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers and the server admins of its Discord server until it is published */
+      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published, and being Discord server admin of its Discord server makes nobody an organizer */
       404: {
         headers: {
           [name: string]: unknown;
@@ -1577,7 +1577,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The event ID in the path, or the body, is not what is described here, the acting Person does not exist (/acting_person_id), or the domain refuses the Discord server's ID (/server/discord_server_id) */
+      /** @description The event ID in the path, or the body, is not what is described here, the acting Person does not exist (/acting_person_id), or the domain refuses the Discord server's ID (/server/discord_server_id), still checked though publishing ignores it */
       422: {
         headers: {
           [name: string]: unknown;
