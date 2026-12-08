@@ -217,6 +217,16 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert SetupCard.draft_again_failure() == expected
   end
 
+  # A refusal is no outage: trying again would not help, and the bot's log
+  # says why.
+  test "says the server refused to open the form to draft again, and whom to ask" do
+    expected =
+      "Could not open the form to draft this event again: the server refused. Ask whoever " <>
+        "runs the bot, whose log says why."
+
+    assert SetupCard.draft_again_failure(:rejected) == expected
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
