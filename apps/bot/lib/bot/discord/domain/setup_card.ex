@@ -111,8 +111,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   publish and the card was left as it was: the draft's start has passed
   (`:start_passed`), and since a draft's start cannot be changed yet, the
   way on is to draft it again, from the Draft again button the message
-  carries (`publish_failure_controls/2`); the Discord server has no forum channel
-  yet, which a Discord server admin sets with `/setup`
+  carries (`publish_failure_controls/2`); the Discord server has no forum
+  channel yet, which a Discord server admin sets with `/setup`
   (`:no_forum_channel`); the event was published already but reading it
   again to redraw the card failed (`:already_published`); or as for a
   refresh.
