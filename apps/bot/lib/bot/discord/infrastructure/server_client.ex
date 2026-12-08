@@ -38,6 +38,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
   alias Janus.Client.DraftAgainDefaults
+  alias Janus.Client.DraftAgainDefaultsConflict
   alias Janus.Client.DraftEventRequest
   alias Janus.Client.DraftEventSchedule
   alias Janus.Client.Error
@@ -399,7 +400,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   `ping/2`.
   """
   @spec draft_again_defaults(String.t(), String.t(), pos_integer(), keyword()) ::
-          {:ok, Server.draft_again_defaults()} | {:error, Error.reason()}
+          {:ok, Server.draft_again_defaults()} | {:error, Server.draft_again_failure()}
   def draft_again_defaults(user_id, event_id, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
 
@@ -413,7 +414,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
            time_zone: defaults.time_zone
          }}
 
-      {:error, %Error{reason: reason} = error} ->
+      {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
           action:
             "Reading what drafting again from event #{event_id} prefills for Discord user " <>
@@ -422,9 +423,20 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, reason}
+        {:error, draft_again_failure(reason, details)}
     end
   end
+
+  # The 409 says the event is no longer a draft, machine readably; a 409
+  # without that reason, which the spec does not describe, is refused
+  # otherwise.
+  defp draft_again_failure(
+         {:error_response, 409},
+         %DraftAgainDefaultsConflict{errors: %{reason: "not_a_draft"}}
+       ),
+       do: :not_a_draft
+
+  defp draft_again_failure(reason, _details), do: read_failure(reason)
 
   @impl Bot.Discord.Infrastructure.StreamCheckpoints
   def load_stream_checkpoint(consumer, connection) do

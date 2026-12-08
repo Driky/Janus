@@ -178,13 +178,23 @@ defmodule Bot.Discord.Application.Server do
           time_zone: String.t() | nil
         }
 
+  @typedoc """
+  Why the server did not say what drafting again prefills: no Person
+  behind the Discord account, no event with the ID, or a draft the Person
+  does not organize, which the server does not tell apart (`:not_found`);
+  the event is no longer a draft, already published or cancelled
+  (`:not_a_draft`); or `:unavailable` and `:rejected`, as for a read.
+  """
+  @type draft_again_failure :: :not_found | :not_a_draft | :unavailable | :rejected
+
   @doc """
   Reads what the form of a new event is prefilled with when the Discord
   user `user_id` drafts again from the draft `event_id`. The server
   registers nobody for it, so it can come before the Person is resolved.
   The implementation waits briefly, since the form must reach Discord
-  within its 3 seconds, and logs a failure.
+  within its 3 seconds. Returns the defaults, or a coarse reason, the
+  implementation having logged the whole cause.
   """
   @callback draft_again_defaults(user_id :: String.t(), event_id :: String.t()) ::
-              {:ok, draft_again_defaults()} | {:error, reason :: term()}
+              {:ok, draft_again_defaults()} | {:error, draft_again_failure()}
 end
