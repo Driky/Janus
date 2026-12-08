@@ -35,32 +35,14 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
     assert {published.status, published.forum_post} == {:scheduled, expected_forum_post}
   end
 
-  # A server admin acts as organizer on any event of their Discord server.
-  test "publishes a draft for a server admin of its Discord server who does not organize it" do
-    draft = draft!()
-    server_admin_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
-
-    {:ok, published} =
-      PublishEvent.run(
-        EctoEventRepository,
-        ForumChannelsStubs.WithForum,
-        %{
-          event_id: draft.id.value,
-          acting_person_id: server_admin_id,
-          server_admin_of: @discord_server_id
-        },
-        @now
-      )
-
-    assert published.status == :scheduled
-  end
-
-  # A draft is private to its organizers, and the server admins of its
-  # Discord server act as organizers: anyone else may not see it, and
-  # telling it apart from a missing event would reveal it.
+  # A draft is private to its organizers, and being Discord server admin
+  # makes nobody an organizer: anyone else may not see it, and telling it
+  # apart from a missing event would reveal it.
   for {label, server_admin_of} <- [
-        {"a Person who neither organizes it nor is server admin anywhere", nil},
-        {"a server admin of another Discord server", "1100000000000000002"}
+        {"a Person who neither organizes it nor is Discord server admin anywhere", nil},
+        {"a Discord server admin of its Discord server who does not organize it",
+         @discord_server_id},
+        {"a Discord server admin of another Discord server", "1100000000000000002"}
       ] do
     test "finds no event for #{label} publishing a draft, and publishes nothing" do
       draft = draft!()

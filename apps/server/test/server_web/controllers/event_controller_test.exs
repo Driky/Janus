@@ -504,14 +504,21 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
-  # A server admin acts as organizer on any event of their Discord server,
-  # as the role check counts them from the admin rights the bot states.
-  test "POST /api/events/:event_id/publish publishes a draft for a server admin of its Discord server who does not organize it",
+  # Being Discord server admin of the event's Discord server, as the role
+  # check counts the member from the admin rights the bot states, makes
+  # nobody an organizer: the draft stays hidden, and stays a draft.
+  test "POST /api/events/:event_id/publish answers the 404 the API spec describes to a Discord server admin of its Discord server who does not organize the draft, publishing nothing",
        %{conn: conn} do
-    drafted = draft!(conn)
+    organizer_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(organizer_id)) |> json_response(201)
+
     set_forum_channel!("1100000000000000001")
     server_admin_id = register_person!("80351110224678913")
     server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+    expected_status = "draft"
+    expected_published_count = 0
 
     conn =
       post_json(
@@ -520,7 +527,15 @@ defmodule ServerWeb.EventControllerTest do
         publish_request(server_admin_id, server)
       )
 
-    assert json_response(conn, 200)["status"] == "scheduled"
+    {:ok, read} =
+      Server.EventPlanning.get_event(%{
+        event_id: drafted["event_id"],
+        acting_person_id: organizer_id
+      })
+
+    assert {json_response(conn, 404), Atom.to_string(read.status), published_count()} ==
+             {@not_found_body, expected_status, expected_published_count}
+
     assert_operation_response(conn, @publish_operation_id)
   end
 
@@ -1059,6 +1074,16 @@ defmodule ServerWeb.EventControllerTest do
       _key, %{} = value, %{} = change -> deep_merge(value, change)
       _key, _value, change -> change
     end)
+  end
+
+  # How many EventPublished the outbox holds.
+  defp published_count do
+    import Ecto.Query
+
+    Server.Repo.aggregate(
+      from(row in Server.DomainEvents.OutboxRow, where: row.type == "EventPublished"),
+      :count
+    )
   end
 
   # A Person gone from Identity, as a merge into another will leave one,
