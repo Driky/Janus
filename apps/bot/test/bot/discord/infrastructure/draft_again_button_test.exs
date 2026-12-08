@@ -93,19 +93,20 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
   end
 
   # The form cannot open without the draft it is prefilled from, so the
-  # click is answered privately instead, and the member clicks again. The
-  # server client logs a failed call; a crash is logged here.
-  for {label, server_behavior} <- [
-        {"the server cannot be reached", :unavailable},
-        {"the server refuses the request", :rejected},
-        {"reading the draft crashes", :crashes}
+  # click is answered privately instead, saying why, since only an outage
+  # passes on its own. The server client logs a failed call; a crash is
+  # logged here.
+  for {label, server_behavior, reason} <- [
+        {"the server cannot be reached", :unavailable, :unavailable},
+        {"the server refuses the request", :rejected, :rejected},
+        {"reading the draft crashes", :crashes, :crashed}
       ] do
-    test "answers privately that the form could not be opened when #{label}" do
+    test "answers privately why the form could not be opened when #{label}" do
       interaction = button_interaction(@custom_id)
 
       expected_response = %{
         type: 4,
-        data: %{content: SetupCard.draft_again_failure(:unavailable), flags: 64}
+        data: %{content: SetupCard.draft_again_failure(unquote(reason)), flags: 64}
       }
 
       test_pid = self()
