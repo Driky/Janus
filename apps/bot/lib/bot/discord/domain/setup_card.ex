@@ -91,19 +91,27 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   @doc """
   What the member is told, privately, when a click on Publish did not
-  publish and the card was left as it was: the Discord server has no
-  forum channel yet, which a server admin sets with `/setup`
-  (`:no_forum_channel`); the event was published already but reading it
-  again to redraw the card failed (`:already_published`); or as for a
-  refresh.
+  publish and the card was left as it was: the draft's start has passed
+  (`:start_passed`), and since a draft's start cannot be changed yet, the
+  way on is to draft it again; the Discord server has no forum channel
+  yet, which a server admin sets with `/setup` (`:no_forum_channel`); the
+  event was published already but reading it again to redraw the card
+  failed (`:already_published`); or as for a refresh.
   """
   @spec publish_failure(
-          :no_forum_channel
+          :start_passed
+          | :no_forum_channel
           | :already_published
           | :unavailable
           | :rejected
           | :crashed
         ) :: String.t()
+  def publish_failure(:start_passed),
+    do:
+      "Could not publish this event: its start has passed. A draft's start cannot be " <>
+        "changed yet: draft it again with a later start, from the New event button of " <>
+        "the Start here post."
+
   def publish_failure(:no_forum_channel),
     do:
       "Could not publish this event: this Discord server has no forum for events yet. " <>
