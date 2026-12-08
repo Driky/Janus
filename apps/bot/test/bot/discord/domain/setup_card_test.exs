@@ -118,6 +118,30 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert controls == expected_controls
   end
 
+  # A draft whose start has passed cannot be published, by the server's
+  # rule: a start before the current instant has passed, one at it has
+  # not. Its card offers to draft it again instead of a Publish that could
+  # only be refused. The custom IDs already posted keep their action, so
+  # this pins it.
+  for {label, drawn_at, expected_label, expected_action} <- [
+        {"a second before the card is drawn", ~U[2026-12-12 18:00:01Z], "Draft again",
+         "draft_again"},
+        {"when the card is drawn", ~U[2026-12-12 18:00:00Z], "Publish", "publish_event"}
+      ] do
+    test "has #{expected_label} and Refresh for a draft that starts #{label}" do
+      expected_controls = [
+        {unquote(expected_label), "#{unquote(expected_action)}:#{@event_id}"},
+        {"Refresh", "refresh_setup_card:#{@event_id}"}
+      ]
+
+      controls =
+        for control <- SetupCard.card(event(), unquote(Macro.escape(drawn_at))).controls,
+            do: {control.label, ButtonId.encode(control.button_id)}
+
+      assert controls == expected_controls
+    end
+  end
+
   # Once published (or cancelled), there is nothing to publish.
   test "has only Refresh once the event is past the draft" do
     expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
