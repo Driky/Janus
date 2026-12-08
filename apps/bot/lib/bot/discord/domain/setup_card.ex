@@ -151,16 +151,16 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   @doc """
   What the member is told, privately, when a click on Draft again opened
-  no form: the draft could not be read to prefill it, the server not
-  reached or failing.
+  no form because the draft could not be read to prefill it: the server
+  could not be reached or failed (`:unavailable`), refused (`:rejected`),
+  or the read crashed in the bot (`:crashed`), as for a refresh.
   """
-  @spec draft_again_failure() :: String.t()
-  def draft_again_failure,
+  @spec draft_again_failure(:unavailable | :rejected | :crashed) :: String.t()
+  def draft_again_failure(:unavailable),
     do:
       "Could not open the form to draft this event again: the server could not be " <>
         "reached or failed. Try again in a moment."
 
-  @spec draft_again_failure(:rejected | :crashed) :: String.t()
   def draft_again_failure(:rejected),
     do:
       "Could not open the form to draft this event again: the server refused. Ask whoever " <>

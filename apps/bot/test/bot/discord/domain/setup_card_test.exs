@@ -208,32 +208,20 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   end
 
   # What the member is told, privately, when the Draft again button could
-  # not read the draft to prefill the form, so no form opened.
-  test "says the form to draft again could not be opened, and to try again" do
-    expected =
-      "Could not open the form to draft this event again: the server could not be " <>
-        "reached or failed. Try again in a moment."
-
-    assert SetupCard.draft_again_failure() == expected
-  end
-
-  # A refusal is no outage: trying again would not help, and the bot's log
-  # says why.
-  test "says the server refused to open the form to draft again, and whom to ask" do
-    expected =
-      "Could not open the form to draft this event again: the server refused. Ask whoever " <>
-        "runs the bot, whose log says why."
-
-    assert SetupCard.draft_again_failure(:rejected) == expected
-  end
-
-  # A fault of the bot's own: another click may get past it.
-  test "says something went wrong in the bot opening the form to draft again, to try again, and whom to ask" do
-    expected =
-      "Could not open the form to draft this event again: something went wrong in the bot. " <>
-        "Try again, and if it happens again, ask whoever runs the bot."
-
-    assert SetupCard.draft_again_failure(:crashed) == expected
+  # not read the draft to prefill the form, so no form opened: an outage
+  # passes, a refusal is for whoever runs the bot, whose log says why, and
+  # a fault of the bot's own may not recur.
+  for {reason, expected} <- [
+        {:unavailable,
+         "Could not open the form to draft this event again: the server could not be reached or failed. Try again in a moment."},
+        {:rejected,
+         "Could not open the form to draft this event again: the server refused. Ask whoever runs the bot, whose log says why."},
+        {:crashed,
+         "Could not open the form to draft this event again: something went wrong in the bot. Try again, and if it happens again, ask whoever runs the bot."}
+      ] do
+    test "says why the form to draft again could not be opened: #{reason}" do
+      assert SetupCard.draft_again_failure(unquote(reason)) == unquote(expected)
+    end
   end
 
   defp event(changes \\ %{}) do

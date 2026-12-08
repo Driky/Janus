@@ -102,7 +102,12 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
       ] do
     test "answers privately that the form could not be opened when #{label}" do
       interaction = button_interaction(@custom_id)
-      expected_response = %{type: 4, data: %{content: SetupCard.draft_again_failure(), flags: 64}}
+
+      expected_response = %{
+        type: 4,
+        data: %{content: SetupCard.draft_again_failure(:unavailable), flags: 64}
+      }
+
       test_pid = self()
 
       stub(Bot.ServerMock, :draft_again_defaults, fn _user_id, _event_id ->
