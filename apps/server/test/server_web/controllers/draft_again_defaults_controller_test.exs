@@ -3,6 +3,8 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
 
   import OpenApiSpex.TestAssertions
 
+  alias Server.EventPlanning.ForumChannelsStubs
+
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
   @operation_id "getDraftAgainDefaults"
@@ -46,6 +48,22 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
       assert json_response(conn, 404) == expected_body
       assert_operation_response(conn, @operation_id)
     end
+  end
+
+  # Every reader sees a published event, so the bot learns it is no longer
+  # a draft, and answers the click as for any button that no longer works.
+  test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers 409 not_a_draft for a published event",
+       %{conn: conn} do
+    organizer_id = register_person!(@discord_user_id)
+    draft = draft!(organizer_id)
+    input = %{event_id: draft.id.value, acting_person_id: organizer_id}
+    {:ok, _published} = Server.EventPlanning.publish_event(input, ForumChannelsStubs.WithForum)
+    expected_reason = "not_a_draft"
+
+    conn = get(conn, defaults_path(@discord_user_id, draft.id.value))
+
+    assert %{"errors" => %{"reason" => ^expected_reason}} = json_response(conn, 409)
+    assert_operation_response(conn, @operation_id)
   end
 
   # A draft drafted by another member, for the member who asks.
