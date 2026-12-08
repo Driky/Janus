@@ -32,6 +32,7 @@ Mox.defmock(Bot.ParkedStreamMessagesMock, for: Bot.Discord.Infrastructure.Parked
 # on the mode it finds. A module in global mode leaves Mox global, owned by
 # its last test's process, until Mox sees that process go down, and ExUnit
 # can start the next module's tests before then: a stub there would raise
-# because Mox is in global mode.
+# because Mox is in global mode. mox_mode_test.exs fails on a module that
+# does not.
 
 ExUnit.start()
