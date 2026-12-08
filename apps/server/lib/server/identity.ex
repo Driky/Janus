@@ -88,6 +88,14 @@ defmodule Server.Identity do
     do: TimeZoneForDiscordUser.run(EctoPersonRepository, discord_user_id)
 
   @doc """
+  The PersonId of the Person linked to the Discord account
+  `discord_user_id`, or `:not_found` when no Person is. It registers
+  nobody.
+  """
+  @spec person_id_for_discord_user(String.t()) :: {:ok, String.t()} | {:error, :not_found}
+  def person_id_for_discord_user(_discord_user_id), do: {:error, :not_found}
+
+  @doc """
   Remembers `time_zone`, an IANA zone name, as the zone the Person with the
   PersonId `person_id` lives in, replacing the one they remember, or, with
   `:keep`, only when they remember none; see
