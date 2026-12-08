@@ -254,7 +254,7 @@ defmodule ServerWeb.EventController do
     operation_id: "publishEvent",
     summary: "Publish a draft event, so that the bot posts it in the Discord server's forum",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. Whether the start has passed is not checked.",
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. A draft whose start has passed is refused, as drafting refuses such a start; a draft with no start is not.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person publishing the event", "application/json", PublishEventRequest, required: true},
@@ -270,7 +270,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers and the server admins of its Discord server until it is published",
          "application/json", ErrorResponse},
       conflict:
-        {"The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel)",
+        {"The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), its start has passed (reason start_passed), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel). The reasons are checked in that order",
          "application/json", PublishEventConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, the acting Person does not exist (/acting_person_id), or the domain refuses the Discord server's ID (/server/discord_server_id)",
@@ -337,6 +337,16 @@ defmodule ServerWeb.EventController do
           errors: %{
             detail: "The event is not a draft: it is already published, or cancelled.",
             reason: "not_a_draft"
+          }
+        })
+
+      {:error, :start_passed} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          errors: %{
+            detail: "The event's start has passed: it can no longer be published.",
+            reason: "start_passed"
           }
         })
 
