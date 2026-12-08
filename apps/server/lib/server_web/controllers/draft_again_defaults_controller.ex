@@ -7,10 +7,12 @@ defmodule ServerWeb.DraftAgainDefaultsController do
   alias ServerWeb.Schemas.DraftAgainDefaults
   alias ServerWeb.Schemas.DraftAgainDefaultsConflict
   alias ServerWeb.Schemas.ErrorResponse
+  alias ServerWeb.Schemas.ValidationErrorResponse
 
-  # Only the bot reads Discord interactions, so only it names members by
-  # their Discord ID.
+  # Before the cast: only the bot reads Discord interactions, so only it
+  # names members by their Discord ID, whatever the spec makes of them.
   plug :require_bot
+  plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
   operation :show,
     operation_id: "getDraftAgainDefaults",
@@ -43,13 +45,19 @@ defmodule ServerWeb.DraftAgainDefaultsController do
          "application/json", ErrorResponse},
       conflict:
         {"The event is not a draft: it is already published, or cancelled (reason not_a_draft). Every reader sees a published event, so this is answered whoever organizes it",
-         "application/json", DraftAgainDefaultsConflict}
+         "application/json", DraftAgainDefaultsConflict},
+      unprocessable_entity:
+        {"The Discord user ID is not a snowflake, or the event ID is not a UUID",
+         "application/json", ValidationErrorResponse}
     ]
 
   # The web layer asks the two contexts in turn: who the member is from
   # Identity, then the draft they organize from Event Planning. Neither
-  # calls the other.
-  def show(conn, %{"discord_user_id" => discord_user_id, "event_id" => event_id}) do
+  # calls the other. CastAndValidate leaves the parameters, cast by the
+  # spec, in conn.private.open_api_spex.params under atom keys.
+  def show(conn, _params) do
+    %{discord_user_id: discord_user_id, event_id: event_id} = conn.private.open_api_spex.params
+
     with {:ok, person_id} <- Server.Identity.person_id_for_discord_user(discord_user_id),
          {:ok, draft} <-
            Server.EventPlanning.get_draft_to_draft_again(%{
