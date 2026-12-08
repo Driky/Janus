@@ -56,6 +56,17 @@ defmodule Server.EventPlanning.Domain.ScheduleTest do
              Schedule.from_local(starts_at_local, @paris, duration, now)
   end
 
+  # A start is stated to the minute, the current instant is not: once the
+  # start's minute has begun, the start has passed.
+  test "rejects a start a second before now" do
+    now = ~U[2026-12-06 12:01:01Z]
+    starts_at_local = ~N[2026-12-06 13:01:00]
+    duration = EventDuration.new!(60)
+
+    assert {:error, {:invalid, _message}} =
+             Schedule.from_local(starts_at_local, @paris, duration, now)
+  end
+
   test "keeps a start at this very minute" do
     now = ~U[2026-12-06 12:01:00Z]
     starts_at_local = ~N[2026-12-06 13:01:00]
