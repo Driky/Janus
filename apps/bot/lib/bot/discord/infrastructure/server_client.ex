@@ -298,10 +298,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   def publish_event(event_id, request, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
 
-    body = %PublishEventRequest{
-      acting_person_id: request.person_id,
-      server: server_context(request.member)
-    }
+    body = %PublishEventRequest{acting_person_id: request.person_id}
 
     case Operations.publish_event(event_id, body, options) do
       {:ok, event} ->
