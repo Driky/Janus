@@ -51,6 +51,15 @@ defmodule Server.IdentityTest do
     assert Repo.aggregate(Server.Identity.Infrastructure.PersonRecord, :count) == 0
   end
 
+  # Drafting again reads the draft before the member's Person is resolved,
+  # so the lookup of who they are registers nobody.
+  test "knows no Person for a Discord account no Person is linked to, registering nobody" do
+    discord_user_id = "80351110224678912"
+
+    assert Identity.person_id_for_discord_user(discord_user_id) == {:error, :not_found}
+    assert Repo.aggregate(Server.Identity.Infrastructure.PersonRecord, :count) == 0
+  end
+
   # A draft's zone becomes its organizer's, to prefill their next form.
   test "remembers the time zone a Person gives, for their Discord account" do
     discord_user_id = "80351110224678912"
