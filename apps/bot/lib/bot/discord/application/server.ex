@@ -164,4 +164,27 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback new_event_defaults(user_id :: String.t(), server_id :: String.t() | nil) ::
               {:ok, new_event_defaults()} | {:error, reason :: term()}
+
+  @typedoc """
+  What the form of a new event is prefilled with when a member drafts
+  again from a draft: its title, description, duration in minutes and
+  IANA time zone, the last two nil for a draft with no start yet. Never a
+  start: the draft's has passed, and the member types a new one.
+  """
+  @type draft_again_defaults :: %{
+          title: String.t(),
+          description: String.t(),
+          duration_minutes: pos_integer() | nil,
+          time_zone: String.t() | nil
+        }
+
+  @doc """
+  Reads what the form of a new event is prefilled with when the Discord
+  user `user_id` drafts again from the draft `event_id`. The server
+  registers nobody for it, so it can come before the Person is resolved.
+  The implementation waits briefly, since the form must reach Discord
+  within its 3 seconds, and logs a failure.
+  """
+  @callback draft_again_defaults(user_id :: String.t(), event_id :: String.t()) ::
+              {:ok, draft_again_defaults()} | {:error, reason :: term()}
 end

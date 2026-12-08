@@ -37,6 +37,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
+  alias Janus.Client.DraftAgainDefaults
   alias Janus.Client.DraftEventRequest
   alias Janus.Client.DraftEventSchedule
   alias Janus.Client.Error
@@ -70,9 +71,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @max_error_length 8_000
   @cut_mark "[cut]"
 
-  # A new event's defaults prefill the form, which is the click's first
-  # answer and must reach Discord within its 3 seconds: the server gets
-  # half of them, and the form opens empty past that.
+  # A new event's defaults, and what drafting again prefills, fill the
+  # form, which is the click's first answer and must reach Discord within
+  # its 3 seconds: the server gets half of them.
   @defaults_timeout_ms 1_500
 
   @impl true
@@ -381,6 +382,43 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         call = %{
           action: "Reading the new event defaults of Discord user #{user_id}",
           response: "NewEventDefaults"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, reason}
+    end
+  end
+
+  @impl true
+  def draft_again_defaults(user_id, event_id),
+    do: draft_again_defaults(user_id, event_id, @defaults_timeout_ms)
+
+  @doc """
+  Reads what drafting again prefills like `draft_again_defaults/2`, giving
+  up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`.
+  """
+  @spec draft_again_defaults(String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, Server.draft_again_defaults()} | {:error, Error.reason()}
+  def draft_again_defaults(user_id, event_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    case Operations.get_draft_again_defaults(user_id, event_id, options) do
+      {:ok, %DraftAgainDefaults{} = defaults} ->
+        {:ok,
+         %{
+           title: defaults.title,
+           description: defaults.description,
+           duration_minutes: defaults.duration_minutes,
+           time_zone: defaults.time_zone
+         }}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Reading what drafting again from event #{event_id} prefills for Discord user " <>
+              user_id,
+          response: "DraftAgainDefaults"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
