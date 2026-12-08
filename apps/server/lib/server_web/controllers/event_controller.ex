@@ -265,9 +265,6 @@ defmodule ServerWeb.EventController do
         {"The event is published, as it is once published: an event drafted with a fixed start is scheduled, one with none gauges interest; its forum_post names the forum channel, with no post yet",
          "application/json", Event},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
-      forbidden:
-        {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
-         "application/json", ErrorResponse},
       not_found:
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published, and being Discord server admin of its Discord server makes nobody an organizer",
          "application/json", ErrorResponse},
