@@ -87,13 +87,11 @@ defmodule Server.EventPlanning.Application.PublishEvent do
     end
   end
 
-  # A draft is private to its organizers, and a server admin of its
-  # Discord server acts as one: anyone else gets what a missing event
-  # gets, since telling them apart would reveal the draft.
-  defp may_see(%Event{status: :draft} = event, acting_person_id, server_admin_of) do
-    if Event.acts_as_organizer?(event, acting_person_id, server_admin_of),
-      do: :ok,
-      else: {:error, :not_found}
+  # A draft is private to its organizers: anyone else, a Discord server
+  # admin of its Discord server included, gets what a missing event gets,
+  # since telling them apart would reveal the draft.
+  defp may_see(%Event{status: :draft} = event, acting_person_id, _server_admin_of) do
+    if Event.organizer?(event, acting_person_id), do: :ok, else: {:error, :not_found}
   end
 
   # Every reader sees a published event: publishing it again is refused
