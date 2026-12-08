@@ -30,6 +30,15 @@ defmodule Bot.Discord.Domain.SetupCard do
           controls: [control(), ...]
         }
 
+  @typedoc "Why a click on Publish did not publish (see `publish_failure/1`)."
+  @type publish_failure ::
+          :start_passed
+          | :no_forum_channel
+          | :already_published
+          | :unavailable
+          | :rejected
+          | :crashed
+
   # Never renamed: the cards already posted carry it (see the README's
   # "Buttons").
   @refresh "refresh_setup_card"
@@ -106,14 +115,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   again to redraw the card failed (`:already_published`); or as for a
   refresh.
   """
-  @spec publish_failure(
-          :start_passed
-          | :no_forum_channel
-          | :already_published
-          | :unavailable
-          | :rejected
-          | :crashed
-        ) :: String.t()
+  @spec publish_failure(publish_failure()) :: String.t()
   def publish_failure(:start_passed),
     do:
       "Could not publish this event: its start has passed. A draft's start cannot be " <>
@@ -151,7 +153,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   event, when its start has passed (`:start_passed`), since the way on is a
   new draft prefilled from it; none otherwise.
   """
-  @spec publish_failure_controls(atom(), String.t()) :: [control()]
+  @spec publish_failure_controls(publish_failure(), String.t()) :: [control()]
   def publish_failure_controls(:start_passed, event_id),
     do: [control("Draft again", @draft_again, event_id)]
 
