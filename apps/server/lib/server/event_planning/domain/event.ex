@@ -89,7 +89,9 @@ defmodule Server.EventPlanning.Domain.Event do
   which its forum post reference keeps for good, at `now`, the current
   instant, and the `EventPublished` it records. A draft with a schedule
   becomes scheduled, one without gauges interest. Anything but a draft is
-  refused (`:not_a_draft`).
+  refused (`:not_a_draft`), and so is a draft whose start has passed
+  (`:start_passed`), by the rule drafting follows
+  (`Server.EventPlanning.Domain.Schedule.start_passed?/2`).
   """
   @spec publish(t(), ChannelId.t(), DateTime.t()) ::
           {:ok, t(), EventPublished.t()} | {:error, :not_a_draft | :start_passed}
@@ -134,8 +136,10 @@ defmodule Server.EventPlanning.Domain.Event do
   # A draft has no forum channel yet, so no post.
   def record_forum_post(%__MODULE__{forum_post: nil}, %ChannelId{}), do: {:error, :not_published}
 
+  # The rule drafting follows too. A draft with no schedule (a call for
+  # interest) has no start to pass.
   defp start_passed?(nil, _now), do: false
-  defp start_passed?(%Schedule{starts_at: starts_at}, now), do: DateTime.before?(starts_at, now)
+  defp start_passed?(%Schedule{} = schedule, now), do: Schedule.start_passed?(schedule, now)
 
   # A draft with a start is scheduled; one without (a call for interest)
   # gauges interest, as the lifecycle has it.

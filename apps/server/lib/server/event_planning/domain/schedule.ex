@@ -39,8 +39,9 @@ defmodule Server.EventPlanning.Domain.Schedule do
         %DateTime{} = now
       ) do
     with {:ok, starts_at} <- instant(starts_at_local, time_zone),
-         :ok <- not_past(starts_at, now) do
-      {:ok, %__MODULE__{starts_at: starts_at, time_zone: time_zone, duration: duration}}
+         schedule = %__MODULE__{starts_at: starts_at, time_zone: time_zone, duration: duration},
+         :ok <- not_past(schedule, now) do
+      {:ok, schedule}
     end
   end
 
@@ -49,8 +50,17 @@ defmodule Server.EventPlanning.Domain.Schedule do
   def ends_at(%__MODULE__{starts_at: starts_at, duration: duration}),
     do: DateTime.add(starts_at, duration.minutes, :minute)
 
-  defp not_past(starts_at, now) do
-    if DateTime.before?(starts_at, now),
+  @doc """
+  Whether the start of `schedule` has passed at `now`, the current
+  instant: it is before it. A start at `now` has not passed. Drafting
+  refuses such a start, and publishing a draft that has one.
+  """
+  @spec start_passed?(t(), DateTime.t()) :: boolean()
+  def start_passed?(%__MODULE__{starts_at: starts_at}, %DateTime{} = now),
+    do: DateTime.before?(starts_at, now)
+
+  defp not_past(schedule, now) do
+    if start_passed?(schedule, now),
       do: {:error, {:invalid, "the start is in the past"}},
       else: :ok
   end

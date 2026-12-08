@@ -113,14 +113,17 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
   # No command drafts an event without a schedule yet, but the aggregate
   # allows one (a call for interest), which the lifecycle publishes as
-  # gauging interest.
-  test "publishes a draft with no schedule as gauging interest" do
+  # gauging interest. It has no start to pass, however late it is
+  # published.
+  test "publishes a draft with no schedule as gauging interest, however late" do
     forum_channel_id = ChannelId.new!("1578694137836732426")
+    long_after_any_start = ~U[2999-01-01 00:00:00Z]
     expected_status = :gauging_interest
     {event, _event_drafted} = draft()
     unscheduled = %{event | schedule: nil}
 
-    {:ok, published, _event_published} = Event.publish(unscheduled, forum_channel_id, @now)
+    {:ok, published, _event_published} =
+      Event.publish(unscheduled, forum_channel_id, long_after_any_start)
 
     assert published.status == expected_status
   end
@@ -134,6 +137,17 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
     assert Event.publish(event, forum_channel_id, a_minute_after_start) ==
              {:error, :start_passed}
+  end
+
+  # The rule drafting follows: a start at this very instant has not passed.
+  test "publishes a draft that starts at this very instant" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    start = ~U[2027-06-12 16:00:00Z]
+    {event, _event_drafted} = draft()
+
+    {:ok, published, _event_published} = Event.publish(event, forum_channel_id, start)
+
+    assert published.status == :scheduled
   end
 
   # Already published (a second click, two clicks racing), or cancelled.
