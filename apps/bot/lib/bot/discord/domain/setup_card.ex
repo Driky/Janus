@@ -160,11 +160,16 @@ defmodule Bot.Discord.Domain.SetupCard do
       "Could not open the form to draft this event again: the server could not be " <>
         "reached or failed. Try again in a moment."
 
-  @spec draft_again_failure(:rejected) :: String.t()
+  @spec draft_again_failure(:rejected | :crashed) :: String.t()
   def draft_again_failure(:rejected),
     do:
       "Could not open the form to draft this event again: the server refused. Ask whoever " <>
         "runs the bot, whose log says why."
+
+  def draft_again_failure(:crashed),
+    do:
+      "Could not open the form to draft this event again: something went wrong in the bot. " <>
+        "Try again, and if it happens again, ask whoever runs the bot."
 
   @doc """
   The buttons under what the member is told when a click on Publish did
