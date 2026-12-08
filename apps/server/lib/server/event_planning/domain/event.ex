@@ -92,19 +92,23 @@ defmodule Server.EventPlanning.Domain.Event do
   refused (`:not_a_draft`).
   """
   @spec publish(t(), ChannelId.t(), DateTime.t()) ::
-          {:ok, t(), EventPublished.t()} | {:error, :not_a_draft}
+          {:ok, t(), EventPublished.t()} | {:error, :not_a_draft | :start_passed}
   def publish(
         %__MODULE__{status: :draft} = event,
         %ChannelId{} = forum_channel_id,
-        %DateTime{} = _now
+        %DateTime{} = now
       ) do
-    published = %{
-      event
-      | status: published_status(event.schedule),
-        forum_post: ForumPostReference.in_forum(forum_channel_id)
-    }
+    if start_passed?(event.schedule, now) do
+      {:error, :start_passed}
+    else
+      published = %{
+        event
+        | status: published_status(event.schedule),
+          forum_post: ForumPostReference.in_forum(forum_channel_id)
+      }
 
-    {:ok, published, %EventPublished{event_id: event.id}}
+      {:ok, published, %EventPublished{event_id: event.id}}
+    end
   end
 
   # Only a draft is published: one already published, or cancelled, is
@@ -129,6 +133,9 @@ defmodule Server.EventPlanning.Domain.Event do
 
   # A draft has no forum channel yet, so no post.
   def record_forum_post(%__MODULE__{forum_post: nil}, %ChannelId{}), do: {:error, :not_published}
+
+  defp start_passed?(nil, _now), do: false
+  defp start_passed?(%Schedule{starts_at: starts_at}, now), do: DateTime.before?(starts_at, now)
 
   # A draft with a start is scheduled; one without (a call for interest)
   # gauges interest, as the lifecycle has it.
