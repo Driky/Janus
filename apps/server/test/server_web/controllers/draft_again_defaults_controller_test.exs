@@ -4,6 +4,8 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
   import OpenApiSpex.TestAssertions
 
   alias Server.EventPlanning.ForumChannelsStubs
+  alias Server.EventPlanning.Infrastructure.EventRecord
+  alias Server.Repo
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
@@ -26,6 +28,36 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     }
 
     conn = get(conn, defaults_path(@discord_user_id, draft.id.value))
+
+    assert json_response(conn, 200) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
+  # Event Planning stores a draft with no start yet, the kind a call for
+  # interest will be, though nothing drafts one yet: its record is written
+  # here directly. It has no duration or zone to prefill.
+  test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers no duration or zone for a draft with no start yet",
+       %{conn: conn} do
+    organizer_id = register_person!(@discord_user_id)
+    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+
+    Repo.insert!(%EventRecord{
+      id: event_id,
+      discord_server_id: "1100000000000000001",
+      status: :draft,
+      title: "Picnic by the lake",
+      description: "",
+      organizer_ids: [organizer_id]
+    })
+
+    expected_body = %{
+      "title" => "Picnic by the lake",
+      "description" => "",
+      "duration_minutes" => nil,
+      "time_zone" => nil
+    }
+
+    conn = get(conn, defaults_path(@discord_user_id, event_id))
 
     assert json_response(conn, 200) == expected_body
     assert_operation_response(conn, @operation_id)
