@@ -227,6 +227,15 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert SetupCard.draft_again_failure(:rejected) == expected
   end
 
+  # A fault of the bot's own: another click may get past it.
+  test "says something went wrong in the bot opening the form to draft again, to try again, and whom to ask" do
+    expected =
+      "Could not open the form to draft this event again: something went wrong in the bot. " <>
+        "Try again, and if it happens again, ask whoever runs the bot."
+
+    assert SetupCard.draft_again_failure(:crashed) == expected
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
