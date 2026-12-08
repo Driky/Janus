@@ -6,10 +6,15 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgain do
 
   It is refused in this order: an event the acting Person may not see is
   not found (`:not_found`), as for any read; then one that is not a draft
-  (`:not_a_draft`), already published or cancelled, which every reader
-  sees; a draft is seen by its organizers only, so one the acting Person
-  does not organize is not found. Only a draft's organizers draft again
-  from it, whatever their role in its Discord server.
+  (`:not_a_draft`), already published or cancelled; then a draft the
+  acting Person does not organize is not found. Only a draft's organizers
+  draft again from it, whatever their role in its Discord server.
+
+  Seeing an event and drafting again from it are two rules, which agree
+  today since a draft is seen by its organizers only. Both are checked, so
+  that a wider rule for seeing an event cannot let anyone else draft again
+  from a draft, and a narrower one cannot reveal an event they may not see
+  through `:not_a_draft`.
 
   Whether the acting Person exists is not checked here: the web layer asks
   the Identity and Access context for them first, so the acting Person's
@@ -33,8 +38,9 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgain do
 
     with {:ok, event_id} <- event_id(event_id),
          {:ok, event} <- events.fetch(event_id),
-         :ok <- may_see(event, acting_person_id),
-         :ok <- draft(event) do
+         :ok <- visible(event, acting_person_id),
+         :ok <- draft(event),
+         :ok <- organized_by(event, acting_person_id) do
       {:ok, event}
     end
   end
@@ -47,15 +53,18 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgain do
     end
   end
 
-  # A draft is private to its organizers: anyone else gets what a missing
-  # event gets, since telling them apart would reveal the draft.
-  defp may_see(%Event{status: :draft} = event, acting_person_id) do
-    if Event.organizer?(event, acting_person_id), do: :ok, else: {:error, :not_found}
+  # An event the acting Person may not see answers as a missing event
+  # would: telling them apart would reveal it.
+  defp visible(event, acting_person_id) do
+    if Event.visible_to?(event, acting_person_id), do: :ok, else: {:error, :not_found}
   end
-
-  # Every reader sees a published event: it is refused as not a draft.
-  defp may_see(%Event{}, _acting_person_id), do: :ok
 
   defp draft(%Event{status: :draft}), do: :ok
   defp draft(%Event{}), do: {:error, :not_a_draft}
+
+  # Anyone but its organizers gets what a missing event gets, as for one
+  # they may not see.
+  defp organized_by(event, acting_person_id) do
+    if Event.organizer?(event, acting_person_id), do: :ok, else: {:error, :not_found}
+  end
 end
