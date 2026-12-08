@@ -37,7 +37,7 @@ defmodule Server.EventPlanningTest do
 
     {:ok, published} =
       EventPlanning.publish_event(
-        %{event_id: drafted.id.value, acting_person_id: @acting_person_id, server_admin_of: nil},
+        %{event_id: drafted.id.value, acting_person_id: @acting_person_id},
         Server.EventPlanning.ForumChannelsStubs.WithForum
       )
 

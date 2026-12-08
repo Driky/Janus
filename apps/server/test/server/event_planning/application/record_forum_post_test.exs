@@ -93,8 +93,7 @@ defmodule Server.EventPlanning.Application.RecordForumPostTest do
         ForumChannelsStubs.WithForum,
         %{
           event_id: draft.id.value,
-          acting_person_id: @organizer_id,
-          server_admin_of: nil
+          acting_person_id: @organizer_id
         },
         @now
       )

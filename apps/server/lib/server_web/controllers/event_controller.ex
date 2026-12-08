@@ -277,21 +277,16 @@ defmodule ServerWeb.EventController do
          "application/json", ValidationErrorResponse}
     ]
 
-  # The web layer works out who acts, and whether the role check counts
-  # them server admin of the Discord server they act in, from Identity,
-  # then Event Planning publishes, reading the Discord server's forum
-  # channel from Discord Integration through the adapter it is handed:
-  # neither context calls the other.
+  # The web layer checks with Identity who acts, then Event Planning
+  # publishes for that Person, reading the Discord server's forum channel
+  # from Discord Integration through the adapter it is handed: neither
+  # context calls the other.
   def publish(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
 
     case actor(request) do
-      {:ok, actor} ->
-        input = %{
-          event_id: event_id,
-          acting_person_id: request.acting_person_id,
-          server_admin_of: server_admin_of(actor)
-        }
+      {:ok, _actor} ->
+        input = %{event_id: event_id, acting_person_id: request.acting_person_id}
 
         published(
           conn,
@@ -306,7 +301,8 @@ defmodule ServerWeb.EventController do
 
   # Who acts, as Identity says it: a Person who does not exist is refused
   # as the other event operations refuse one, and so is a Discord server
-  # ID the domain refuses.
+  # ID the domain refuses. Publishing reads nothing else of the actor: the
+  # Discord server the bot states is still checked, though no longer used.
   defp actor(request) do
     case Server.Identity.actor(request.acting_person_id, acting_in(request)) do
       {:ok, actor} ->
@@ -361,15 +357,6 @@ defmodule ServerWeb.EventController do
           }
         })
     end
-  end
-
-  # The plain fact Event Planning takes: the Discord server the acting
-  # Person is server admin of, as Identity's role check says it for the
-  # Discord server they act in, or nil.
-  defp server_admin_of(%{discord_server_id: nil}), do: nil
-
-  defp server_admin_of(%{discord_server_id: discord_server_id} = actor) do
-    if Server.Identity.server_admin?(actor, discord_server_id), do: discord_server_id.value
   end
 
   # The Discord server the member acts in, as the bot states it, or none.

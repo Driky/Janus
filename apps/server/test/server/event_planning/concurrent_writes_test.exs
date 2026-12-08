@@ -33,7 +33,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     publishes = 10
     event_id = draft!()
     on_exit(fn -> delete_stored(event_id) end)
-    input = %{event_id: event_id, acting_person_id: @organizer_id, server_admin_of: nil}
+    input = %{event_id: event_id, acting_person_id: @organizer_id}
     expected_results = %{ok: 1, not_a_draft: publishes - 1}
     expected_published = [{"EventPublished", %{"event_id" => event_id}}]
 
@@ -75,7 +75,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     posts = for n <- 1..10, do: Integer.to_string(1_578_694_137_836_732_500 + n)
     event_id = draft!()
     on_exit(fn -> delete_stored(event_id) end)
-    input = %{event_id: event_id, acting_person_id: @organizer_id, server_admin_of: nil}
+    input = %{event_id: event_id, acting_person_id: @organizer_id}
 
     {:ok, _published} =
       PublishEvent.run(

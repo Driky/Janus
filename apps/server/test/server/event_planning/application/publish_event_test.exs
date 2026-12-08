@@ -26,8 +26,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
         ForumChannelsStubs.WithForum,
         %{
           event_id: draft.id.value,
-          acting_person_id: @organizer_id,
-          server_admin_of: nil
+          acting_person_id: @organizer_id
         },
         @now
       )
@@ -35,33 +34,22 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
     assert {published.status, published.forum_post} == {:scheduled, expected_forum_post}
   end
 
-  # A draft is private to its organizers, and being Discord server admin
-  # makes nobody an organizer: anyone else may not see it, and telling it
-  # apart from a missing event would reveal it.
-  for {label, server_admin_of} <- [
-        {"a Person who neither organizes it nor is Discord server admin anywhere", nil},
-        {"a Discord server admin of its Discord server who does not organize it",
-         @discord_server_id},
-        {"a Discord server admin of another Discord server", "1100000000000000002"}
-      ] do
-    test "finds no event for #{label} publishing a draft, and publishes nothing" do
-      draft = draft!()
-      other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+  # A draft is private to its organizers, and no role in its Discord server
+  # makes anyone an organizer (the web layer states none): anyone else may
+  # not see it, and telling it apart from a missing event would reveal it.
+  test "finds no event for a Person who does not organize the draft publishing it, and publishes nothing" do
+    draft = draft!()
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
 
-      result =
-        PublishEvent.run(
-          EctoEventRepository,
-          ForumChannelsStubs.WithForum,
-          %{
-            event_id: draft.id.value,
-            acting_person_id: other_person_id,
-            server_admin_of: unquote(server_admin_of)
-          },
-          @now
-        )
+    result =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: draft.id.value, acting_person_id: other_person_id},
+        @now
+      )
 
-      assert {result, EctoEventRepository.fetch(draft.id)} == {{:error, :not_found}, {:ok, draft}}
-    end
+    assert {result, EctoEventRepository.fetch(draft.id)} == {{:error, :not_found}, {:ok, draft}}
   end
 
   # The API spec takes any UUID, and EventIds are UUIDv7s only.
@@ -77,8 +65,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
           ForumChannelsStubs.WithForum,
           %{
             event_id: unquote(event_id),
-            acting_person_id: @organizer_id,
-            server_admin_of: nil
+            acting_person_id: @organizer_id
           },
           @now
         )
@@ -90,7 +77,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
   # A second click, or two clicks racing: the event is published already.
   test "refuses to publish an event that is no longer a draft, recording nothing more" do
     draft = draft!()
-    input = %{event_id: draft.id.value, acting_person_id: @organizer_id, server_admin_of: nil}
+    input = %{event_id: draft.id.value, acting_person_id: @organizer_id}
 
     {:ok, _published} =
       PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input, @now)
@@ -114,8 +101,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
         ForumChannelsStubs.WithoutForum,
         %{
           event_id: draft.id.value,
-          acting_person_id: @organizer_id,
-          server_admin_of: nil
+          acting_person_id: @organizer_id
         },
         @now
       )
@@ -131,7 +117,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
     draft = draft!()
     a_minute_after_start = ~U[2027-06-12 16:01:00Z]
     expected_outbox_count = 1
-    input = %{event_id: draft.id.value, acting_person_id: @organizer_id, server_admin_of: nil}
+    input = %{event_id: draft.id.value, acting_person_id: @organizer_id}
 
     result =
       PublishEvent.run(
@@ -152,7 +138,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
   test "says an event that is no longer a draft is not one, even once its start has passed" do
     draft = draft!()
     a_minute_after_start = ~U[2027-06-12 16:01:00Z]
-    input = %{event_id: draft.id.value, acting_person_id: @organizer_id, server_admin_of: nil}
+    input = %{event_id: draft.id.value, acting_person_id: @organizer_id}
 
     {:ok, _published} =
       PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input, @now)
@@ -173,7 +159,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
   # second click learns it is published, not that a forum is missing.
   test "says an event that is no longer a draft is not one, even once its Discord server has no forum channel" do
     draft = draft!()
-    input = %{event_id: draft.id.value, acting_person_id: @organizer_id, server_admin_of: nil}
+    input = %{event_id: draft.id.value, acting_person_id: @organizer_id}
 
     {:ok, _published} =
       PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input, @now)
