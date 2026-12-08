@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgain do
 
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
 
   @typedoc "The draft to draft again from, and the acting Person."
   @type input :: %{event_id: String.t(), acting_person_id: String.t()}
@@ -16,7 +17,18 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgain do
   `Server.EventPlanning.Domain.EventRepository`.
   """
   @spec run(module(), input()) :: {:ok, Event.t()} | {:error, :not_found}
-  def run(events, %{event_id: event_id}) do
-    events.fetch(EventId.new!(event_id))
+  def run(events, %{event_id: event_id, acting_person_id: acting_person_id}) do
+    acting_person_id = PersonId.new!(acting_person_id)
+
+    with {:ok, event} <- events.fetch(EventId.new!(event_id)),
+         :ok <- may_see(event, acting_person_id) do
+      {:ok, event}
+    end
+  end
+
+  # A draft is private to its organizers: anyone else gets what a missing
+  # event gets, since telling them apart would reveal the draft.
+  defp may_see(%Event{status: :draft} = event, acting_person_id) do
+    if Event.organizer?(event, acting_person_id), do: :ok, else: {:error, :not_found}
   end
 end
