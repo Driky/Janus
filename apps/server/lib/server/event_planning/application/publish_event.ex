@@ -5,6 +5,15 @@ defmodule Server.EventPlanning.Application.PublishEvent do
   in, for good. It records `EventPublished` in the same transaction, which
   the bot reads from the domain event stream to create the forum post.
 
+  A publish is refused, recording nothing, in this order: an event the
+  acting Person may not see is not found (`:not_found`); one that is not
+  a draft is refused as such (`:not_a_draft`), so a second click on a
+  published event learns it is published; a draft whose start has passed
+  is refused (`:start_passed`), by the rule drafting follows; and a draft
+  whose Discord server has no forum channel yet is refused
+  (`:no_forum_channel`), the last, so a server admin is never sent to run
+  /setup for a draft that could not be published anyway.
+
   Whether the acting Person exists is not checked here, and this context
   asks the Identity and Access context nothing: the web layer checks the
   Person, and states which Discord server, if any, the role check counts

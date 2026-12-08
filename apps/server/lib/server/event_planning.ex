@@ -56,8 +56,8 @@ defmodule Server.EventPlanning do
   Publishes a draft in the forum channel its Discord server has now, read
   through `forum_channels`, an implementation of
   `Server.EventPlanning.Domain.ForumChannels`, at `now` (the current
-  instant by default), and records `EventPublished`; see
-  `Server.EventPlanning.Application.PublishEvent`.
+  instant by default), which a draft's start may not be before, and records
+  `EventPublished`; see `Server.EventPlanning.Application.PublishEvent`.
   """
   @spec publish_event(PublishEvent.input(), module(), DateTime.t()) ::
           {:ok, Event.t()}
