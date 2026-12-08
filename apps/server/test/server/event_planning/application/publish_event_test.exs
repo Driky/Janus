@@ -164,6 +164,28 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
              {{:error, :start_passed}, {:ok, draft}, expected_outbox_count}
   end
 
+  # A second click once the event has started: it learns the event is
+  # published, and the bot shows it as it is, rather than hear its start
+  # has passed.
+  test "says an event that is no longer a draft is not one, even once its start has passed" do
+    draft = draft!()
+    a_minute_after_start = ~U[2027-06-12 16:01:00Z]
+    input = %{event_id: draft.id.value, acting_person_id: @organizer_id, server_admin_of: nil}
+
+    {:ok, _published} =
+      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input, @now)
+
+    result =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        input,
+        a_minute_after_start
+      )
+
+    assert result == {:error, :not_a_draft}
+  end
+
   # The event is published already, whatever forum its Discord server has
   # now (a server admin may have run /setup on another one since): the
   # second click learns it is published, not that a forum is missing.
