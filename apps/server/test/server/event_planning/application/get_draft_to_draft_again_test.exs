@@ -35,6 +35,19 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgainTest do
     assert result == {:error, :not_found}
   end
 
+  # The API spec takes any UUID, and EventIds are UUIDv7s only.
+  test "finds no draft to draft again from under a UUID of another version, which no event has" do
+    uuid_v4 = "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
+
+    result =
+      GetDraftToDraftAgain.run(EctoEventRepository, %{
+        event_id: uuid_v4,
+        acting_person_id: @organizer_id
+      })
+
+    assert result == {:error, :not_found}
+  end
+
   defp draft! do
     {:ok, event, :drafted} =
       DraftEvent.run(
