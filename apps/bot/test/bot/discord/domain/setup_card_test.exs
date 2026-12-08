@@ -194,7 +194,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
         {:no_forum_channel,
          "Could not publish this event: this Discord server has no forum for events yet. A server admin must run /setup first, then click Publish again."},
         {:start_passed,
-         "Could not publish this event: its start has passed. A draft's start cannot be changed yet: draft it again with a later start, from the New event button of the Start here post."},
+         "Could not publish this event: its start has passed. A draft's start cannot be changed yet: draft it again with a later start, from the Draft again button below, which opens the New event form filled in from this draft."},
         {:unavailable,
          "Could not publish this event: the server could not be reached or failed. Try again in a moment."},
         {:rejected,
