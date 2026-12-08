@@ -7,7 +7,6 @@ defmodule Server.Identity.Application do
   use Server.Layer,
     layer: :application,
     exports: [
-      ActorForPerson,
       PersonExists,
       PersonsById,
       RememberTimeZone,

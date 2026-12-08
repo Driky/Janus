@@ -13,8 +13,8 @@ defmodule Server.Identity do
   which trusts the Discord server and admin rights it is given: it does
   not know which client stated them. The web layer passes them only from
   the bot's API token, the one client that reads Discord interactions,
-  through the plug `ServerWeb.RequireBotForDiscordServer`; any controller
-  whose request body carries a Discord server must plug it. Other contexts
+  through the plug `ServerWeb.RequireBotForDiscordServer`, which every
+  controller action whose request body carries a Discord server must run. Other contexts
   must not build an actor from their own input. `Server.Identity.Domain.Actor` is exported so the web
   layer can read the actor this API returns, which exposes its
   constructors too; they are not a way to grant admin rights.
@@ -37,7 +37,6 @@ defmodule Server.Identity do
       Domain.PersonId
     ]
 
-  alias Server.Identity.Application.ActorForPerson
   alias Server.Identity.Application.PersonExists
   alias Server.Identity.Application.PersonsById
   alias Server.Identity.Application.RememberTimeZone
@@ -66,16 +65,6 @@ defmodule Server.Identity do
   """
   @spec server_admin?(Actor.t(), DiscordServerId.t()) :: boolean()
   defdelegate server_admin?(actor, discord_server_id), to: RoleCheck
-
-  @doc """
-  Who acts, and where, for a request naming its acting Person by the
-  PersonId `person_id`, in the Discord server `server` states, if any; see
-  `Server.Identity.Application.ActorForPerson`. The actor is what
-  `server_admin?/2` takes.
-  """
-  @spec actor(String.t(), ActorForPerson.server() | nil) ::
-          {:ok, Actor.t()} | {:error, ActorForPerson.error()}
-  def actor(person_id, server), do: ActorForPerson.run(EctoPersonRepository, person_id, server)
 
   @doc """
   The Persons with the PersonIds `person_ids`, in that order; see
