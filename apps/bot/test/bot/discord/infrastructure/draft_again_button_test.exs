@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
   import Bot.Test.Interactions
   import Mox
 
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CustomIdRouting
 
@@ -90,6 +91,37 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
       assert_received {:answered, ^expected_response}
     end
   end
+
+  # The form cannot open without the draft it is prefilled from, so the
+  # click is answered privately instead, and the member clicks again. The
+  # server client logs a failed call; a crash is logged here.
+  for {label, server_behavior} <- [
+        {"the server cannot be reached", :unavailable},
+        {"the server refuses the request", :rejected},
+        {"reading the draft crashes", :crashes}
+      ] do
+    test "answers privately that the form could not be opened when #{label}" do
+      interaction = button_interaction(@custom_id)
+      expected_response = %{type: 4, data: %{content: SetupCard.draft_again_failure(), flags: 64}}
+      test_pid = self()
+
+      stub(Bot.ServerMock, :draft_again_defaults, fn _user_id, _event_id ->
+        defaults(unquote(server_behavior))
+      end)
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+        send(test_pid, {:answered, response})
+        {:ok}
+      end)
+
+      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:answered, ^expected_response}
+    end
+  end
+
+  defp defaults(:crashes), do: raise(ArgumentError, "bad port")
+  defp defaults(reason), do: {:error, reason}
 
   defp input_values(form) do
     for %{components: [input]} <- form.components,
