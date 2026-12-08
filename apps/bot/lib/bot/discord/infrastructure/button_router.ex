@@ -23,6 +23,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.CustomIdRouting
+  alias Bot.Discord.Infrastructure.DraftAgainButton
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.NewEventButton
   alias Bot.Discord.Infrastructure.PingButton
@@ -53,7 +54,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     StartHere.new_event_action() => {NewEventButton, :no_event},
     StartHere.my_to_do_list_action() => {StartHereButtons, :no_event},
     SetupCard.refresh_action() => {RefreshSetupCardButton, :event},
-    SetupCard.publish_action() => {PublishEventButton, :event}
+    SetupCard.publish_action() => {PublishEventButton, :event},
+    SetupCard.draft_again_action() => {DraftAgainButton, :event}
   }
 
   # Every handler is a ButtonHandler, which the router runs through

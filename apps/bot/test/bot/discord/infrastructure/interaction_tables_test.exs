@@ -59,6 +59,16 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       {:ok, %{time_zone: nil}}
     end)
 
+    stub(Bot.ServerMock, :draft_again_defaults, fn _user_id, _event_id ->
+      {:ok,
+       %{
+         title: "Picnic by the lake",
+         description: "",
+         duration_minutes: 180,
+         time_zone: "Europe/Paris"
+       }}
+    end)
+
     stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, event()} end)
     stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:ok, event()} end)
