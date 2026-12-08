@@ -75,6 +75,20 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.form(%{time_zone: time_zone}) == expected_form
   end
 
+  # Drafting again prefills the form from the draft, so the member only
+  # types a new start.
+  test "prefills the title and description of the draft drafted again from" do
+    expected_values = {"Picnic by the lake", "Bring something to share."}
+
+    form =
+      DraftEventForm.form(%{
+        title: "Picnic by the lake",
+        description: "Bring something to share."
+      })
+
+    assert {field_value(form, "title"), field_value(form, "description")} == expected_values
+  end
+
   # Drafting again prefills the draft's duration in the notation the
   # member types, the largest units first, minutes after hours leaving out
   # their m as the field's example does.
