@@ -37,7 +37,8 @@ defmodule Server.EventPlanning.Application.PublishEvent do
   instant.
   """
   @spec run(module(), module(), input(), DateTime.t()) ::
-          {:ok, Event.t()} | {:error, :not_found | :not_a_draft | :no_forum_channel}
+          {:ok, Event.t()}
+          | {:error, :not_found | :not_a_draft | :start_passed | :no_forum_channel}
   def run(events, forum_channels, input, now) do
     acting_person_id = PersonId.new!(input.acting_person_id)
     server_admin_of = input.server_admin_of && DiscordServerId.new!(input.server_admin_of)
@@ -45,7 +46,11 @@ defmodule Server.EventPlanning.Application.PublishEvent do
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id, server_admin_of),
-         :ok <- draft(event),
+         # Checked before the forum channel is read: an event published
+         # already is not a draft, whatever forum its Discord server has
+         # now, and a server admin is never sent to run /setup for a draft
+         # whose start has passed.
+         :ok <- Event.publishable(event, now),
          {:ok, forum_channel_id} <- forum_channel(forum_channels, event),
          {:ok, published, event_published} <- Event.publish(event, forum_channel_id, now),
          # The repository stores it only while the stored event is a draft:
@@ -54,11 +59,6 @@ defmodule Server.EventPlanning.Application.PublishEvent do
       {:ok, published}
     end
   end
-
-  # Checked before the forum channel is read: an event published already
-  # is not a draft, whatever forum its Discord server has now.
-  defp draft(%Event{status: :draft}), do: :ok
-  defp draft(%Event{}), do: {:error, :not_a_draft}
 
   # The forum channel its Discord server has now, fixed on the event for
   # good once it is published. Without one, a server admin must run /setup

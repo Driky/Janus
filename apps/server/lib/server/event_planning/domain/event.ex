@@ -88,21 +88,13 @@ defmodule Server.EventPlanning.Domain.Event do
   Publishes the draft `event` in the forum channel `forum_channel_id`,
   which its forum post reference keeps for good, at `now`, the current
   instant, and the `EventPublished` it records. A draft with a schedule
-  becomes scheduled, one without gauges interest. Anything but a draft is
-  refused (`:not_a_draft`), and so is a draft whose start has passed
-  (`:start_passed`), by the rule drafting follows
-  (`Server.EventPlanning.Domain.Schedule.start_passed?/2`).
+  becomes scheduled, one without gauges interest. What `publishable/2`
+  refuses is refused, and nothing is recorded.
   """
   @spec publish(t(), ChannelId.t(), DateTime.t()) ::
           {:ok, t(), EventPublished.t()} | {:error, :not_a_draft | :start_passed}
-  def publish(
-        %__MODULE__{status: :draft} = event,
-        %ChannelId{} = forum_channel_id,
-        %DateTime{} = now
-      ) do
-    if start_passed?(event.schedule, now) do
-      {:error, :start_passed}
-    else
+  def publish(%__MODULE__{} = event, %ChannelId{} = forum_channel_id, %DateTime{} = now) do
+    with :ok <- publishable(event, now) do
       published = %{
         event
         | status: published_status(event.schedule),
@@ -113,9 +105,21 @@ defmodule Server.EventPlanning.Domain.Event do
     end
   end
 
-  # Only a draft is published: one already published, or cancelled, is
-  # refused, and nothing is recorded.
-  def publish(%__MODULE__{}, %ChannelId{}, %DateTime{}), do: {:error, :not_a_draft}
+  @doc """
+  Whether `event` may be published at `now`, the current instant, as far
+  as the event itself says: only a draft is (`:not_a_draft` otherwise:
+  already published, or cancelled), and not once its start has passed
+  (`:start_passed`), by the rule drafting follows
+  (`Server.EventPlanning.Domain.Schedule.start_passed?/2`). A draft with
+  no schedule has no start to pass. Checked in that order, so an event
+  published already is told so whenever it starts.
+  """
+  @spec publishable(t(), DateTime.t()) :: :ok | {:error, :not_a_draft | :start_passed}
+  def publishable(%__MODULE__{status: :draft, schedule: schedule}, %DateTime{} = now) do
+    if start_passed?(schedule, now), do: {:error, :start_passed}, else: :ok
+  end
+
+  def publishable(%__MODULE__{}, %DateTime{}), do: {:error, :not_a_draft}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published

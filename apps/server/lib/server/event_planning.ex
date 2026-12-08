@@ -60,7 +60,8 @@ defmodule Server.EventPlanning do
   `Server.EventPlanning.Application.PublishEvent`.
   """
   @spec publish_event(PublishEvent.input(), module(), DateTime.t()) ::
-          {:ok, Event.t()} | {:error, :not_found | :not_a_draft | :no_forum_channel}
+          {:ok, Event.t()}
+          | {:error, :not_found | :not_a_draft | :start_passed | :no_forum_channel}
   def publish_event(input, forum_channels, now \\ DateTime.utc_now()),
     do: PublishEvent.run(EctoEventRepository, forum_channels, input, now)
 
