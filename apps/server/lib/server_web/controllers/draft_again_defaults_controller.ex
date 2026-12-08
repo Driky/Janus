@@ -5,6 +5,7 @@ defmodule ServerWeb.DraftAgainDefaultsController do
   alias OpenApiSpex.Schema
   alias Server.Identity.Domain.DiscordUserId
   alias ServerWeb.Schemas.DraftAgainDefaults
+  alias ServerWeb.Schemas.DraftAgainDefaultsConflict
   alias ServerWeb.Schemas.ErrorResponse
 
   operation :show,
@@ -32,7 +33,10 @@ defmodule ServerWeb.DraftAgainDefaultsController do
       ok: {"The form's defaults, from the draft", "application/json", DraftAgainDefaults},
       not_found:
         {"No Person is linked to the Discord account, no event has this ID, or it is a draft the member's Person does not organize: a draft is private to its organizers, and only they draft again from it, whatever their role in its Discord server",
-         "application/json", ErrorResponse}
+         "application/json", ErrorResponse},
+      conflict:
+        {"The event is not a draft: it is already published, or cancelled (reason not_a_draft). Every reader sees a published event, so this is answered whoever organizes it",
+         "application/json", DraftAgainDefaultsConflict}
     ]
 
   # The web layer asks the two contexts in turn: who the member is from
@@ -56,6 +60,16 @@ defmodule ServerWeb.DraftAgainDefaultsController do
         conn
         |> put_status(:not_found)
         |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+
+      {:error, :not_a_draft} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          errors: %{
+            detail: "The event is not a draft: it is already published, or cancelled.",
+            reason: "not_a_draft"
+          }
+        })
     end
   end
 end
