@@ -163,6 +163,15 @@ defmodule Server.EventPlanning.Domain.Event do
     do: acting_person_id in event.organizer_ids or server_admin_of == event.discord_server_id
 
   @doc """
+  Whether `person_id` is one of the organizers of `event`: the Person who
+  drafted it, or one named co-organizer. No role makes anyone else one, a
+  Discord server admin of its Discord server included.
+  """
+  @spec organizer?(t(), PersonId.t()) :: boolean()
+  def organizer?(%__MODULE__{organizer_ids: organizer_ids}, %PersonId{} = person_id),
+    do: person_id in organizer_ids
+
+  @doc """
   Whether `reader`, a Person or nil for a reader acting for no Person, may
   see `event`. A draft is private to its organizers until it is
   published; once published, every reader sees it.
