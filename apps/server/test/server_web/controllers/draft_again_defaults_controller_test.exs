@@ -33,6 +33,28 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # The draft the bot offers Draft again for: drafted while its start was
+  # ahead, read once it has passed.
+  test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers the prefill of a draft whose start has passed to its organizer",
+       %{conn: conn} do
+    organizer_id = register_person!(@discord_user_id)
+    drafted_at = ~U[2020-01-01 00:00:00Z]
+    past_start_local = "2021-06-12T18:00"
+    draft = draft!(organizer_id, past_start_local, drafted_at)
+
+    expected_body = %{
+      "title" => "Picnic by the lake",
+      "description" => "Bring something to share.",
+      "duration_minutes" => 150,
+      "time_zone" => "Asia/Tokyo"
+    }
+
+    conn = get(conn, defaults_path(@discord_user_id, draft.id.value))
+
+    assert json_response(conn, 200) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
   # Event Planning stores a draft with no start yet, the kind a call for
   # interest will be, though nothing drafts one yet: its record is written
   # here directly. It has no duration or zone to prefill.
@@ -149,20 +171,27 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     defaults_path(@discord_user_id, draft.id.value)
   end
 
-  defp draft!(organizer_id) do
+  defp draft!(
+         organizer_id,
+         starts_at_local \\ "2999-06-12T18:00",
+         drafted_at \\ DateTime.utc_now()
+       ) do
     {:ok, event, :drafted} =
-      Server.EventPlanning.draft_event(%{
-        acting_person_id: organizer_id,
-        idempotency_key: "discord-interaction:1300000000000000020",
-        discord_server_id: "1100000000000000001",
-        title: "Picnic by the lake",
-        description: "Bring something to share.",
-        schedule: %{
-          starts_at_local: "2999-06-12T18:00",
-          time_zone: "Asia/Tokyo",
-          duration_minutes: 150
-        }
-      })
+      Server.EventPlanning.draft_event(
+        %{
+          acting_person_id: organizer_id,
+          idempotency_key: "discord-interaction:1300000000000000020",
+          discord_server_id: "1100000000000000001",
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          schedule: %{
+            starts_at_local: starts_at_local,
+            time_zone: "Asia/Tokyo",
+            duration_minutes: 150
+          }
+        },
+        drafted_at
+      )
 
     event
   end
