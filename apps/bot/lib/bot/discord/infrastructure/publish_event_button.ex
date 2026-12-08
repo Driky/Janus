@@ -37,7 +37,9 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case redrawn(interaction, ButtonId.event_id(button_id), person) do
+    event_id = ButtonId.event_id(button_id)
+
+    case redrawn(interaction, event_id, person) do
       {:ok, edit} ->
         edit_card(interaction, edit)
 
@@ -50,7 +52,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
              :rejected,
              :crashed
            ] ->
-        say_not_published(interaction, reason)
+        say_not_published(interaction, reason, event_id)
 
       # No event the Person may see: the card says so, with nothing left
       # to click.
@@ -66,10 +68,11 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   # Without the Person, the event cannot be published for them; the
   # server client and ActingPerson logged why. An unresolved Person is the
   # server's failure, and `:error` a crash of the resolution in the bot.
-  def handle(interaction, _button_id, {:unresolved, _member}),
-    do: say_not_published(interaction, :unavailable)
+  def handle(interaction, button_id, {:unresolved, _member}),
+    do: say_not_published(interaction, :unavailable, ButtonId.event_id(button_id))
 
-  def handle(interaction, _button_id, :error), do: say_not_published(interaction, :crashed)
+  def handle(interaction, button_id, :error),
+    do: say_not_published(interaction, :crashed, ButtonId.event_id(button_id))
 
   # Publishing, reading the event and drawing its card are the risky
   # steps: a crash of any leaves the card as it was, with a private
@@ -111,9 +114,14 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   end
 
   # The card stays as it was, still true; a private message beside it says
-  # why the event was not published and what to do.
-  defp say_not_published(interaction, reason) do
-    message = %{content: SetupCard.publish_failure(reason), flags: 64}
+  # why the event was not published and what to do, with the button that
+  # does it when there is one (Draft again, for a start that has passed).
+  defp say_not_published(interaction, reason, event_id) do
+    message =
+      with_controls(
+        %{content: SetupCard.publish_failure(reason), flags: 64},
+        SetupCard.publish_failure_controls(reason, event_id)
+      )
 
     # Nostrum answers {:ok} when it does not wait for the created message.
     case discord_api().create_followup_message(interaction, message) do
@@ -130,6 +138,11 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
         )
     end
   end
+
+  defp with_controls(message, []), do: message
+
+  defp with_controls(message, controls),
+    do: Map.put(message, :components, SetupCardMessage.components(controls))
 
   defp edit_card(interaction, edit) do
     case discord_api().edit_interaction_response(interaction, edit) do

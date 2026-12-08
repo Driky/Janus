@@ -145,6 +145,18 @@ defmodule Bot.Discord.Domain.SetupCard do
       "Could not publish this event: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
 
+  @doc """
+  The buttons under what the member is told when a click on Publish did
+  not publish the event `event_id` for `reason`: Draft again, tied to the
+  event, when its start has passed (`:start_passed`), since the way on is a
+  new draft prefilled from it; none otherwise.
+  """
+  @spec publish_failure_controls(atom(), String.t()) :: [control()]
+  def publish_failure_controls(:start_passed, event_id),
+    do: [control("Draft again", @draft_again, event_id)]
+
+  def publish_failure_controls(_reason, _event_id), do: []
+
   # Where a published event is posted, as a channel mention, which Discord
   # shows as the post's title and links to. A draft has no post.
   defp forum_post_fields(nil), do: []
