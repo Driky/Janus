@@ -1,5 +1,6 @@
 defmodule Bot.Discord.Domain.DraftEventFormTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Bot.Discord.Domain.DraftEventForm
 
@@ -93,6 +94,16 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
       form = DraftEventForm.form(%{duration_minutes: unquote(minutes)})
 
       assert field_value(form, "duration") == expected_value
+    end
+  end
+
+  # A member who submits the prefilled form as it is drafts the same
+  # duration, whatever it is within the bounds the server takes.
+  property "prefills every duration so that the form reads it back to the same minutes" do
+    check all minutes <- integer(1..43_200) do
+      form = DraftEventForm.form(%{duration_minutes: minutes})
+
+      assert DraftEventForm.parse_duration(field_value(form, "duration")) == {:ok, minutes}
     end
   end
 
