@@ -109,7 +109,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   What the member is told, privately, when a click on Publish did not
   publish and the card was left as it was: the draft's start has passed
   (`:start_passed`), and since a draft's start cannot be changed yet, the
-  way on is to draft it again; the Discord server has no forum channel
+  way on is to draft it again, from the Draft again button the message
+  carries (`publish_failure_controls/2`); the Discord server has no forum channel
   yet, which a Discord server admin sets with `/setup`
   (`:no_forum_channel`); the event was published already but reading it
   again to redraw the card failed (`:already_published`); or as for a
@@ -119,8 +120,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   def publish_failure(:start_passed),
     do:
       "Could not publish this event: its start has passed. A draft's start cannot be " <>
-        "changed yet: draft it again with a later start, from the New event button of " <>
-        "the Start here post."
+        "changed yet: draft it again with a later start, from the Draft again button " <>
+        "below, which opens the New event form filled in from this draft."
 
   def publish_failure(:no_forum_channel),
     do:
