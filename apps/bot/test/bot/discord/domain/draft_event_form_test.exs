@@ -89,6 +89,14 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert {field_value(form, "title"), field_value(form, "description")} == expected_values
   end
 
+  # Discord may refuse a text input whose value is empty, and an empty
+  # description comes back empty anyway.
+  test "leaves the description without a value for a draft with none" do
+    form = DraftEventForm.form(%{title: "Picnic by the lake", description: ""})
+
+    assert field_value(form, "description") == nil
+  end
+
   # Drafting again prefills the draft's duration in the notation the
   # member types, the largest units first, minutes after hours leaving out
   # their m as the field's example does.
