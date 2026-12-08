@@ -618,22 +618,23 @@ defmodule ServerWeb.EventControllerTest do
   test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying the start has passed, recording nothing",
        %{conn: conn} do
     acting_person_id = register_person!()
+    request = draft_request(acting_person_id)
     drafted_at = ~U[2020-01-01 00:00:00Z]
     past_start_local = "2020-06-12T18:00"
-    set_forum_channel!("1100000000000000001")
+    set_forum_channel!(request["server"]["discord_server_id"])
 
     {:ok, drafted, :drafted} =
       Server.EventPlanning.draft_event(
         %{
           acting_person_id: acting_person_id,
-          idempotency_key: "discord-interaction:1300000000000000020",
-          discord_server_id: "1100000000000000001",
-          title: "Picnic by the lake",
-          description: "Bring something to share.",
+          idempotency_key: request["idempotency_key"],
+          discord_server_id: request["server"]["discord_server_id"],
+          title: request["title"],
+          description: request["description"],
           schedule: %{
             starts_at_local: past_start_local,
-            time_zone: "Europe/Paris",
-            duration_minutes: 180
+            time_zone: request["schedule"]["time_zone"],
+            duration_minutes: request["schedule"]["duration_minutes"]
           }
         },
         drafted_at
