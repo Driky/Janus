@@ -165,8 +165,8 @@ defmodule Server.EventPlanning.Domain.Event do
   published; once published, every reader sees it.
   """
   @spec visible_to?(t(), PersonId.t() | nil) :: boolean()
-  def visible_to?(%__MODULE__{status: :draft, organizer_ids: organizer_ids}, reader),
-    do: reader in organizer_ids
-
+  # A reader acting for no Person organizes nothing.
+  def visible_to?(%__MODULE__{status: :draft}, nil = _reader), do: false
+  def visible_to?(%__MODULE__{status: :draft} = event, reader), do: organizer?(event, reader)
   def visible_to?(%__MODULE__{}, _reader), do: true
 end
