@@ -5,8 +5,10 @@ defmodule ServerWeb.RequireBotForDiscordServer do
   it carries the bot's API token. Only the bot reads Discord interactions,
   and `Server.Identity` trusts the Discord server it is given, so this plug
   is where the rule holds: every controller action whose request body
-  carries a Discord server must run it (`ServerWeb.EventController` plugs
-  it for drafting only, since publishing takes none).
+  carries a Discord server must run it. `ServerWeb.EventController` runs
+  it for every action but publishing, which takes none, and a test that
+  goes through the API spec checks that every operation whose request
+  carries one refuses it from any other client.
 
   It runs after `ServerWeb.RequireApiToken`, which assigns the client, and
   before `OpenApiSpex.Plug.CastAndValidate`, so it reads the parsed body

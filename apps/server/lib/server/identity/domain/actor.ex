@@ -13,9 +13,9 @@ defmodule Server.Identity.Domain.Actor do
   `Server.Identity.resolve_discord_person/1`, which trusts the admin rights
   it is given. The web layer passes them only from the bot's API token,
   through the plug `ServerWeb.RequireBotForDiscordServer`, which every
-  controller action whose request body carries a Discord server must run. Other
-  contexts must not build an actor from their own input: the role check
-  would then answer from rights nobody read from Discord.
+  controller action whose request body carries a Discord server must
+  run. Other contexts must not build an actor from their own input: the
+  role check would then answer from rights nobody read from Discord.
   """
 
   alias Server.Identity.Domain.DiscordServerId
