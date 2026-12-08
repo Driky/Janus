@@ -41,14 +41,12 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
   end
 
   describe "publish_event" do
-    # The member's Discord server and admin rights go with it, so a server
-    # admin of the event's Discord server may publish it as organizer.
-    test "posts the acting Person and the member's Discord server, and returns the event published",
+    # Only the event's organizers publish it, whatever their role in its
+    # Discord server, so the member's Discord server and admin rights do
+    # not go with it, even for a Discord server admin.
+    test "posts the acting Person, with no Discord server, and returns the event published",
          %{bypass: bypass} do
-      expected_body = %{
-        "acting_person_id" => @person_id,
-        "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => true}
-      }
+      expected_body = %{"acting_person_id" => @person_id}
 
       test_process = self()
 
