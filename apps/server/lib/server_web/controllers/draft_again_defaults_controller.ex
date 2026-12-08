@@ -64,12 +64,7 @@ defmodule ServerWeb.DraftAgainDefaultsController do
              event_id: event_id,
              acting_person_id: person_id
            }) do
-      json(conn, %{
-        title: draft.title.value,
-        description: draft.description.value,
-        duration_minutes: draft.schedule.duration.minutes,
-        time_zone: draft.schedule.time_zone.name
-      })
+      json(conn, defaults_body(draft))
     else
       {:error, :not_found} ->
         conn
@@ -97,4 +92,18 @@ defmodule ServerWeb.DraftAgainDefaultsController do
     |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
     |> halt()
   end
+
+  # The DraftAgainDefaults the API spec describes, mapped field by field
+  # from the draft; one with no start yet has no duration or zone either.
+  defp defaults_body(draft) do
+    Map.merge(
+      %{title: draft.title.value, description: draft.description.value},
+      schedule_defaults(draft.schedule)
+    )
+  end
+
+  defp schedule_defaults(nil), do: %{duration_minutes: nil, time_zone: nil}
+
+  defp schedule_defaults(schedule),
+    do: %{duration_minutes: schedule.duration.minutes, time_zone: schedule.time_zone.name}
 end

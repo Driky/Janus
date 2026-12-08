@@ -21,11 +21,15 @@ defmodule ServerWeb.Schemas.DraftAgainDefaults do
           type: :integer,
           minimum: 1,
           maximum: 43_200,
-          description: "The draft's duration, in whole minutes."
+          nullable: true,
+          description:
+            "The draft's duration, in whole minutes, or null for a draft with no start yet (a call for interest), which has none."
         },
         time_zone: %Schema{
           type: :string,
-          description: "The IANA time zone the draft's start was stated in, such as Europe/Paris."
+          nullable: true,
+          description:
+            "The IANA time zone the draft's start was stated in, such as Europe/Paris, or null for a draft with no start yet (a call for interest), which has none."
         }
       },
       required: [:title, :description, :duration_minutes, :time_zone],
