@@ -28,6 +28,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   }
   @now ~U[2026-12-06 12:00:00Z]
   @seconds_in_a_day 86_400
+  @seconds_in_two_minutes 120
   # What the property's model knows of a fresh draft.
   @drafted_model %{published?: false, first_post: nil}
 
@@ -255,13 +256,22 @@ defmodule Server.EventPlanning.Domain.EventTest do
   # whatever is recorded after it. Each command answers as a model of the
   # rules says: only a draft is published (`:not_a_draft` first), and only
   # while its start has not passed (`:start_passed`), publishing at a
-  # chance instant before the start, at it, or after it.
+  # chance instant before the start, at it, or after it, often within
+  # seconds of it.
   property "keeps its forum post reference exactly past the draft, and its first post, whatever is asked at whatever instant" do
     channel_ids =
       map(integer(1..20), &ChannelId.new!(Integer.to_string(1_578_694_137_836_732_400 + &1)))
 
+    # The narrow bands reach instants within the start's minute in almost
+    # every run, which a uniform draw over a day seldom does.
     seconds_from_start =
-      one_of([integer(-@seconds_in_a_day..-1), constant(0), integer(1..@seconds_in_a_day)])
+      one_of([
+        integer(-@seconds_in_a_day..-1),
+        integer(-@seconds_in_two_minutes..-1),
+        constant(0),
+        integer(1..@seconds_in_two_minutes),
+        integer(1..@seconds_in_a_day)
+      ])
 
     publish_instants = map(seconds_from_start, &DateTime.add(@schedule.starts_at, &1, :second))
 
