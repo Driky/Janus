@@ -51,6 +51,15 @@ defmodule Server.IdentityTest do
     assert Repo.aggregate(Server.Identity.Infrastructure.PersonRecord, :count) == 0
   end
 
+  test "finds the PersonId of the Person linked to a Discord account" do
+    discord_user_id = "80351110224678912"
+    input = %{discord_user_id: discord_user_id, display_name: "Ada"}
+    {:ok, %{person: person}} = Identity.resolve_discord_person(input)
+    expected_person_id = person.id.value
+
+    assert Identity.person_id_for_discord_user(discord_user_id) == {:ok, expected_person_id}
+  end
+
   # Drafting again reads the draft before the member's Person is resolved,
   # so the lookup of who they are registers nobody.
   test "knows no Person for a Discord account no Person is linked to, registering nobody" do
