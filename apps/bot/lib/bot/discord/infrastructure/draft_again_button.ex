@@ -23,13 +23,23 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.ActingMember
+  alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.DraftEventModal
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(interaction, button_id) do
     %{user_id: user_id} = ActingMember.ids(interaction)
-    {:ok, defaults} = server().draft_again_defaults(user_id, ButtonId.event_id(button_id))
-    DraftEventModal.response(defaults)
+
+    case server().draft_again_defaults(user_id, ButtonId.event_id(button_id)) do
+      {:ok, defaults} ->
+        DraftEventModal.response(defaults)
+
+      # A draft the member may not see (gone, or one they do not organize,
+      # which the server does not tell apart), or one published or
+      # cancelled since: the button leads nowhere any more.
+      {:error, reason} when reason in [:not_found, :not_a_draft] ->
+        CustomIdRouting.no_longer_works("button")
+    end
   end
 
   # The form is the answer: its submission is another interaction.
