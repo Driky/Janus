@@ -27,6 +27,9 @@ defmodule Server.EventPlanning.Domain.EventTest do
     duration: EventDuration.new!(180)
   }
   @now ~U[2026-12-06 12:00:00Z]
+  @seconds_in_a_day 86_400
+  # What the property's model knows of a fresh draft.
+  @drafted_model %{published?: false, first_post: nil}
 
   test "drafts an event as a draft whose one organizer is the Person who drafted it" do
     expected_event = %Event{
@@ -238,39 +241,76 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
   # The invariants the table's checks hold too: a forum post reference
   # exactly when the event is past the draft, and its first post kept
-  # whatever is recorded after it.
-  property "keeps its forum post reference exactly past the draft, and its first post, whatever is asked" do
+  # whatever is recorded after it. Each command answers as a model of the
+  # rules says: only a draft is published (`:not_a_draft` first), and only
+  # while its start has not passed (`:start_passed`), publishing at a
+  # chance instant before the start, at it, or after it.
+  property "keeps its forum post reference exactly past the draft, and its first post, whatever is asked at whatever instant" do
     channel_ids =
       map(integer(1..20), &ChannelId.new!(Integer.to_string(1_578_694_137_836_732_400 + &1)))
 
+    seconds_from_start =
+      one_of([integer(-@seconds_in_a_day..-1), constant(0), integer(1..@seconds_in_a_day)])
+
+    publish_instants = map(seconds_from_start, &DateTime.add(@schedule.starts_at, &1, :second))
+
     command =
-      one_of([tuple({constant(:publish), channel_ids}), tuple({constant(:record), channel_ids})])
+      one_of([
+        tuple({constant(:publish), channel_ids, publish_instants}),
+        tuple({constant(:record), channel_ids})
+      ])
 
     check all commands <- list_of(command, max_length: 8) do
       {event, _event_drafted} = draft()
 
-      {final, first_post} =
-        Enum.reduce(commands, {event, nil}, fn command, {event, first_post} ->
-          case apply_command(event, command) do
-            {:ok, changed} ->
-              {changed, first_post || (changed.forum_post && changed.forum_post.post_id)}
+      {final, model} =
+        Enum.reduce(commands, {event, @drafted_model}, fn command, {event, model} ->
+          {expected_outcome, model} = model_command(model, command)
+          result = apply_command(event, command)
 
-            {:error, _reason} ->
-              {event, first_post}
+          assert outcome(result) == expected_outcome
+
+          case result do
+            {:ok, changed} -> {changed, model}
+            {:error, _reason} -> {event, model}
           end
         end)
 
       assert final.status == :draft == is_nil(final.forum_post)
-      assert first_post == (final.forum_post && final.forum_post.post_id)
+      assert model.first_post == (final.forum_post && final.forum_post.post_id)
     end
   end
 
-  defp apply_command(event, {:publish, forum_channel_id}) do
-    with {:ok, published, _event_published} <- Event.publish(event, forum_channel_id, @now),
+  defp apply_command(event, {:publish, forum_channel_id, now}) do
+    with {:ok, published, _event_published} <- Event.publish(event, forum_channel_id, now),
          do: {:ok, published}
   end
 
   defp apply_command(event, {:record, post_id}), do: Event.record_forum_post(event, post_id)
+
+  defp outcome({:ok, _changed}), do: :ok
+  defp outcome({:error, reason}), do: {:error, reason}
+
+  # The model: the outcome a command should have, and the model after it.
+  defp model_command(%{published?: true} = model, {:publish, _forum_channel_id, _now}),
+    do: {{:error, :not_a_draft}, model}
+
+  defp model_command(model, {:publish, _forum_channel_id, now}) do
+    case DateTime.compare(@schedule.starts_at, now) do
+      :lt -> {{:error, :start_passed}, model}
+      _not_passed -> {:ok, %{model | published?: true}}
+    end
+  end
+
+  defp model_command(%{published?: false} = model, {:record, _post_id}),
+    do: {{:error, :not_published}, model}
+
+  defp model_command(%{first_post: nil} = model, {:record, post_id}),
+    do: {:ok, %{model | first_post: post_id}}
+
+  defp model_command(%{first_post: post_id} = model, {:record, post_id}), do: {:ok, model}
+
+  defp model_command(model, {:record, _post_id}), do: {{:error, :another_post_recorded}, model}
 
   defp draft,
     do: Event.draft(@event_id, @discord_server_id, @drafter, @title, @description, @schedule)
