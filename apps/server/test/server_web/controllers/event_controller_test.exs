@@ -613,6 +613,61 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
+  # Drafted for a start that has passed since: the bot tells the member
+  # so, and the event stays a draft.
+  test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying the start has passed, recording nothing",
+       %{conn: conn} do
+    acting_person_id = register_person!()
+    drafted_at = ~U[2020-01-01 00:00:00Z]
+    past_start_local = "2020-06-12T18:00"
+    set_forum_channel!("1100000000000000001")
+
+    {:ok, drafted, :drafted} =
+      Server.EventPlanning.draft_event(
+        %{
+          acting_person_id: acting_person_id,
+          idempotency_key: "discord-interaction:1300000000000000020",
+          discord_server_id: "1100000000000000001",
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          schedule: %{
+            starts_at_local: past_start_local,
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          }
+        },
+        drafted_at
+      )
+
+    expected_outbox_count = 1
+
+    expected_body = %{
+      "errors" => %{
+        "detail" => "The event's start has passed: it can no longer be published.",
+        "reason" => "start_passed"
+      }
+    }
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted.id.value}/publish",
+        publish_request(acting_person_id, nil)
+      )
+
+    read =
+      Server.EventPlanning.get_event(%{
+        event_id: drafted.id.value,
+        acting_person_id: acting_person_id
+      })
+
+    assert {json_response(conn, 409), read,
+            Server.Repo.aggregate(Server.DomainEvents.OutboxRow, :count)} ==
+             {expected_body, {:ok, drafted}, expected_outbox_count}
+
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
   for {label, acting_person_id} <- [
         {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
         {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
