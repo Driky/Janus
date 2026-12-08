@@ -125,6 +125,17 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert published.status == expected_status
   end
 
+  # A draft drafted for next week and published two weeks later: the
+  # forum would show a moment already gone as scheduled.
+  test "refuses to publish a draft whose start has passed" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    a_minute_after_start = ~U[2027-06-12 16:01:00Z]
+    {event, _event_drafted} = draft()
+
+    assert Event.publish(event, forum_channel_id, a_minute_after_start) ==
+             {:error, :start_passed}
+  end
+
   # Already published (a second click, two clicks racing), or cancelled.
   for status <- [:scheduled, :gauging_interest, :cancelled] do
     test "refuses to publish an event that is #{status}, not a draft" do
