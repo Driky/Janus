@@ -21,11 +21,16 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
     }
 
     {:ok, published} =
-      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, %{
-        event_id: draft.id.value,
-        acting_person_id: @organizer_id,
-        server_admin_of: nil
-      })
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          event_id: draft.id.value,
+          acting_person_id: @organizer_id,
+          server_admin_of: nil
+        },
+        @now
+      )
 
     assert {published.status, published.forum_post} == {:scheduled, expected_forum_post}
   end
@@ -36,11 +41,16 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
     server_admin_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
 
     {:ok, published} =
-      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, %{
-        event_id: draft.id.value,
-        acting_person_id: server_admin_id,
-        server_admin_of: @discord_server_id
-      })
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          event_id: draft.id.value,
+          acting_person_id: server_admin_id,
+          server_admin_of: @discord_server_id
+        },
+        @now
+      )
 
     assert published.status == :scheduled
   end
@@ -57,11 +67,16 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
       other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
 
       result =
-        PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, %{
-          event_id: draft.id.value,
-          acting_person_id: other_person_id,
-          server_admin_of: unquote(server_admin_of)
-        })
+        PublishEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          %{
+            event_id: draft.id.value,
+            acting_person_id: other_person_id,
+            server_admin_of: unquote(server_admin_of)
+          },
+          @now
+        )
 
       assert {result, EctoEventRepository.fetch(draft.id)} == {{:error, :not_found}, {:ok, draft}}
     end
@@ -75,11 +90,16 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
       ] do
     test "finds no event under an ID #{label}" do
       result =
-        PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, %{
-          event_id: unquote(event_id),
-          acting_person_id: @organizer_id,
-          server_admin_of: nil
-        })
+        PublishEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          %{
+            event_id: unquote(event_id),
+            acting_person_id: @organizer_id,
+            server_admin_of: nil
+          },
+          @now
+        )
 
       assert result == {:error, :not_found}
     end
@@ -89,10 +109,13 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
   test "refuses to publish an event that is no longer a draft, recording nothing more" do
     draft = draft!()
     input = %{event_id: draft.id.value, acting_person_id: @organizer_id, server_admin_of: nil}
-    {:ok, _published} = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input)
+
+    {:ok, _published} =
+      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input, @now)
+
     expected_outbox_count = 2
 
-    result = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input)
+    result = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input, @now)
 
     assert {result, Repo.aggregate(Server.DomainEvents.OutboxRow, :count)} ==
              {{:error, :not_a_draft}, expected_outbox_count}
@@ -104,11 +127,16 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
     expected_outbox_count = 1
 
     result =
-      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, %{
-        event_id: draft.id.value,
-        acting_person_id: @organizer_id,
-        server_admin_of: nil
-      })
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithoutForum,
+        %{
+          event_id: draft.id.value,
+          acting_person_id: @organizer_id,
+          server_admin_of: nil
+        },
+        @now
+      )
 
     assert {result, EctoEventRepository.fetch(draft.id),
             Repo.aggregate(Server.DomainEvents.OutboxRow, :count)} ==
@@ -121,9 +149,11 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
   test "says an event that is no longer a draft is not one, even once its Discord server has no forum channel" do
     draft = draft!()
     input = %{event_id: draft.id.value, acting_person_id: @organizer_id, server_admin_of: nil}
-    {:ok, _published} = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input)
 
-    result = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, input)
+    {:ok, _published} =
+      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input, @now)
+
+    result = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, input, @now)
 
     assert result == {:error, :not_a_draft}
   end

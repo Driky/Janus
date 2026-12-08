@@ -88,11 +88,16 @@ defmodule Server.EventPlanning.Application.RecordForumPostTest do
     draft = draft!()
 
     {:ok, published} =
-      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, %{
-        event_id: draft.id.value,
-        acting_person_id: @organizer_id,
-        server_admin_of: nil
-      })
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{
+          event_id: draft.id.value,
+          acting_person_id: @organizer_id,
+          server_admin_of: nil
+        },
+        @now
+      )
 
     published
   end

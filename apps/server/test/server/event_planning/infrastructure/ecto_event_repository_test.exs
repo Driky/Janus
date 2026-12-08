@@ -20,6 +20,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
   @idempotency_key IdempotencyKey.new!("discord-interaction:1300000000000000020")
   @forum_channel_id ChannelId.new!("1578694137836732426")
+  @now ~U[2026-12-06 12:00:00Z]
 
   # The outbox row is the durable record the bot's event stream reads.
   test "records the EventDrafted of an added draft in the outbox, naming the event" do
@@ -241,7 +242,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   defp published!(event_id) do
     {event, event_drafted} = draft(event_id)
     :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
-    {:ok, published, event_published} = Event.publish(event, @forum_channel_id)
+    {:ok, published, event_published} = Event.publish(event, @forum_channel_id, @now)
     {published, event_published}
   end
 

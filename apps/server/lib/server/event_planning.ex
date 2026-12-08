@@ -55,13 +55,14 @@ defmodule Server.EventPlanning do
   @doc """
   Publishes a draft in the forum channel its Discord server has now, read
   through `forum_channels`, an implementation of
-  `Server.EventPlanning.Domain.ForumChannels`, and records
-  `EventPublished`; see `Server.EventPlanning.Application.PublishEvent`.
+  `Server.EventPlanning.Domain.ForumChannels`, at `now` (the current
+  instant by default), and records `EventPublished`; see
+  `Server.EventPlanning.Application.PublishEvent`.
   """
-  @spec publish_event(PublishEvent.input(), module()) ::
+  @spec publish_event(PublishEvent.input(), module(), DateTime.t()) ::
           {:ok, Event.t()} | {:error, :not_found | :not_a_draft | :no_forum_channel}
-  def publish_event(input, forum_channels),
-    do: PublishEvent.run(EctoEventRepository, forum_channels, input)
+  def publish_event(input, forum_channels, now \\ DateTime.utc_now()),
+    do: PublishEvent.run(EctoEventRepository, forum_channels, input, now)
 
   @doc """
   Records the forum post the bot created for a published event, the first

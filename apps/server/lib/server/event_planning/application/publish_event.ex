@@ -33,11 +33,12 @@ defmodule Server.EventPlanning.Application.PublishEvent do
   @doc """
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`, and `forum_channels`, one
-  of `Server.EventPlanning.Domain.ForumChannels`.
+  of `Server.EventPlanning.Domain.ForumChannels`, at `now`, the current
+  instant.
   """
-  @spec run(module(), module(), input()) ::
+  @spec run(module(), module(), input(), DateTime.t()) ::
           {:ok, Event.t()} | {:error, :not_found | :not_a_draft | :no_forum_channel}
-  def run(events, forum_channels, input) do
+  def run(events, forum_channels, input, now) do
     acting_person_id = PersonId.new!(input.acting_person_id)
     server_admin_of = input.server_admin_of && DiscordServerId.new!(input.server_admin_of)
 
@@ -46,7 +47,7 @@ defmodule Server.EventPlanning.Application.PublishEvent do
          :ok <- may_see(event, acting_person_id, server_admin_of),
          :ok <- draft(event),
          {:ok, forum_channel_id} <- forum_channel(forum_channels, event),
-         {:ok, published, event_published} <- Event.publish(event, forum_channel_id),
+         {:ok, published, event_published} <- Event.publish(event, forum_channel_id, now),
          # The repository stores it only while the stored event is a draft:
          # of two publishes racing, the second is refused there.
          :ok <- events.publish(published, [event_published]) do

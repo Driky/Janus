@@ -8,7 +8,7 @@ defmodule Server.EventPlanning.Domain.Event do
   An event starts as a draft with a fixed start and duration (`draft/6`);
   its schedule is nil only for the kinds of event that have no start yet
   (a call for interest, a date poll), which later stories add. Publishing
-  it (`publish/2`) makes it visible to every reader and fixes the forum
+  it (`publish/3`) makes it visible to every reader and fixes the forum
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`). The place,
   commitment deadline, settings and invite links join it with the stories
@@ -86,12 +86,18 @@ defmodule Server.EventPlanning.Domain.Event do
 
   @doc """
   Publishes the draft `event` in the forum channel `forum_channel_id`,
-  which its forum post reference keeps for good, and the `EventPublished`
-  it records. A draft with a schedule becomes scheduled, one without
-  gauges interest. Anything but a draft is refused (`:not_a_draft`).
+  which its forum post reference keeps for good, at `now`, the current
+  instant, and the `EventPublished` it records. A draft with a schedule
+  becomes scheduled, one without gauges interest. Anything but a draft is
+  refused (`:not_a_draft`).
   """
-  @spec publish(t(), ChannelId.t()) :: {:ok, t(), EventPublished.t()} | {:error, :not_a_draft}
-  def publish(%__MODULE__{status: :draft} = event, %ChannelId{} = forum_channel_id) do
+  @spec publish(t(), ChannelId.t(), DateTime.t()) ::
+          {:ok, t(), EventPublished.t()} | {:error, :not_a_draft}
+  def publish(
+        %__MODULE__{status: :draft} = event,
+        %ChannelId{} = forum_channel_id,
+        %DateTime{} = _now
+      ) do
     published = %{
       event
       | status: published_status(event.schedule),
@@ -103,7 +109,7 @@ defmodule Server.EventPlanning.Domain.Event do
 
   # Only a draft is published: one already published, or cancelled, is
   # refused, and nothing is recorded.
-  def publish(%__MODULE__{}, %ChannelId{}), do: {:error, :not_a_draft}
+  def publish(%__MODULE__{}, %ChannelId{}, %DateTime{}), do: {:error, :not_a_draft}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published

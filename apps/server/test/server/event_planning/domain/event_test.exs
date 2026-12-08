@@ -26,6 +26,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
     time_zone: TimeZone.new!("Europe/Paris"),
     duration: EventDuration.new!(180)
   }
+  @now ~U[2026-12-06 12:00:00Z]
 
   test "drafts an event as a draft whose one organizer is the Person who drafted it" do
     expected_event = %Event{
@@ -95,7 +96,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
     expected_forum_post = %ForumPostReference{forum_channel_id: forum_channel_id, post_id: nil}
     {event, _event_drafted} = draft()
 
-    {:ok, published, _event_published} = Event.publish(event, forum_channel_id)
+    {:ok, published, _event_published} = Event.publish(event, forum_channel_id, @now)
 
     assert {published.status, published.forum_post} == {:scheduled, expected_forum_post}
   end
@@ -105,7 +106,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
     expected_event_published = %EventPublished{event_id: @event_id}
     {event, _event_drafted} = draft()
 
-    {:ok, _published, event_published} = Event.publish(event, forum_channel_id)
+    {:ok, _published, event_published} = Event.publish(event, forum_channel_id, @now)
 
     assert event_published == expected_event_published
   end
@@ -119,7 +120,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
     {event, _event_drafted} = draft()
     unscheduled = %{event | schedule: nil}
 
-    {:ok, published, _event_published} = Event.publish(unscheduled, forum_channel_id)
+    {:ok, published, _event_published} = Event.publish(unscheduled, forum_channel_id, @now)
 
     assert published.status == expected_status
   end
@@ -131,7 +132,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
       {event, _event_drafted} = draft()
       not_a_draft = %{event | status: unquote(status)}
 
-      assert Event.publish(not_a_draft, forum_channel_id) == {:error, :not_a_draft}
+      assert Event.publish(not_a_draft, forum_channel_id, @now) == {:error, :not_a_draft}
     end
   end
 
@@ -165,7 +166,8 @@ defmodule Server.EventPlanning.Domain.EventTest do
       post_id: post_id
     }
 
-    {:ok, published, _event_published} = draft() |> elem(0) |> Event.publish(forum_channel_id)
+    {:ok, published, _event_published} =
+      draft() |> elem(0) |> Event.publish(forum_channel_id, @now)
 
     {:ok, recorded} = Event.record_forum_post(published, post_id)
 
@@ -177,7 +179,10 @@ defmodule Server.EventPlanning.Domain.EventTest do
   test "keeps the event as it is when the post it records is the one already recorded" do
     forum_channel_id = ChannelId.new!("1578694137836732426")
     post_id = ChannelId.new!("1578694137836732500")
-    {:ok, published, _event_published} = draft() |> elem(0) |> Event.publish(forum_channel_id)
+
+    {:ok, published, _event_published} =
+      draft() |> elem(0) |> Event.publish(forum_channel_id, @now)
+
     {:ok, recorded} = Event.record_forum_post(published, post_id)
 
     assert Event.record_forum_post(recorded, post_id) == {:ok, recorded}
@@ -189,7 +194,10 @@ defmodule Server.EventPlanning.Domain.EventTest do
     forum_channel_id = ChannelId.new!("1578694137836732426")
     post_id = ChannelId.new!("1578694137836732500")
     other_post_id = ChannelId.new!("1578694137836732501")
-    {:ok, published, _event_published} = draft() |> elem(0) |> Event.publish(forum_channel_id)
+
+    {:ok, published, _event_published} =
+      draft() |> elem(0) |> Event.publish(forum_channel_id, @now)
+
     {:ok, recorded} = Event.record_forum_post(published, post_id)
 
     assert Event.record_forum_post(recorded, other_post_id) == {:error, :another_post_recorded}
@@ -233,7 +241,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   end
 
   defp apply_command(event, {:publish, forum_channel_id}) do
-    with {:ok, published, _event_published} <- Event.publish(event, forum_channel_id),
+    with {:ok, published, _event_published} <- Event.publish(event, forum_channel_id, @now),
          do: {:ok, published}
   end
 

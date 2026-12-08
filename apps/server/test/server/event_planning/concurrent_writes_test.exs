@@ -41,7 +41,12 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       1..publishes
       |> Enum.map(fn _n ->
         Task.async(fn ->
-          PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input)
+          PublishEvent.run(
+            EctoEventRepository,
+            ForumChannelsStubs.WithForum,
+            input,
+            DateTime.utc_now()
+          )
         end)
       end)
       |> Task.await_many()
@@ -71,7 +76,14 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     event_id = draft!()
     on_exit(fn -> delete_stored(event_id) end)
     input = %{event_id: event_id, acting_person_id: @organizer_id, server_admin_of: nil}
-    {:ok, _published} = PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        input,
+        DateTime.utc_now()
+      )
 
     results =
       posts
