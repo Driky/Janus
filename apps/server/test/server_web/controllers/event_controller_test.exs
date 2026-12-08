@@ -912,7 +912,6 @@ defmodule ServerWeb.EventControllerTest do
          [
            {200, "Event"},
            {400, "ErrorResponse"},
-           {403, "ErrorResponse"},
            {404, "ErrorResponse"},
            {409, "PublishEventConflict"},
            {422, "ValidationErrorResponse"}
