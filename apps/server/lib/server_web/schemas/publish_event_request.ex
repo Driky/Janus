@@ -10,7 +10,7 @@ defmodule ServerWeb.Schemas.PublishEventRequest do
     %{
       title: "PublishEventRequest",
       description:
-        "The Person publishing a draft event, and, from the bot only, the Discord server they act in (server), so that a server admin of the event's Discord server may publish it as organizer.",
+        "The Person publishing a draft event. From the bot only, it may still state the Discord server they act in (server), which is accepted and ignored, since only the event's organizers publish it, whatever their role in its Discord server; a later version will refuse it.",
       type: :object,
       properties: %{
         acting_person_id: %Schema{
