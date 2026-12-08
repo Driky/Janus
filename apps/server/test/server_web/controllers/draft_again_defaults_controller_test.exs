@@ -29,6 +29,42 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # Only a draft's organizers draft again from it, and telling a hidden
+  # draft apart from a missing event would reveal it.
+  for {label, defaults_path} <- [
+        {"no Person is linked to the Discord account", :unknown_member},
+        {"no event has the ID", :unknown_event},
+        {"the draft is one the member does not organize", :someone_elses_draft}
+      ] do
+    test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers 404 when #{label}",
+         %{conn: conn} do
+      expected_body = %{"errors" => %{"detail" => "Not Found"}}
+      path = path_for(unquote(defaults_path))
+
+      conn = get(conn, path)
+
+      assert json_response(conn, 404) == expected_body
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
+  # A draft drafted by another member, for the member who asks.
+  defp path_for(:unknown_member) do
+    draft = draft!(register_person!("80351110224678913"))
+    defaults_path(@discord_user_id, draft.id.value)
+  end
+
+  defp path_for(:unknown_event) do
+    register_person!(@discord_user_id)
+    defaults_path(@discord_user_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
+  end
+
+  defp path_for(:someone_elses_draft) do
+    register_person!(@discord_user_id)
+    draft = draft!(register_person!("80351110224678913"))
+    defaults_path(@discord_user_id, draft.id.value)
+  end
+
   defp draft!(organizer_id) do
     {:ok, event, :drafted} =
       Server.EventPlanning.draft_event(%{
