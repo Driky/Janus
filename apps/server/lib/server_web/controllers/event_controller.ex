@@ -279,15 +279,15 @@ defmodule ServerWeb.EventController do
          "application/json", ValidationErrorResponse}
     ]
 
-  # The web layer checks with Identity who acts, then Event Planning
-  # publishes for that Person, reading the Discord server's forum channel
-  # from Discord Integration through the adapter it is handed: neither
-  # context calls the other.
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning publishes for that Person, reading the Discord server's
+  # forum channel from Discord Integration through the adapter it is
+  # handed: neither context calls the other.
   def publish(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
 
-    case actor(request) do
-      {:ok, _actor} ->
+    case acting_person_exists(request.acting_person_id) do
+      :ok ->
         input = %{event_id: event_id, acting_person_id: request.acting_person_id}
 
         published(
@@ -295,26 +295,10 @@ defmodule ServerWeb.EventController do
           Server.EventPlanning.publish_event(input, ServerWeb.ForumChannelOfDiscordServer)
         )
 
-      {:error, {:invalid, field_path, message}} ->
-        pointer = "/" <> Enum.join(field_path, "/")
-        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
-    end
-  end
-
-  # Who acts, as Identity says it: a Person who does not exist is refused
-  # as the other event operations refuse one, and so is a Discord server
-  # ID the domain refuses. Publishing reads nothing else of the actor: the
-  # Discord server the bot states is still checked, though no longer used.
-  defp actor(request) do
-    case Server.Identity.actor(request.acting_person_id, acting_in(request)) do
-      {:ok, actor} ->
-        {:ok, actor}
-
-      {:error, :person_not_found} ->
-        {:error, {:invalid, [:acting_person_id], "no Person has this ID"}}
-
-      {:error, {:invalid, _field_path, _message}} = refused ->
-        refused
+      {:error, {:invalid, [:acting_person_id], message}} ->
+        ServerWeb.RenderValidationErrors.call(conn, [
+          %{pointer: "/acting_person_id", message: message}
+        ])
     end
   end
 
@@ -358,17 +342,6 @@ defmodule ServerWeb.EventController do
             reason: "no_forum_channel"
           }
         })
-    end
-  end
-
-  # The Discord server the member acts in, as the bot states it, or none.
-  defp acting_in(request) do
-    case Map.get(request, :server) do
-      nil ->
-        nil
-
-      server ->
-        %{discord_server_id: server.discord_server_id, administrator: server.administrator}
     end
   end
 
