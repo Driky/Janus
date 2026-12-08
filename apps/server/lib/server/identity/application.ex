@@ -8,6 +8,7 @@ defmodule Server.Identity.Application do
     layer: :application,
     exports: [
       PersonExists,
+      PersonIdForDiscordUser,
       PersonsById,
       RememberTimeZone,
       ResolveDiscordPerson,

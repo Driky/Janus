@@ -39,6 +39,7 @@ defmodule Server.Identity do
     ]
 
   alias Server.Identity.Application.PersonExists
+  alias Server.Identity.Application.PersonIdForDiscordUser
   alias Server.Identity.Application.PersonsById
   alias Server.Identity.Application.RememberTimeZone
   alias Server.Identity.Application.ResolveDiscordPerson
@@ -93,7 +94,8 @@ defmodule Server.Identity do
   nobody.
   """
   @spec person_id_for_discord_user(String.t()) :: {:ok, String.t()} | {:error, :not_found}
-  def person_id_for_discord_user(_discord_user_id), do: {:error, :not_found}
+  def person_id_for_discord_user(discord_user_id),
+    do: PersonIdForDiscordUser.run(EctoPersonRepository, discord_user_id)
 
   @doc """
   Remembers `time_zone`, an IANA zone name, as the zone the Person with the
