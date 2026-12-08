@@ -76,7 +76,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   # notice, logged without the arguments its stack frames carry.
   defp redrawn(interaction, event_id, person) do
     with {:ok, event} <- published(event_id, person),
-         do: {:ok, event |> SetupCard.card() |> SetupCardMessage.edit()}
+         do: {:ok, event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()}
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)

@@ -34,6 +34,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   # "Buttons").
   @refresh "refresh_setup_card"
   @publish "publish_event"
+  @draft_again "draft_again"
 
   @doc "The action of the Refresh button, tied to the event. Never renamed."
   @spec refresh_action() :: String.t()
@@ -43,19 +44,25 @@ defmodule Bot.Discord.Domain.SetupCard do
   @spec publish_action() :: String.t()
   def publish_action, do: @publish
 
+  @doc "The action of the Draft again button, tied to the event. Never renamed."
+  @spec draft_again_action() :: String.t()
+  def draft_again_action, do: @draft_again
+
   @doc """
-  The card of `event`, as the server lets its organizer see it. A draft's
-  footer says only its organizers see it; a card still on screen once its
-  event moved on in its lifecycle says the event's status instead.
+  The card of `event`, as the server lets its organizer see it, drawn at
+  `now`, the current instant. A draft's footer says only its organizers
+  see it; a card still on screen once its event moved on in its lifecycle
+  says the event's status instead. A draft whose start has passed at
+  `now` offers Draft again in place of Publish.
   """
-  @spec card(Event.t()) :: t()
-  def card(%Event{} = event) do
+  @spec card(Event.t(), DateTime.t()) :: t()
+  def card(%Event{} = event, %DateTime{} = now) do
     %{
       title: EventCard.title(event.title),
       description: EventCard.description(event.description),
       fields: schedule_fields(event.schedule) ++ forum_post_fields(event.forum_post),
       footer: footer(event.status),
-      controls: controls(event)
+      controls: controls(event, now)
     }
   end
 
@@ -168,12 +175,25 @@ defmodule Bot.Discord.Domain.SetupCard do
   defp footer(status), do: "Status: " <> String.replace(status, "_", " ") <> "."
 
   # The card's buttons, in order. Each is tied to the event, so the click
-  # says which event it is about. Only a draft can be published.
-  defp controls(%Event{status: "draft", event_id: event_id}) do
-    [control("Publish", @publish, event_id), control("Refresh", @refresh, event_id)]
+  # says which event it is about. Only a draft can be published, and not
+  # once its start has passed: it can only be drafted again then.
+  defp controls(%Event{status: "draft", event_id: event_id} = event, now) do
+    first =
+      if start_passed?(event.schedule, now),
+        do: control("Draft again", @draft_again, event_id),
+        else: control("Publish", @publish, event_id)
+
+    [first, control("Refresh", @refresh, event_id)]
   end
 
-  defp controls(%Event{event_id: event_id}), do: [control("Refresh", @refresh, event_id)]
+  defp controls(%Event{event_id: event_id}, _now), do: [control("Refresh", @refresh, event_id)]
+
+  # The server's rule: a start before the current instant has passed, one
+  # at it has not. A draft with no start has none to pass.
+  defp start_passed?(nil, _now), do: false
+
+  defp start_passed?(%EventSchedule{starts_at: starts_at}, now),
+    do: DateTime.before?(starts_at, now)
 
   defp control(label, action, event_id) do
     {:ok, button_id} = ButtonId.new(action, event_id)

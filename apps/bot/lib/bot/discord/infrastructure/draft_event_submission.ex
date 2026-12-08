@@ -71,7 +71,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   end
 
   defp card(interaction, event) do
-    event |> SetupCard.card() |> SetupCardMessage.edit()
+    event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)

@@ -9,6 +9,10 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
 
+  # Before the events of these tests start, so a draft's card offers
+  # Publish.
+  @drawn_at ~U[2026-12-08 12:00:00Z]
+
   # Paris is on UTC+1 in December. The start shows twice: in the event's
   # zone, and in the viewer's, which Discord writes from the markup, so an
   # organizer who typed the wrong zone sees the two disagree.
@@ -28,7 +32,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
       footer: "Draft: only its organizers see it until it is published."
     }
 
-    card = SetupCard.card(event())
+    card = SetupCard.card(event(), @drawn_at)
 
     assert Map.take(card, [:title, :description, :fields, :footer]) == expected_card
   end
@@ -39,7 +43,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     test "says a draft has no description when it has #{label}" do
       expected_description = "No description yet."
 
-      card = SetupCard.card(event(%{description: unquote(description)}))
+      card = SetupCard.card(event(%{description: unquote(description)}), @drawn_at)
 
       assert card.description == expected_description
     end
@@ -52,7 +56,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     title = String.duplicate(grapheme, 100)
     expected_title = String.duplicate(grapheme, 63) <> "\u2026"
 
-    assert SetupCard.card(event(%{title: title})).title == expected_title
+    assert SetupCard.card(event(%{title: title}), @drawn_at).title == expected_title
   end
 
   # The server's 4000 graphemes can be more than the 4096 characters
@@ -62,7 +66,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     description = String.duplicate(accented, 4000)
     expected_description = String.duplicate(accented, 2047) <> "\u2026"
 
-    assert SetupCard.card(event(%{description: description})).description ==
+    assert SetupCard.card(event(%{description: description}), @drawn_at).description ==
              expected_description
   end
 
@@ -81,7 +85,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
             forum_channel_id: "1578694137836732426",
             post_id: nil
           }
-        })
+        }),
+        @drawn_at
       )
 
     parts =
@@ -96,7 +101,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   test "says an event with no schedule has no start yet" do
     expected_fields = [%{name: "When", value: "No start yet."}]
 
-    card = SetupCard.card(event(%{schedule: nil}))
+    card = SetupCard.card(event(%{schedule: nil}), @drawn_at)
 
     assert card.fields == expected_fields
   end
@@ -112,7 +117,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     ]
 
     controls =
-      for control <- SetupCard.card(event()).controls,
+      for control <- SetupCard.card(event(), @drawn_at).controls,
           do: {control.label, ButtonId.encode(control.button_id)}
 
     assert controls == expected_controls
@@ -147,7 +152,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
 
     controls =
-      for control <- SetupCard.card(event(%{status: "scheduled"})).controls,
+      for control <- SetupCard.card(event(%{status: "scheduled"}), @drawn_at).controls,
           do: {control.label, ButtonId.encode(control.button_id)}
 
     assert controls == expected_controls
@@ -163,7 +168,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
 
     expected_field = %{name: "Forum post", value: "<#1578694137836732500>"}
 
-    card = SetupCard.card(event(%{status: "scheduled", forum_post: forum_post}))
+    card = SetupCard.card(event(%{status: "scheduled", forum_post: forum_post}), @drawn_at)
 
     assert List.last(card.fields) == expected_field
   end
@@ -178,7 +183,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
       value: "On its way to <#1578694137836732426>. Refresh this card to see it."
     }
 
-    card = SetupCard.card(event(%{status: "scheduled", forum_post: forum_post}))
+    card = SetupCard.card(event(%{status: "scheduled", forum_post: forum_post}), @drawn_at)
 
     assert List.last(card.fields) == expected_field
   end
