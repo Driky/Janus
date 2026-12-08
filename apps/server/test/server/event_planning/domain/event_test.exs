@@ -142,6 +142,17 @@ defmodule Server.EventPlanning.Domain.EventTest do
              {:error, :start_passed}
   end
 
+  # A start is a whole minute, the current instant is not: the start's
+  # minute passing is not what counts, its instant is.
+  test "refuses to publish a draft a second after its start" do
+    forum_channel_id = ChannelId.new!("1578694137836732426")
+    a_second_after_start = ~U[2027-06-12 16:00:01Z]
+    {event, _event_drafted} = draft()
+
+    assert Event.publish(event, forum_channel_id, a_second_after_start) ==
+             {:error, :start_passed}
+  end
+
   # The rule drafting follows: a start at this very instant has not passed.
   test "publishes a draft that starts at this very instant" do
     forum_channel_id = ChannelId.new!("1578694137836732426")
