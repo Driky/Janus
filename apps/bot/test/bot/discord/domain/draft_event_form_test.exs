@@ -74,6 +74,28 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.form(%{time_zone: time_zone}) == expected_form
   end
 
+  # Drafting again prefills the draft's duration in the notation the
+  # member types, the largest units first, minutes after hours leaving out
+  # their m as the field's example does.
+  for {minutes, expected_value} <- [
+        {45, "45m"},
+        {60, "1h"},
+        {90, "1h30"},
+        {150, "2h30"},
+        {1_440, "1d"},
+        {1_470, "1d30m"},
+        {1_680, "1d4h"},
+        {1_695, "1d4h15"}
+      ] do
+    test "prefills a duration of #{minutes} minutes as #{expected_value}" do
+      expected_value = unquote(expected_value)
+
+      form = DraftEventForm.form(%{duration_minutes: unquote(minutes)})
+
+      assert field_value(form, "duration") == expected_value
+    end
+  end
+
   # A field left empty, as the optional description may be, comes back
   # empty, or not at all.
   test "reads a submitted form into the draft it asks for" do
@@ -171,4 +193,6 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
       assert DraftEventForm.parse_duration(unquote(typed)) == {:error, :invalid_duration}
     end
   end
+
+  defp field_value(form, id), do: Enum.find(form.fields, &(&1.id == id)).value
 end
