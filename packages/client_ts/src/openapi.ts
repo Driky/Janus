@@ -174,7 +174,7 @@ export interface paths {
     put?: never;
     /**
      * Publish a draft event, so that the bot posts it in the Discord server's forum
-     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. Whether the start has passed is not checked.
+     * @description Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. An organizer of the event may publish it, and so may a server admin of its Discord server, which only the bot can state (server), as the role check counts the member from the admin rights stated there. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. A draft whose start has passed is refused, as drafting refuses such a start; a draft with no start is not.
      */
     post: operations["publishEvent"];
     delete?: never;
@@ -555,10 +555,10 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description not_a_draft: the event is already published, or cancelled; read it to show it as it is. no_forum_channel: the event's Discord server has no forum channel yet, so a server admin must run /setup there first; the event stays a draft.
+         * @description not_a_draft: the event is already published, or cancelled; read it to show it as it is. start_passed: the draft's start has passed, as drafting refuses such a start; the event stays a draft, and its start cannot be changed yet. no_forum_channel: the event's Discord server has no forum channel yet, so a server admin must run /setup there first; the event stays a draft.
          * @enum {string}
          */
-        reason: "not_a_draft" | "no_forum_channel";
+        reason: "not_a_draft" | "start_passed" | "no_forum_channel";
       };
     };
     /**
@@ -1559,7 +1559,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel) */
+      /** @description The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), its start has passed (reason start_passed), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel). The reasons are checked in that order */
       409: {
         headers: {
           [name: string]: unknown;

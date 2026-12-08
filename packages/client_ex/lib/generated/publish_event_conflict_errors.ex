@@ -12,7 +12,7 @@ defmodule Janus.Client.PublishEventConflictErrors do
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [detail: :string, reason: {:enum, ["not_a_draft", "no_forum_channel"]}]
+    [detail: :string, reason: {:enum, ["not_a_draft", "start_passed", "no_forum_channel"]}]
   end
 
   @doc false
