@@ -24,7 +24,9 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
   tell apart), or one no longer a draft, as any button that no longer
   works (`Bot.Discord.Infrastructure.CustomIdRouting.no_longer_works/1`);
   a read that fails, times out or crashes, that the form could not be
-  opened and to try again (`Bot.Discord.Domain.SetupCard.draft_again_failure/1`).
+  opened, and why: the server could not be reached or failed, refused,
+  or the read crashed in the bot
+  (`Bot.Discord.Domain.SetupCard.draft_again_failure/1`).
   The server client logs a failed read, and this module a crash, without
   its arguments.
   """
@@ -53,9 +55,9 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
         CustomIdRouting.no_longer_works("button")
 
       # No form opens without the draft it is prefilled from: the member is
-      # told so, privately, and clicks again.
-      {:error, _unavailable_rejected_or_crashed} ->
-        %{type: 4, data: %{content: SetupCard.draft_again_failure(:unavailable), flags: 64}}
+      # told so, privately, and why.
+      {:error, reason} ->
+        %{type: 4, data: %{content: SetupCard.draft_again_failure(reason), flags: 64}}
     end
   end
 
