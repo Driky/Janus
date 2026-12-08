@@ -343,8 +343,8 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       description: "Bring something to share.",
       status: "draft",
       schedule: %EventSchedule{
-        starts_at: ~U[2026-12-12 18:00:00Z],
-        ends_at: ~U[2026-12-12 21:00:00Z],
+        starts_at: ~U[2099-12-12 18:00:00Z],
+        ends_at: ~U[2099-12-12 21:00:00Z],
         time_zone: "Europe/Paris",
         duration_minutes: 180
       }

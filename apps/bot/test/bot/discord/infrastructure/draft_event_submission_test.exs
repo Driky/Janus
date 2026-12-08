@@ -20,7 +20,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   @submitted %{
     "title" => "Picnic by the lake",
     "description" => "Bring something to share.",
-    "start" => "2026-12-12 19:00",
+    "start" => "2099-12-12 19:00",
     "duration" => "3h",
     "time_zone" => "Europe/Paris"
   }
@@ -73,8 +73,8 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
             %{
               name: "When",
               value:
-                "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
-                  "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
+                "Sat 12 Dec 2099, 19:00 to 22:00, Europe/Paris\n" <>
+                  "In your time zone: <t:4100781600:F> (<t:4100781600:R>)"
             },
             %{name: "Duration", value: "3 hours"}
           ],
@@ -263,8 +263,8 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
       description: "Bring something to share.",
       status: "draft",
       schedule: %EventSchedule{
-        starts_at: ~U[2026-12-12 18:00:00Z],
-        ends_at: ~U[2026-12-12 21:00:00Z],
+        starts_at: ~U[2099-12-12 18:00:00Z],
+        ends_at: ~U[2099-12-12 21:00:00Z],
         time_zone: "Europe/Paris",
         duration_minutes: 180
       }
