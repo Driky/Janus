@@ -501,12 +501,20 @@ defmodule ServerWeb.EventControllerTest do
   end
 
   # A draft is private to its organizers; telling it apart from a missing
-  # event would reveal it.
-  test "POST /api/events/:event_id/publish answers the 404 the API spec describes to a Person who may not see the draft, publishing nothing",
+  # event would reveal it. Being Discord server admin of the event's
+  # Discord server makes nobody an organizer, and the request states no
+  # role, so such a Person is any Person who does not organize the draft.
+  test "POST /api/events/:event_id/publish answers the 404 the API spec describes to a Person who does not organize the draft, publishing nothing",
        %{conn: conn} do
-    drafted = draft!(conn)
+    organizer_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(organizer_id)) |> json_response(201)
+
     set_forum_channel!("1100000000000000001")
     other_person_id = register_person!("80351110224678913")
+    expected_status = :draft
+    expected_published_count = 0
 
     conn =
       post_json(
@@ -515,7 +523,15 @@ defmodule ServerWeb.EventControllerTest do
         publish_request(other_person_id, nil)
       )
 
-    assert json_response(conn, 404) == @not_found_body
+    {:ok, read} =
+      Server.EventPlanning.get_event(%{
+        event_id: drafted["event_id"],
+        acting_person_id: organizer_id
+      })
+
+    assert {json_response(conn, 404), read.status, published_count()} ==
+             {@not_found_body, expected_status, expected_published_count}
+
     assert_operation_response(conn, @publish_operation_id)
   end
 
