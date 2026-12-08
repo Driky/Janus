@@ -56,7 +56,7 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
 
       # No form opens without the draft it is prefilled from: the member is
       # told so, privately, and why.
-      {:error, reason} ->
+      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
         %{type: 4, data: %{content: SetupCard.draft_again_failure(reason), flags: 64}}
     end
   end
