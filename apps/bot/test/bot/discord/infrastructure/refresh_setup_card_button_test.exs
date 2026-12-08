@@ -54,6 +54,37 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     assert_received {:edited, %{embeds: [%{title: "Picnic by the river"}]}}
   end
 
+  # A draft whose start has passed cannot be published, so the card drawn
+  # now offers to draft it again rather than a Publish the server could
+  # only refuse.
+  test "redraws the card of a draft whose start has passed with Draft again in place of Publish" do
+    interaction = button_interaction(@custom_id)
+
+    passed = %{
+      event()
+      | schedule: %{
+          event().schedule
+          | starts_at: ~U[2020-12-12 18:00:00Z],
+            ends_at: ~U[2020-12-12 21:00:00Z]
+        }
+    }
+
+    expected_labels = ["Draft again", "Refresh"]
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, passed} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, %{components: [%{components: buttons}]}}
+    assert Enum.map(buttons, & &1.label) == expected_labels
+  end
+
   # A card stays on screen after its event is published, so a click can
   # read an event that is no longer a draft.
   test "redraws the card of an event that is no longer a draft, with its status" do
