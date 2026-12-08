@@ -20,6 +20,21 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgainTest do
     assert result == {:ok, draft}
   end
 
+  # Only a draft's organizers draft again from it, and telling a hidden
+  # draft apart from a missing event would reveal it.
+  test "finds no draft to draft again from for a Person who does not organize it" do
+    draft = draft!()
+    reader = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    result =
+      GetDraftToDraftAgain.run(EctoEventRepository, %{
+        event_id: draft.id.value,
+        acting_person_id: reader
+      })
+
+    assert result == {:error, :not_found}
+  end
+
   defp draft! do
     {:ok, event, :drafted} =
       DraftEvent.run(
