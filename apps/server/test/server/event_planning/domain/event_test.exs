@@ -77,8 +77,6 @@ defmodule Server.EventPlanning.Domain.EventTest do
     refute Event.visible_to?(event, nil)
   end
 
-  # No command publishes an event yet: the struct stands for one that a
-  # later command has published, as the repository would load it.
   for {label, reader} <- [
         {"a Person who does not organize it",
          PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")},
@@ -86,8 +84,9 @@ defmodule Server.EventPlanning.Domain.EventTest do
       ] do
     test "shows a published event to #{label}" do
       reader = unquote(Macro.escape(reader))
+      forum_channel_id = ChannelId.new!("1578694137836732426")
       {draft, _event_drafted} = draft()
-      published = %{draft | status: :scheduled}
+      {:ok, published, _event_published} = Event.publish(draft, forum_channel_id, @now)
 
       assert Event.visible_to?(published, reader)
     end
