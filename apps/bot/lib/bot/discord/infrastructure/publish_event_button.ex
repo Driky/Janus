@@ -17,9 +17,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   event is already published and Refresh shows it. Otherwise the card
   stays as it was, still true, and a private follow-up says why the event
   was not published (`Bot.Discord.Domain.SetupCard.publish_failure/1`):
-  the draft's start has passed, the Discord server has no forum channel
-  yet, the server failed or refused, the Person could not be resolved, or
-  the bot crashed, which is logged without its arguments.
+  the draft's start has passed, with the Draft again button that opens
+  the New event form prefilled from it; the Discord server has no forum
+  channel yet; the server failed or refused; the Person could not be
+  resolved; or the bot crashed, which is logged without its arguments.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
