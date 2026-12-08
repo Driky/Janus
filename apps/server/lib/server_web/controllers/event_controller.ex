@@ -17,8 +17,10 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.ValidationErrorResponse
 
   # Before the cast, so a client other than the bot gets 403 for any
-  # Discord server it states, whatever the spec would make of it.
-  plug ServerWeb.RequireBotForDiscordServer
+  # Discord server it states, whatever the spec would make of it. Only
+  # drafting takes one: publishing refuses it in the cast, as a field the
+  # spec does not describe.
+  plug ServerWeb.RequireBotForDiscordServer when action in [:draft]
   # Before the cast too: only the bot creates forum posts, so any other
   # client gets 403 whatever it sends.
   plug :require_bot when action in [:record_forum_post]
@@ -254,7 +256,7 @@ defmodule ServerWeb.EventController do
     operation_id: "publishEvent",
     summary: "Publish a draft event, so that the bot posts it in the Discord server's forum",
     description:
-      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may publish it: being Discord server admin of its Discord server makes nobody an organizer. The bot may still state the Discord server the member acts in (server), which is accepted, from the bot only, and ignored; a later version will refuse it. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. A draft whose start has passed is refused, as drafting refuses such a start; a draft with no start is not.",
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may publish it: being Discord server admin of its Discord server makes nobody an organizer. Publishing fixes the forum channel the Discord server has now as the event's (forum_post), for good, and records EventPublished, from which the bot creates the forum post. A draft whose start has passed is refused, as drafting refuses such a start; a draft with no start is not.",
     parameters: [event_id: @event_id_parameter],
     request_body:
       {"The Person publishing the event", "application/json", PublishEventRequest, required: true},
@@ -273,7 +275,7 @@ defmodule ServerWeb.EventController do
         {"The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), its start has passed (reason start_passed), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel). The reasons are checked in that order",
          "application/json", PublishEventConflict},
       unprocessable_entity:
-        {"The event ID in the path, or the body, is not what is described here, the acting Person does not exist (/acting_person_id), or the domain refuses the Discord server's ID (/server/discord_server_id), still checked though publishing ignores it",
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other",
          "application/json", ValidationErrorResponse}
     ]
 
