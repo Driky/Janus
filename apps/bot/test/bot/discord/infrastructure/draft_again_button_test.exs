@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
   import Mox
 
   alias Bot.Discord.Infrastructure.ButtonRouter
+  alias Bot.Discord.Infrastructure.CustomIdRouting
 
   setup :set_mox_private
   setup :verify_on_exit!
@@ -61,6 +62,33 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
                      %{type: 9, data: %{custom_id: "draft_event", title: "New event"} = form}}
 
     assert input_values(form) == expected_values
+  end
+
+  # A draft the member may not see (gone, or one they do not organize,
+  # which the server does not tell apart), or one published or cancelled
+  # since: the button leads nowhere any more, as one whose action is gone.
+  for {label, reason} <- [
+        {"a draft the member may not see", :not_found},
+        {"an event that is no longer a draft", :not_a_draft}
+      ] do
+    test "answers privately that the button no longer works for #{label}, opening no form" do
+      interaction = button_interaction(@custom_id)
+      expected_response = CustomIdRouting.no_longer_works("button")
+      test_pid = self()
+
+      expect(Bot.ServerMock, :draft_again_defaults, fn @user_id, @event_id ->
+        {:error, unquote(reason)}
+      end)
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+        send(test_pid, {:answered, response})
+        {:ok}
+      end)
+
+      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:answered, ^expected_response}
+    end
   end
 
   defp input_values(form) do
