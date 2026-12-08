@@ -56,7 +56,7 @@ defmodule Bot.Discord.Domain.DraftEventForm do
       fields: [
         field("title", "Title", :short, true, 1, 100, value: Map.get(prefill, :title)),
         field("description", "Description", :paragraph, false, 0, 4000,
-          value: Map.get(prefill, :description)
+          value: prefill |> Map.get(:description) |> present()
         ),
         field("start", "Start (YYYY-MM-DD HH:MM, 24h)", :short, true, 16, 20,
           placeholder: "2027-03-14 19:30"
@@ -73,7 +73,12 @@ defmodule Bot.Discord.Domain.DraftEventForm do
     }
   end
 
-  defp field(id, label, style, required?, min_length, max_length, options \\ []) do
+  # Discord may refuse an empty value, and an empty field comes back empty
+  # anyway: the description of a draft with none is left without one.
+  defp present(""), do: nil
+  defp present(value), do: value
+
+  defp field(id, label, style, required?, min_length, max_length, options) do
     %{
       id: id,
       label: label,
