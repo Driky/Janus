@@ -36,10 +36,14 @@ defmodule Bot.Discord.Domain.DraftEventForm do
 
   @typedoc """
   What the form is prefilled with: the time zone the server suggests for
-  the member. A field left out of it, or nil, is left empty, showing its
+  the member, and when the member drafts again from a draft, its duration
+  in minutes. A field left out of it, or nil, is left empty, showing its
   example: the bot never guesses a zone.
   """
-  @type prefill :: %{optional(:time_zone) => String.t() | nil}
+  @type prefill :: %{
+          optional(:duration_minutes) => pos_integer() | nil,
+          optional(:time_zone) => String.t() | nil
+        }
 
   @doc "The form, prefilled with `prefill`."
   @spec form(prefill()) :: t()
@@ -54,7 +58,8 @@ defmodule Bot.Discord.Domain.DraftEventForm do
           placeholder: "2027-03-14 19:30"
         ),
         field("duration", "Duration (such as 2h30, 90m or 1d)", :short, true, 2, 20,
-          placeholder: "2h30"
+          placeholder: "2h30",
+          value: prefill |> Map.get(:duration_minutes) |> format_duration()
         ),
         field("time_zone", "Time zone (IANA, e.g. Europe/Paris)", :short, true, 1, 64,
           placeholder: "Europe/Paris",
@@ -153,6 +158,26 @@ defmodule Bot.Discord.Domain.DraftEventForm do
       _not_a_duration -> {:error, :invalid_duration}
     end
   end
+
+  # A duration in the notation parse_duration/1 reads back to the same
+  # minutes: days, hours, then minutes, each left out when nought, minutes
+  # after hours without their m, as the field's example writes them.
+  defp format_duration(nil), do: nil
+
+  defp format_duration(minutes) do
+    days = div(minutes, 1_440)
+    hours = minutes |> rem(1_440) |> div(60)
+    rest = rem(minutes, 60)
+
+    unit(days, "d") <> unit(hours, "h") <> minutes_unit(rest, hours)
+  end
+
+  defp unit(0, _suffix), do: ""
+  defp unit(count, suffix), do: Integer.to_string(count) <> suffix
+
+  defp minutes_unit(0, _hours), do: ""
+  defp minutes_unit(minutes, 0 = _hours), do: Integer.to_string(minutes) <> "m"
+  defp minutes_unit(minutes, _hours), do: Integer.to_string(minutes)
 
   # Some unit is given, and minutes leave out their m only after hours.
   defp units_given?(%{"days" => "", "hours" => "", "minutes" => ""}), do: false
