@@ -326,6 +326,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp publish_failure(reason, _details), do: read_failure(reason)
 
   defp conflict("not_a_draft"), do: :not_a_draft
+  defp conflict("start_passed"), do: :start_passed
   defp conflict("no_forum_channel"), do: :no_forum_channel
 
   @impl true
