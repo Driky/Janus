@@ -20,9 +20,18 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgain do
   def run(events, %{event_id: event_id, acting_person_id: acting_person_id}) do
     acting_person_id = PersonId.new!(acting_person_id)
 
-    with {:ok, event} <- events.fetch(EventId.new!(event_id)),
+    with {:ok, event_id} <- event_id(event_id),
+         {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id) do
       {:ok, event}
+    end
+  end
+
+  # No event has an ID that is no EventId.
+  defp event_id(event_id) do
+    case EventId.new(event_id) do
+      {:ok, event_id} -> {:ok, event_id}
+      {:error, {:invalid, _message}} -> {:error, :not_found}
     end
   end
 
