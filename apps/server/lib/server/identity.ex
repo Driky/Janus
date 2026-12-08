@@ -14,10 +14,11 @@ defmodule Server.Identity do
   not know which client stated them. The web layer passes them only from
   the bot's API token, the one client that reads Discord interactions,
   through the plug `ServerWeb.RequireBotForDiscordServer`, which every
-  controller action whose request body carries a Discord server must run. Other contexts
-  must not build an actor from their own input. `Server.Identity.Domain.Actor` is exported so the web
-  layer can read the actor this API returns, which exposes its
-  constructors too; they are not a way to grant admin rights.
+  controller action whose request body carries a Discord server must
+  run. Other contexts must not build an actor from their own input.
+  `Server.Identity.Domain.Actor` is exported so the web layer can read the
+  actor this API returns, which exposes its constructors too; they are
+  not a way to grant admin rights.
   """
 
   # Interface code may use domain types, never the layers' modules that act
