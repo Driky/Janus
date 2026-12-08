@@ -207,6 +207,16 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     end
   end
 
+  # What the member is told, privately, when the Draft again button could
+  # not read the draft to prefill the form, so no form opened.
+  test "says the form to draft again could not be opened, and to try again" do
+    expected =
+      "Could not open the form to draft this event again: the server could not be " <>
+        "reached or failed. Try again in a moment."
+
+    assert SetupCard.draft_again_failure() == expected
+  end
+
   defp event(changes \\ %{}) do
     struct!(
       %Event{
