@@ -143,8 +143,8 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
              {{:error, :no_forum_channel}, {:ok, draft}, expected_outbox_count}
   end
 
-  # A draft that could not be published anyway: a server admin is never
-  # sent to run /setup for it.
+  # A draft that could not be published anyway: a Discord server admin is
+  # never sent to run /setup for it.
   test "refuses to publish a draft whose start has passed before it looks for a forum channel, recording nothing" do
     draft = draft!()
     a_minute_after_start = ~U[2027-06-12 16:01:00Z]

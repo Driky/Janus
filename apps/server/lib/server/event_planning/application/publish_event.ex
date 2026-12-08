@@ -11,8 +11,8 @@ defmodule Server.EventPlanning.Application.PublishEvent do
   published event learns it is published; a draft whose start has passed
   is refused (`:start_passed`), by the rule drafting follows; and a draft
   whose Discord server has no forum channel yet is refused
-  (`:no_forum_channel`), the last, so a server admin is never sent to run
-  /setup for a draft that could not be published anyway.
+  (`:no_forum_channel`), the last, so a Discord server admin is never sent
+  to run /setup for a draft that could not be published anyway.
 
   Whether the acting Person exists is not checked here, and this context
   asks the Identity and Access context nothing: the web layer checks the
@@ -57,8 +57,8 @@ defmodule Server.EventPlanning.Application.PublishEvent do
          :ok <- may_see(event, acting_person_id, server_admin_of),
          # Checked before the forum channel is read: an event published
          # already is not a draft, whatever forum its Discord server has
-         # now, and a server admin is never sent to run /setup for a draft
-         # whose start has passed.
+         # now, and a Discord server admin is never sent to run /setup for a
+         # draft whose start has passed.
          :ok <- Event.publishable(event, now),
          {:ok, forum_channel_id} <- forum_channel(forum_channels, event),
          {:ok, published, event_published} <- Event.publish(event, forum_channel_id, now),

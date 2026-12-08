@@ -120,7 +120,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
   # was, still true, and a private message says why and what to do.
   for {label, reason} <- [
         {"the draft's start has passed", :start_passed},
-        {"the Discord server has no forum yet, as no server admin ran /setup there",
+        {"the Discord server has no forum yet, as no Discord server admin ran /setup there",
          :no_forum_channel}
       ] do
     test "leaves the card as it is and says privately that #{label}" do
