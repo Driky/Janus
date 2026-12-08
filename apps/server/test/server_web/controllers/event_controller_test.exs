@@ -474,14 +474,10 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
-  # Both clients may publish: the web app for the Person of its session,
-  # stating no Discord server, the bot for the Person its interaction
-  # resolved, stating the Discord server the member acts in.
-  for {label, client, server} <- [
-        {"the web app, stating no Discord server", :web, nil},
-        {"the bot, stating the Discord server the member acts in", :bot,
-         %{"discord_server_id" => "1100000000000000001", "administrator" => false}}
-      ] do
+  # Both clients may publish, neither stating a Discord server: the web app
+  # for the Person of its session, the bot for the Person its interaction
+  # resolved.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
     test "POST /api/events/:event_id/publish publishes an organizer's draft for #{label}, in its Discord server's forum channel, as the API spec describes",
          %{conn: conn} do
       acting_person_id = register_person!()
@@ -490,7 +486,7 @@ defmodule ServerWeb.EventControllerTest do
         conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
 
       forum_channel_id = set_forum_channel!("1100000000000000001")
-      request = publish_request(acting_person_id, unquote(Macro.escape(server)))
+      request = publish_request(acting_person_id, nil)
       expected_forum_post = %{"forum_channel_id" => forum_channel_id, "post_id" => nil}
 
       conn =
