@@ -149,6 +149,17 @@ defmodule Bot.Discord.Domain.SetupCard do
         "it happens again, ask whoever runs the bot."
 
   @doc """
+  What the member is told, privately, when a click on Draft again opened
+  no form: the draft could not be read to prefill it, the server not
+  reached or failing.
+  """
+  @spec draft_again_failure() :: String.t()
+  def draft_again_failure,
+    do:
+      "Could not open the form to draft this event again: the server could not be " <>
+        "reached or failed. Try again in a moment."
+
+  @doc """
   The buttons under what the member is told when a click on Publish did
   not publish the event `event_id` for `reason`: Draft again, tied to the
   event, when its start has passed (`:start_passed`), since the way on is a
