@@ -26,6 +26,7 @@ defmodule Server.EventPlanning do
     ]
 
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
   alias Server.EventPlanning.Application.LatestTimeZone
   alias Server.EventPlanning.Application.PublishEvent
@@ -51,6 +52,15 @@ defmodule Server.EventPlanning do
   """
   @spec get_event(GetEvent.input()) :: {:ok, Event.t()} | {:error, :not_found}
   def get_event(input), do: GetEvent.run(EctoEventRepository, input)
+
+  @doc """
+  The draft the acting Person drafts again from, as one of its organizers;
+  see `Server.EventPlanning.Application.GetDraftToDraftAgain`.
+  """
+  @spec get_draft_to_draft_again(GetDraftToDraftAgain.input()) ::
+          {:ok, Event.t()} | {:error, :not_found | :not_a_draft}
+  def get_draft_to_draft_again(input),
+    do: GetDraftToDraftAgain.run(EctoEventRepository, input)
 
   @doc """
   Publishes a draft in the forum channel its Discord server has now, read
