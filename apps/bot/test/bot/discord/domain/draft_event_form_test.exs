@@ -71,7 +71,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
       ]
     }
 
-    assert DraftEventForm.form(time_zone) == expected_form
+    assert DraftEventForm.form(%{time_zone: time_zone}) == expected_form
   end
 
   # A field left empty, as the optional description may be, comes back

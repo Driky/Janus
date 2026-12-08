@@ -24,7 +24,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(interaction, _button_id) do
-    interaction |> suggested_time_zone() |> DraftEventModal.response()
+    DraftEventModal.response(%{time_zone: suggested_time_zone(interaction)})
   end
 
   # A prefill is no reason to keep the member waiting or to fail the click:

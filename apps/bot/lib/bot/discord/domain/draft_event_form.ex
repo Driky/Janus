@@ -34,13 +34,16 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   @spec action() :: String.t()
   def action, do: @action
 
-  @doc """
-  The form, its time zone prefilled with `time_zone`, the zone the server
-  suggests for the member, or left empty for nil, when it suggests none:
-  the bot never guesses one.
+  @typedoc """
+  What the form is prefilled with: the time zone the server suggests for
+  the member. A field left out of it, or nil, is left empty, showing its
+  example: the bot never guesses a zone.
   """
-  @spec form(String.t() | nil) :: t()
-  def form(time_zone) do
+  @type prefill :: %{optional(:time_zone) => String.t() | nil}
+
+  @doc "The form, prefilled with `prefill`."
+  @spec form(prefill()) :: t()
+  def form(prefill) do
     %{
       action: @action,
       title: "New event",
@@ -55,7 +58,7 @@ defmodule Bot.Discord.Domain.DraftEventForm do
         ),
         field("time_zone", "Time zone (IANA, e.g. Europe/Paris)", :short, true, 1, 64,
           placeholder: "Europe/Paris",
-          value: time_zone
+          value: Map.get(prefill, :time_zone)
         )
       ]
     }

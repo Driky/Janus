@@ -12,15 +12,15 @@ defmodule Bot.Discord.Infrastructure.DraftEventModal do
   @styles %{short: 1, paragraph: 2}
 
   @doc """
-  The response that opens the form, its time zone prefilled with
-  `time_zone`, or empty for nil.
+  The response that opens the form, prefilled with `prefill` (see
+  `Bot.Discord.Domain.DraftEventForm.form/1`).
   """
-  @spec response(String.t() | nil) :: %{
+  @spec response(DraftEventForm.prefill()) :: %{
           type: 9,
           data: %{custom_id: String.t(), title: String.t(), components: [map()]}
         }
-  def response(time_zone) do
-    form = DraftEventForm.form(time_zone)
+  def response(prefill) do
+    form = DraftEventForm.form(prefill)
 
     %{
       type: 9,
