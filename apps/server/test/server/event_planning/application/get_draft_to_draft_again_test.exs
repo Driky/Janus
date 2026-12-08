@@ -22,6 +22,22 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgainTest do
     assert result == {:ok, draft}
   end
 
+  # The draft the button is offered for: drafted while its start was
+  # ahead, read back once it has passed.
+  test "gives an organizer their draft whose start has passed to draft again from" do
+    drafted_at = ~U[2020-01-01 00:00:00Z]
+    past_start_local = "2021-06-12T18:00"
+    draft = draft!(past_start_local, drafted_at)
+
+    result =
+      GetDraftToDraftAgain.run(EctoEventRepository, %{
+        event_id: draft.id.value,
+        acting_person_id: @organizer_id
+      })
+
+    assert result == {:ok, draft}
+  end
+
   # Only a draft's organizers draft again from it, and telling a hidden
   # draft apart from a missing event would reveal it.
   test "finds no draft to draft again from for a Person who does not organize it" do
@@ -69,7 +85,7 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgainTest do
     assert result == {:error, :not_a_draft}
   end
 
-  defp draft! do
+  defp draft!(starts_at_local \\ "2027-06-12T18:00", drafted_at \\ @now) do
     {:ok, event, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
@@ -80,12 +96,12 @@ defmodule Server.EventPlanning.Application.GetDraftToDraftAgainTest do
           title: "Picnic by the lake",
           description: "Bring something to share.",
           schedule: %{
-            starts_at_local: "2027-06-12T18:00",
+            starts_at_local: starts_at_local,
             time_zone: "Europe/Paris",
             duration_minutes: 180
           }
         },
-        @now
+        drafted_at
       )
 
     event
