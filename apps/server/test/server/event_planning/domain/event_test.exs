@@ -181,8 +181,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   for {label, person_id, expected} <- [
         {"the organizer who drafted it", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b", true},
         {"a co-organizer", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e", true},
-        {"a Person who does not organize it, a Discord server admin of its Discord server included",
-         "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d", false}
+        {"a Person who does not organize it", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d", false}
       ] do
     test "says whether #{label} is one of the event's organizers" do
       person_id = PersonId.new!(unquote(person_id))
