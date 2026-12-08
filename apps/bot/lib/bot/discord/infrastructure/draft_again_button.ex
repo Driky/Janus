@@ -76,7 +76,8 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
       {:error, :crashed}
   end
 
-  # The form is the answer: its submission is another interaction.
+  # The form, or the private answer when none opens, is the whole answer:
+  # the form's submission is another interaction.
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(_interaction, _button_id, _resolution), do: :ok
 
