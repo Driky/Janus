@@ -377,9 +377,10 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
   end
 
   describe "new_event_defaults" do
-    test "reads the zone to prefill for the member in the Discord server they act in", %{
-      bypass: bypass
-    } do
+    test "reads the zone to prefill for the member in the Discord server they act in, and that it has a forum channel",
+         %{
+           bypass: bypass
+         } do
       user_id = "80351110224678912"
       server_id = "1100000000000000001"
       expected_query = %{"discord_server_id" => server_id}
@@ -400,7 +401,24 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
       result = ServerClient.new_event_defaults(user_id, server_id)
 
       assert_received {:query, ^expected_query}
-      assert result == {:ok, %{time_zone: expected_time_zone}}
+      assert result == {:ok, %{time_zone: expected_time_zone, forum_channel?: true}}
+    end
+
+    # Drafting is refused there, so the bot answers that instead of
+    # opening the form.
+    test "reads that the Discord server has no forum channel yet", %{bypass: bypass} do
+      user_id = "80351110224678912"
+      server_id = "1100000000000000001"
+      expected_defaults = %{time_zone: nil, forum_channel?: false}
+
+      Bypass.expect_once(
+        bypass,
+        "GET",
+        "/api/persons/discord/#{user_id}/new-event-defaults",
+        &respond(&1, 200, ~s({"time_zone":null,"has_forum_channel":false}))
+      )
+
+      assert ServerClient.new_event_defaults(user_id, server_id) == {:ok, expected_defaults}
     end
   end
 
