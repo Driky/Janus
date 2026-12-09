@@ -50,7 +50,7 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
   # The bot reads the admin right from the interaction and sends it; the
   # role check answers with the role for the Discord server they act in.
-  test "POST /api/persons/discord answers the server admin role of a member with admin rights where they act",
+  test "POST /api/persons/discord answers the Discord server admin role of a member with admin rights where they act",
        %{conn: conn} do
     server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
 

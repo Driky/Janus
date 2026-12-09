@@ -14,7 +14,7 @@ defmodule Server.IdentityTest do
   end
 
   # How a later command gates on the role: resolve who acts, then ask.
-  test "treats a member who acts with admin rights in the Discord server as its server admin" do
+  test "treats a member who acts with admin rights in the Discord server as its Discord server admin" do
     discord_server_id = "1100000000000000001"
     server = %{discord_server_id: discord_server_id, administrator: true}
     input = %{discord_user_id: "80351110224678912", display_name: "Ada", server: server}

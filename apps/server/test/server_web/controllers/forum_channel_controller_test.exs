@@ -29,10 +29,10 @@ defmodule ServerWeb.ForumChannelControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
-  # Only a server admin of the Discord server may pick its forum: the role
-  # check of the Identity context decides, from the admin rights the bot
+  # Only a Discord server admin of the Discord server may pick its forum: the
+  # role check of the Identity context decides, from the admin rights the bot
   # read from Discord.
-  test "PUT /api/discord-servers/:id/forum-channel answers 403 to a member who is no server admin there, saving nothing",
+  test "PUT /api/discord-servers/:id/forum-channel answers 403 to a member who is no Discord server admin there, saving nothing",
        %{conn: conn} do
     discord_server_id = "1100000000000000001"
 
@@ -53,8 +53,8 @@ defmodule ServerWeb.ForumChannelControllerTest do
   end
 
   # Admin rights hold in the Discord server they were read in only: an
-  # admin of one server cannot pick the forum of another.
-  test "PUT /api/discord-servers/:id/forum-channel answers 403 to a server admin of another Discord server, saving nothing",
+  # Discord server admin of one Discord server cannot pick the forum of another.
+  test "PUT /api/discord-servers/:id/forum-channel answers 403 to a Discord server admin of another Discord server, saving nothing",
        %{conn: conn} do
     discord_server_id = "1100000000000000001"
     other_discord_server_id = "1100000000000000002"
@@ -227,8 +227,8 @@ defmodule ServerWeb.ForumChannelControllerTest do
     )
   end
 
-  # As the bot sends it: a JSON body, said to be one. The tests about
-  # something else send the member as a server admin of the Discord server
+  # As the bot sends it: a JSON body, said to be one. The tests about something
+  # else send the member as a Discord server admin of the Discord server
   # @admin_server_id; a request's own fields win.
   defp put_json(conn, discord_server_id, request),
     do: put_body(conn, discord_server_id, Map.merge(admin_member(), request))

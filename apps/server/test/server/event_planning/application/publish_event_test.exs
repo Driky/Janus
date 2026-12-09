@@ -90,7 +90,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
              {{:error, :not_a_draft}, expected_outbox_count}
   end
 
-  # A server admin must run /setup first; the draft stays a draft.
+  # A Discord server admin must run /setup first; the draft stays a draft.
   test "refuses to publish a draft whose Discord server has no forum channel, recording nothing" do
     draft = draft!()
     expected_outbox_count = 1
@@ -155,7 +155,7 @@ defmodule Server.EventPlanning.Application.PublishEventTest do
   end
 
   # The event is published already, whatever forum its Discord server has
-  # now (a server admin may have run /setup on another one since): the
+  # now (a Discord server admin may have run /setup on another one since): the
   # second click learns it is published, not that a forum is missing.
   test "says an event that is no longer a draft is not one, even once its Discord server has no forum channel" do
     draft = draft!()

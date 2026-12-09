@@ -577,8 +577,8 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
-  # No server admin ran /setup in the event's Discord server yet: the bot
-  # tells the member so, and the event stays a draft.
+  # No Discord server admin ran /setup in the event's Discord server yet: the
+  # bot tells the member so, and the event stays a draft.
   test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying the Discord server has no forum channel, recording nothing",
        %{conn: conn} do
     acting_person_id = register_person!()
@@ -1018,7 +1018,8 @@ defmodule ServerWeb.EventControllerTest do
   defp publish_request(acting_person_id, server),
     do: %{"acting_person_id" => acting_person_id, "server" => server}
 
-  # The forum channel a server admin's /setup saved for the Discord server.
+  # The forum channel a Discord server admin's /setup saved for the Discord
+  # server.
   defp set_forum_channel!(discord_server_id, forum_channel_id \\ "1578694137836732426") do
     {:ok, _settings} =
       Server.DiscordIntegration.set_forum_channel(%{

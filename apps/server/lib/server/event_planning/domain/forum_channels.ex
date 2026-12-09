@@ -11,7 +11,7 @@ defmodule Server.EventPlanning.Domain.ForumChannels do
   @doc """
   The forum channel of the Discord server `discord_server_id`, both
   snowflakes as decimal strings, or `:none` when it has none yet (no
-  server admin ran `/setup` there).
+  Discord server admin ran `/setup` there).
   """
   @callback forum_channel(discord_server_id :: String.t()) :: {:ok, String.t()} | :none
 end

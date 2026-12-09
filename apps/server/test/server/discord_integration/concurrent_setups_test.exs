@@ -27,10 +27,10 @@ defmodule Server.DiscordIntegration.ConcurrentSetupsTest do
     end)
   end
 
-  # Admins who run the setup command at the same moment, each picking a
-  # forum: every save succeeds, and one row holds one of their picks. A
-  # guard on the upsert: an insert that read first, or that caught the
-  # unique violation, would fail one of them.
+  # Discord server admins who run the setup command at the same moment, each
+  # picking a forum: every save succeeds, and one row holds one of their picks.
+  # A guard on the upsert: an insert that read first, or that caught the unique
+  # violation, would fail one of them.
   test "setups of the same server at once all succeed and store one row" do
     forum_channel_ids = for n <- 1..20, do: Integer.to_string(1_578_694_137_836_732_400 + n)
     expected_results = List.duplicate(:ok, length(forum_channel_ids))

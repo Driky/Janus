@@ -1,7 +1,8 @@
 defmodule Server.DiscordIntegration.Application.ForumChannel do
   @moduledoc """
   Reads the forum channel of a Discord server, the one its events are
-  posted in, as a server admin last set it with the bot's setup command.
+  posted in, as a Discord server admin last set it with the bot's setup
+  command.
   Event Planning fixes it on an event when the event is published, through
   the web layer, which reads it here: neither context calls the other.
   """

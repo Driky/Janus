@@ -1,5 +1,5 @@
 defmodule Server.EventPlanning.ForumChannelsStubs.WithoutForum do
-  @moduledoc "No Discord server has a forum channel: no server admin ran `/setup`."
+  @moduledoc "No Discord server has a forum channel: no Discord server admin ran `/setup`."
 
   use Boundary, top_level?: true, check: [in: false, out: false]
 

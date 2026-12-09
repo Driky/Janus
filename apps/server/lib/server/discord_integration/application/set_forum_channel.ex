@@ -1,16 +1,16 @@
 defmodule Server.DiscordIntegration.Application.SetForumChannel do
   @moduledoc """
   Sets the forum channel of a Discord server: the channel the bot posts
-  events in, which a server admin picks with the bot's setup command. The
-  bot has locked the forum by then. A server that has a forum channel gets
-  the new one in its place.
+  events in, which a Discord server admin picks with the bot's setup
+  command. The bot has locked the forum by then. A Discord server that has
+  a forum channel gets the new one in its place.
 
   Who may do it is not checked here, and this context does not ask the
   Identity and Access context: the web layer resolves who acts and asks
-  its role check whether they are server admin of the Discord server
-  before it calls this use case. Discord shows the setup command by
+  its role check whether they are Discord server admin of the Discord
+  server before it calls this use case. Discord shows the setup command by
   default to members with Administrator only, but that is a default a
-  server admin can widen, not a guarantee.
+  Discord server admin can widen, not a guarantee.
   """
 
   alias Server.DiscordIntegration.Domain.ChannelId

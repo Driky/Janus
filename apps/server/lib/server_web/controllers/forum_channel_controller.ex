@@ -53,8 +53,8 @@ defmodule ServerWeb.ForumChannelController do
   # the same shape.
   #
   # The web layer orchestrates the two contexts: the Identity context
-  # resolves who acts, and its role check decides whether they are server
-  # admin of the Discord server in the path; only then does Discord
+  # resolves who acts, and its role check decides whether they are Discord
+  # server admin of the Discord server in the path; only then does Discord
   # Integration save the forum.
   def update(%{body_params: request} = conn, _params) do
     %{discord_server_id: discord_server_id} = conn.private.open_api_spex.params

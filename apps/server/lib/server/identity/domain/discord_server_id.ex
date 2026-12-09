@@ -2,7 +2,8 @@ defmodule Server.Identity.Domain.DiscordServerId do
   @moduledoc """
   The ID of a Discord server (a guild, in Discord's API): a snowflake held
   as its decimal string (see `Server.Identity.Domain.Snowflake` for the
-  rule). A server admin is server admin of one Discord server, named by it.
+  rule). A Discord server admin is Discord server admin of one Discord
+  server, named by it.
   """
 
   alias Server.Identity.Domain.DomainError

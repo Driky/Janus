@@ -11,14 +11,14 @@ defmodule Server.Identity.Domain.RoleCheckTest do
 
   @person_id PersonId.new!("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f")
 
-  test "treats a member with admin rights in the Discord server as its server admin" do
+  test "treats a member with admin rights in the Discord server as its Discord server admin" do
     server_id = DiscordServerId.new!("1100000000000000001")
     actor = Actor.in_server(@person_id, server_id, true)
 
     assert RoleCheck.discord_server_admin?(actor, server_id)
   end
 
-  test "does not treat a member without admin rights in the Discord server as its server admin" do
+  test "does not treat a member without admin rights in the Discord server as its Discord server admin" do
     server_id = DiscordServerId.new!("1100000000000000001")
     actor = Actor.in_server(@person_id, server_id, false)
 
@@ -26,7 +26,7 @@ defmodule Server.Identity.Domain.RoleCheckTest do
   end
 
   # A member acting in a direct message holds no rights in any server.
-  test "does not treat a member acting outside any Discord server as a server admin" do
+  test "does not treat a member acting outside any Discord server as a Discord server admin" do
     server_id = DiscordServerId.new!("1100000000000000001")
     actor = Actor.outside_server(@person_id)
 
@@ -44,7 +44,7 @@ defmodule Server.Identity.Domain.RoleCheckTest do
     end
   end
 
-  test "gives the server admin role to a member with admin rights in the Discord server they act in" do
+  test "gives the Discord server admin role to a member with admin rights in the Discord server they act in" do
     server_id = DiscordServerId.new!("1100000000000000001")
     actor = Actor.in_server(@person_id, server_id, true)
     expected_roles = [:server_admin]

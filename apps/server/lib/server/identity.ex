@@ -63,7 +63,7 @@ defmodule Server.Identity do
 
   @doc """
   The role check every context gates on: whether `actor`, as resolved by
-  `resolve_discord_person/1`, is server admin of the Discord server
+  `resolve_discord_person/1`, is Discord server admin of the Discord server
   `discord_server_id`. Only admin rights Discord stated for the Discord
   server they act in count; see `Server.Identity.Domain.RoleCheck`.
   """

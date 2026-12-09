@@ -3,8 +3,8 @@ defmodule Server.DiscordIntegration.Domain.ServerSettings do
   The Server settings aggregate: how one Discord server is set up for the
   bot, one per Discord server, which its ID identifies. So far it holds the
   forum channel the bot posts events in. The optional notice channel, the
-  defaults for new events and the server admins join it with the stories
-  that use them.
+  defaults for new events and the Discord server admins join it with the
+  stories that use them.
 
   Setting the forum channel of a server that has one replaces it: the
   repository keeps one Server settings per Discord server.

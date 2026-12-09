@@ -37,8 +37,8 @@ defmodule Server.DiscordIntegrationTest do
              {:ok, settings.forum_channel_id}
   end
 
-  # No server admin ran /setup there yet; an ID that is no snowflake names
-  # no Discord server that has one.
+  # No Discord server admin ran /setup there yet; an ID that is no snowflake
+  # names no Discord server that has one.
   for {label, discord_server_id} <- [
         {"that has none", "1100000000000000001"},
         {"whose ID is no snowflake", "01100000000000000001"}

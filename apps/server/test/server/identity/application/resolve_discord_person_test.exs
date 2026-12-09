@@ -145,7 +145,7 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
 
   # Discord states the admin right for this interaction; the role check
   # turns it into the role, for the Discord server the member acts in.
-  test "returns the server admin role of a member with admin rights in the Discord server they act in" do
+  test "returns the Discord server admin role of a member with admin rights in the Discord server they act in" do
     discord_user_id = "80351110224678912"
     discord_server_id = "1100000000000000001"
     existing = person("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", "Ada", discord_user_id)
