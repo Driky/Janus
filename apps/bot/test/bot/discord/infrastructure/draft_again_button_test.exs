@@ -29,9 +29,11 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
   # Discord opens a form only as the click's first answer (interaction
   # response type 9), within its 3 seconds, so the draft is read before
   # that, and the Person is resolved only after. The start is left for
-  # the member to type: the draft's has passed.
-  test "opens the New event form prefilled from the draft, its start left empty" do
+  # the member to type: the draft's has passed. The form is tied to the
+  # draft, so a refused submission's Try again drafts again from it.
+  test "opens the New event form prefilled from the draft, its start left empty, under the Draft again form's custom ID" do
     interaction = button_interaction(@custom_id)
+    expected_form_id = "draft_again:#{@event_id}"
     test_pid = self()
 
     expected_values = %{
@@ -60,7 +62,7 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
     capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:answered,
-                     %{type: 9, data: %{custom_id: "draft_event", title: "New event"} = form}}
+                     %{type: 9, data: %{custom_id: ^expected_form_id, title: "New event"} = form}}
 
     assert input_values(form) == expected_values
   end
