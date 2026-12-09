@@ -24,9 +24,8 @@ defmodule Bot.Discord.Domain.InterestReply do
   def not_published, do: "This event is not published yet."
 
   @doc """
-  What a member is told, privately, when the event takes no interest: a
-  draft, which is its organizers' alone, or an event that took place, is
-  settling up, done or cancelled.
+  What a member is told, privately, when the event no longer takes
+  interest: it took place, is settling up, done or cancelled.
   """
   @spec no_longer_takes_interest() :: String.t()
   def no_longer_takes_interest, do: "This event no longer takes interest."
