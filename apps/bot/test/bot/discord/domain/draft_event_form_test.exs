@@ -2,6 +2,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
   use ExUnit.Case, async: true
   use ExUnitProperties
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DraftEventForm
 
   # Discord keeps nothing of a form but its custom ID, which a submission
@@ -20,9 +21,10 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
   # time zone is prefilled with the zone the server suggests.
   test "the form asks for a title, a description, a start, a duration and a time zone" do
     time_zone = "Europe/Paris"
+    {:ok, expected_form_id} = ButtonId.new("draft_event")
 
     expected_form = %{
-      action: "draft_event",
+      form_id: expected_form_id,
       title: "New event",
       fields: [
         %{

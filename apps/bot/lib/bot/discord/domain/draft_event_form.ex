@@ -6,6 +6,8 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   them. Discord hands a form's fields back as strings.
   """
 
+  alias Bot.Discord.Domain.ButtonId
+
   # Never renamed: a form a member has open carries it, and Discord hands it
   # back with the submission (see the README's "Buttons"). The Draft again
   # form's is tied to the draft it is prefilled from. A form's actions are
@@ -32,8 +34,11 @@ defmodule Bot.Discord.Domain.DraftEventForm do
           value: String.t() | nil
         }
 
-  @typedoc "The form: its action, its title and its fields, five at most."
-  @type t :: %{action: String.t(), title: String.t(), fields: [field(), ...]}
+  @typedoc """
+  The form: its custom ID, in the format of a button's, its title and its
+  fields, five at most.
+  """
+  @type t :: %{form_id: ButtonId.t(), title: String.t(), fields: [field(), ...]}
 
   @doc "The New event form's action, its custom ID. Never renamed."
   @spec action() :: String.t()
@@ -60,11 +65,13 @@ defmodule Bot.Discord.Domain.DraftEventForm do
           optional(:time_zone) => String.t() | nil
         }
 
-  @doc "The form, prefilled with `prefill`."
+  @doc "The New event form (`draft_event`), prefilled with `prefill`."
   @spec form(prefill()) :: t()
   def form(prefill) do
+    {:ok, form_id} = ButtonId.new(@action)
+
     %{
-      action: @action,
+      form_id: form_id,
       title: "New event",
       fields: [
         field("title", "Title", :short, true, 1, 100, value: Map.get(prefill, :title)),

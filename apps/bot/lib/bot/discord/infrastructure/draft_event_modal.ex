@@ -7,26 +7,25 @@ defmodule Bot.Discord.Infrastructure.DraftEventModal do
   `/event new`.
   """
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DraftEventForm
 
   # Discord's text input styles.
   @styles %{short: 1, paragraph: 2}
 
   @doc """
-  The response that opens the form, prefilled with `prefill` (see
-  `Bot.Discord.Domain.DraftEventForm.form/1`).
+  The response that opens `form` (see `Bot.Discord.Domain.DraftEventForm`),
+  under its custom ID.
   """
-  @spec response(DraftEventForm.prefill()) :: %{
+  @spec response(DraftEventForm.t()) :: %{
           type: 9,
           data: %{custom_id: String.t(), title: String.t(), components: [map()]}
         }
-  def response(prefill) do
-    form = DraftEventForm.form(prefill)
-
+  def response(form) do
     %{
       type: 9,
       data: %{
-        custom_id: form.action,
+        custom_id: ButtonId.encode(form.form_id),
         title: form.title,
         components: Enum.map(form.fields, &%{type: 1, components: [text_input(&1)]})
       }

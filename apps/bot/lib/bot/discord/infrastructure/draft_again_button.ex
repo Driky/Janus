@@ -34,6 +34,7 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.Crash
@@ -46,7 +47,7 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
   def acknowledgement(interaction, button_id) do
     case draft_again_defaults(interaction, ButtonId.event_id(button_id)) do
       {:ok, defaults} ->
-        DraftEventModal.response(defaults)
+        defaults |> DraftEventForm.form() |> DraftEventModal.response()
 
       # A draft the member may not see (gone, or one they do not organize,
       # which the server does not tell apart), or one published or

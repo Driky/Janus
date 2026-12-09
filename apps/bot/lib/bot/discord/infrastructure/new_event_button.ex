@@ -16,6 +16,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButton do
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
+  alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DraftEventModal
@@ -24,7 +25,9 @@ defmodule Bot.Discord.Infrastructure.NewEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(interaction, _button_id) do
-    DraftEventModal.response(%{time_zone: suggested_time_zone(interaction)})
+    %{time_zone: suggested_time_zone(interaction)}
+    |> DraftEventForm.form()
+    |> DraftEventModal.response()
   end
 
   # A prefill is no reason to keep the member waiting or to fail the click:
