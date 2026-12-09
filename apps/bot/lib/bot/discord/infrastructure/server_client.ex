@@ -192,27 +192,21 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @spec draft_event(Server.draft_request(), pos_integer(), keyword()) ::
           {:ok, Event.t()} | {:error, Server.draft_failure()}
   def draft_event(request, timeout_ms, client_options \\ []) do
-    once_more_if_it_may_pass(fn -> attempt_draft(request, timeout_ms, client_options) end)
-  end
+    attempt = fn -> attempt_draft(request, timeout_ms, client_options) end
 
-  # Runs `attempt`, and runs it once more when it failed in a way that may
-  # pass (see `may_pass?/1`), which it says with `{:error, {:retry,
-  # reason}}`; a second such failure says the server is unavailable. Only
-  # for a call the server answers the same when it gets it twice, since a
-  # first attempt that timed out may have committed after all.
-  defp once_more_if_it_may_pass(attempt) do
-    case attempt.() do
-      {:error, {:retry, _reason}} ->
-        with {:error, {:retry, _reason}} <- attempt.(), do: {:error, :unavailable}
-
-      outcome ->
-        outcome
-    end
+    # A first attempt that failed in a way that may pass is run once more;
+    # a second such failure says the server is unavailable.
+    with {:error, {:retry, _reason}} <- attempt.(),
+         {:error, {:retry, _reason}} <- attempt.(),
+         do: {:error, :unavailable}
   end
 
   # A failure that may not have reached the server, or that it may get
   # past next time: a timeout, a refused connection, a 5xx, a 408 (the
-  # server gave up waiting for the request) or a 429.
+  # server gave up waiting for the request) or a 429. An attempt of a call
+  # the server answers the same when it gets it twice marks such a failure
+  # `{:retry, reason}`, and the call runs it once more, since a first
+  # attempt that timed out may have committed after all.
   defp may_pass?(reason) when reason in [:unreachable, :timeout], do: true
 
   defp may_pass?({status_kind, status})
@@ -248,12 +242,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       {:error, %Error{reason: reason, details: details} = error} ->
         call = %{action: "Drafting an event for Person #{request.person_id}", response: "Event"}
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, retry_or_failure(reason, &draft_failure(&1, details))}
-    end
-  end
 
-  defp retry_or_failure(reason, failure) do
-    if may_pass?(reason), do: {:retry, reason}, else: failure.(reason)
+        {:error,
+         if(may_pass?(reason), do: {:retry, reason}, else: draft_failure(reason, details))}
+    end
   end
 
   # What the member can put right gets its own reason, from the field the
@@ -369,9 +361,12 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @spec declare_interest(String.t(), String.t(), pos_integer(), keyword()) ::
           :ok | {:error, Server.declare_interest_failure()}
   def declare_interest(event_id, person_id, timeout_ms, client_options \\ []) do
-    once_more_if_it_may_pass(fn ->
-      attempt_declare_interest(event_id, person_id, timeout_ms, client_options)
-    end)
+    attempt = fn -> attempt_declare_interest(event_id, person_id, timeout_ms, client_options) end
+
+    # As for draft_event/3.
+    with {:error, {:retry, _reason}} <- attempt.(),
+         {:error, {:retry, _reason}} <- attempt.(),
+         do: {:error, :unavailable}
   end
 
   defp attempt_declare_interest(event_id, person_id, timeout_ms, client_options) do
@@ -389,7 +384,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, retry_or_failure(reason, &declare_interest_failure(&1, details))}
+
+        failure =
+          if may_pass?(reason),
+            do: {:retry, reason},
+            else: declare_interest_failure(reason, details)
+
+        {:error, failure}
     end
   end
 
