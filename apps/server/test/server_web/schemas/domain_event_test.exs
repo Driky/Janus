@@ -42,9 +42,9 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     assert envelope.discriminator == expected_discriminator
   end
 
-  # The spec is the clients' only documentation of an event. A property that
-  # references a schema is described by that schema, since OpenAPI 3.0
-  # ignores the siblings of a $ref.
+  # The spec is the clients' only documentation of a domain event. A
+  # property that references a schema is described by that schema, since
+  # OpenAPI 3.0 ignores the siblings of a $ref.
   test "the envelope, every variant, its data and their properties are described" do
     schemas = ApiSpec.spec().components.schemas
     envelope = schemas["DomainEvent"]

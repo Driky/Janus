@@ -68,7 +68,7 @@ defmodule Server.DomainEvents.BusTest do
     end
 
     # A typo in the wiring would otherwise start fine and then fail on every
-    # event.
+    # domain event.
     for {label, handler_module} <- [
           {"does not exist", Server.DomainEventsFixture.NoSuchHandler},
           {"does not export handle/1", NoteWritten}

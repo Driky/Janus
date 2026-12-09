@@ -221,7 +221,10 @@ defmodule Server.DomainEvents.Bus do
     max(div(pool_size, 2), 1)
   end
 
-  @doc "Registers `handler`, named `name`, for the domain events of `event_module`."
+  @doc """
+  Registers `handler`, named `name`, for the domain events of
+  `event_module`.
+  """
   @spec on(t(), module(), atom(), handler()) :: t()
   def on(%__MODULE__{} = bus, event_module, name, handler)
       when is_atom(event_module) and is_atom(name) and is_function(handler, 1) do

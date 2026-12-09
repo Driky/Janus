@@ -228,7 +228,7 @@ defmodule Server.DomainEventsCommitTest do
 
   # The skip itself: the older transaction (lower transaction ID) appends
   # last, so with the higher sequence, and commits first, and a reader
-  # serves its event. The younger one, whose row has the lower sequence,
+  # serves its domain event. The younger one, whose row has the lower sequence,
   # commits after that. A reader resuming after a sequence would skip it
   # for good; the younger transaction's ID is above the reader's position.
   test "a reader that resumes after an older transaction's domain event gets a younger one's domain event with a lower sequence",
