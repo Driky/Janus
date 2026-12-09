@@ -7,8 +7,12 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   """
 
   # Never renamed: a form a member has open carries it, and Discord hands it
-  # back with the submission (see the README's "Buttons").
+  # back with the submission (see the README's "Buttons"). The Draft again
+  # form's is tied to the draft it is prefilled from. A form's actions are
+  # routed apart from a button's, so the Draft again form's may share the
+  # name of the button that opens it.
   @action "draft_event"
+  @draft_again_action "draft_again"
 
   @typedoc """
   A field of the form: its ID, which the submission hands back with what
@@ -31,9 +35,16 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   @typedoc "The form: its action, its title and its fields, five at most."
   @type t :: %{action: String.t(), title: String.t(), fields: [field(), ...]}
 
-  @doc "The form's action, its custom ID. Never renamed."
+  @doc "The New event form's action, its custom ID. Never renamed."
   @spec action() :: String.t()
   def action, do: @action
+
+  @doc """
+  The Draft again form's action, tied to the draft it is prefilled from
+  (`draft_again:<event_id>`). Never renamed.
+  """
+  @spec draft_again_action() :: String.t()
+  def draft_again_action, do: @draft_again_action
 
   @typedoc """
   What the form is prefilled with: the time zone the server suggests for

@@ -31,7 +31,8 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   # been opened, is never renamed, removed or given another meaning, its
   # tie to an event included: a member may have it open.
   @routes %{
-    DraftEventForm.action() => {DraftEventSubmission, :no_event}
+    DraftEventForm.action() => {DraftEventSubmission, :no_event},
+    DraftEventForm.draft_again_action() => {DraftEventSubmission, :event}
   }
 
   # Every handler is a ModalHandler, checked once every module is

@@ -210,7 +210,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   end
 
   # What a member types in a form, so its handler runs to its end.
-  defp submitted_fields("draft_event") do
+  defp submitted_fields(action) when action in ["draft_event", "draft_again"] do
     %{
       "title" => "Picnic by the lake",
       "description" => "",
