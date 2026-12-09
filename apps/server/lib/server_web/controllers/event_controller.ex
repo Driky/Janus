@@ -8,6 +8,7 @@ defmodule ServerWeb.EventController do
   alias OpenApiSpex.Schema
   alias Server.EventPlanning.Domain.Schedule
   alias Server.Identity.Domain.Person
+  alias ServerWeb.Schemas.DeclareInterestConflict
   alias ServerWeb.Schemas.DeclareInterestRequest
   alias ServerWeb.Schemas.DraftEventConflict
   alias ServerWeb.Schemas.DraftEventRequest
@@ -375,7 +376,10 @@ defmodule ServerWeb.EventController do
          "application/json", Participation},
       not_found:
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
-         "application/json", ErrorResponse}
+         "application/json", ErrorResponse},
+      conflict:
+        {"The event takes no interest, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open)",
+         "application/json", DeclareInterestConflict}
     ]
 
   # The web layer checks with Identity that the acting Person exists, then
@@ -394,11 +398,26 @@ defmodule ServerWeb.EventController do
           status: Atom.to_string(participation.status)
         })
 
-      {:error, :not_found} ->
-        conn
-        |> put_status(:not_found)
-        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+      {:error, reason} ->
+        no_interest_declared(conn, reason)
     end
+  end
+
+  defp no_interest_declared(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp no_interest_declared(conn, :not_published) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail: "The event is not published: it takes no interest while it is a draft.",
+        reason: "not_published"
+      }
+    })
   end
 
   operation :record_forum_post,

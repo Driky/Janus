@@ -21,6 +21,39 @@
         "title": "ConsumerPositionResponse",
         "type": "object"
       },
+      "DeclareInterestConflict": {
+        "additionalProperties": false,
+        "description": "Why the event takes no interest, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_published: the event is a draft, which only its organizers see, and takes no interest until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more interest.",
+                "enum": [
+                  "not_published",
+                  "no_longer_open"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "DeclareInterestConflict",
+        "type": "object"
+      },
       "DeclareInterestRequest": {
         "additionalProperties": false,
         "description": "The Person declaring interest in an event. It states no Discord server: anyone who may see the event may declare interest in it, whatever their role in its Discord server.",
@@ -2117,6 +2150,16 @@
               }
             },
             "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclareInterestConflict"
+                }
+              }
+            },
+            "description": "The event takes no interest, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open)"
           },
           "413": {
             "content": {

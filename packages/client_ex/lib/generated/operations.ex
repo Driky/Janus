@@ -36,6 +36,7 @@ defmodule Janus.Client.Operations do
         {401, {Janus.Client.ErrorResponse, :t}},
         {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.DeclareInterestConflict, :t}},
         {413, {Janus.Client.ErrorResponse, :t}}
       ],
       opts: opts

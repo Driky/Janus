@@ -292,6 +292,21 @@ export interface components {
       position?: string;
     };
     /**
+     * DeclareInterestConflict
+     * @description Why the event takes no interest, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    DeclareInterestConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description not_published: the event is a draft, which only its organizers see, and takes no interest until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more interest.
+         * @enum {string}
+         */
+        reason: "not_published" | "no_longer_open";
+      };
+    };
+    /**
      * DeclareInterestRequest
      * @description The Person declaring interest in an event. It states no Discord server: anyone who may see the event may declare interest in it, whatever their role in its Discord server.
      */
@@ -1602,6 +1617,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event takes no interest, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeclareInterestConflict"];
         };
       };
       /** @description The request body is larger than the server reads */
