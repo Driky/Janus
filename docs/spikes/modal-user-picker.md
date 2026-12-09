@@ -163,8 +163,8 @@ required fields), not the meaning, and a modified client could send values
 the form never offered (inferred). On every submit the bot checks:
 
 1. The modal `custom_id` names an event that exists, and the submitting user
-   may add an expense to it (a participant, an organizer, or a Discord server
-   admin), and the event still accepts expenses (not settled or cancelled).
+   may add an expense to it (a participant, an organizer, or the bot admin),
+   and the event still accepts expenses (not settled or cancelled).
 2. Every "shared by" value is a participant of that event **now**, with a
    status eligible for cost splits. The roster may have changed while the
    form was open, and a user select lets anyone pick any server member, the
