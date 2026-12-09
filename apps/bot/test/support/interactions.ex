@@ -11,6 +11,7 @@ defmodule Bot.Test.Interactions do
   import ExUnit.CaptureLog
 
   alias Nostrum.Struct.ApplicationCommandInteractionData
+  alias Nostrum.Struct.ApplicationCommandInteractionDataOption
   alias Nostrum.Struct.Component
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.Member
@@ -19,10 +20,11 @@ defmodule Bot.Test.Interactions do
   alias Nostrum.Struct.User
 
   # Discord's interaction types for a slash command and for a click on a
-  # message component, the data type of a slash command, and the component
-  # type of a button.
+  # message component, the data type of a slash command, the option type of
+  # a subcommand, and the component type of a button.
   @application_command 2
   @slash_command 1
+  @subcommand 1
   @message_component 3
   @button 2
   @modal_submit 5
@@ -99,6 +101,17 @@ defmodule Bot.Test.Interactions do
       member: member(),
       user: %User{id: @user_id, username: "ada", global_name: "Ada"}
     }
+  end
+
+  @doc """
+  The subcommand `subcommand` of the slash command `name`, as Ada runs it
+  in the guild, such as `/event new`: a slash command whose one option is
+  the subcommand (option type 1), with no option of its own.
+  """
+  def subcommand_interaction(name, subcommand) do
+    interaction = command_interaction(name)
+    option = %ApplicationCommandInteractionDataOption{name: subcommand, type: @subcommand}
+    %{interaction | data: %{interaction.data | options: [option]}}
   end
 
   @doc """
