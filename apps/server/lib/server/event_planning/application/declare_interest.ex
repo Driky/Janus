@@ -17,6 +17,16 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   Whether the acting Person exists is not checked here: the web layer asks
   the Identity and Access context before it calls this use case, so the
   acting Person's ID is trusted to be a PersonId.
+
+  The event's status is read, and checked, before the participation
+  repository's transaction opens. A status change past Scheduled (a
+  cancel, the event taking place) committed in between would let an
+  Interested participation and its `InterestDeclared` land on an event
+  that no longer takes interest. Nothing can do that today, since no
+  transition past Scheduled exists. The change that adds one must check
+  the status inside the transaction that stores the participation, for
+  example by locking the event's row `FOR SHARE` in the participation
+  repository's transaction, or by an insert conditional on the status.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -38,6 +48,8 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   def run(events, participations, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
+    # Read outside the transaction that stores the participation: safe only
+    # while no transition past Scheduled exists (see the moduledoc).
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
