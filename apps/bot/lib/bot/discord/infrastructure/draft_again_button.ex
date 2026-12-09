@@ -6,10 +6,15 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
   such a draft: it opens the New event form
   (`Bot.Discord.Infrastructure.DraftEventModal`) prefilled from the draft,
   its title, description, duration and time zone, its start left empty
-  for the member to type. Its submission is a New event submission
+  for the member to type, under the Draft again form's own custom ID,
+  `draft_again:<event_id>`, tied to the draft
+  (`Bot.Discord.Domain.DraftEventForm.draft_again_form/2`). Its submission
+  is drafted as a New event submission is
   (`Bot.Discord.Infrastructure.DraftEventSubmission`): a new draft, with
   its own EventId and setup card; the draft drafted again from stays a
-  draft.
+  draft. A refused submission's Try again is this button again, so it
+  reads the draft again and opens the form prefilled from it, not from
+  what the member typed.
 
   Discord opens a form only as the click's first answer, within its 3
   seconds, so the acknowledgement is the form, and the draft is read
@@ -45,9 +50,11 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(interaction, button_id) do
-    case draft_again_defaults(interaction, ButtonId.event_id(button_id)) do
+    event_id = ButtonId.event_id(button_id)
+
+    case draft_again_defaults(interaction, event_id) do
       {:ok, defaults} ->
-        defaults |> DraftEventForm.form() |> DraftEventModal.response()
+        event_id |> DraftEventForm.draft_again_form(defaults) |> DraftEventModal.response()
 
       # A draft the member may not see (gone, or one they do not organize,
       # which the server does not tell apart), or one published or

@@ -1,9 +1,11 @@
 defmodule Bot.Discord.Domain.DraftEventForm do
   @moduledoc """
   The form a member drafts an event with, which the New event button opens
-  (and, later, `/event new`), and the Draft again button too, prefilled
-  from the draft: its fields, and how the bot reads what was typed in
-  them. Discord hands a form's fields back as strings.
+  (and, later, `/event new`) under the custom ID `draft_event`, and the
+  Draft again button too, prefilled from the draft, under the custom ID
+  `draft_again:<event_id>`, tied to that draft: its fields, and how the
+  bot reads what was typed in them. Discord hands a form's fields back as
+  strings.
   """
 
   alias Bot.Discord.Domain.ButtonId
@@ -69,7 +71,21 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   @spec form(prefill()) :: t()
   def form(prefill) do
     {:ok, form_id} = ButtonId.new(@action)
+    build(form_id, prefill)
+  end
 
+  @doc """
+  The Draft again form (`draft_again:<event_id>`): the New event form,
+  tied to the draft `event_id` it is prefilled from with `prefill`, so a
+  refused submission's Try again can draft again from that draft.
+  """
+  @spec draft_again_form(String.t(), prefill()) :: t()
+  def draft_again_form(event_id, prefill) do
+    {:ok, form_id} = ButtonId.new(@draft_again_action, event_id)
+    build(form_id, prefill)
+  end
+
+  defp build(form_id, prefill) do
     %{
       form_id: form_id,
       title: "New event",
