@@ -90,7 +90,8 @@ defmodule Bot.Discord.Application.Server do
   Why the server did not give an event: none has the ID, or the Person may
   not see it (a draft of someone else's, which the server does not tell
   apart from a missing event); the server could not be reached, timed out,
-  failed or limited the bot's rate; or it refused the request otherwise.
+  failed, gave up waiting for the request or limited the bot's rate; or it
+  refused the request otherwise.
   """
   @type read_failure :: :not_found | :unavailable | :rejected
 
@@ -115,8 +116,9 @@ defmodule Bot.Discord.Application.Server do
   (`:not_found`); the event is not a draft, already published or
   cancelled (`:not_a_draft`); its start has passed (`:start_passed`); its
   Discord server has no forum channel yet (`:no_forum_channel`); the
-  server could not be reached, timed out, failed or limited the bot's rate
-  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  server could not be reached, timed out, failed, gave up waiting for the
+  request or limited the bot's rate (`:unavailable`); or it refused the
+  request otherwise (`:rejected`).
   """
   @type publish_failure ::
           :not_found
@@ -139,8 +141,9 @@ defmodule Bot.Discord.Application.Server do
   Why the server did not record the Person's interest: no event the
   Person may see (`:not_found`); the event is a draft its organizer sees
   (`:not_published`); it took place, is settling up, done or cancelled
-  (`:no_longer_open`); the server could not be reached, timed out, failed
-  or limited the bot's rate (`:unavailable`); or it refused the request
+  (`:no_longer_open`); the server could not be reached, timed out,
+  failed, gave up waiting for the request or limited the bot's rate
+  (`:unavailable`), even after one more try; or it refused the request
   otherwise (`:rejected`).
   """
   @type declare_interest_failure ::

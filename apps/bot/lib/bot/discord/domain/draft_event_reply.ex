@@ -29,7 +29,8 @@ defmodule Bot.Discord.Domain.DraftEventReply do
     * `:invalid_start`, `:invalid_duration`: the bot could not read the
       start or the duration, and asked the server nothing;
     * `:unavailable`: the server could not be reached, timed out, failed
-      (5xx) or limited the bot's rate (429), even after one more try;
+      (5xx), gave up waiting for the request (408) or limited the bot's
+      rate (429), even after one more try;
     * `:no_forum_channel`: the Discord server has no forum channel yet,
       which a Discord server admin sets with `/setup`, so the server
       drafts nothing there;

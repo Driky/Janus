@@ -206,7 +206,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   # server gave up waiting for the request) or a 429. An attempt of a call
   # the server answers the same when it gets it twice marks such a failure
   # `{:retry, reason}`, and the call runs it once more, since a first
-  # attempt that timed out may have committed after all.
+  # attempt that timed out may have committed after all. It is also the
+  # one rule by which a read's failure is `:unavailable` and a save's
+  # `:unreachable`, so every call counts the same failures as passing.
   defp may_pass?(reason) when reason in [:unreachable, :timeout], do: true
 
   defp may_pass?({status_kind, status})

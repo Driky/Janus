@@ -52,8 +52,9 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   @typedoc """
   Why the server could not save the locked forum: `:unreachable` when it
-  could not be reached, did not answer in time, failed on its side (5xx)
-  or limited the bot's rate (429), which a rerun can get past;
+  could not be reached, did not answer in time, failed on its side (5xx),
+  gave up waiting for the request (408) or limited the bot's rate (429),
+  which a rerun can get past;
   `:unauthorized` when it refused the bot's API token;
   `:not_discord_server_admin` when its role check does not count the
   member as a Discord server admin there; `:rejected` when it refused the
