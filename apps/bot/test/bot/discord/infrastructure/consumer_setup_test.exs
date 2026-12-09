@@ -63,7 +63,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
         user_id: "80351110224678912",
         display_name: "Ada",
         server_id: "1100000000000000001",
-        server_admin?: true
+        discord_server_admin?: true
       }
 
       expected_edit = %{

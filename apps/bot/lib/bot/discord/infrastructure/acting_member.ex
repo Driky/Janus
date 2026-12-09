@@ -44,7 +44,7 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
       user_id: Integer.to_string(user.id),
       display_name: display_name(user),
       server_id: server_id(interaction.guild_id),
-      server_admin?: server_admin?(interaction)
+      discord_server_admin?: discord_server_admin?(interaction)
     }
   end
 
@@ -69,11 +69,11 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   # Member.guild_permissions/2 counts the owner and the @everyone role, and
   # gives every permission to Administrator. Channel overwrites cannot
   # grant or take Administrator, so the guild's permissions are the answer.
-  defp server_admin?(%Interaction{guild_id: nil}), do: false
+  defp discord_server_admin?(%Interaction{guild_id: nil}), do: false
 
   # Not knowing the rights never grants them: the member counts as no
   # server admin, and their Person is resolved all the same.
-  defp server_admin?(%Interaction{guild_id: guild_id, member: %Member{} = member}) do
+  defp discord_server_admin?(%Interaction{guild_id: guild_id, member: %Member{} = member}) do
     case guild(guild_id) do
       {:ok, guild} ->
         :administrator in Member.guild_permissions(member, guild)
@@ -104,7 +104,7 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
 
   # Discord sends the member with every guild interaction, but Nostrum's
   # interaction makes it optional: without it, the roles are unknown.
-  defp server_admin?(%Interaction{guild_id: guild_id, user: %User{id: user_id}}),
+  defp discord_server_admin?(%Interaction{guild_id: guild_id, user: %User{id: user_id}}),
     do: no_admin_rights(user_id, guild_id, "the interaction carries no member")
 
   # The line names the guild and the user by ID, never the member's names.

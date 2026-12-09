@@ -27,7 +27,7 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
       user_id: Integer.to_string(@user_id),
       display_name: "ada",
       server_id: Integer.to_string(@guild_id),
-      server_admin?: false
+      discord_server_admin?: false
     }
 
     test_pid = self()
@@ -56,7 +56,7 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
       user_id: Integer.to_string(@user_id),
       display_name: "ada",
       server_id: Integer.to_string(@guild_id),
-      server_admin?: false
+      discord_server_admin?: false
     }
 
     resolved = %{person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", created?: false, roles: []}
@@ -76,7 +76,7 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
       user_id: Integer.to_string(@user_id),
       display_name: "ada",
       server_id: Integer.to_string(@guild_id),
-      server_admin?: false
+      discord_server_admin?: false
     }
 
     stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild_without_admins()} end)

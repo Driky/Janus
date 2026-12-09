@@ -503,7 +503,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
         user_id: "80351110224678912",
         display_name: "Ada",
         server_id: "1100000000000000001",
-        server_admin?: false
+        discord_server_admin?: false
       },
       idempotency_key: "discord-interaction:1300000000000000020",
       draft: %{

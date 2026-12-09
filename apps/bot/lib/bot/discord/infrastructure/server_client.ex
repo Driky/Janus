@@ -692,8 +692,14 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   # encoder leaves out an optional field that is nil.
   defp server_context(%DiscordMember{server_id: nil}), do: nil
 
-  defp server_context(%DiscordMember{server_id: server_id, server_admin?: server_admin?}),
-    do: %DiscordServerContext{discord_server_id: server_id, administrator: server_admin?}
+  defp server_context(%DiscordMember{
+         server_id: server_id,
+         discord_server_admin?: discord_server_admin?
+       }),
+       do: %DiscordServerContext{
+         discord_server_id: server_id,
+         administrator: discord_server_admin?
+       }
 
   # The options every operation gets: where the server is, the bot's API
   # token and the timeout, then the caller's `client_options`.

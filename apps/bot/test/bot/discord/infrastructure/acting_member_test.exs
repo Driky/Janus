@@ -140,7 +140,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
 
       stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild} end)
 
-      assert ActingMember.from_interaction(interaction).server_admin?
+      assert ActingMember.from_interaction(interaction).discord_server_admin?
     end
   end
 
@@ -165,7 +165,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
 
       stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:ok, guild} end)
 
-      refute ActingMember.from_interaction(guild_interaction(member_role_ids)).server_admin?
+      refute ActingMember.from_interaction(guild_interaction(member_role_ids)).discord_server_admin?
     end
   end
 
@@ -181,7 +181,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:error, :not_found} end)
     expect(Bot.DiscordApiMock, :fetch_guild, fn @guild_id -> {:ok, guild} end)
 
-    assert ActingMember.from_interaction(guild_interaction([@admin_role_id])).server_admin?
+    assert ActingMember.from_interaction(guild_interaction([@admin_role_id])).discord_server_admin?
   end
 
   # Not knowing the rights must never grant them. The line names the guild
@@ -201,7 +201,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     {member, log} =
       with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
 
-    refute member.server_admin?
+    refute member.discord_server_admin?
     assert log =~ "[warning] " <> expected_line
     refute log =~ username
   end
@@ -229,7 +229,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     {member, log} =
       with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
 
-    refute member.server_admin?
+    refute member.discord_server_admin?
     assert log =~ "[warning] " <> expected_line
     refute log =~ username
   end
@@ -261,7 +261,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
       {member, log} =
         with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
 
-      refute member.server_admin?
+      refute member.discord_server_admin?
       assert log =~ "[warning] " <> expected_line
       refute log =~ username
     end
@@ -284,7 +284,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     {member, log} =
       with_log(fn -> ActingMember.from_interaction(guild_interaction([@admin_role_id])) end)
 
-    refute member.server_admin?
+    refute member.discord_server_admin?
     assert log =~ "[warning] " <> expected_line
     refute log =~ username
   end
@@ -309,7 +309,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
     {member, log} =
       with_log(fn -> payload |> Interaction.to_struct() |> ActingMember.from_interaction() end)
 
-    refute member.server_admin?
+    refute member.discord_server_admin?
     assert log =~ "[warning] " <> expected_line
     refute log =~ username
   end

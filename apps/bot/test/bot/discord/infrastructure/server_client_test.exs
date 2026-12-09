@@ -218,7 +218,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         user_id: "80351110224678912",
         display_name: "Ada",
         server_id: "1100000000000000001",
-        server_admin?: true
+        discord_server_admin?: true
       }
 
       person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
@@ -245,7 +245,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         user_id: "80351110224678912",
         display_name: "Ada",
         server_id: "1100000000000000001",
-        server_admin?: true
+        discord_server_admin?: true
       }
 
       person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
@@ -278,7 +278,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         user_id: "80351110224678912",
         display_name: "Ada",
         server_id: "1100000000000000001",
-        server_admin?: true
+        discord_server_admin?: true
       }
 
       expected_server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
@@ -783,7 +783,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         user_id: "80351110224678912",
         display_name: "Ada",
         server_id: guild_id,
-        server_admin?: true
+        discord_server_admin?: true
       }
 
       path = "/api/discord-servers/#{guild_id}/forum-channel"
@@ -823,7 +823,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       user_id: "80351110224678912",
       display_name: "Ada",
       server_id: "1100000000000000001",
-      server_admin?: true
+      discord_server_admin?: true
     }
     @forbidden_body ~s({"errors":{"detail":"Forbidden"}})
     @forum_validation_body ~s({"errors":{"detail":"Unprocessable Content","fields":[{"pointer":"/forum_channel_id","message":"must be a snowflake"}]}})

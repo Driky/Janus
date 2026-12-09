@@ -13,12 +13,12 @@ defmodule Bot.Discord.Domain.DiscordMember do
   """
 
   @enforce_keys [:user_id, :display_name]
-  defstruct [:user_id, :display_name, server_id: nil, server_admin?: false]
+  defstruct [:user_id, :display_name, server_id: nil, discord_server_admin?: false]
 
   @type t :: %__MODULE__{
           user_id: String.t(),
           display_name: String.t(),
           server_id: String.t() | nil,
-          server_admin?: boolean()
+          discord_server_admin?: boolean()
         }
 end

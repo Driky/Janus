@@ -15,7 +15,7 @@ defmodule Bot.Discord.Application.DraftEventTest do
     user_id: "80351110224678912",
     display_name: "Ada",
     server_id: "1100000000000000001",
-    server_admin?: false
+    discord_server_admin?: false
   }
   @person %{person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", created?: false, roles: []}
   @idempotency_key "discord-interaction:1300000000000000020"

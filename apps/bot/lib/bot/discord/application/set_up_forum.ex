@@ -6,7 +6,7 @@ defmodule Bot.Discord.Application.SetUpForum do
 
   Only a server admin may: Discord shows the command by default to
   members with Administrator, a default a server admin can widen, so a
-  member without admin rights (the `server_admin?` of their
+  member without admin rights (the `discord_server_admin?` of their
   `Bot.Discord.Domain.DiscordMember`, false too when the bot could not
   read them) gets a reply saying so, and nothing is touched. The server checks again, with the role check of
   its Identity context, before it saves.
@@ -70,7 +70,7 @@ defmodule Bot.Discord.Application.SetUpForum do
   """
   @spec run(module(), module(), module(), request()) :: ForumSetup.outcome()
   def run(_forums, _posts, _server, %{
-        member: %DiscordMember{server_admin?: false},
+        member: %DiscordMember{discord_server_admin?: false},
         channel_id: channel_id
       }),
       do: {:not_server_admin, channel_id}

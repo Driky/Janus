@@ -21,7 +21,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
     user_id: "80351110224678912",
     display_name: "Ada",
     server_id: @guild_id,
-    server_admin?: true
+    discord_server_admin?: true
   }
 
   @bot_user_id "1578564390074974320"
@@ -37,7 +37,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   # rights itself before any write. Neither mock expects a call, so
   # touching Discord or the server fails the test.
   test "refuses a member who is no server admin, touching nothing" do
-    member = %DiscordMember{@member | server_admin?: false}
+    member = %DiscordMember{@member | discord_server_admin?: false}
     request = %{member: member, channel_id: @forum_id, channel_type: @forum_channel}
 
     assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
