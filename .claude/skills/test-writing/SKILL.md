@@ -1,6 +1,6 @@
 ---
 name: test-writing
-description: Test-shape conventions for writing or refactoring tests in any repo. Use when writing new tests, restructuring existing ones, or reviewing test code. Covers named values at the top, intent-stating titles, when to parameterize (and when not to), Vitest and Django unittest idioms, whole-property distinctness assertions, reachability notes on guard tests, and patterns to avoid.
+description: Test-shape conventions for writing or refactoring tests in any repo. Use when writing new tests, restructuring existing ones, or reviewing test code. Covers named values at the top, intent-stating titles, when to parameterize (and when not to), Vitest and Django unittest idioms, when to write a property test, whole-property distinctness assertions, reachability notes on guard tests, and patterns to avoid.
 user_invocable: true
 ---
 
@@ -91,6 +91,28 @@ Keep a case as its own named test when:
 A table where you cannot name each row is a smell: split it back into
 standalone tests.
 
+## Reach for a property
+
+Before you close a cycle on pure logic (a value object, a parser or
+encoder, a conversion, a calculation, a state machine), ask whether one of
+these holds for every input, not just the ones you picked:
+
+- a round trip: decoding what was encoded, or parsing what was written,
+  gives back the input
+- an invariant: something stays true after any sequence of operations (a
+  total balances, a size stays under its cap, an order is kept)
+- a reference model: a simpler, obviously correct version (a plain list, a
+  brute-force loop) that the real code must agree with
+- an input that must not matter: the result is the same however the input
+  is split, ordered or nested
+
+If one does, write it as a property test (StreamData in Elixir, fast-check
+in TypeScript, Hypothesis in Python) beside the examples: the examples pin
+the cases you thought of, the property finds the ones you did not. The
+generator plays the role of the named values at the top, so name it and
+keep its bounds next to the rule they come from. Skip the property when the
+code only delegates to a single call.
+
 ## Assert the whole property
 
 When a test exists to prove two things coexist without colliding, assert
@@ -112,7 +134,7 @@ skill's honest-scoping rules own that decision.
 ## Patterns to avoid
 
 - No `if` or branching in a test body: a test asserts one path, always.
-- No loops except the parameterization idioms above.
+- No loops except the parameterization idioms and property tests above.
 - No shared mutable state between cases; each test builds what it needs.
 - No inline magic literals (see named values above).
 - One behavior per test: if the title needs "and", split it, or turn the
