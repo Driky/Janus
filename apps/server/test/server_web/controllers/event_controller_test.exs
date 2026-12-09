@@ -1023,6 +1023,36 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @declare_interest_operation_id)
   end
 
+  # No story moves an event past Scheduled yet, so the stored event is put
+  # there directly, as the story that makes an event take place will.
+  test "POST /api/events/:event_id/declare-interest answers the 409 the API spec describes, saying the event no longer takes interest, to an event that took place, recording nothing",
+       %{conn: conn} do
+    published = publish!(conn)
+    took_place!(published["event_id"])
+    person_id = register_person!("80351110224678913")
+    expected_declared_count = 0
+
+    expected_body = %{
+      "errors" => %{
+        "detail" =>
+          "The event no longer takes interest: it took place, is settling up, done or cancelled.",
+        "reason" => "no_longer_open"
+      }
+    }
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/declare-interest",
+        declare_interest_request(person_id)
+      )
+
+    assert {json_response(conn, 409), declared_count()} ==
+             {expected_body, expected_declared_count}
+
+    assert_operation_response(conn, @declare_interest_operation_id)
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
@@ -1186,6 +1216,19 @@ defmodule ServerWeb.EventControllerTest do
       from(row in Server.DomainEvents.OutboxRow, where: row.type == "EventPublished"),
       :count
     )
+  end
+
+  # The stored event, Took place.
+  defp took_place!(event_id) do
+    import Ecto.Query
+
+    {1, nil} =
+      Server.Repo.update_all(
+        from(event in Server.EventPlanning.Infrastructure.EventRecord,
+          where: event.id == ^event_id
+        ),
+        set: [status: :took_place]
+      )
   end
 
   # How many InterestDeclared the outbox holds.
