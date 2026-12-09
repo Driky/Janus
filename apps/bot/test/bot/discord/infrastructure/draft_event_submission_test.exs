@@ -217,33 +217,43 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
 
   # Drawing the card is guarded apart from the drafting: the event exists
   # by then, so the reply says so and offers no Try again, which would
-  # draft a second event under a new key. A server that breaks the
-  # contract, answering a duration of 0 minutes, which the generated
-  # client does not check, makes the card refuse the event.
-  test "edits the reply into saying the event was drafted, and logs the crash, when drawing the card crashes" do
-    unwritable = %{drafted_event() | schedule: %{drafted_event().schedule | duration_minutes: 0}}
-    expected_edit = %{content: DraftEventReply.card_not_shown(), embeds: [], components: []}
+  # draft a second event under a new key, whichever form was submitted. A
+  # server that breaks the contract, answering a duration of 0 minutes,
+  # which the generated client does not check, makes the card refuse the
+  # event.
+  for {form, custom_id} <- [
+        {"New event", "draft_event"},
+        {"Draft again", "draft_again:#{@draft_id}"}
+      ] do
+    test "edits the reply to a #{form} submission into saying the event was drafted, with no Try again, and logs the crash, when drawing the card crashes" do
+      unwritable = %{
+        drafted_event()
+        | schedule: %{drafted_event().schedule | duration_minutes: 0}
+      }
 
-    expected_line =
-      "[error] Drawing the setup card of event #{@event_id}, drafted from the form submission " <>
-        "1300000000000000006, crashed: "
+      expected_edit = %{content: DraftEventReply.card_not_shown(), embeds: [], components: []}
 
-    test_pid = self()
+      expected_line =
+        "[error] Drawing the setup card of event #{@event_id}, drafted from the form submission " <>
+          "1300000000000000006, crashed: "
 
-    stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, unwritable} end)
+      test_pid = self()
 
-    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
-      send(test_pid, {:edited, edit})
-      {:ok, %{}}
-    end)
+      stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, unwritable} end)
 
-    log =
-      capture_interaction_log(fn ->
-        ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
       end)
 
-    assert_received {:edited, ^expected_edit}
-    assert log =~ expected_line
+      log =
+        capture_interaction_log(fn ->
+          ModalRouter.route(modal_submit_interaction(unquote(custom_id), @submitted))
+        end)
+
+      assert_received {:edited, ^expected_edit}
+      assert log =~ expected_line
+    end
   end
 
   # Nothing can answer once the edit itself fails: the member sees the bot
