@@ -27,7 +27,8 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   measurement `duration` is how long it took, in native time units, and
   its metadata name the interaction (`interaction_id`, `kind`, which is
   `:command`, `:button` or `:form_submission`, and the command's `command`
-  or the button's or form's `custom_id`), the member and the Discord server
+  or the button's or form's `custom_id`, as Discord sent them, without the
+  log line's caps: a handler that logs them caps them itself), the member and the Discord server
   by their IDs (`member_id`, `server_id`, nil in a direct message, either
   `:unknown` when the interaction does not hold it where Nostrum puts it)
   and how it ended (`outcome`, a

@@ -59,7 +59,6 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   def ids(%Interaction{user: %User{id: user_id}, guild_id: guild_id}),
     do: %{user_id: Integer.to_string(user_id), server_id: server_id(guild_id)}
 
-  # Discord sends no guild ID for an interaction in a DM.
   @doc """
   Who acts and in which Discord server, as `ids/1` reads them, for the
   line that logs how the interaction ended, which must be written
@@ -84,6 +83,7 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
 
   defp logged_server_id(_interaction), do: :unknown
 
+  # Discord sends no guild ID for an interaction in a DM.
   defp server_id(nil), do: nil
   defp server_id(guild_id), do: Integer.to_string(guild_id)
 
