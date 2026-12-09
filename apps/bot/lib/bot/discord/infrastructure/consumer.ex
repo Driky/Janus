@@ -55,10 +55,12 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Nostrum.Struct.User
 
   # Discord's interaction types for a slash command, a message component
-  # and a form's submission, and the component type of a button. Other
-  # components, such as select menus, are not routed yet, so they fall
-  # through to Nostrum's catch-all, which ignores them.
+  # and a form's submission, the option type of a subcommand, and the
+  # component type of a button. Other components, such as select menus,
+  # are not routed yet, so they fall through to Nostrum's catch-all, which
+  # ignores them.
   @application_command 2
+  @subcommand 1
   @message_component 3
   @button 2
   @modal_submit 5
@@ -115,7 +117,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
            interaction, _ws_state}
       ) do
     InteractionLog.run(interaction, fn ->
-      case Enum.find(@command_handlers, &(&1.definition().name == name)) do
+      case Enum.find(@command_handlers, &handles?(&1.definition(), interaction.data)) do
         nil -> log_unhandled_command(interaction, name)
         handler -> InteractionHandling.run_command(handler, interaction, name)
       end
@@ -133,6 +135,26 @@ defmodule Bot.Discord.Infrastructure.Consumer do
         {:INTERACTION_CREATE, %Interaction{type: @modal_submit} = interaction, _ws_state}
       ),
       do: InteractionLog.run(interaction, fn -> ModalRouter.route(interaction) end)
+
+  # A handler takes the command its definition names, and of a command
+  # with subcommands only those its definition declares: a newer version
+  # may have registered one this version does not know.
+  defp handles?(%{name: name} = definition, %{name: name} = data) do
+    case declared_subcommands(definition) do
+      [] -> true
+      subcommands -> subcommand(data) in subcommands
+    end
+  end
+
+  defp handles?(_definition, _data), do: false
+
+  defp declared_subcommands(definition) do
+    for %{type: @subcommand, name: name} <- Map.get(definition, :options, []), do: name
+  end
+
+  # Discord sends a subcommand as the command's one option.
+  defp subcommand(%{options: [%{type: @subcommand, name: name}]}), do: name
+  defp subcommand(_data), do: nil
 
   # A command the bot no longer registers, such as one an older version
   # left registered, still reaches it. Discord caps a command's name at 32
