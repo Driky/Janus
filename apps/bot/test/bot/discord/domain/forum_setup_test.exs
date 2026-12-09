@@ -18,8 +18,9 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
 
   # Each failure says what went wrong and what the admin can do about it.
   for {label, outcome, expected_reply} <- [
-        {"the member is no server admin", {:not_discord_server_admin, "1578694137836732426"},
-         "Only server admins can run /setup, so I left <#1578694137836732426> as it was."},
+        {"the member is no Discord server admin",
+         {:not_discord_server_admin, "1578694137836732426"},
+         "Only Discord server admins can run /setup, so I left <#1578694137836732426> as it was."},
         {"the picked channel is not a forum", {:not_a_forum, "1578694137836732426"},
          "<#1578694137836732426> is not a forum channel. Run /setup again and pick a forum channel."},
         {"the forum's tags would exceed Discord's limit",
