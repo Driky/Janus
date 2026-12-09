@@ -18,7 +18,7 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
 
   # Each failure says what went wrong and what the admin can do about it.
   for {label, outcome, expected_reply} <- [
-        {"the member is no server admin", {:not_server_admin, "1578694137836732426"},
+        {"the member is no server admin", {:not_discord_server_admin, "1578694137836732426"},
          "Only server admins can run /setup, so I left <#1578694137836732426> as it was."},
         {"the picked channel is not a forum", {:not_a_forum, "1578694137836732426"},
          "<#1578694137836732426> is not a forum channel. Run /setup again and pick a forum channel."},
@@ -75,7 +75,7 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
            "the Janus server refused the request or answered it in a way I did not expect. " <>
            "Running /setup again will not help; ask whoever runs the bot, whose log says why."},
         {"the server counts the member as no server admin",
-         {:server_failed, "1578694137836732426", :not_server_admin},
+         {:server_failed, "1578694137836732426", :not_discord_server_admin},
          "<#1578694137836732426> is locked, but I could not save it as this server's forum: " <>
            "the Janus server says only server admins can run /setup, and it does not count " <>
            "you as one here. Ask a server admin to run /setup."},

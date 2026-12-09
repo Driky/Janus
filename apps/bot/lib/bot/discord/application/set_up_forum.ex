@@ -73,7 +73,7 @@ defmodule Bot.Discord.Application.SetUpForum do
         member: %DiscordMember{discord_server_admin?: false},
         channel_id: channel_id
       }),
-      do: {:not_server_admin, channel_id}
+      do: {:not_discord_server_admin, channel_id}
 
   def run(_forums, _posts, _server, %{channel_id: channel_id, channel_type: channel_type})
       when channel_type != @forum,

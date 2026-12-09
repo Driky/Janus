@@ -673,7 +673,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     do: :unreachable
 
   defp save_failure({:error_response, 401}), do: :unauthorized
-  defp save_failure({:error_response, 403}), do: :not_server_admin
+  defp save_failure({:error_response, 403}), do: :not_discord_server_admin
   defp save_failure(_reason), do: :rejected
 
   # The roles this bot knows, one atom each. The server may ship a role

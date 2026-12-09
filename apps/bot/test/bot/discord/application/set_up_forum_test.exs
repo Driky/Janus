@@ -41,7 +41,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
     request = %{member: member, channel_id: @forum_id, channel_type: @forum_channel}
 
     assert SetUpForum.run(Bot.ForumsMock, Bot.ForumPostsMock, Bot.ServerMock, request) ==
-             {:not_server_admin, @forum_id}
+             {:not_discord_server_admin, @forum_id}
   end
 
   # Neither mock expects a call, so touching Discord or the server fails
@@ -300,7 +300,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
 
   # The server client has already logged why; the reason it gives says
   # whether running /setup again may help, so the reply can tell.
-  for reason <- [:unreachable, :unauthorized, :not_server_admin, :rejected] do
+  for reason <- [:unreachable, :unauthorized, :not_discord_server_admin, :rejected] do
     test "says the forum is locked but not saved, and why, when the server is #{reason}" do
       request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
       expected = {:server_failed, @forum_id, unquote(reason)}

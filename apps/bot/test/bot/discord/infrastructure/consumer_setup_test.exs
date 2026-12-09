@@ -145,7 +145,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     interaction = setup_interaction(@forum_channel)
 
     expected_edit = %{
-      content: ForumSetup.reply({:not_server_admin, Integer.to_string(@forum_id)})
+      content: ForumSetup.reply({:not_discord_server_admin, Integer.to_string(@forum_id)})
     }
 
     stub_guild_without_admin_rights()

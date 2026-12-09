@@ -836,7 +836,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
            "it answered with status 429"},
           {"rejects the bot's API token", :forum_answers_401, :unauthorized,
            "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
-          {"counts the member as no server admin", :forum_answers_403, :not_server_admin,
+          {"counts the member as no server admin", :forum_answers_403, :not_discord_server_admin,
            "it answered with status 403: "},
           {"refuses the request with 422", :forum_answers_422, :rejected,
            "it answered with status 422: "}

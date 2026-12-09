@@ -54,17 +54,17 @@ defmodule Bot.Discord.Domain.ForumSetup do
   Why the server could not save the locked forum: `:unreachable` when it
   could not be reached, did not answer in time, failed on its side (5xx)
   or limited the bot's rate (429), which a rerun can get past;
-  `:unauthorized` when it refused the bot's API token; `:not_server_admin`
-  when its role check does not count the member as a server admin there;
-  `:rejected` when it refused the request or answered it in a way the bot
-  does not expect.
+  `:unauthorized` when it refused the bot's API token;
+  `:not_discord_server_admin` when its role check does not count the
+  member as a server admin there; `:rejected` when it refused the request
+  or answered it in a way the bot does not expect.
   """
-  @type server_failure :: :unreachable | :unauthorized | :not_server_admin | :rejected
+  @type server_failure :: :unreachable | :unauthorized | :not_discord_server_admin | :rejected
 
   @typedoc "How the setup of the forum whose ID it holds went."
   @type outcome ::
           {:locked, forum_id :: String.t(), post_id :: String.t()}
-          | {:not_server_admin, forum_id :: String.t()}
+          | {:not_discord_server_admin, forum_id :: String.t()}
           | {:not_a_forum, channel_id :: String.t()}
           | {:too_many_tags, forum_id :: String.t(), tag_count :: pos_integer()}
           | {:too_many_tags_partly_locked, forum_id :: String.t(), tag_count :: pos_integer()}
@@ -83,7 +83,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "#{mention(post_id)} is pinned there, with the New event and My to-do list buttons."
   end
 
-  def reply({:not_server_admin, forum_id}),
+  def reply({:not_discord_server_admin, forum_id}),
     do: "Only server admins can run /setup, so I left #{mention(forum_id)} as it was."
 
   def reply({:not_a_forum, channel_id}),
@@ -157,7 +157,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
   # sends the same rights, so the server's role check refusing them is not
   # expected; the server gives the same answer to an API token other than
   # the bot's, which the bot's log tells apart.
-  def reply({:server_failed, forum_id, :not_server_admin}) do
+  def reply({:server_failed, forum_id, :not_discord_server_admin}) do
     "#{mention(forum_id)} is locked, but I could not save it as this server's forum: " <>
       "the Janus server says only server admins can run /setup, and it does not count " <>
       "you as one here. Ask a server admin to run /setup."
