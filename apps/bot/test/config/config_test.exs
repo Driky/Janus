@@ -2,9 +2,13 @@ defmodule Bot.ConfigTest do
   use ExUnit.Case, async: true
 
   # The domain event stream hands every domain event to these handlers; an event
-  # published is drawn as its forum post.
-  test "hands the domain events the server streams to the EventPublished handler" do
-    expected_handlers = [Bot.Discord.Infrastructure.EventPublishedHandler]
+  # published is drawn as its forum post, and a declaration of interest
+  # redraws it.
+  test "hands the domain events the server streams to the EventPublished and InterestDeclared handlers" do
+    expected_handlers = [
+      Bot.Discord.Infrastructure.EventPublishedHandler,
+      Bot.Discord.Infrastructure.InterestDeclaredHandler
+    ]
 
     assert Application.fetch_env!(:bot, :domain_event_handlers) == expected_handlers
   end
