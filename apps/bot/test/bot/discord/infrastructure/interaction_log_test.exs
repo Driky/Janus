@@ -217,7 +217,10 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
       end)
 
     assert ended == {:refused, %{title: "Ada's picnic"}}
-    assert log =~ ~r/ ended in \d+ ms: an outcome the bot does not know \(:refused\)\.\n/
+
+    assert log =~
+             ~r/ ended in \d+ ms: an outcome the bot does not know \(\{:refused, a map\}\)\.\n/
+
     refute log =~ "Ada"
   end
 

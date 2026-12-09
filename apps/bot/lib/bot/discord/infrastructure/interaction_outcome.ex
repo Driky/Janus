@@ -11,8 +11,9 @@ defmodule Bot.Discord.Infrastructure.InteractionOutcome do
       done, and the reason names why, such as `:start_passed`, a crash the
       handler caught and answered (`:crashed`) included;
     * `{:answer_failed, work}`: the work ended as `work` says (`:done` or a
-      refusal), but Discord refused the answer, or its call crashed, so
-      the member may have seen nothing.
+      refusal), but Discord refused the answer, so the member may have
+      seen nothing. A call to Discord that crashes is not caught by the
+      handler: it is a crash of the work.
 
   The interaction handling and the routing give the others:
 
@@ -21,7 +22,9 @@ defmodule Bot.Discord.Infrastructure.InteractionOutcome do
       it failed (`:discord_call_failed`), or the bot has no handler for its
       command (`:no_handler`);
     * `{:crashed, step}`: the handler crashed in its acknowledgement or in
-      its work, which is logged as an error apart.
+      its work, or the handling crashed outside the handler, in the
+      routing or the runner (`:handling`), which is logged as an error
+      apart.
 
   A reason is always an atom the bot chose, never a text from Discord or
   the member.
@@ -40,5 +43,5 @@ defmodule Bot.Discord.Infrastructure.InteractionOutcome do
   @type t ::
           work()
           | {:not_acknowledged, :discord_call_failed | :no_handler}
-          | {:crashed, :acknowledgement | :work}
+          | {:crashed, :acknowledgement | :work | :handling}
 end

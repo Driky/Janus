@@ -14,6 +14,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   """
 
   alias Bot.Discord.Infrastructure.ActingMember
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Nostrum.Struct.Interaction
 
@@ -38,14 +39,19 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   @doc """
   Runs `handling`, which hands `interaction` on and returns how it ended,
   logs that and emits `telemetry_event/0`, and returns it. Every line
-  logged while it runs carries the interaction's ID in its metadata
-  (`interaction_id`).
+  `handling` logs from its own process carries the interaction's ID in its
+  metadata (`interaction_id`); a process it starts does not inherit it.
+
+  A crash of `handling` itself, outside the handler's callbacks, which the
+  interaction handling catches, is logged as an error, without the
+  arguments its stack frames carry, and ends `{:crashed, :handling}`, so
+  the interaction still gets its line.
   """
   @spec run(Interaction.t(), (-> InteractionOutcome.t())) :: InteractionOutcome.t()
   def run(interaction, handling) do
     Logger.metadata(interaction_id: interaction.id)
     started = System.monotonic_time()
-    outcome = handling.()
+    outcome = handle(interaction, handling)
     duration = System.monotonic_time() - started
     handled = handled(interaction)
 
@@ -54,6 +60,15 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
     outcome
   after
     Logger.metadata(interaction_id: nil)
+  end
+
+  defp handle(interaction, handling) do
+    handling.()
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+      Logger.error("The handling of the interaction #{interaction.id} crashed: #{crash}")
+      {:crashed, :handling}
   end
 
   # Discord's interaction types for a slash command, a message component,
@@ -111,8 +126,19 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   defp where(server_id), do: "in Discord server #{server_id}"
 
   defp describe(:done), do: "done"
-  defp describe({:refused, reason}), do: "refused (#{reason})"
-  defp describe({:answer_failed, answer}), do: "#{describe(answer)}, but its answer failed"
-  defp describe({:not_acknowledged, reason}), do: "not acknowledged (#{reason})"
-  defp describe({:crashed, step}), do: "crashed (in its #{step})"
+  defp describe({:refused, reason}) when is_atom(reason), do: "refused (#{reason})"
+
+  defp describe({:answer_failed, :done}), do: "done, but its answer failed"
+
+  defp describe({:answer_failed, {:refused, reason}}) when is_atom(reason),
+    do: "refused (#{reason}), but its answer failed"
+
+  defp describe({:not_acknowledged, reason}) when is_atom(reason),
+    do: "not acknowledged (#{reason})"
+
+  defp describe({:crashed, step}) when is_atom(step), do: "crashed (in its #{step})"
+
+  # A handler that returns something else is a bug; its line names only
+  # the shape of what it returned, never its contents.
+  defp describe(other), do: "an outcome the bot does not know (#{Crash.shape(other)})"
 end
