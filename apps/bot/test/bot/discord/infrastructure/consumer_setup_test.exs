@@ -114,7 +114,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
           {"exits", quote(do: fn _member, _forum -> exit(:bad_save) end)},
           {"throws", quote(do: fn _member, _forum -> throw(:bad_save) end)}
         ] do
-      test "edits the reply into the crash reply and logs the crash when the setup #{label}" do
+      test "edits the reply into the crash reply, logs the crash and ends refused as crashed when the setup #{label}" do
         interaction = setup_interaction(@forum_channel)
         expected_edit = %{content: ForumSetup.reply(:crashed)}
 
@@ -129,12 +129,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
           ^interaction, ^expected_edit -> {:ok, %{}}
         end)
 
-        log =
-          capture_log(fn ->
+        {ended, log} =
+          with_log(fn ->
             Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
           end)
 
         assert log =~ expected_line
+        assert ended == {:refused, :crashed}
       end
     end
   end

@@ -85,7 +85,7 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
 
     case discord_api().edit_interaction_response(interaction, edit) do
       {:ok, _message} ->
-        :done
+        answer(outcome)
 
       {:error, reason} ->
         Logger.error(
@@ -107,6 +107,12 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
       Logger.error("The setup for the #{@subject} #{interaction.id} crashed: #{crash}")
       :crashed
   end
+
+  # How the reply answered the member: the forum locked, or why not, named
+  # by the outcome's tag alone (the warning below keeps the rest).
+  defp answer({:locked, _forum_id, _post_id}), do: :done
+  defp answer(:crashed), do: {:refused, :crashed}
+  defp answer(refusal), do: {:refused, elem(refusal, 0)}
 
   # A success needs no line, and a crash has its own. The reply tells the
   # member who ran /setup what to do; the log keeps the whole outcome,
