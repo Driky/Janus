@@ -4,7 +4,16 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   roster, Interested. It records `InterestDeclared` in the same
   transaction, which the bot reads from the domain event stream to redraw
   the event's status card.
+
+  An event the acting Person may not see is not found (`:not_found`), as
+  for publishing: a draft is private to its organizers.
+
+  Whether the acting Person exists is not checked here: the web layer asks
+  the Identity and Access context before it calls this use case, so the
+  acting Person's ID is trusted to be a PersonId.
   """
+
+  alias Server.EventPlanning.Domain.Event
 
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.Participation
@@ -18,17 +27,35 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   `Server.EventPlanning.Domain.EventRepository`, and `participations`,
   one of `Server.EventPlanning.Domain.ParticipationRepository`.
   """
-  @spec run(module(), module(), input()) :: {:ok, Participation.t()}
+  @spec run(module(), module(), input()) :: {:ok, Participation.t()} | {:error, :not_found}
   def run(events, participations, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
-    {:ok, event} = events.fetch(EventId.new!(input.event_id))
-    current = current(participations, event.id, acting_person_id)
 
-    {:ok, participation, recorded} =
-      Participation.declare_interest(event, acting_person_id, current)
+    with {:ok, event_id} <- event_id(input.event_id),
+         {:ok, event} <- events.fetch(event_id),
+         :ok <- may_see(event, acting_person_id) do
+      current = current(participations, event.id, acting_person_id)
 
-    :ok = store(participations, participation, recorded)
-    {:ok, participation}
+      {:ok, participation, recorded} =
+        Participation.declare_interest(event, acting_person_id, current)
+
+      :ok = store(participations, participation, recorded)
+      {:ok, participation}
+    end
+  end
+
+  # No event has an ID that is no EventId.
+  defp event_id(event_id) do
+    case EventId.new(event_id) do
+      {:ok, event_id} -> {:ok, event_id}
+      {:error, {:invalid, _message}} -> {:error, :not_found}
+    end
+  end
+
+  # A draft the Person does not organize answers as a missing event would:
+  # telling them apart would reveal it.
+  defp may_see(event, acting_person_id) do
+    if Event.visible_to?(event, acting_person_id), do: :ok, else: {:error, :not_found}
   end
 
   defp current(participations, event_id, person_id) do
