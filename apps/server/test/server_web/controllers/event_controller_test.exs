@@ -993,6 +993,36 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @declare_interest_operation_id)
   end
 
+  # Only the API lets an organizer ask: a draft has no post to click on.
+  test "POST /api/events/:event_id/declare-interest answers the 409 the API spec describes, saying the event is not published, to a draft's organizer, recording nothing",
+       %{conn: conn} do
+    organizer_id = register_person!()
+
+    drafted =
+      conn |> post_json(~p"/api/events", draft_request(organizer_id)) |> json_response(201)
+
+    expected_declared_count = 0
+
+    expected_body = %{
+      "errors" => %{
+        "detail" => "The event is not published: it takes no interest while it is a draft.",
+        "reason" => "not_published"
+      }
+    }
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/declare-interest",
+        declare_interest_request(organizer_id)
+      )
+
+    assert {json_response(conn, 409), declared_count()} ==
+             {expected_body, expected_declared_count}
+
+    assert_operation_response(conn, @declare_interest_operation_id)
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
