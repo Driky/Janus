@@ -40,8 +40,8 @@ defmodule Bot.Discord.Application.PostStartHere do
   `forums`, an implementation of `Bot.Discord.Application.Forums`, and
   `posts`, one of `Bot.Discord.Application.ForumPosts`, and returns its ID,
   or the step Discord refused and why, or `:start_here_tag_missing` when
-  the forum read again lacks its Start here tag, which a Discord server
-  admin renamed or deleted after the lock.
+  the forum read again lacks its Start here tag, which someone renamed or
+  deleted after the lock.
   """
   @spec run(module(), module(), String.t(), String.t()) ::
           {:ok, String.t()}

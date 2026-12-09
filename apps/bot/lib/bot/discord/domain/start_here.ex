@@ -120,7 +120,7 @@ defmodule Bot.Discord.Domain.StartHere do
   @doc """
   The ID of the forum's Start here tag, found by the exact name the lock
   gives it (see `Bot.Discord.Domain.ForumLock`), or `:no_start_here_tag`
-  when a Discord server admin renamed or deleted it since.
+  when someone renamed or deleted it since.
   """
   @spec tag_id(Forum.t()) :: {:ok, String.t()} | {:error, :no_start_here_tag}
   def tag_id(%Forum{available_tags: tags}) do

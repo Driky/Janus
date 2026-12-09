@@ -182,9 +182,9 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "again is safe and finishes it."
   end
 
-  # A Discord server admin renamed or deleted the Start here tag between
-  # the lock and posting; the forum is locked and saved by then, and a rerun puts the
-  # tag back.
+  # Someone renamed or deleted the Start here tag between the lock and
+  # posting; the forum is locked and saved by then, and a rerun puts the tag
+  # back.
   def reply({:start_here_tag_missing, forum_id}) do
     "#{mention(forum_id)} is locked and saved as this server's forum, but I could not " <>
       "post or pin its Start here post. Someone renamed or deleted its Start here tag, " <>

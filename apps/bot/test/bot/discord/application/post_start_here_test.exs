@@ -375,10 +375,10 @@ defmodule Bot.Discord.Application.PostStartHereTest do
     end
   end
 
-  # A Discord server admin can rename or delete the Start here tag between the
-  # lock and this read; a post without it cannot be created in a forum that
-  # requires a tag, and a rerun of /setup puts the tag back. No call after the
-  # read is expected, so listing or writing the posts fails the test.
+  # Someone can rename or delete the Start here tag between the lock and this
+  # read; a post without it cannot be created in a forum that requires a tag,
+  # and a rerun of /setup puts the tag back. No call after the read is expected,
+  # so listing or writing the posts fails the test.
   test "stops after reading the forum when it has no Start here tag" do
     forum = %Forum{locked_forum() | available_tags: []}
     expected = :start_here_tag_missing

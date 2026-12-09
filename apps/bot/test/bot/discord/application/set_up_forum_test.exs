@@ -188,9 +188,9 @@ defmodule Bot.Discord.Application.SetUpForumTest do
              expected
   end
 
-  # A Discord server admin can rename or delete the Start here tag between the
-  # lock and posting. That is no refusal of Discord's, so it has an outcome of
-  # its own. No listing is expected, so listing the posts fails the test.
+  # Someone can rename or delete the Start here tag between the lock and
+  # posting. That is no refusal of Discord's, so it has an outcome of its own.
+  # No listing is expected, so listing the posts fails the test.
   test "says the forum is saved but lost its Start here tag when the forum read again lacks it" do
     request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
     forum_without_tag = %Forum{locked_forum() | available_tags: []}

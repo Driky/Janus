@@ -100,10 +100,10 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       assert ForumLock.tags(forum) == {:ok, expected_tags}
     end
 
-    # Run again, or on a forum a Discord server admin already tagged: the
-    # existing tags keep their IDs, so posts keep them, and their emojis, and a
-    # Discord server admin's own tags are moderated too, since any tag a member
-    # could set would let them create posts again.
+    # Run again, or on a forum someone already tagged: the existing tags keep
+    # their IDs, so posts keep them, and their emojis, and the forum's own tags
+    # are moderated too, since any tag a member could set would let them create
+    # posts again.
     test "keep the forum's own tags, moderated, and add only the bot's missing ones after them" do
       ideas = %ForumTag{
         id: "1578694137836730001",
@@ -134,10 +134,10 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       assert ForumLock.tags(forum) == {:ok, expected_tags}
     end
 
-    # A Discord server admin who already made a tag for one of the bot's,
-    # written their own way, keeps it, with its ID and emoji, so posts keep it.
-    # It takes the bot's spelling, so later code finds it by the bot's name.
-    test "count a Discord server admin's tag named like one of the bot's, whatever its case and surrounding spaces, under the bot's spelling" do
+    # A tag someone already made for one of the bot's, written their own way,
+    # stays, with its ID and emoji, so posts keep it. It takes the bot's
+    # spelling, so later code finds it by the bot's name.
+    test "count a forum's own tag named like one of the bot's, whatever its case and surrounding spaces, under the bot's spelling" do
       done = %ForumTag{
         id: "1578694137836730003",
         name: " done ",
@@ -164,10 +164,10 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       assert ForumLock.tags(forum) == {:ok, expected_tags}
     end
 
-    # A Discord server admin may have made both "Done" and "done ". Renaming the
-    # second would give the forum two tags of one name, which Discord may refuse
-    # on every rerun, so only a tag the bot's spelling is free for takes it.
-    test "leave a Discord server admin's tag named like one of the bot's as it is when another has the bot's spelling" do
+    # Someone may have made both "Done" and "done ". Renaming the second would
+    # give the forum two tags of one name, which Discord may refuse on every
+    # rerun, so only a tag the bot's spelling is free for takes it.
+    test "leave a forum's own tag named like one of the bot's as it is when another has the bot's spelling" do
       done = %ForumTag{
         id: "1578694137836730003",
         name: "Done",
@@ -220,8 +220,8 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       assert tags |> Enum.take(2) |> Enum.map(& &1.name) == expected_names
     end
 
-    # Discord allows a forum at most 20 tags. Deleting a Discord server admin's
-    # tags would take them off their posts, so the bot refuses instead.
+    # Discord allows a forum at most 20 tags. Deleting the forum's own tags
+    # would take them off their posts, so the bot refuses instead.
     for {label, admin_tag_count, expected} <- [
           {"fit when they come to 20", 13, {:ok, 20}},
           {"are refused, with how many they would be, past 20", 14,
@@ -262,7 +262,7 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       assert ForumLock.tag_lock(forum) == {:ok, {:require_tag, expected_tags, expected_flags}}
     end
 
-    test "leaves open a Discord server admin's Start here tag written their own way" do
+    test "leaves open a forum's own Start here tag written its own way" do
       start_here = %ForumTag{
         id: "1578694137836730004",
         name: "start HERE ",
