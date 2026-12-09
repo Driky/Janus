@@ -127,10 +127,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
     # Nostrum answers {:ok} when it does not wait for the created message.
     case discord_api().create_followup_message(interaction, message) do
       {:ok} ->
-        :ok
+        {:refused, reason}
 
       {:ok, _message} ->
-        :ok
+        {:refused, reason}
 
       {:error, why} ->
         Logger.error(
