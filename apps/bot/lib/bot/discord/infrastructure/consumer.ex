@@ -160,11 +160,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
   # A command the bot no longer registers, such as one an older version
   # left registered, still reaches it, and so does a subcommand a newer
-  # version registered. It is named with its subcommand, if any. Discord
-  # caps a command's name, and a subcommand's, at 32 characters; the
-  # gateway's word is not taken for it.
+  # version registered. It is named with its subcommand, if any, capped as
+  # Discord caps them (`CommandInvocation.logged_name/1`).
   defp log_unhandled_command(interaction) do
-    command = inspect(CommandInvocation.name(interaction.data), printable_limit: 65, limit: 10)
+    command = CommandInvocation.logged_name(interaction.data)
 
     Logger.warning(
       "The command interaction #{interaction.id} is ignored: the bot has no handler for " <>

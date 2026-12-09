@@ -114,14 +114,11 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
     :telemetry.execute(@telemetry_event, %{duration: duration}, metadata)
   end
 
-  # Discord caps a command's name at 32 characters, a subcommand's too,
-  # and a custom ID at 100; the gateway's word is not taken for any, so the
-  # line gets at most that much of one.
-  defp what(%{kind: :command, command: command, subcommand: nil}),
-    do: "command #{inspect(command, printable_limit: 32, limit: 10)}"
-
+  # Discord caps a custom ID at 100 characters; the gateway's word is not
+  # taken for it, so the line gets at most that much of one. A command's
+  # name is capped alike (`CommandInvocation.logged_name/2`).
   defp what(%{kind: :command, command: command, subcommand: subcommand}),
-    do: "command #{inspect("#{command} #{subcommand}", printable_limit: 65, limit: 10)}"
+    do: "command #{CommandInvocation.logged_name(command, subcommand)}"
 
   defp what(%{kind: :button, custom_id: custom_id}),
     do: "button, custom ID #{inspect(custom_id, printable_limit: 100, limit: 10)}"

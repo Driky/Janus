@@ -14,6 +14,6 @@ defmodule Bot.Discord.Infrastructure.CommandInvocationTest do
     }
 
     assert CommandInvocation.subcommand(data) == nil
-    assert CommandInvocation.name(data) == "event"
+    assert CommandInvocation.logged_name(data) == ~s("event")
   end
 end
