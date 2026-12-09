@@ -420,6 +420,18 @@ defmodule ServerWeb.EventController do
     })
   end
 
+  defp no_interest_declared(conn, :no_longer_open) do
+    conn
+    |> put_status(:conflict)
+    |> json(%{
+      errors: %{
+        detail:
+          "The event no longer takes interest: it took place, is settling up, done or cancelled.",
+        reason: "no_longer_open"
+      }
+    })
+  end
+
   operation :record_forum_post,
     operation_id: "recordEventForumPost",
     summary: "Record the forum post the bot created for a published event",
