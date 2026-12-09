@@ -214,8 +214,8 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
 
     expected_line =
       "Could not read the admin rights of Discord user #{@user_id} in guild #{@guild_id}, " <>
-        "so they count as no server admin: the guild cache does not hold the guild and " <>
-        "fetching it did not answer within #{timeout_ms} ms."
+        "so they count as no Discord server admin: the guild cache does not hold the guild " <>
+        "and fetching it did not answer within #{timeout_ms} ms."
 
     stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:error, :not_found} end)
 
@@ -252,8 +252,8 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
 
       expected_line =
         "Could not read the admin rights of Discord user #{@user_id} in guild #{@guild_id}, " <>
-          "so they count as no server admin: the guild cache does not hold the guild and " <>
-          "fetching it crashed (#{unquote(expected_cause)})."
+          "so they count as no Discord server admin: the guild cache does not hold the guild " <>
+          "and fetching it crashed (#{unquote(expected_cause)})."
 
       stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:error, :not_found} end)
       stub(Bot.DiscordApiMock, :fetch_guild, unquote(failing_fetch))
@@ -275,8 +275,8 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
 
     expected_line =
       "Could not read the admin rights of Discord user #{@user_id} in guild #{@guild_id}, " <>
-        "so they count as no server admin: the guild cache does not hold the guild and " <>
-        "fetching it crashed (exit :killed)."
+        "so they count as no Discord server admin: the guild cache does not hold the guild " <>
+        "and fetching it crashed (exit :killed)."
 
     stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:error, :not_found} end)
     stub(Bot.DiscordApiMock, :fetch_guild, fn @guild_id -> Process.exit(self(), :kill) end)
@@ -304,7 +304,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
 
     expected_line =
       "Could not read the admin rights of Discord user #{@user_id} in guild #{@guild_id}, " <>
-        "so they count as no server admin: the interaction carries no member."
+        "so they count as no Discord server admin: the interaction carries no member."
 
     {member, log} =
       with_log(fn -> payload |> Interaction.to_struct() |> ActingMember.from_interaction() end)

@@ -111,7 +111,7 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   defp no_admin_rights(user_id, guild_id, cause) do
     Logger.warning(
       "Could not read the admin rights of Discord user #{user_id} in guild #{guild_id}, " <>
-        "so they count as no server admin: #{cause}."
+        "so they count as no Discord server admin: #{cause}."
     )
 
     false
