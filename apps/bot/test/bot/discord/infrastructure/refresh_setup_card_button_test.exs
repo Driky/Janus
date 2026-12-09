@@ -245,17 +245,21 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
   # The card stays as it was, still true as of its last refresh; a new
   # private message says the refresh failed and what to do.
-  for {label, arrangement, expected_content} <- [
+  for {label, arrangement, expected_content, reason} <- [
         {"the server is unavailable", :server_unavailable,
-         "Could not refresh this card: the server could not be reached or failed. Try again in a moment."},
+         "Could not refresh this card: the server could not be reached or failed. Try again in a moment.",
+         :unavailable},
         {"the Person could not be resolved", :person_unresolved,
-         "Could not refresh this card: the server could not be reached or failed. Try again in a moment."},
+         "Could not refresh this card: the server could not be reached or failed. Try again in a moment.",
+         :unavailable},
         {"the server refuses", :server_rejects,
-         "Could not refresh this card: the server refused. Ask whoever runs the bot, whose log says why."},
+         "Could not refresh this card: the server refused. Ask whoever runs the bot, whose log says why.",
+         :rejected},
         {"resolving the Person crashed", :resolution_crashed,
-         "Could not refresh this card: something went wrong in the bot. Try again, and if it happens again, ask whoever runs the bot."}
+         "Could not refresh this card: something went wrong in the bot. Try again, and if it happens again, ask whoever runs the bot.",
+         :crashed}
       ] do
-    test "leaves the card as it is and says privately that it could not refresh when #{label}" do
+    test "leaves the card as it is, says privately that it could not refresh and ends refused when #{label}" do
       interaction = button_interaction(@custom_id)
       expected_message = %{content: unquote(expected_content), flags: 64}
       test_pid = self()
@@ -271,9 +275,10 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
         {:ok, %{}}
       end)
 
-      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert_received {:followed_up, ^expected_message}
+      assert ended == {:refused, unquote(reason)}
     end
   end
 
