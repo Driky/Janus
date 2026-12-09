@@ -9,8 +9,9 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   idempotent, and a redraw counts every declaration made before it. A
   failure is logged here, with what fixes it, and returned, so the
   dispatcher logs and counts it and the stream moves on (see the design's
-  Handler failures): the next domain event about the event redraws the
-  card.
+  Handler failures). Until later handlers touch the event, the next
+  declaration of interest in it, or the organizer's Refresh on the setup
+  card, is what redraws the card.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
@@ -25,8 +26,8 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
     with {:error, failure} = failed <- EventPosts.draw(event_id) do
       Logger.error(
         "Redrawing the forum post of event #{event_id} after a declaration of interest " <>
-          "failed: #{EventPosts.describe(failure)}. The next domain event about the event " <>
-          "redraws it."
+          "failed: #{EventPosts.describe(failure)}. The next declaration of interest in the " <>
+          "event, or the organizer's Refresh on the setup card, redraws it."
       )
 
       failed
