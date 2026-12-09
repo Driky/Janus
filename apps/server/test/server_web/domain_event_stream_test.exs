@@ -21,7 +21,7 @@ defmodule ServerWeb.DomainEventStreamTest do
     %{pubsub: start_pubsub(test), tasks: start_supervised!(Task.Supervisor)}
   end
 
-  test "sends each event past the given position as a message with its position as id and its envelope as data",
+  test "sends each domain event past the given position as a stream message with its position as id and its envelope as data",
        %{pubsub: pubsub, tasks: tasks} do
     events = [WireEvent.roster_changed(), WireEvent.roster_changed()]
     spec = ServerWeb.ApiSpec.spec()
@@ -53,7 +53,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   # Coolify's Traefik and any proxy in between must pass each message on at
   # once: no caching, no buffering, no compression (which holds bytes back
   # until a block fills).
-  test "answers 200 with the event stream's content type and headers that keep proxies from holding it back",
+  test "answers 200 with the text/event-stream content type and headers that keep proxies from holding it back",
        %{pubsub: pubsub, tasks: tasks} do
     expected_status = 200
 
@@ -71,7 +71,7 @@ defmodule ServerWeb.DomainEventStreamTest do
 
   # A generic SSE client waits this long before it reconnects, instead of
   # its own default.
-  test "starts with the retry field, before any event", %{pubsub: pubsub, tasks: tasks} do
+  test "starts with the retry field, before any stream message", %{pubsub: pubsub, tasks: tasks} do
     retry = 3_000
     expected_retry = "3000"
     {:ok, _result, [published]} = record([WireEvent.roster_changed()], pubsub)
@@ -82,9 +82,9 @@ defmodule ServerWeb.DomainEventStreamTest do
              receive_messages(2, fn _message -> true end)
   end
 
-  # A context can record an event before the API spec describes it; a client
-  # could not decode it, and the stream must not stall on it.
-  test "skips an event whose type has no DomainEvent variant, logging its type and position but not its payload",
+  # A context can record a domain event before the API spec describes it; a
+  # client could not decode it, and the stream must not stall on it.
+  test "skips a domain event whose type has no DomainEvent variant, logging its type and position but not its payload",
        %{pubsub: pubsub, tasks: tasks} do
     unknown_type = "GuestTeleported"
     secret = "the guest's home address"
@@ -109,11 +109,11 @@ defmodule ServerWeb.DomainEventStreamTest do
     refute log =~ secret
   end
 
-  # Without it, the client's Last-Event-ID stays behind the skipped events,
-  # and each reconnect reads them and warns about them again. A message with
-  # an id and no data moves the client's last event ID without dispatching
-  # an event.
-  test "sends an id with no data after events it skipped, so the client resumes past them",
+  # Without it, the client's Last-Event-ID stays behind the skipped domain
+  # events, and each reconnect reads them and warns about them again. A stream
+  # message with an id and no data moves the client's Last-Event-ID and
+  # dispatches nothing.
+  test "sends an id with no data after domain events it skipped, so the client resumes past them",
        %{pubsub: pubsub, tasks: tasks} do
     unknown = WireEvent.new("GuestTeleported", %{"destination" => "the moon"})
 
@@ -159,7 +159,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   end
 
   # A backlog is read a batch at a time, so it is never loaded whole.
-  test "sends a backlog larger than one batch, every event in reading order",
+  test "sends a backlog larger than one batch, every domain event in reading order",
        %{pubsub: pubsub, tasks: tasks} do
     batch_size = 2
     events = for _event <- 1..5, do: WireEvent.roster_changed()
@@ -173,7 +173,7 @@ defmodule ServerWeb.DomainEventStreamTest do
     assert Enum.map(receive_events(length(events)), & &1["id"]) == expected_ids
   end
 
-  test "sends an event committed while the stream is open, once the command wakes it",
+  test "sends a domain event committed while the stream is open, once the command wakes it",
        %{pubsub: pubsub, tasks: tasks} do
     {:ok, _result, [before]} = record([WireEvent.roster_changed()], pubsub)
     _stream = start_stream(tasks, just_before(before), pubsub: pubsub)
@@ -188,7 +188,10 @@ defmodule ServerWeb.DomainEventStreamTest do
   # A wake-up is best effort: the PubSub may be restarting when a command
   # commits, or the command may run on another node. Polling is the durable
   # fallback.
-  test "sends an event that never woke it, at its next poll", %{pubsub: pubsub, tasks: tasks} do
+  test "sends a domain event that never woke it, at its next poll", %{
+    pubsub: pubsub,
+    tasks: tasks
+  } do
     poll_interval = 50
     {:ok, _result, [before]} = record([WireEvent.roster_changed()], pubsub)
 
@@ -223,10 +226,10 @@ defmodule ServerWeb.DomainEventStreamTest do
              receive_messages(1, &Map.has_key?(&1, "comment"))
   end
 
-  # Wake-ups that bring nothing to send (events of a type with no
-  # DomainEvent variant, or a command whose events an earlier read already
-  # sent) must not hold the keep-alive back: proxies only see writes. Here
-  # every read of the outbox queues the next wake-up, so one is always
+  # Wake-ups that bring nothing to send (domain events of a type with no
+  # DomainEvent variant, or a command whose domain events an earlier read
+  # already sent) must not hold the keep-alive back: proxies only see writes.
+  # Here every read of the outbox queues the next wake-up, so one is always
   # waiting when the stream looks for one.
   test "sends a keep-alive when nothing was sent for the keep-alive interval, however often it is woken",
        %{pubsub: pubsub, tasks: tasks, test: test} do
@@ -246,11 +249,11 @@ defmodule ServerWeb.DomainEventStreamTest do
   end
 
   # Postgres restarting, or a pool checkout that times out, must not end the
-  # stream with a crash: it keeps the connection, and the events come once
-  # the outbox can be read again. Here another process holds the database
-  # connection, so the stream's read waits in the pool's queue until the
-  # pool drops it with a DBConnection.ConnectionError.
-  test "keeps the stream open through a read the database could not serve, and sends the events once a read succeeds",
+  # stream with a crash: it keeps the connection, and the domain events come
+  # once the outbox can be read again. Here another process holds the database
+  # connection, so the stream's read waits in the pool's queue until the pool
+  # drops it with a DBConnection.ConnectionError.
+  test "keeps the stream open through a read the database could not serve, and sends the domain events once a read succeeds",
        %{pubsub: pubsub, tasks: tasks} do
     keep_alive_interval = 50
     expected_comment = "keep-alive"
@@ -328,7 +331,7 @@ defmodule ServerWeb.DomainEventStreamTest do
     linked = spawn(fn -> :ok end)
 
     send(task.pid, {:EXIT, linked, reason})
-    # The wake-up queues behind the exit, so once its event arrives the
+    # The wake-up queues behind the exit, so once its stream message arrives the
     # stream has taken the exit out of its mailbox, if it ever will.
     {:ok, _result, [_later]} = record([WireEvent.roster_changed()], pubsub)
     [_later_message] = receive_events(1)
@@ -631,8 +634,8 @@ defmodule ServerWeb.DomainEventStreamTest do
     test
   end
 
-  # Each query on the outbox announces new events, from the reading process,
-  # so the wake-up is queued before that read has even returned.
+  # Each query on the outbox announces new domain events, from the reading
+  # process, so the wake-up is queued before that read has even returned.
   defp wake_on_every_outbox_read(test, pubsub) do
     query_event = [:server, :repo, :query]
 
@@ -726,10 +729,11 @@ defmodule ServerWeb.DomainEventStreamTest do
     end
   end
 
-  # The SSE event ID the stream sends for a recorded event.
+  # The position the stream sends as the SSE id of a recorded domain event.
   defp id_of(published), do: StreamPosition.event_id(Position.of(published))
 
-  # The position just before a recorded event, so the stream starts with it.
+  # The position just before a recorded domain event, so the stream starts with
+  # it.
   defp just_before(published),
     do: %Position{transaction_id: published.transaction_id, sequence: published.sequence - 1}
 
@@ -751,7 +755,8 @@ defmodule ServerWeb.DomainEventStreamTest do
     %{spy: spy, task: task}
   end
 
-  # The next `count` messages that carry an event, their data decoded.
+  # The next `count` stream messages that carry a domain event, their data
+  # decoded.
   defp receive_events(count) do
     count
     |> receive_messages(&Map.has_key?(&1, "data"))

@@ -1,7 +1,7 @@
 defmodule Server.DomainEvents.RetentionTest do
-  # Runs apart from the async tests (async: false): a run deletes every
-  # outbox row it sees, and the tests that commit their events outside the
-  # SQL sandbox must not lose theirs to it.
+  # Runs apart from the async tests (async: false): a run deletes every outbox
+  # row it sees, and the tests that commit their domain events outside the SQL
+  # sandbox must not lose theirs to it.
   use Server.DataCase, async: false
 
   import ExUnit.CaptureLog
@@ -30,7 +30,7 @@ defmodule Server.DomainEvents.RetentionTest do
       assert {deleted, remaining_sequences()} == {2, [last.sequence]}
     end
 
-    # Deleting past a checkpoint would lose events its consumer has not
+    # Deleting past a checkpoint would lose domain events its consumer has not
     # read, however old it is. The row at the checkpoint stays too. The
     # checkpoints hold back old rows, so the run warns.
     @tag :capture_log
@@ -329,7 +329,7 @@ defmodule Server.DomainEvents.RetentionTest do
     # What retention deletes is below every checkpoint, so a consumer that
     # resumes from its checkpoint reads what it would have read anyway.
     @tag :capture_log
-    test "leaves a consumer that resumes from its checkpoint the same events to read" do
+    test "leaves a consumer that resumes from its checkpoint the same domain events to read" do
       limit = 100
 
       [_first, second, _third, _last] =
@@ -489,7 +489,7 @@ defmodule Server.DomainEvents.RetentionTest do
 
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
 
-  # Records one event per body on an outbox that holds no other row (the
+  # Records one domain event per body on an outbox that holds no other row (the
   # delete is rolled back with the test), and returns them as published.
   defp record_notes!(bodies) do
     _deleted = Repo.query!("DELETE FROM domain_events.outbox")

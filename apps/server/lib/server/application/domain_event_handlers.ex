@@ -7,14 +7,14 @@ defmodule Server.Application.DomainEventHandlers do
   Each entry is `{name, :best_effort, module}`: the handler's name, which
   the logs use when it fails, its classification, and its
   `Server.DomainEvents.Handler` module, whose `handle/1` the bus calls with
-  the `Server.DomainEvents.Published` event.
+  the `Server.DomainEvents.Published` domain event.
 
   The rule: a bus handler is best effort. It runs after its command
   committed, in a task the command's process waits for (so it adds to the
   command's latency), and it is lost if the node dies between the commit
   and the dispatch. An effect that must survive a crash is not a bus
   handler: it is a consumer of the outbox, which is the durable record of
-  every event (the SSE stream the bot reads is one).
+  every domain event (the domain event stream the bot reads is one).
 
   This module names handler modules of the contexts' Infrastructure layers
   as values, which only a composition root may do (see "Boundaries" in

@@ -2,7 +2,7 @@ defmodule ServerWeb.ChunkSpy do
   @moduledoc """
   A `Plug.Conn` adapter that reports a chunked response to a test process as
   it is sent, which `Phoenix.ConnTest` cannot do: it only shows a response
-  once the plug returns, and an event stream does not return.
+  once the plug returns, and a domain event stream does not return.
 
   The test process gets `{:chunk_spy, :headers, status, headers}` when the
   response starts and `{:chunk_spy, :chunk, data}` for each chunk. Once

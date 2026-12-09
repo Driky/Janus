@@ -1,14 +1,14 @@
 defmodule Server.DomainEventsFixture.SpyHandler do
   @moduledoc """
   A handler module that sends `{:handled, published}` to the process that
-  called `report_to/1` for the event's notebook, so a test sees each event
-  it handled, wherever the bus runs the handler.
+  called `report_to/1` for the domain event's notebook, so a test sees each
+  domain event it handled, wherever the bus runs the handler.
   """
 
   @behaviour Server.DomainEvents.Handler
 
   @doc """
-  Makes the calling process the one the spy reports the events of
+  Makes the calling process the one the spy reports the domain events of
   `notebook` to. The name is dropped when the process exits.
   """
   @spec report_to(String.t()) :: :ok

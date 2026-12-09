@@ -1,5 +1,5 @@
 defmodule Server.DomainEventsFixture.NoteWithUnencodablePayload do
-  @moduledoc "A fixture event whose contract gives a payload that JSON cannot encode."
+  @moduledoc "A fixture domain event whose contract gives a payload that JSON cannot encode."
 
   @enforce_keys [:notebook, :note_id]
   defstruct @enforce_keys

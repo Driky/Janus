@@ -2,9 +2,9 @@ defmodule Server.DomainEvents.Published do
   @moduledoc """
   A domain event after its command committed, with the identity its outbox
   row gave it: `transaction_id` and `sequence` (together its position in
-  the outbox, see `Server.DomainEvents.Position`), `event_id` (a
-  UUIDv7), `type` and `occurred_at`. Handlers use `event_id` to tell a
-  repeated delivery from a new event. `event` is the domain event itself.
+  the outbox, see `Server.DomainEvents.Position`), `event_id` (its
+  envelope ID, a UUIDv7), `type` and `occurred_at`. Handlers use
+  `event_id` to tell a repeated delivery from a new domain event. `event` is the domain event itself.
   """
 
   alias Server.DomainEvents.Position
@@ -22,16 +22,17 @@ defmodule Server.DomainEvents.Published do
         }
 
   @doc """
-  The event as a log line names it: its type, event ID and position, such
-  as `NoteWritten 0193... at position 742-18`, the position written as the
-  bot's log lines write it, so a line of one can be matched to the other's.
+  The domain event as a log line names it: its type, envelope ID and
+  position, such as `NoteWritten 0193... at position 742-18`, the position
+  written as the bot's log lines write it, so a line of one can be matched
+  to the other's.
   """
   @spec describe(t()) :: String.t()
   def describe(%__MODULE__{} = published),
     do: "#{published.type} #{published.event_id} at position #{position(published)}"
 
   @doc """
-  The event as telemetry metadata names it: its `type`, `event_id`,
+  The domain event as telemetry metadata names it: its `type`, `event_id`,
   `transaction_id` and `sequence`.
   """
   @spec metadata(t()) :: %{

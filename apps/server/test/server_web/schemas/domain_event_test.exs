@@ -64,8 +64,8 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     assert undescribed == []
   end
 
-  # The event stream sends only the types a client can decode, so it needs
-  # the variants' types from the one list that defines them.
+  # The domain event stream sends only the types a client can decode, so it
+  # needs the variants' types from the one list that defines them.
   test "types/0 lists every variant's type, the values the discriminator maps" do
     mapping = ApiSpec.spec().components.schemas["DomainEvent"].discriminator.mapping
 

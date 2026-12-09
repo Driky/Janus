@@ -6,7 +6,7 @@ defmodule Server.DomainEvents.FeedTest do
   alias Server.DomainEventsFixture, as: Fixture
 
   describe "list_after/2" do
-    test "returns the events past a position, in reading order" do
+    test "returns the domain events past a position, in reading order" do
       notebook = Fixture.create_notebook!()
       bodies = ["Bring the tent", "Bring the stove"]
       limit = 100
@@ -35,7 +35,7 @@ defmodule Server.DomainEvents.FeedTest do
 
     # A reader orders the outbox by the transaction that wrote each row, so
     # every row must carry the ID of its own top-level transaction.
-    test "gives each event the ID of the transaction that recorded it" do
+    test "gives each domain event the ID of the transaction that recorded it" do
       notebook = Fixture.create_notebook!()
       bodies = ["Bring the tent", "Bring the stove"]
       limit = 100
@@ -51,7 +51,7 @@ defmodule Server.DomainEvents.FeedTest do
       assert Enum.map(listed, & &1.transaction_id) == [transaction_id, transaction_id]
     end
 
-    test "returns at most limit events, the first ones past the position" do
+    test "returns at most limit domain events, the first ones past the position" do
       notebook = Fixture.create_notebook!()
       bodies = ["Bring the tent", "Bring the stove", "Bring the map"]
       limit = 2
@@ -92,7 +92,7 @@ defmodule Server.DomainEvents.FeedTest do
       assert Feed.last_position() == Position.of(last)
     end
 
-    # Before the first command records an event, or after the outbox was
+    # Before the first command records a domain event, or after the outbox was
     # restored from an empty backup.
     test "returns the start when the outbox is empty" do
       expected = Position.start()
@@ -116,11 +116,11 @@ defmodule Server.DomainEvents.FeedTest do
       assert Feed.foreign?(position)
     end
 
-    # Only tests read in the transaction that recorded the events (the SQL
-    # sandbox runs each test in one), and that transaction's ID can be at or
+    # Only tests read in the transaction that recorded the domain events (the
+    # SQL sandbox runs each test in one), and that transaction's ID can be at or
     # above xmax while no later transaction has ended: a stream test that
-    # resumes after an event it recorded must not get a 400 for it.
-    test "takes the position of an event the reading transaction recorded for this database's own" do
+    # resumes after a domain event it recorded must not get a 400 for it.
+    test "takes the position of a domain event the reading transaction recorded for this database's own" do
       notebook = Fixture.create_notebook!()
 
       {:ok, _note_ids, [published]} =
@@ -173,8 +173,8 @@ defmodule Server.DomainEvents.FeedTest do
     end
   end
 
-  # The position just before a recorded event, so a read past it starts
-  # with that event.
+  # The position just before a recorded domain event, so a read past it starts
+  # with that domain event.
   defp just_before(published),
     do: %Position{transaction_id: published.transaction_id, sequence: published.sequence - 1}
 end

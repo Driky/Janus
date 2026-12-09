@@ -57,12 +57,12 @@ defmodule ServerWeb.StreamPosition do
       "or a bare sequence of at most #{@max_sequence} that an earlier server sent"
   end
 
-  # A bare sequence, the event ID an earlier server sent, from a client not
-  # yet redeployed. Every row recorded before transaction IDs were stored
-  # is in transaction 0, in its old sequence order, and every row recorded
-  # since has a higher transaction ID: resuming in transaction 0 skips
-  # nothing, and at worst sends again the events recorded since, which the
-  # client deduplicates on their envelope ID.
+  # A bare sequence, the SSE `id` an earlier server sent, from a client not yet
+  # redeployed. Every row recorded before transaction IDs were stored is in
+  # transaction 0, in its old sequence order, and every row recorded since has a
+  # higher transaction ID: resuming in transaction 0 skips nothing, and at worst
+  # sends again the domain events recorded since, which the client deduplicates
+  # on their envelope ID.
   defp legacy(sequence) do
     sequence = String.to_integer(sequence)
 

@@ -1,9 +1,9 @@
 defimpl Server.DomainEvents.Contract, for: Any do
-  # The fallback for an event with no contract of its own. It raises, with
-  # a message saying what to add, so the command that recorded the event
-  # rolls back. It also lets the server compile while no context implements
-  # the protocol yet: without any implementation, the compiler reports
-  # every call to it as one that always fails.
+  # The fallback for a domain event with no contract of its own. It raises, with
+  # a message saying what to add, so the command that recorded the domain event
+  # rolls back. It also lets the server compile while no context implements the
+  # protocol yet: without any implementation, the compiler reports every call to
+  # it as one that always fails.
 
   @spec type(term()) :: no_return()
   def type(event), do: raise(ArgumentError, missing(event))

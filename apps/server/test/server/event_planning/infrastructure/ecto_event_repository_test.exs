@@ -22,7 +22,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   @forum_channel_id ChannelId.new!("1578694137836732426")
   @now ~U[2026-12-06 12:00:00Z]
 
-  # The outbox row is the durable record the bot's event stream reads.
+  # The outbox row is the durable record the bot's domain event stream reads.
   test "records the EventDrafted of an added draft in the outbox, naming the event" do
     event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
     {event, event_drafted} = draft(event_id)

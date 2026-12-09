@@ -1,8 +1,8 @@
 defmodule Server.DomainEvents.Announcer do
   @moduledoc """
   Wakes the readers of `Server.DomainEvents.Feed` once a command has
-  committed new events, and owns where that wake-up travels: the PubSub and
-  its topic, spelt nowhere else.
+  committed new domain events, and owns where that wake-up travels: the
+  PubSub and its topic, spelt nowhere else.
 
   It stays inside the `Server.DomainEvents` boundary, which does not export
   it: only `Server.DomainEvents.transact/2` announces a commit, and the web

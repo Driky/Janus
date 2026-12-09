@@ -1,27 +1,28 @@
 defmodule Server.DomainEvents.Feed do
   @moduledoc """
-  The read side of the outbox, for its durable consumers, such as the event
-  stream the bot reads (`ServerWeb.DomainEventStream`): `list_after/2`
-  reads the events past a `Server.DomainEvents.Position`, and
-  `subscribe/1` wakes a reader once a command has committed new events.
+  The read side of the outbox, for its durable consumers, such as the
+  domain event stream the bot reads (`ServerWeb.DomainEventStream`):
+  `list_after/2` reads the domain events past a
+  `Server.DomainEvents.Position`, and `subscribe/1` wakes a reader once a
+  command has committed new domain events.
 
   ## Reading order and the visibility horizon
 
-  Appends take no lock, so commands that record events never wait on each
-  other. Each row records the ID of the top-level transaction that wrote it
-  (`pg_current_xact_id()`), and the outbox is read in
-  `(transaction_id, sequence)` order: the transaction first, then the
-  order of its rows, which is the order its events were recorded in.
+  Appends take no lock, so commands that record domain events never wait on
+  each other. Each row records the ID of the top-level transaction that
+  wrote it (`pg_current_xact_id()`), and the outbox is read in
+  `(transaction_id, sequence)` order: the transaction first, then the order
+  of its rows, which is the order its domain events were recorded in.
 
-  Across transactions, that is the order in which they took their IDs,
-  at their first write, not the order in which they committed: an event
-  can come before an event that caused it, when its transaction took its
-  ID before the other one committed (a command that wrote first, then read
-  what another command committed and recorded an event because of it).
-  The events of one transaction keep their order. A consumer must not
-  infer cause from the order of events of different transactions; the
-  bot's handlers redraw the current state and deduplicate on the envelope
-  ID, so they are unaffected.
+  Across transactions, that is the order in which they took their IDs, at
+  their first write, not the order in which they committed: a domain event
+  can come before a domain event that caused it, when its transaction took
+  its ID before the other one committed (a command that wrote first, then
+  read what another command committed and recorded a domain event because of
+  it). The domain events of one transaction keep their order. A consumer
+  must not infer cause from the order of domain events of different
+  transactions; the bot's handlers redraw the current state and deduplicate
+  on the envelope ID, so they are unaffected.
 
   A reader only gets rows past the visibility horizon: rows whose
   transaction ID is below the `xmin` of the reading statement's own
@@ -50,14 +51,14 @@ defmodule Server.DomainEvents.Feed do
   itself are read too (`pg_current_xact_id_if_assigned()`). In production
   the readers never write, so that clause matches nothing. Under the SQL
   sandbox each test is one transaction, and the clause is what lets a test
-  read back the events it recorded while other tests' transactions are
-  open.
+  read back the domain events it recorded while other tests' transactions
+  are open.
 
   The wake-up is best effort, so a reader polls too. `Server` exports this
   module, `Server.DomainEvents.Position` and
   `Server.DomainEvents.StoredEvent` to the web layer, and not the root
-  module, so the web layer reads the outbox but never records an event nor
-  sends a wake-up: `Server.DomainEvents.transact/2` stays with the
+  module, so the web layer reads the outbox but never records a domain event
+  nor sends a wake-up: `Server.DomainEvents.transact/2` stays with the
   contexts, and announces its commits through
   `Server.DomainEvents.Announcer`, which no other boundary sees.
   """
@@ -131,13 +132,13 @@ defmodule Server.DomainEvents.Feed do
   """
   @type horizon :: :clear | {:held_back, non_neg_integer()}
 
-  @typedoc "The message `subscribe/1` delivers once a command has committed new events."
+  @typedoc "The message `subscribe/1` delivers once new domain events are committed."
   @type wake_up :: {__MODULE__, :appended}
 
   @doc """
   Subscribes the calling process to the wake-up sent once a command has
-  committed new events: the message `{Server.DomainEvents.Feed, :appended}`
-  (`t:wake_up/0`).
+  committed new domain events: the message
+  `{Server.DomainEvents.Feed, :appended}` (`t:wake_up/0`).
 
   Options:
 
@@ -148,13 +149,13 @@ defmodule Server.DomainEvents.Feed do
   def subscribe(opts \\ []), do: Announcer.subscribe(opts)
 
   @doc """
-  The events past `position`, in `(transaction_id, sequence)` order, at
+  The domain events past `position`, in `(transaction_id, sequence)` order, at
   most `limit` of them, and only those past the visibility horizon (see
   the moduledoc), with what the read says of the horizon
   (`t:horizon/0`).
 
-  A reader that resumes from the position of the last event it handled
-  never misses an event. Sequences can be missing (a rolled-back append),
+  A reader that resumes from the position of the last domain event it
+  handled never misses one. Sequences can be missing (a rolled-back append),
   and a reader must not wait for them.
 
   `{:held_back, xmin}` says that committed rows past `position` wait for

@@ -1,11 +1,11 @@
 defmodule Server.DomainEventsFixture do
   @moduledoc """
   A tiny command for the `Server.DomainEvents` tests: it writes notes to a
-  notebook, a table the test creates, and records a `NoteWritten` event for
-  each note. No production migration exists for it.
+  notebook, a table the test creates, and records a `NoteWritten` domain
+  event for each note. No production migration exists for it.
 
-  Every notebook has a name of its own, and the events carry it, so a test
-  only ever reads its own notes and outbox rows, even beside tests that
+  Every notebook has a name of its own, and the domain events carry it, so a
+  test only ever reads its own notes and outbox rows, even beside tests that
   really commit.
   """
 
@@ -30,8 +30,8 @@ defmodule Server.DomainEventsFixture do
   end
 
   @doc """
-  Drops the notebook and deletes its events from the outbox, for the tests
-  that commit outside the SQL sandbox.
+  Drops the notebook and deletes its domain events from the outbox, for the
+  tests that commit outside the SQL sandbox.
   """
   @spec drop_notebook!(String.t()) :: :ok
   def drop_notebook!(notebook) do
@@ -57,7 +57,8 @@ defmodule Server.DomainEventsFixture do
 
   @doc """
   The fixture command: work for `Server.DomainEvents.transact/2` that writes
-  one note per body and records a `NoteWritten` event for each, in order.
+  one note per body and records a `NoteWritten` domain event for each, in
+  order.
   """
   @spec write_notes(String.t(), [String.t()]) :: (-> {:ok, [pos_integer()], [NoteWritten.t()]})
   def write_notes(notebook, bodies) do
@@ -83,7 +84,7 @@ defmodule Server.DomainEventsFixture do
     Enum.map(rows, fn [body] -> body end)
   end
 
-  @doc "The outbox rows of the notebook's events, in sequence order."
+  @doc "The outbox rows of the notebook's domain events, in sequence order."
   @spec outbox(String.t()) :: [%{event_id: String.t(), type: String.t(), payload: map()}]
   def outbox(notebook) do
     %{rows: rows} =

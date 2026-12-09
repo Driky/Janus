@@ -33,7 +33,7 @@ defmodule Server.DomainEventsCommitTest do
     %{notebook: notebook, tasks: tasks}
   end
 
-  test "dispatches each event to its handlers once the command has committed", %{
+  test "dispatches each domain event to its handlers once the command has committed", %{
     notebook: notebook,
     tasks: tasks
   } do
@@ -120,9 +120,9 @@ defmodule Server.DomainEventsCommitTest do
     end
   end
 
-  # Two commands that record events must not take turns: a transaction that
-  # has appended and is still open must not hold up another one's append
-  # or commit.
+  # Two commands that record domain events must not take turns: a transaction
+  # that has appended and is still open must not hold up another one's append or
+  # commit.
   test "an append commits while another appending transaction is still open",
        %{notebook: notebook, tasks: tasks} do
     first_event = NoteWritten.new(notebook, 1, "Bring the tent")
@@ -153,7 +153,7 @@ defmodule Server.DomainEventsCommitTest do
   # With a plain sequence, a transaction that took the lower number but
   # commits later becomes visible after a reader has already moved past the
   # higher one, and that reader skips it for good.
-  test "a reader that resumes from its position gets an event whose transaction commits after a later one",
+  test "a reader that resumes from its position gets a domain event whose transaction commits after a later one",
        %{notebook: notebook, tasks: tasks} do
     first_event = NoteWritten.new(notebook, 1, "Bring the tent")
     second_event = NoteWritten.new(notebook, 2, "Bring the stove")
@@ -184,8 +184,8 @@ defmodule Server.DomainEventsCommitTest do
   # The first transaction holds the lower transaction ID, since it wrote
   # first, but appends after the second one, so its row has the higher
   # sequence. The stream order is the transaction ID first: ordering by
-  # sequence would serve the second transaction's event first.
-  test "a reader gets the events of the older transaction first, even when its row has the higher sequence",
+  # sequence would serve the second transaction's domain event first.
+  test "a reader gets the domain events of the older transaction first, even when its row has the higher sequence",
        %{notebook: notebook, tasks: tasks} do
     first_body = "Bring the tent"
     second_event = NoteWritten.new(notebook, 2, "Bring the stove")
@@ -231,7 +231,7 @@ defmodule Server.DomainEventsCommitTest do
   # serves its event. The younger one, whose row has the lower sequence,
   # commits after that. A reader resuming after a sequence would skip it
   # for good; the younger transaction's ID is above the reader's position.
-  test "a reader that resumes after an older transaction's event gets a younger one's event with a lower sequence",
+  test "a reader that resumes after an older transaction's domain event gets a younger one's domain event with a lower sequence",
        %{notebook: notebook, tasks: tasks} do
     first_body = "Bring the tent"
     second_event = NoteWritten.new(notebook, 2, "Bring the stove")
@@ -603,15 +603,15 @@ defmodule Server.DomainEventsCommitTest do
   end
 
   # The same guarantee, end to end: the stream withholds the younger
-  # transaction's event while the older one is open, then sends both, the
+  # transaction's domain event while the older one is open, then sends both, the
   # older first, each with its position as id.
-  test "the stream sends a younger transaction's event only once an older one has committed, after it",
+  test "the stream sends a younger transaction's domain event only once an older one has committed, after it",
        %{notebook: notebook, tasks: tasks, test: test} do
     first_event = wire_event(notebook)
     second_event = wire_event(notebook)
     poll_interval = 20
     # Many polls: a stream that did not wait for the horizon sends the
-    # younger event within the first of them.
+    # younger domain event within the first of them.
     withheld_for = poll_interval * 10
     _pubsub = start_supervised!({Phoenix.PubSub, name: test})
     spy = ChunkSpy.new()
@@ -740,7 +740,8 @@ defmodule Server.DomainEventsCommitTest do
 
   defp about_notebook?(_message, _notebook), do: false
 
-  # The notebook's events a reader outside the sandbox gets after `position`.
+  # The notebook's domain events a reader outside the sandbox gets after
+  # `position`.
   defp read_notebook(tasks, notebook, position) do
     {events, _horizon} =
       Fixture.outside_sandbox(tasks, fn -> Feed.list_after(position, @read_limit) end)
@@ -751,7 +752,7 @@ defmodule Server.DomainEventsCommitTest do
   # Every transaction still open on the Postgres cluster, from any database
   # (another checkout's test run, a psql session), holds the reader back.
   # So once the test's own transactions have committed, it reads until the
-  # expected events show up, within a deadline. This polls, and sleeps
+  # expected domain events show up, within a deadline. This polls, and sleeps
   # between reads, on purpose: the horizon moves when transactions the test
   # does not own end, and nothing signals that, so there is no message or
   # process state to wait on instead. Ordering between the test's own

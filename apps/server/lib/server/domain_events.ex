@@ -6,25 +6,26 @@ defmodule Server.DomainEvents do
   A platform boundary beside `Server.Repo`, not a bounded context. A context
   lists it in its root's `deps`, so its Infrastructure layer can run its
   commands through `transact/2`, implement `Server.DomainEvents.Contract`
-  for its events and write `Server.DomainEvents.Handler` modules.
+  for its domain events and write `Server.DomainEvents.Handler` modules.
 
-  The outbox (`domain_events.outbox`) is the durable record of every event:
-  durable consumers, such as the event stream the bot reads
+  The outbox (`domain_events.outbox`) is the durable record of every domain
+  event: durable consumers, such as the domain event stream the bot reads
   (`ServerWeb.DomainEventStream`), read it through
   `Server.DomainEvents.Feed`, which `transact/2` wakes once a command has
-  committed new events. Each consumer saves its checkpoint, the position of
-  the last row it dealt with, in `domain_events.consumer_positions`
+  committed new domain events. Each consumer saves its checkpoint, the
+  position of the last row it dealt with, in
+  `domain_events.consumer_positions`
   (`Server.DomainEvents.ConsumerPositions`), so that it resumes after it
   once it restarts, and `Server.DomainEvents.Retention` deletes the rows
-  past the retention window that every consumer with a checkpoint has
-  read. A consumer whose stream process crashes on one stream message
-  reports it (`Server.DomainEvents.StreamCrashes`), and at the third crash
-  in a row there the server parks it
-  (`Server.DomainEvents.ParkedStreamMessages`), so the consumer moves past
-  it, for a Janus admin to replay or dismiss. The in-process handlers of
-  `Server.DomainEvents.Bus` are best effort: they run after the commit, the
-  command's process waits for them (so they add to its latency), and they
-  are lost if the node dies between the commit and the dispatch.
+  past the retention window that every consumer with a checkpoint has read.
+  A consumer whose stream process crashes on one stream message reports it
+  (`Server.DomainEvents.StreamCrashes`), and at the third crash in a row
+  there the server parks it (`Server.DomainEvents.ParkedStreamMessages`), so
+  the consumer moves past it, for a Janus admin to replay or dismiss. The
+  in-process handlers of `Server.DomainEvents.Bus` are best effort: they run
+  after the commit, the command's process waits for them (so they add to its
+  latency), and they are lost if the node dies between the commit and the
+  dispatch.
   """
 
   use Boundary,
@@ -55,21 +56,22 @@ defmodule Server.DomainEvents do
   @type work(result, reason) :: (-> {:ok, result, [struct()]} | {:error, reason})
 
   @doc """
-  Runs a command's `work` in one transaction and records its events.
+  Runs a command's `work` in one transaction and records its domain events.
 
-  When `work` returns `{:ok, result, events}`, one outbox row per event is
-  appended, in list order, in the same transaction, which then commits.
-  Once it has committed, the published events go to the in-process
-  handlers, and `transact/2` returns them with the result, so the command
-  can use their identity (the event IDs, for example). Nothing that goes
-  wrong in the dispatch, not even a dispatch that cannot run at all, fails
-  a command that has committed: `Server.DomainEvents.Bus` logs it instead.
+  When `work` returns `{:ok, result, events}`, one outbox row per domain
+  event is appended, in list order, in the same transaction, which then
+  commits. Once it has committed, the published domain events go to the
+  in-process handlers, and `transact/2` returns them with the result, so the
+  command can use their identity (the envelope IDs, for example). Nothing
+  that goes wrong in the dispatch, not even a dispatch that cannot run at
+  all, fails a command that has committed: `Server.DomainEvents.Bus` logs it
+  instead.
 
   When `work` returns `{:error, reason}`, the transaction rolls back,
   nothing is dispatched and `transact/2` returns `{:error, reason}`. When it
   raises, throws or exits, the transaction rolls back, nothing is
   dispatched and the failure goes on to the caller: that is a bug, not a
-  business error. So does an event that cannot be recorded (one with no
+  business error. So does a domain event that cannot be recorded (one with no
   `Server.DomainEvents.Contract` implementation, or a payload that does not
   encode to JSON): the state change never commits without its outbox row.
 
@@ -138,7 +140,7 @@ defmodule Server.DomainEvents do
   rows, it also clears every consumer's checkpoint, in the same
   transaction, and its warning names the consumers it cleared. It is what
   makes a restored outbox readable at all, not what keeps a reader from
-  skipping events, though: it sees only rows whose transaction ID this
+  skipping domain events, though: it sees only rows whose transaction ID this
   database has not reached, which a point-in-time restore of the same
   cluster never leaves, and a bot still running holds its position in
   memory, which it saves again. So a restore stops the bot first, and

@@ -37,16 +37,16 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
   end
 
   # Some SSE libraries send the header empty on their first connect: in the
-  # SSE model, an empty last event ID is no position at all.
+  # SSE model, an empty Last-Event-ID is no position at all.
   for {label, position_headers} <- [
         {"sends no Last-Event-ID", []},
         {"sends an empty Last-Event-ID", [{"last-event-id", ""}]}
       ] do
-    test "streams every event from the start of the outbox to a client that #{label}",
+    test "streams every domain event from the start of the outbox to a client that #{label}",
          %{port: port} do
       position_headers = unquote(position_headers)
       expected_status = 200
-      # Rolled back with the test: only this test's events are left.
+      # Rolled back with the test: only this test's domain events are left.
       _deleted = Repo.query!("DELETE FROM domain_events.outbox")
       {:ok, _result, published} = record([WireEvent.roster_changed(), WireEvent.roster_changed()])
       expected_ids = Enum.map(published, &id_of/1)
@@ -80,7 +80,7 @@ defmodule ServerWeb.DomainEventStreamHttpTest do
 
   # A bot not yet redeployed still holds a bare sequence an earlier server
   # sent. Every row older than transaction IDs is in transaction 0, so the
-  # stream resumes there: it skips none of the events recorded since, and
+  # stream resumes there: it skips none of the domain events recorded since, and
   # the bot deduplicates the ones it already handled on their envelope ID.
   test "resumes in transaction 0 after a bare sequence an earlier server sent", %{port: port} do
     {:ok, _result, published} =

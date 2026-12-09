@@ -63,7 +63,7 @@ defmodule ServerWeb.DomainEventStreamController do
 
   # Absent or empty, the stream starts from the beginning of the outbox.
   # Some SSE libraries send the header empty on their first connect, and an
-  # empty last event ID is no position.
+  # empty Last-Event-ID is no position.
   defp last_event_id(conn) do
     case get_req_header(conn, "last-event-id") do
       [] -> {:ok, Position.start()}

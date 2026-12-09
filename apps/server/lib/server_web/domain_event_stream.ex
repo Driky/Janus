@@ -3,36 +3,37 @@ defmodule ServerWeb.DomainEventStream do
   Serves the outbox as server-sent events, on a connection held open until
   the client goes.
 
-  Each domain event goes out as one message: its `id` is the event's
-  position in the outbox (`Server.DomainEvents.Position`), written as one
-  opaque token by `ServerWeb.StreamPosition`, its `data` the `DomainEvent`
-  envelope as JSON (`ServerWeb.Schemas.DomainEvent`), and it has no `event`
-  field, so an SSE client sees the default `message` event and tells
-  events apart by the envelope's `type`. The one exception is a replay of
-  a parked stream message (see "Replays"). Events go out in the outbox's
-  reading order, `(transaction_id, sequence)`, each once per connection.
-  Across transactions that is the order in which they took their IDs,
-  not the order in which they committed, so an event can go out before
-  an event that caused it; the events of one transaction keep their order
-  (see `Server.DomainEvents.Feed`). A client must not infer cause from the
-  order of events of different transactions.
+  Each domain event goes out as one stream message: its `id` is the
+  domain event's position in the outbox (`Server.DomainEvents.Position`),
+  written as one opaque token by `ServerWeb.StreamPosition`, its `data`
+  the `DomainEvent` envelope as JSON (`ServerWeb.Schemas.DomainEvent`), and
+  it has no `event` field, so an SSE client sees the default `message`
+  type and tells domain events apart by the envelope's `type`. The one
+  exception is a replay of a parked stream message (see "Replays").
+  Stream messages go out in the outbox's reading order,
+  `(transaction_id, sequence)`, each once per connection. Across
+  transactions that is the order in which they took their IDs, not the
+  order in which they committed, so a domain event can go out before a
+  domain event that caused it; the domain events of one transaction keep
+  their order (see `Server.DomainEvents.Feed`). A client must not infer
+  cause from the order of domain events of different transactions.
   The stream starts with a `retry` field, the time a generic SSE client
   waits before it reconnects.
 
   ## Reading the outbox
 
-  The stream reads the events past the last position it sent (or passed
-  over), a batch at a time until a batch comes back short, so a large
+  The stream reads the domain events past the last position it sent (or
+  passed over), a batch at a time until a batch comes back short, so a large
   backlog is never loaded whole and no database connection is held between
-  reads. It reads when it starts, whenever `Server.DomainEvents.Feed`
-  wakes it after a command committed, and every poll interval with no
-  wake-up: a wake-up is best effort, and the poll is what makes the stream
-  durable and covers anything else. A wake-up reaches only the nodes
-  connected to the one that committed, and after a restart of the PubSub
-  (its registry loses the subscriptions) an open stream stays unsubscribed
-  and relies on the poll alone until its client reconnects. It subscribes
-  before its first read, so an event committed in between still wakes it,
-  and handles all the wake-ups queued at once with one read.
+  reads. It reads when it starts, whenever `Server.DomainEvents.Feed` wakes
+  it after a command committed, and every poll interval with no wake-up: a
+  wake-up is best effort, and the poll is what makes the stream durable and
+  covers anything else. A wake-up reaches only the nodes connected to the
+  one that committed, and after a restart of the PubSub (its registry loses
+  the subscriptions) an open stream stays unsubscribed and relies on the
+  poll alone until its client reconnects. It subscribes before its first
+  read, so a domain event committed in between still wakes it, and handles
+  all the wake-ups queued at once with one read.
 
   `Server.DomainEvents.Feed.list_after/2` only reads rows past the
   visibility horizon, so a row waits while any older transaction that
@@ -87,13 +88,13 @@ defmodule ServerWeb.DomainEventStream do
   first row retained. (A position of another database is refused before
   the stream starts, by `ServerWeb.DomainEventStreamController`.)
 
-  An outbox row whose type has no `DomainEvent` variant is an event no
-  client could decode: it is never sent, a warning names its type, event ID
-  and position (never its payload), and the stream moves past it. When the
-  last rows of a batch were skipped, the stream then sends a message with
-  only an `id`, the position of the last of them: it moves the client's
-  Last-Event-ID past them without dispatching an event, so a reconnect
-  does not read them again.
+  An outbox row whose type has no `DomainEvent` variant is a domain event
+  no client could decode: it is never sent, a warning names its type,
+  envelope ID and position (never its payload), and the stream moves past
+  it. When the last rows of a batch were skipped, the stream then sends a
+  stream message with only an `id`, the position of the last of them: it
+  moves the client's Last-Event-ID past them and dispatches nothing, so a
+  reconnect does not read them again.
 
   ## Replays
 
@@ -137,7 +138,7 @@ defmodule ServerWeb.DomainEventStream do
 
   ## Options
 
-    * `:batch_size`: the most events read at once, 100 by default.
+    * `:batch_size`: the most domain events read at once, 100 by default.
     * `:poll_interval`: how long the stream waits for a wake-up before it
       reads anyway, in milliseconds, 5000 by default.
     * `:keep_alive_interval`: how long the stream may stay quiet before it
@@ -203,15 +204,15 @@ defmodule ServerWeb.DomainEventStream do
   @typep step :: {:ok, state()} | {:closed, Plug.Conn.t()}
 
   @doc """
-  Streams the events past `after_position` on `conn`, and returns the conn
+  Streams the domain events past `after_position` on `conn`, and returns the conn
   once the client has gone.
   """
   @spec serve(Plug.Conn.t(), Position.t(), keyword()) :: Plug.Conn.t()
   def serve(conn, %Position{} = after_position, opts \\ []) do
     retry = Keyword.get(opts, :retry, @default_retry)
 
-    # Before the first read, so an event committed between that read and
-    # the subscription still wakes the stream.
+    # Before the first read, so a domain event committed between that read
+    # and the subscription still wakes the stream.
     :ok = Feed.subscribe(Keyword.take(opts, [:pubsub]))
 
     conn =
@@ -231,7 +232,7 @@ defmodule ServerWeb.DomainEventStream do
       conn: conn,
       parent: parent(),
       consumer: Keyword.get(opts, :consumer),
-      # Once per stream, not once per event sent.
+      # Once per stream, not once per stream message sent.
       wire_types: MapSet.new(DomainEvent.types()),
       after_position: after_position,
       client_position: after_position,
@@ -344,7 +345,8 @@ defmodule ServerWeb.DomainEventStream do
       else: {:ok, state}
   end
 
-  # Sends every event after the last one read, and schedules the next poll:
+  # Sends every domain event after the last one read, and schedules the
+  # next poll:
   # soon while the last read was held back by the horizon, the poll
   # interval otherwise.
   @spec read(state()) :: step()
@@ -469,10 +471,10 @@ defmodule ServerWeb.DomainEventStream do
     :telemetry.execute(@held_back_event, %{duration: held_for}, %{position: position, xmin: xmin})
   end
 
-  # After a batch whose last events were skipped, the client's
+  # After a batch whose last domain events were skipped, the client's
   # Last-Event-ID would stay behind them, and each reconnect would read
   # them again: a message with an id and no data moves it past them without
-  # dispatching an event.
+  # dispatching a domain event.
   @spec send_position(step()) :: step()
   defp send_position({:ok, state} = step) do
     if Position.compare(state.after_position, state.client_position) == :gt do
@@ -488,7 +490,7 @@ defmodule ServerWeb.DomainEventStream do
   defp list_after(state),
     do: read_outbox(state, fn -> Feed.list_after(state.after_position, state.batch_size) end)
 
-  # A client resuming past the outbox's last event hears nothing until the
+  # A client resuming past the outbox's last row hears nothing until the
   # outbox passes its position. It is still served, but the log says why
   # it is quiet. Without a Last-Event-ID, the stream starts at the start,
   # never past the end.

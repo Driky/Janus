@@ -113,7 +113,7 @@ defmodule Server.DomainEvents.BusTest do
   describe "a dispatch that cannot run" do
     # The bus's Task.Supervisor can be down (crashed and restarting, or
     # stopped during shutdown) while a command commits.
-    test "leaves the committed command's result alone and logs the failure with its events" do
+    test "leaves the committed command's result alone and logs the failure with its domain events" do
       notebook = Fixture.create_notebook!()
       body = "Bring the tent"
       bus_name = :stopped_bus
@@ -133,7 +133,7 @@ defmodule Server.DomainEvents.BusTest do
                  "at position #{published.transaction_id}-#{published.sequence}"
     end
 
-    test "emits a telemetry event naming the events whose dispatch failed" do
+    test "emits a telemetry event naming the domain events whose dispatch failed" do
       notebook = Fixture.create_notebook!()
       failure_event = [:server, :domain_events, :dispatch, :failure]
       expected_type = "NoteWritten"

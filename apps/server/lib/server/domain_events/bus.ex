@@ -1,6 +1,6 @@
 defmodule Server.DomainEvents.Bus do
   @moduledoc """
-  Dispatches published events to the in-process handlers registered for
+  Dispatches published domain events to the in-process handlers registered for
   their domain event's module, once the command has committed.
 
   Every handler runs in a task of its own under a `Task.Supervisor`, so it
@@ -12,11 +12,11 @@ defmodule Server.DomainEvents.Bus do
   a dispatch of `n` deliveries takes at most `ceil(n / max_concurrency)`
   timeouts, and the command waits for it that long plus a grace at most:
   past that, it reports the dispatch as failed and returns, while the
-  dispatch carries on. Handlers run in no particular order, so two steps that must run in sequence belong
-  in one handler. A handler failure never fails the command, which has
-  already committed. Each failure is logged with the handler's name, the
-  event's type, ID and position (`Server.DomainEvents.Published.describe/1`),
-  and emits the
+  dispatch carries on. Handlers run in no particular order, so two steps
+  that must run in sequence belong in one handler. A handler failure never
+  fails the command, which has already committed. Each failure is logged
+  with the handler's name, the domain event's type, envelope ID and
+  position (`Server.DomainEvents.Published.describe/1`), and emits the
   `[:server, :domain_events, :handler, :failure]` telemetry event with the
   same facts as metadata, the position as its `transaction_id` and
   `sequence`.
@@ -24,15 +24,16 @@ defmodule Server.DomainEvents.Bus do
   The dispatch itself runs in a dispatcher process the command's process
   monitors. If it cannot run at all (the bus's `Task.Supervisor` is down,
   for example), the command still returns its result: the failure is
-  logged with the type, ID and position of every event whose handlers may
-  not have run, and emits the `[:server, :domain_events, :dispatch, :failure]`
-  telemetry event with those events. The dispatcher reports a failure it
+  logged with the type, envelope ID and position of every domain event
+  whose handlers may not have run, and emits the
+  `[:server, :domain_events, :dispatch, :failure]` telemetry event with
+  those domain events. The dispatcher reports a failure it
   meets itself, so it is reported even once the command's process is
   gone; the command's process reports a dispatcher killed from outside.
 
   ## Best effort
 
-  The outbox row is the durable record of an event; a handler is not.
+  The outbox row is the durable record of a domain event; a handler is not.
 
     * If the node dies between the commit and the end of the dispatch
       (deploy, OOM kill), handlers that had not finished never run, and
@@ -220,7 +221,7 @@ defmodule Server.DomainEvents.Bus do
     max(div(pool_size, 2), 1)
   end
 
-  @doc "Registers `handler`, named `name`, for the events of `event_module`."
+  @doc "Registers `handler`, named `name`, for the domain events of `event_module`."
   @spec on(t(), module(), atom(), handler()) :: t()
   def on(%__MODULE__{} = bus, event_module, name, handler)
       when is_atom(event_module) and is_atom(name) and is_function(handler, 1) do
@@ -229,14 +230,14 @@ defmodule Server.DomainEvents.Bus do
   end
 
   @doc """
-  Runs every handler of every published event and waits for them all.
+  Runs every handler of every published domain event and waits for them all.
   Always returns `:ok`: the command has committed, so nothing here may fail
   it.
 
   The handlers run under a dispatcher process of their own, which the
   caller monitors, so even a dispatch that cannot run at all (the bus's
   `Task.Supervisor` is down, for example) only ends in a logged failure
-  naming the events whose handlers may not have run.
+  naming the domain events whose handlers may not have run.
   """
   @spec dispatch(t(), [Published.t()]) :: :ok
   def dispatch(%__MODULE__{} = bus, published) do

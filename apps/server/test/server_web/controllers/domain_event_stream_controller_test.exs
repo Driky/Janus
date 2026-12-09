@@ -15,8 +15,8 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
   end
 
   # The stream answers in one format only, so a client that cannot read an
-  # event stream gets 406 before anything is streamed.
-  test "answers a request that takes no event stream with the 406 the API spec describes", %{
+  # `text/event-stream` gets 406 before anything is streamed.
+  test "answers a request that takes no text/event-stream with the 406 the API spec describes", %{
     conn: conn
   } do
     json_only = "application/json"
@@ -33,8 +33,8 @@ defmodule ServerWeb.DomainEventStreamControllerTest do
     assert_error_body_described(body, :get, "/api/domain-events", expected_status)
   end
 
-  # A client that sends a position the stream cannot read must hear about
-  # it: starting over from the first event, or from the latest, would hide a
+  # A client that sends a position the stream cannot read must hear about it:
+  # starting over from the first domain event, or from the latest, would hide a
   # bug in the client.
   for {label, values} <- [
         {"letters", ["latest"]},

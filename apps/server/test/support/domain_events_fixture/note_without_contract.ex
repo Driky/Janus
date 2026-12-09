@@ -1,5 +1,5 @@
 defmodule Server.DomainEventsFixture.NoteWithoutContract do
-  @moduledoc "A fixture event with no `Server.DomainEvents.Contract` implementation."
+  @moduledoc "A fixture domain event with no `Server.DomainEvents.Contract` implementation."
 
   @enforce_keys [:notebook, :note_id]
   defstruct @enforce_keys

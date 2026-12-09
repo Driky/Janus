@@ -10,7 +10,7 @@ defmodule ServerWeb.StreamPositionTest do
 
   # A client sends back the ID it got, so every position the stream can
   # send must read back as itself.
-  property "reads back every position from the event ID it is sent as" do
+  property "reads back every position from the SSE id it is sent as" do
     check all transaction_id <- integer(0..@max_transaction_id),
               sequence <- integer(0..@max_sequence) do
       position = %Position{transaction_id: transaction_id, sequence: sequence}

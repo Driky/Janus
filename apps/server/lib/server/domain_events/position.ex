@@ -39,7 +39,7 @@ defmodule Server.DomainEvents.Position do
 
   @doc """
   The position written out, `<transaction_id>-<sequence>` in decimal
-  digits, such as `742-18`: the SSE event ID the stream sends
+  digits, such as `742-18`: the SSE `id` the stream sends
   (`ServerWeb.StreamPosition`), and the position the server's and the
   bot's log lines name, so a line of one can be matched to the other's.
   """

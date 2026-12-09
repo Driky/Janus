@@ -11,7 +11,7 @@ defmodule Server.DomainEventsTest do
   alias Server.DomainEventsFixture.{NoteWithoutContract, NoteWithUnencodablePayload, NoteWritten}
 
   describe "transact/2" do
-    test "commits the state change with one outbox row per recorded event" do
+    test "commits the state change with one outbox row per recorded domain event" do
       notebook = Fixture.create_notebook!()
       first_body = "Bring the tent"
       second_body = "Bring the stove"
@@ -45,7 +45,7 @@ defmodule Server.DomainEventsTest do
              ] = Fixture.outbox(notebook)
     end
 
-    property "numbers the published events in emission order, within and across commands" do
+    property "numbers the published domain events in emission order, within and across commands" do
       notebook = Fixture.create_notebook!()
 
       check all batches <- list_of(list_of(string(:alphanumeric), max_length: 4), max_length: 5),
@@ -68,7 +68,7 @@ defmodule Server.DomainEventsTest do
     # occurred_at is the time of each row's own insert, so it rises with
     # the sequence within a transaction (here the test's, which the SQL
     # sandbox wraps around both commands).
-    test "gives each published event its own occurred_at, rising with its sequence" do
+    test "gives each published domain event its own occurred_at, rising with its sequence" do
       notebook = Fixture.create_notebook!()
 
       {:ok, _note_ids, [first, second]} =
@@ -84,13 +84,13 @@ defmodule Server.DomainEventsTest do
     end
 
     # The SQL sandbox runs each test in one transaction, open until the test
-    # ends. Recording events takes no lock, so a test that has recorded
-    # events holds up no other test that records them, async or not. Here
+    # ends. Recording domain events takes no lock, so a test that has recorded
+    # domain events holds up no other test that records them, async or not. Here
     # the other test is a process with a sandbox transaction of its own.
-    test "records events while another sandboxed transaction that recorded events is still open" do
+    test "records domain events while another sandboxed transaction that recorded domain events is still open" do
       notebook = Fixture.create_notebook!()
       other_notebook = Fixture.create_notebook!()
-      # Far longer than recording one event takes.
+      # Far longer than recording one domain event takes.
       record_limit = 2_000
 
       {:ok, _note_ids, _published} =
@@ -112,7 +112,7 @@ defmodule Server.DomainEventsTest do
       assert {:ok, {:ok, :recorded, [_published]}} = Task.yield(other_test, record_limit)
     end
 
-    test "gives each published event a UUIDv7 event ID" do
+    test "gives each published domain event a UUIDv7 envelope ID" do
       notebook = Fixture.create_notebook!()
       uuid_version = 7
       rfc_variant = 0b10
@@ -194,7 +194,7 @@ defmodule Server.DomainEventsTest do
           {"no contract", NoteWithoutContract},
           {"a payload that cannot be encoded", NoteWithUnencodablePayload}
         ] do
-      test "rolls back the state change of a command whose event has #{label}" do
+      test "rolls back the state change of a command whose domain event has #{label}" do
         notebook = Fixture.create_notebook!()
         event_module = unquote(event_module)
 
@@ -211,7 +211,7 @@ defmodule Server.DomainEventsTest do
     end
 
     # The outer transaction could still roll back after the inner one had
-    # dispatched its events, so the handlers would act on a phantom fact.
+    # dispatched its domain events, so the handlers would act on a phantom fact.
     test "refuses to run inside another transaction, before running the command" do
       test_pid = self()
 
@@ -233,7 +233,9 @@ defmodule Server.DomainEventsTest do
   end
 
   describe "waking the Feed" do
-    test "wakes a subscriber once a command that recorded events has committed", %{test: test} do
+    test "wakes a subscriber once a command that recorded domain events has committed", %{
+      test: test
+    } do
       notebook = Fixture.create_notebook!()
       pubsub = start_pubsub(test)
       :ok = Feed.subscribe(pubsub: pubsub)
@@ -245,7 +247,7 @@ defmodule Server.DomainEventsTest do
     end
 
     # Nothing new is in the outbox, so a woken reader would read for nothing.
-    test "does not wake a subscriber for a command that recorded no events", %{test: test} do
+    test "does not wake a subscriber for a command that recorded no domain events", %{test: test} do
       result = :nothing_to_record
       pubsub = start_pubsub(test)
       :ok = Feed.subscribe(pubsub: pubsub)
@@ -255,8 +257,8 @@ defmodule Server.DomainEventsTest do
       refute_received {Feed, :appended}
     end
 
-    # The PubSub can be down for a moment (restarting under its supervisor)
-    # when a command commits. Readers then find the events at their next poll.
+    # The PubSub can be down for a moment (restarting under its supervisor) when
+    # a command commits. Readers then find the domain events at their next poll.
     @tag :capture_log
     test "a wake-up that fails neither fails the committed command nor goes unlogged" do
       notebook = Fixture.create_notebook!()
@@ -332,7 +334,7 @@ defmodule Server.DomainEventsTest do
     end
 
     for kind <- [:raise, :throw, :exit, :error_tuple, :timeout] do
-      test "logs a handler failing with #{kind}, naming the handler, event type, event ID and position" do
+      test "logs a handler failing with #{kind}, naming the handler, domain event type, envelope ID and position" do
         notebook = Fixture.create_notebook!()
         handler_timeout = 100
 
