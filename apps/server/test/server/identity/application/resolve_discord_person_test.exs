@@ -154,7 +154,7 @@ defmodule Server.Identity.Application.ResolveDiscordPersonTest do
     expected_actor =
       Actor.in_server(existing.id, DiscordServerId.new!(discord_server_id), true)
 
-    expected_roles = [:server_admin]
+    expected_roles = [:discord_server_admin]
 
     stub(PersonRepositoryMock, :find_by_discord_user_id, fn _user_id -> {:ok, existing} end)
 

@@ -61,7 +61,7 @@ defmodule ServerWeb.DiscordPersonControllerTest do
     }
 
     expected_status = 201
-    expected_roles = ["server_admin"]
+    expected_roles = ["discord_server_admin"]
     operation_id = "resolveDiscordPerson"
 
     conn = post_json(conn, request)
