@@ -6,9 +6,11 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   import Bot.Test.Interactions
   import Mox
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Infrastructure.DraftEventSubmission
   alias Bot.Discord.Infrastructure.ModalRouter
 
   setup :set_mox_private
@@ -225,6 +227,21 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
 
       assert_received {:edited, ^expected_edit}
       assert log =~ expected_line
+    end
+  end
+
+  # The Try again of a failure reply is chosen by the submitted form's
+  # custom ID, and there is none for a form it was not written for: a form
+  # routed here later without its Try again would leave the member's reply
+  # thinking until Discord gives up. Every form the router hands to drafting
+  # has one, under a custom ID tied as its route says.
+  for {action, {DraftEventSubmission, event_tie}} <- ModalRouter.routes() do
+    custom_id = if event_tie == :event, do: "#{action}:#{@draft_id}", else: action
+
+    test "has a Try again for a failure of the #{action} form, which the router hands to drafting" do
+      {:ok, form_id} = ButtonId.decode(unquote(custom_id))
+
+      assert [%{label: "Try again"}] = DraftEventReply.controls(form_id)
     end
   end
 
