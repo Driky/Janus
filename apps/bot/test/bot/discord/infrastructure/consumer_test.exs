@@ -852,6 +852,32 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert log =~ expected_line
       assert ended == {:answer_failed, :done}
     end
+
+    # An exit, as Nostrum's rate limiter timing out gives, is not Discord
+    # refusing: the edit may have reached it, and the ping was done.
+    test "logs an edit of the response that crashes and ends done, with whether its answer arrived unknown" do
+      interaction = ping_interaction()
+
+      expected_line =
+        "[error] The call to Discord that edits the response to the /ping interaction " <>
+          "1300000000000000001 crashed, so whether Discord got it is unknown: ** (exit) time out"
+
+      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ ->
+        exit(:timeout)
+      end)
+
+      {ended, log} =
+        with_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+      refute log =~ "The handler of"
+      assert ended == {:answer_unknown, :done}
+    end
   end
 
   # The bot registers no other command, but Discord can still deliver, for
