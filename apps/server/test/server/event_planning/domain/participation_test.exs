@@ -45,6 +45,17 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:error, :not_published}
   end
 
+  # No story reaches these statuses yet: the rule is held for when one does.
+  for status <- [:took_place, :settling_up, :done, :cancelled] do
+    test "refuses interest in an event that is #{status} as no longer open" do
+      event = event(unquote(status))
+
+      result = Participation.declare_interest(event, @person, nil)
+
+      assert result == {:error, :no_longer_open}
+    end
+  end
+
   # A repeat click, or the bot and the web app both: however often a
   # Person declares interest, they are on the roster once, and the
   # consumers hear of it once.
