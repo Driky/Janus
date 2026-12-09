@@ -1,8 +1,11 @@
 defmodule Bot.Discord.Infrastructure.NewEventButton do
   @moduledoc """
   The handler of the New event button on the Start here post, and of the
-  Try again button on a reply for an event that was not drafted: it opens
-  the form to draft an event (`Bot.Discord.Infrastructure.DraftEventModal`).
+  Try again button on the reply to a New event submission that drafted no
+  event: it opens the form to draft an event
+  (`Bot.Discord.Infrastructure.DraftEventModal`), under the custom ID
+  `draft_event`. A refused Draft again submission's Try again is the Draft
+  again button instead (`Bot.Discord.Infrastructure.DraftAgainButton`).
 
   Discord opens a form only as the click's first answer, within its 3
   seconds, so the acknowledgement is the form. It is prefilled with the

@@ -54,7 +54,11 @@ defmodule Bot.Discord.Domain.SetupCard do
   @spec publish_action() :: String.t()
   def publish_action, do: @publish
 
-  @doc "The action of the Draft again button, tied to the event. Never renamed."
+  @doc """
+  The action of the Draft again button, tied to the event, which is also
+  the Try again of a refused submission of the form it opens. Never
+  renamed.
+  """
   @spec draft_again_action() :: String.t()
   def draft_again_action, do: @draft_again
 
