@@ -109,6 +109,17 @@ defmodule Bot.Discord.Domain.DraftEventReply do
         "ask whoever runs the bot."
 
   @doc """
+  The private answer, in place of the form, to a member who asks to draft
+  an event in a Discord server with no forum channel yet, where the
+  server drafts nothing: nothing was typed, so nothing is lost.
+  """
+  @spec no_forum_channel() :: String.t()
+  def no_forum_channel,
+    do:
+      "Events cannot be drafted in this Discord server yet: it has no forum for events. " <>
+        "A Discord server admin must run /setup first."
+
+  @doc """
   The reply's text when the server drafted the event but drawing its setup
   card crashed in the bot.
   """

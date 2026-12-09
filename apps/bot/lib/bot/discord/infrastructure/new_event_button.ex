@@ -9,10 +9,13 @@ defmodule Bot.Discord.Infrastructure.NewEventButton do
 
   Discord opens a form only as the click's first answer, within its 3
   seconds, so the acknowledgement is the form, prefilled with the time
-  zone the server suggests for the member when it suggests one in time.
-  The interaction handling still resolves the acting Person after the
-  acknowledgement, leaving this handler nothing to do: the form is the
-  whole answer, and the click ends `:done`.
+  zone the server suggests for the member when it suggests one in time,
+  and the click ends `:done`; or, when the server says the Discord server
+  has no forum channel, a private message saying a Discord server admin
+  must run `/setup` first, and the click ends refused. The interaction
+  handling still resolves the acting Person after the acknowledgement,
+  leaving this handler nothing to do: the acknowledgement is the whole
+  answer.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
@@ -21,5 +24,5 @@ defmodule Bot.Discord.Infrastructure.NewEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(interaction, _button_id),
-    do: {:answered, NewEventForm.response(interaction), :done}
+    do: NewEventForm.acknowledgement(interaction)
 end

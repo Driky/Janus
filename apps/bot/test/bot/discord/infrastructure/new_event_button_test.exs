@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
   import Bot.Test.Interactions
   import Mox
 
+  alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ButtonRouter
 
@@ -74,6 +75,30 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
       assert_received {:answered, %{type: 9, data: form}}
       refute Map.has_key?(time_zone_input(form), :value)
     end
+  end
+
+  # The Start here post is posted once a forum is set up, but the server is
+  # the authority: should it say the Discord server has no forum channel,
+  # the click answers as /event new does, rather than open a form the
+  # server would refuse.
+  test "answers privately that a Discord server admin must run /setup first when the server says the Discord server has no forum channel" do
+    interaction = button_interaction(StartHere.new_event_action())
+    expected_answer = %{type: 4, data: %{content: DraftEventReply.no_forum_channel(), flags: 64}}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id ->
+      {:ok, %{time_zone: nil, forum_channel?: false}}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:answered, ^expected_answer}
+    assert ended == {:refused, :no_forum_channel}
   end
 
   defp defaults(:suggests_none), do: {:ok, %{time_zone: nil, forum_channel?: true}}
