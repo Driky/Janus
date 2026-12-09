@@ -224,9 +224,13 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
 
       body =
-        JSON.encode!(%{"person_id" => person_id, "created" => false, "roles" => ["server_admin"]})
+        JSON.encode!(%{
+          "person_id" => person_id,
+          "created" => false,
+          "roles" => ["discord_server_admin"]
+        })
 
-      expected = {:ok, %{person_id: person_id, created?: false, roles: [:server_admin]}}
+      expected = {:ok, %{person_id: person_id, created?: false, roles: [:discord_server_admin]}}
 
       Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
         conn
@@ -255,10 +259,10 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
         JSON.encode!(%{
           "person_id" => person_id,
           "created" => false,
-          "roles" => ["server_admin", unknown_role]
+          "roles" => ["discord_server_admin", unknown_role]
         })
 
-      expected = {:ok, %{person_id: person_id, created?: false, roles: [:server_admin]}}
+      expected = {:ok, %{person_id: person_id, created?: false, roles: [:discord_server_admin]}}
 
       Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
         conn
