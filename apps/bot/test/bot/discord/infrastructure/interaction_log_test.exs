@@ -41,6 +41,17 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert log =~ expected_line
   end
 
+  test "logs one info line naming a click, its button's custom ID, its member, its Discord server and how it ended" do
+    interaction = button_interaction("ping")
+
+    expected_line =
+      ~r/\[info\] Interaction 1300000000000000002 \(button, custom ID "ping"\) by member 80351110224678912 in Discord server 1100000000000000001 ended in \d+ ms: done\.\n/
+
+    log = handle_logging(interaction)
+
+    assert log =~ expected_line
+  end
+
   defp handle_logging(interaction) do
     capture_log([level: :info], fn ->
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
