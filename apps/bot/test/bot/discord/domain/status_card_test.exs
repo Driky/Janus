@@ -78,6 +78,20 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert StatusCard.card(event()) == expected_card
   end
 
+  # The count the server gives, between when the event takes place and who
+  # organizes it.
+  test "shows how many participants are Interested after the schedule and before the organizers" do
+    expected_fields = [
+      %{name: "When", value: "No date yet."},
+      %{name: "Interested", value: "2"},
+      %{name: "Organizers", value: "<@80351110224678912>"}
+    ]
+
+    card = StatusCard.card(event(%{schedule: nil, interested_count: 2}))
+
+    assert card.fields == expected_fields
+  end
+
   # An embed's description cannot be empty.
   for {label, description} <- [{"none", ""}, {"only whitespace", "  \n "}] do
     test "says the event has no description when it has #{label}" do
