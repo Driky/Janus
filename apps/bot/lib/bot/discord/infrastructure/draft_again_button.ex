@@ -48,6 +48,7 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.DraftEventModal
+  alias Bot.Discord.Infrastructure.PrivateAnswer
 
   require Logger
 
@@ -69,7 +70,7 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
       # No form opens without the draft it is prefilled from: the member is
       # told so, privately, and why.
       {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
-        answer = %{type: 4, data: %{content: SetupCard.draft_again_failure(reason), flags: 64}}
+        answer = PrivateAnswer.response(SetupCard.draft_again_failure(reason))
         {:answered, answer, {:refused, reason}}
     end
   end

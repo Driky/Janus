@@ -27,6 +27,7 @@ defmodule Bot.Discord.Infrastructure.NewEventForm do
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DraftEventModal
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.PrivateAnswer
   alias Nostrum.Struct.Interaction
 
   require Logger
@@ -42,17 +43,14 @@ defmodule Bot.Discord.Infrastructure.NewEventForm do
   def acknowledgement(interaction) do
     case defaults(interaction) do
       %{forum_channel?: false} ->
-        {:answered, no_forum_channel(), {:refused, :no_forum_channel}}
+        answer = PrivateAnswer.response(DraftEventReply.no_forum_channel())
+        {:answered, answer, {:refused, :no_forum_channel}}
 
       %{time_zone: time_zone} ->
         form = %{time_zone: time_zone} |> DraftEventForm.form() |> DraftEventModal.response()
         {:answered, form, :done}
     end
   end
-
-  # Seen only by the member who asked (response type 4, flag EPHEMERAL).
-  defp no_forum_channel,
-    do: %{type: 4, data: %{content: DraftEventReply.no_forum_channel(), flags: 64}}
 
   # The defaults are no reason to keep the member waiting or to fail the
   # interaction: on any failure the form opens with its zone empty,

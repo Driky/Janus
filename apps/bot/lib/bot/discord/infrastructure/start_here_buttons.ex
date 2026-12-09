@@ -17,6 +17,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtons do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.StartHere
+  alias Bot.Discord.Infrastructure.PrivateAnswer
 
   # Each action's answer.
   @answers %{
@@ -24,11 +25,10 @@ defmodule Bot.Discord.Infrastructure.StartHereButtons do
       "Your to-do list is not ready yet. It is coming in a next version of Janus."
   }
 
-  # Seen only by the member who clicked (interaction response type 4,
-  # message flag EPHEMERAL).
+  # Seen only by the member who clicked.
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, button_id) do
     content = Map.fetch!(@answers, ButtonId.action(button_id))
-    {:answered, %{type: 4, data: %{content: content, flags: 64}}, {:refused, :not_ready}}
+    {:answered, PrivateAnswer.response(content), {:refused, :not_ready}}
   end
 end

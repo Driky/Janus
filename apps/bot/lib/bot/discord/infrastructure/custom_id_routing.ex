@@ -20,6 +20,7 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.InteractionOutcome
+  alias Bot.Discord.Infrastructure.PrivateAnswer
   alias Nostrum.Struct.Interaction
 
   require Logger
@@ -63,9 +64,8 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
   such as Draft again on a draft gone or published since, answers with it
   too.
   """
-  @spec no_longer_works(String.t()) :: %{type: 4, data: %{content: String.t(), flags: 64}}
-  def no_longer_works(noun),
-    do: %{type: 4, data: %{content: "This #{noun} no longer works.", flags: 64}}
+  @spec no_longer_works(String.t()) :: PrivateAnswer.t()
+  def no_longer_works(noun), do: PrivateAnswer.response("This #{noun} no longer works.")
 
   defp fetch_route(routes, action) do
     case Map.fetch(routes, action) do
