@@ -39,18 +39,21 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     {"Draft again", "draft_again:#{@draft_id}", "draft_again:#{@draft_id}"}
   ]
 
-  # Each way a submission drafts no event: how it comes about, and the
-  # failure the member is told.
+  # Each way a submission drafts no event: how it comes about, the failure
+  # the member is told, and the reason the submission ends refused with,
+  # which never carries the server's own words.
   @failures [
-    {"the Person could not be resolved", :person_unresolved, :person_unresolved},
-    {"resolving the Person crashed", :resolution_crashed, :crashed},
-    {"the start cannot be read", :unreadable_start, :invalid_start},
-    {"the duration cannot be read", :unreadable_duration, :invalid_duration},
-    {"the server is unavailable", :server_unavailable, :unavailable},
-    {"the server refuses the title", :blank_title, :blank_title},
-    {"the server refuses the zone", :unknown_time_zone, :unknown_time_zone},
-    {"the server refuses the start", :past_start, {:refused_start, "the start is in the past"}},
-    {"the server refuses otherwise", :rejected, :rejected}
+    {"the Person could not be resolved", :person_unresolved, :person_unresolved,
+     :person_unresolved},
+    {"resolving the Person crashed", :resolution_crashed, :crashed, :crashed},
+    {"the start cannot be read", :unreadable_start, :invalid_start, :invalid_start},
+    {"the duration cannot be read", :unreadable_duration, :invalid_duration, :invalid_duration},
+    {"the server is unavailable", :server_unavailable, :unavailable, :unavailable},
+    {"the server refuses the title", :blank_title, :blank_title, :blank_title},
+    {"the server refuses the zone", :unknown_time_zone, :unknown_time_zone, :unknown_time_zone},
+    {"the server refuses the start", :past_start, {:refused_start, "the start is in the past"},
+     :refused_start},
+    {"the server refuses otherwise", :rejected, :rejected, :rejected}
   ]
 
   setup do
@@ -121,8 +124,8 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # again, not the New event form with only a zone. What was typed is lost
   # either way: a custom ID cannot carry it.
   for {form, custom_id, try_again_id} <- @forms,
-      {label, arrangement, expected_failure} <- @failures do
-    test "edits the reply to a #{form} submission into what happened and a Try again button that opens it again when #{label}" do
+      {label, arrangement, expected_failure, reason} <- @failures do
+    test "edits the reply to a #{form} submission into what happened and a Try again button that opens it again, and ends refused, when #{label}" do
       expected_edit = %{
         content: DraftEventReply.failure(unquote(Macro.escape(expected_failure))),
         embeds: [],
@@ -144,11 +147,13 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
         {:ok, %{}}
       end)
 
-      capture_interaction_log(fn ->
-        ModalRouter.route(modal_submit_interaction(unquote(custom_id), submitted))
-      end)
+      {ended, _log} =
+        with_interaction_log(fn ->
+          ModalRouter.route(modal_submit_interaction(unquote(custom_id), submitted))
+        end)
 
       assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, unquote(reason)}
     end
   end
 
