@@ -60,6 +60,30 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
     do: %{user_id: Integer.to_string(user_id), server_id: server_id(guild_id)}
 
   # Discord sends no guild ID for an interaction in a DM.
+  @doc """
+  Who acts and in which Discord server, as `ids/1` reads them, for the
+  line that logs how the interaction ended, which must be written
+  whatever the interaction holds: an ID that is not where Nostrum puts it
+  is `:unknown`, rather than a crash.
+  """
+  @spec logged_ids(Interaction.t()) :: %{
+          user_id: String.t() | :unknown,
+          server_id: String.t() | nil | :unknown
+        }
+  def logged_ids(%Interaction{} = interaction),
+    do: %{user_id: logged_user_id(interaction.user), server_id: logged_server_id(interaction)}
+
+  defp logged_user_id(%User{id: user_id}) when is_integer(user_id),
+    do: Integer.to_string(user_id)
+
+  defp logged_user_id(_user), do: :unknown
+
+  defp logged_server_id(%Interaction{guild_id: guild_id})
+       when is_nil(guild_id) or is_integer(guild_id),
+       do: server_id(guild_id)
+
+  defp logged_server_id(_interaction), do: :unknown
+
   defp server_id(nil), do: nil
   defp server_id(guild_id), do: Integer.to_string(guild_id)
 

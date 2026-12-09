@@ -40,6 +40,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.InteractionLog
   alias Bot.Discord.Infrastructure.ModalRouter
   alias Bot.Discord.Infrastructure.PingCommand
   alias Bot.Discord.Infrastructure.SetupCommand
@@ -108,10 +109,12 @@ defmodule Bot.Discord.Infrastructure.Consumer do
          %Interaction{type: @application_command, data: %{name: name}} =
            interaction, _ws_state}
       ) do
-    case Enum.find(@command_handlers, &(&1.definition().name == name)) do
-      nil -> log_unhandled_command(interaction, name)
-      handler -> InteractionHandling.run_command(handler, interaction, name)
-    end
+    InteractionLog.run(interaction, fn ->
+      case Enum.find(@command_handlers, &(&1.definition().name == name)) do
+        nil -> log_unhandled_command(interaction, name)
+        handler -> InteractionHandling.run_command(handler, interaction, name)
+      end
+    end)
   end
 
   def handle_event(
@@ -136,6 +139,8 @@ defmodule Bot.Discord.Infrastructure.Consumer do
       "The command interaction #{interaction.id} is ignored: the bot has no handler for " <>
         "the command #{command}."
     )
+
+    {:not_acknowledged, :no_handler}
   end
 
   defp test_guild_id, do: Application.get_env(:bot, :test_guild_id)

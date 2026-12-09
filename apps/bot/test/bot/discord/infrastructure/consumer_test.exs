@@ -538,8 +538,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
 
     # Every interaction resolves the Person: an info line for each would
-    # bury the log. A guard: the creation line's test drives the code.
-    test "logs nothing at info for a member whose Person already exists" do
+    # bury the log, which has one line per interaction already, how it
+    # ended. A guard: the creation line's test drives the code.
+    test "logs nothing at info but how the interaction ended for a member whose Person already exists" do
       interaction = ping_interaction()
 
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
@@ -551,7 +552,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
-      assert log == ""
+      assert [ended_line] = String.split(log, "\n", trim: true)
+      assert ended_line =~ "[info] Interaction 1300000000000000001 ("
     end
 
     # The member asked for a ping, which works without their Person. The

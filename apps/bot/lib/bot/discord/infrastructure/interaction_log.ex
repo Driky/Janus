@@ -1,0 +1,51 @@
+defmodule Bot.Discord.Infrastructure.InteractionLog do
+  @moduledoc """
+  Logs how each interaction the consumer hands on ended, in one info line,
+  so that a member's "nothing happened" can be traced:
+
+      Interaction 1300000000000000004 (command "ping") by member
+      80351110224678912 in Discord server 1100000000000000001 ended in
+      212 ms: done.
+
+  The line names the interaction by its ID, its command, the member and
+  the Discord server by their IDs, how long it took and how it ended
+  (`Bot.Discord.Infrastructure.InteractionOutcome`). It never carries a
+  text the member typed.
+  """
+
+  alias Bot.Discord.Infrastructure.ActingMember
+  alias Bot.Discord.Infrastructure.InteractionOutcome
+  alias Nostrum.Struct.Interaction
+
+  require Logger
+
+  @doc """
+  Runs `handling`, which hands `interaction` on and returns how it ended,
+  logs that, and returns it.
+  """
+  @spec run(Interaction.t(), (-> InteractionOutcome.t())) :: InteractionOutcome.t()
+  def run(interaction, handling) do
+    started = System.monotonic_time()
+    outcome = handling.()
+
+    duration_ms =
+      System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
+
+    Logger.info(line(interaction, outcome, duration_ms))
+    outcome
+  end
+
+  defp line(interaction, outcome, duration_ms) do
+    %{user_id: user_id, server_id: server_id} = ActingMember.logged_ids(interaction)
+
+    "Interaction #{interaction.id} (command #{inspect(interaction.data.name)}) " <>
+      "by member #{user_id} in Discord server #{server_id} " <>
+      "ended in #{duration_ms} ms: #{describe(outcome)}."
+  end
+
+  defp describe(:done), do: "done"
+  defp describe({:refused, reason}), do: "refused (#{reason})"
+  defp describe({:answer_failed, answer}), do: "#{describe(answer)}, but its answer failed"
+  defp describe({:not_acknowledged, reason}), do: "not acknowledged (#{reason})"
+  defp describe({:crashed, step}), do: "crashed (in its #{step})"
+end
