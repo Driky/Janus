@@ -149,9 +149,8 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
            call_handler(subject, :work, fn -> handle.(ActingPerson.resolve(interaction)) end) do
       outcome
     else
-      {:not_acknowledged, _reason} = outcome -> outcome
-      {:crashed, :work} = outcome -> outcome
-      _logged -> :ok
+      # Each failed step logged itself, and says how the interaction ended.
+      ended -> ended
     end
   end
 
