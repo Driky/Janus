@@ -35,6 +35,16 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # A draft is seen by its organizers only, and has no post to click on:
+  # only the API lets an organizer ask.
+  test "refuses interest in a draft as not published" do
+    draft = event(:draft)
+
+    result = Participation.declare_interest(draft, @organizer, nil)
+
+    assert result == {:error, :not_published}
+  end
+
   # A repeat click, or the bot and the web app both: however often a
   # Person declares interest, they are on the roster once, and the
   # consumers hear of it once.
