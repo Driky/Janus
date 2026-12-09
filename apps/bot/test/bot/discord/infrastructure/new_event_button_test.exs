@@ -77,6 +77,26 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
     end
   end
 
+  # A crash leaves both the zone and the forum channel check unread: the
+  # server still refuses a submission where there is no forum channel, and
+  # the warning says the check was skipped, so such a refusal can be traced.
+  test "logs that the form opened with no time zone and without checking for a forum channel when reading the defaults crashes" do
+    interaction = button_interaction(StartHere.new_event_action())
+
+    expected_line =
+      "[warning] Opened the form of interaction #{interaction.id} with no time zone and " <>
+        "without checking that the Discord server has a forum channel: reading the " <>
+        "defaults crashed: "
+
+    stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id -> defaults(:crashes) end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+  end
+
   # The Start here post is posted once a forum is set up, but the server is
   # the authority: should it say the Discord server has no forum channel,
   # the click answers as /event new does, rather than open a form the
