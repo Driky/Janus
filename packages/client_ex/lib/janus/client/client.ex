@@ -13,6 +13,10 @@ defmodule Janus.Client.Client do
     * `:api_token`: the client's API token, sent as
       `Authorization: Bearer <token>`. Without it the request carries no
       Authorization header. The token never appears in a returned error.
+    * `:request_id`: an ID to send as `X-Request-ID`, under which the server
+      logs the request (it keeps one of 20 to 200 characters and makes its
+      own otherwise), so the caller can match the server's lines with its
+      own. Without it the request carries no such header.
 
   It returns `{:ok, response}` for a status from 200 to 299, the response
   decoded into the type the operation declares for the status, or else for
@@ -24,8 +28,8 @@ defmodule Janus.Client.Client do
   caller. It never retries: a caller that wants to try again decides when.
 
   It sends what the current operations need: a method, a URL with the
-  operation's query parameters, the Authorization header and, for an
-  operation with a request body, that body as JSON (see
+  operation's query parameters, the Authorization and X-Request-ID headers
+  and, for an operation with a request body, that body as JSON (see
   `Janus.Client.Encoder`).
   """
 
@@ -42,11 +46,12 @@ defmodule Janus.Client.Client do
     timeout_ms = Keyword.get(opts, :timeout, @default_timeout_ms)
 
     api_token = Keyword.get(opts, :api_token)
+    header_options = auth_options(api_token) ++ request_id_options(opts[:request_id])
 
     case Keyword.fetch(opts, :base_url) do
       {:ok, base_url} when is_binary(base_url) ->
         operation
-        |> send_request(base_url, timeout_ms, auth_options(api_token))
+        |> send_request(base_url, timeout_ms, header_options)
         |> without_api_token(api_token)
 
       _missing ->
@@ -58,6 +63,9 @@ defmodule Janus.Client.Client do
   # inspects the request.
   defp auth_options(nil), do: []
   defp auth_options(api_token), do: [auth: {:bearer, api_token}]
+
+  defp request_id_options(nil), do: []
+  defp request_id_options(request_id), do: [headers: [{"x-request-id", request_id}]]
 
   # An error's details go to the caller's logs, and Req, Mint or a crash
   # report may hold the token there: Mint returns a header value it refuses,
@@ -85,6 +93,17 @@ defmodule Janus.Client.Client do
 
   defp body_options(_operation), do: []
 
+  # Req takes the request's headers once, so the X-Request-ID header and a
+  # body's content type go together.
+  defp merge_headers(options) do
+    {headers, others} = Keyword.pop_values(options, :headers)
+
+    case List.flatten(headers) do
+      [] -> others
+      merged -> [{:headers, merged} | others]
+    end
+  end
+
   # The generated operation takes its query parameters from its options and
   # passes the ones given, such as getEvent's acting_person_id; Req writes
   # them into the URL, percent-encoded. A nil option counts as not given, as
@@ -102,7 +121,7 @@ defmodule Janus.Client.Client do
          %{method: method, url: url, response: responses} = operation,
          base_url,
          timeout_ms,
-         auth_options
+         header_options
        ) do
     request_options =
       [
@@ -115,10 +134,10 @@ defmodule Janus.Client.Client do
         retry: false,
         connect_options: [timeout: timeout_ms],
         receive_timeout: timeout_ms
-      ] ++ auth_options
+      ] ++ query_options(operation)
 
     send = fn ->
-      Req.request(request_options ++ query_options(operation) ++ body_options(operation))
+      Req.request(request_options ++ merge_headers(header_options ++ body_options(operation)))
     end
 
     case run_bounded(send, timeout_ms) do
