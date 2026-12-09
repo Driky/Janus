@@ -1,9 +1,9 @@
 defmodule Bot.Discord.Infrastructure.SetupCommand do
   @moduledoc """
-  The handler of `/setup`, with which a Discord server admin picks the
-  forum the bot posts events in. It acknowledges the command with a deferred private
-  response, since locking the forum takes several Discord calls and one to
-  the server, and Discord drops an interaction not answered within 3
+  The handler of `/setup`, with which a Discord server admin picks the forum
+  the bot posts events in. It acknowledges the command with a deferred
+  private response, since locking the forum takes several Discord calls and
+  one to the server, and Discord drops an interaction not answered within 3
   seconds; then, once `Bot.Discord.Infrastructure.InteractionHandling` has
   resolved the acting Person, it edits that response into the reply of
   `Bot.Discord.Domain.ForumSetup` for how
@@ -108,8 +108,8 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
   end
 
   # A success needs no line, and a crash has its own. The reply tells the
-  # member who ran /setup what to do; the log keeps the whole outcome, such as Discord's
-  # error for a refusal the reply does not detail.
+  # member who ran /setup what to do; the log keeps the whole outcome,
+  # such as Discord's error for a refusal the reply does not detail.
   defp log_failure({:locked, _forum_id, _post_id}, _interaction), do: :ok
   defp log_failure(:crashed, _interaction), do: :ok
 

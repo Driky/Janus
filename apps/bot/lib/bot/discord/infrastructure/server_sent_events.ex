@@ -35,9 +35,10 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
     `{:message, event, id, data}` when it had an `id` or a `data` field,
     where any of the three is `nil` when the message had none. Unlike a
     browser's `EventSource`, which keeps the last ID for the messages
-    without one, an `id` of `nil` means this message carried none, so the caller moves its position only on a message that
-    names one. A message with an ID and no data is how the server moves the
-    client past rows it skipped.
+    without one, an `id` of `nil` means this message carried none, so the
+    caller moves its position only on a message that names one. A message
+    with an ID and no data is how the server moves the client past rows it
+    skipped.
   """
 
   @opaque t :: %__MODULE__{

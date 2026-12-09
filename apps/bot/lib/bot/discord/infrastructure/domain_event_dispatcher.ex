@@ -5,24 +5,23 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
 
   Each handler is its own failure domain. It runs in a task of its own,
   under the task supervisor given as `:task_supervisor`, unlinked from the
-  stream, all of a domain event's handlers at once, and the dispatch
-  returns once
-  each has finished or was stopped. A handler fails when it raises, throws
-  or exits, when a process linked to its task takes it down, when it
+  stream, all of a domain event's handlers at once, and the dispatch returns
+  once each has finished or was stopped. A handler fails when it raises,
+  throws or exits, when a process linked to its task takes it down, when it
   returns anything but `:ok` (such as `{:error, reason}`), or when it runs
   past `:timeout`, after which its task is killed. Every handler runs
   whatever the others do, and a failure never reaches the stream.
 
   Each failure is logged as an error that names the handler, the domain
-  event's type, its envelope ID and the stream position it was delivered at (the
-  SSE message's ID), such as `The domain event handler Bot.StatusCards
+  event's type, its envelope ID and the stream position it was delivered at
+  (the SSE message's ID), such as `The domain event handler Bot.StatusCards
   failed on RosterChanged 0193... (position 7421-3): it did not finish
   within 15000 ms`, and emits the `:telemetry` event
-  `failure_telemetry_event/0`. A crash is logged without
-  the arguments of its stack frames, and what a handler returned, or the
-  reason a linked process exited with, only by its shape, such as
-  `{:error, a binary}` (see `Bot.Discord.Infrastructure.Crash`), so no
-  domain event's payload or Discord response body reaches the log.
+  `failure_telemetry_event/0`. A crash is logged without the arguments of
+  its stack frames, and what a handler returned, or the reason a linked
+  process exited with, only by its shape, such as `{:error, a binary}` (see
+  `Bot.Discord.Infrastructure.Crash`), so no domain event's payload or
+  Discord response body reaches the log.
 
   A failed handler is not retried, and the domain event still counts as
   handled: the stream moves past it. The handlers render current state, as

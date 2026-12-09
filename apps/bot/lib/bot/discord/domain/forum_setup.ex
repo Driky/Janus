@@ -4,8 +4,8 @@ defmodule Bot.Discord.Domain.ForumSetup do
   admin asks for with `/setup`, picking the forum, and the reply the bot
   gives them. The reply names the channel as a mention (`<#id>`), which
   Discord shows as its name, and, when the setup failed, says what to do
-  in words a Discord server admin can act on. Running `/setup` again is always safe: the lock leaves what
-  is already in place as it is.
+  in words a Discord server admin can act on. Running `/setup` again is
+  always safe: the lock leaves what is already in place as it is.
   """
 
   alias Bot.Discord.Domain.ForumLock
@@ -120,8 +120,9 @@ defmodule Bot.Discord.Domain.ForumSetup do
   # allow or deny, in one, only permissions it holds in the server. The
   # lock keeps every bit already on the overwrites it writes, so one a
   # Discord server admin set for a permission the bot lacks makes Discord
-  # refuse too; only a Discord server admin can remove it. That second cause could not be
-  # reproduced, since only a person can write such an overwrite.
+  # refuse too; only a Discord server admin can remove it. That second
+  # cause could not be reproduced, since only a person can write such an
+  # overwrite.
   def reply({:discord_refused, forum_id, :permissions, :missing_permissions}) do
     "Discord would not let me change who may post in #{mention(forum_id)}. Give my role " <>
       "Manage Roles, and View Channel, Send Messages, Send Messages in Threads, Manage " <>

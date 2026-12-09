@@ -126,9 +126,9 @@ config :bot,
 # server port and Discord's REST API. Nostrum calls the consumer without
 # arguments, in a new process for each gateway event, so they cannot be
 # passed to it and are wired here. The tests replace both with the mocks
-# defined in test/test_helper.exs. gateway_sessions is what the health file process
-# reads the shard sessions through; Bot.Application hands it over when it
-# starts that process, which it does only outside tests.
+# defined in test/test_helper.exs. gateway_sessions is what the health
+# file process reads the shard sessions through; Bot.Application hands it
+# over when it starts that process, which it does only outside tests.
 if config_env() == :test do
   config :bot,
     server: Bot.ServerMock,

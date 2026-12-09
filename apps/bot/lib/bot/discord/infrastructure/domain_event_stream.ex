@@ -63,16 +63,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     idempotent. Saves are not coalesced within a chunk: a crash mid-chunk
     would replay the chunk's handled stream messages.
   - **A failed save** is logged with its cause and the position, as a
-    warning, or as an error when the server refused it (see below), and
-    does not stop the stream: the position stays in memory, and the next
-    message's save carries a newer one. Should no message come, the
-    process saves it again after `:checkpoint_retry`, with one such timer
-    at most, which a successful save cancels. A
-    position the server refused (a `4xx` other than `408` and `429`,
-    whether the operation lists it or not) is not tried again, since it
-    would be refused again: the refusal cancels a timer an earlier failure
-    armed, a stop does not send it either, and only the next message's
-    save, with a newer position, tries again.
+    warning, or as an error when the server refused it (see below), and does
+    not stop the stream: the position stays in memory, and the next
+    message's save carries a newer one. Should no message come, the process
+    saves it again after `:checkpoint_retry`, with one such timer at most,
+    which a successful save cancels. A position the server refused (a `4xx`
+    other than `408` and `429`, whether the operation lists it or not) is
+    not tried again, since it would be refused again: the refusal cancels a
+    timer an earlier failure armed, a stop does not send it either, and only
+    the next message's save, with a newer position, tries again.
   - **On a graceful stop** (its supervisor shutting it down, as on a
     deploy), the process saves a position whose save failed once more,
     unless the server refused it, within the port's timeout, so the next
