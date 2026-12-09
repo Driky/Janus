@@ -311,6 +311,26 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     assert ended == {:answer_failed, :done}
   end
 
+  # The member sees the card as it was and no word of why.
+  test "logs a private follow-up Discord refuses and ends refused with its answer failed" do
+    interaction = button_interaction(@custom_id)
+
+    expected_line =
+      "[error] Could not say that the event of the button interaction 1300000000000000002 " <>
+        "was not published: "
+
+    stub(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :rejected} end)
+
+    stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message ->
+      {:error, %Nostrum.Error.ApiError{status_code: 401, response: %{code: 50_027}}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    assert ended == {:answer_failed, {:refused, :rejected}}
+  end
+
   defp published do
     %Event{
       event_id: @event_id,
