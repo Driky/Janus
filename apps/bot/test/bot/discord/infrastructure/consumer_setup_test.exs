@@ -142,7 +142,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   # The member's admin rights come from the acting Person step, read once;
   # without them nothing on the forum or the server's save is expected, so
   # touching either fails the test.
-  test "replies that only Discord server admins can run /setup to a member without admin rights, touching nothing" do
+  test "replies that only Discord server admins can run /setup to a member without admin rights, touching nothing, and ends refused" do
     interaction = setup_interaction(@forum_channel)
 
     expected_edit = %{
@@ -156,7 +156,10 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
       ^interaction, ^expected_edit -> {:ok, %{}}
     end)
 
-    capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+    {ended, _log} =
+      with_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+
+    assert ended == {:refused, :not_discord_server_admin}
   end
 
   # The acting Person step logs its own crash and gives no member to set
