@@ -165,7 +165,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
         {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
         {"throws", quote(do: throw(:handler_bug)), "** (throw) an atom"}
       ] do
-    test "logs a command handler that #{label} as an error and returns" do
+    test "logs a command handler that #{label} as an error and ends the command crashed in its work" do
       interaction = command_interaction(@command_name)
 
       expected_line =
@@ -187,7 +187,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
                    Bot.CommandHandlerMock,
                    interaction,
                    @command_name
-                 ) == :ok
+                 ) == {:crashed, :work}
         end)
 
       assert log =~ expected_line
@@ -252,7 +252,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
         {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
         {"throws", quote(do: throw(:handler_bug)), "** (throw) an atom"}
       ] do
-    test "logs a button handler that #{label} as an error and returns" do
+    test "logs a button handler that #{label} as an error and ends the click crashed in its work" do
       interaction = button_interaction("ping")
       {:ok, button_id} = ButtonId.new("ping")
 
@@ -274,7 +274,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
       log =
         capture_log(fn ->
           assert InteractionHandling.run_button(Bot.ButtonHandlerMock, interaction, button_id) ==
-                   :ok
+                   {:crashed, :work}
         end)
 
       assert log =~ expected_line
