@@ -91,6 +91,8 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
         Logger.error(
           "Could not edit the response to the #{@subject} #{interaction.id}: #{inspect(reason)}"
         )
+
+        {:answer_failed, answer(outcome)}
     end
   end
 
