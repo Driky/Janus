@@ -17,4 +17,12 @@ defmodule Bot.Discord.Domain.InterestReplyTest do
 
     assert InterestReply.not_confirmed() == expected
   end
+
+  # A refusal (a wrong API token, a Person gone, a conflict this bot does
+  # not know) does not pass with time, so the reply promises no retry.
+  test "says it could not record the interest and to ask whoever runs the bot" do
+    expected = "Janus could not record your interest. Ask whoever runs the bot to check its log."
+
+    assert InterestReply.not_recorded() == expected
+  end
 end
