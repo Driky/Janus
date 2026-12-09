@@ -284,7 +284,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
   # A bug in the bot leaves the card as it was too, and is logged without
   # the arguments its stack frames carry.
-  test "says privately that the card could not refresh, and logs the crash, when reading the event crashes" do
+  test "says privately that the card could not refresh, logs the crash and ends refused as crashed, when reading the event crashes" do
     interaction = button_interaction(@custom_id)
     expected_message = %{content: SetupCard.refresh_failure(:crashed), flags: 64}
 
@@ -302,16 +302,17 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       {:ok}
     end)
 
-    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:followed_up, ^expected_message}
     assert log =~ expected_line
+    assert ended == {:refused, :crashed}
   end
 
   # Drawing the card is guarded like reading the event. A server that
   # breaks the contract, answering a duration of 0 minutes, which the
   # generated client does not check, makes the card refuse the event.
-  test "says privately that the card could not refresh, and logs the crash, when drawing the card crashes" do
+  test "says privately that the card could not refresh, logs the crash and ends refused as crashed, when drawing the card crashes" do
     interaction = button_interaction(@custom_id)
     unwritable = %{event() | schedule: %{event().schedule | duration_minutes: 0}}
     expected_message = %{content: SetupCard.refresh_failure(:crashed), flags: 64}
@@ -328,10 +329,11 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       {:ok}
     end)
 
-    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:followed_up, ^expected_message}
     assert log =~ expected_line
+    assert ended == {:refused, :crashed}
   end
 
   # Discord can refuse the edit or the message, as when the card vanished;
