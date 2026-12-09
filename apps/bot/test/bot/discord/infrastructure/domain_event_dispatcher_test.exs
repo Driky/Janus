@@ -73,8 +73,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
   test "logs a handler that fails on no matching clause without the domain event's payload", %{
     task_supervisor: task_supervisor
   } do
+    # An event ID no other test's domain event carries: the tests run
+    # async, and a log capture takes every process's lines, such as those
+    # of the event post tests, which name the shared one.
+    payload_value = "0193f1a2-9999-7def-8123-456789abcdef"
     event = roster_changed("0193f1a2-0000-7000-8000-000000000007")
-    payload_value = event.data.event_id
+    event = %{event | data: %{event.data | event_id: payload_value}}
     position = "7421-13"
     handlers = [Bot.DomainEventHandlerMock]
     expect(Bot.DomainEventHandlerMock, :handle_event, &only_cancellations/1)
