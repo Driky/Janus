@@ -48,7 +48,7 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
 
     expected_line =
       "[error] Drawing the forum post of event #{@event_id} failed: the forum has no " <>
-        "Gauging interest tag (a server admin renamed or deleted it): run /setup again"
+        "Gauging interest tag (a Discord server admin renamed or deleted it): run /setup again"
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)

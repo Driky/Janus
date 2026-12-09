@@ -67,8 +67,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   @spec describe(DrawEventPost.failure()) :: String.t()
   def describe({:tag_missing, name}),
     do:
-      "the forum has no #{name} tag (a server admin renamed or deleted it): run /setup " <>
-        "again, which puts the tags back"
+      "the forum has no #{name} tag (a Discord server admin renamed or deleted it): " <>
+        "run /setup again, which puts the tags back"
 
   def describe(:out_of_time),
     do:
