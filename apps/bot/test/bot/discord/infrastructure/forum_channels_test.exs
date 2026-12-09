@@ -87,8 +87,8 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
   end
 
   # Discord's codes for a channel the bot cannot see (50001) and for a
-  # permission it lacks (50013) become refusals an admin can act on;
-  # anything else comes back as it is, for the log.
+  # permission it lacks (50013) become refusals a Discord server admin can act
+  # on; anything else comes back as it is, for the log.
   for {label, error, expected_refusal} <- [
         {"Missing Access",
          %ApiError{status_code: 403, response: %{code: 50_001, message: "Missing Access"}},
@@ -191,7 +191,7 @@ defmodule Bot.Discord.Infrastructure.ForumChannelsTest do
         {"set_tags", quote(do: ForumChannels.set_tags(@forum_id, []))},
         {"set_flags", quote(do: ForumChannels.set_flags(@forum_id, 16))}
       ] do
-    test "#{label} reports Discord's refusal as one an admin can act on" do
+    test "#{label} reports Discord's refusal as one a Discord server admin can act on" do
       error = %ApiError{
         status_code: 403,
         response: %{code: 50_013, message: "Missing Permissions"}

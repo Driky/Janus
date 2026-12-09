@@ -215,8 +215,8 @@ defmodule Bot.Discord.Application.PostStartHereTest do
              {{:ok, new_post_id}, expected_calls}
   end
 
-  # A rerun that raced another, or a post an admin had unpinned, leaves
-  # several of the bot's: only the one kept stays.
+  # A rerun that raced another, or a post a Discord server admin had unpinned,
+  # leaves several of the bot's: only the one kept stays.
   test "deletes the bot's other Start here posts, open or closed, before updating the one kept" do
     kept = %ForumPost{our_post() | flags: @pinned}
     open_extra = %ForumPost{our_post() | id: "1578694137836750002"}
@@ -375,10 +375,10 @@ defmodule Bot.Discord.Application.PostStartHereTest do
     end
   end
 
-  # An admin can rename or delete the Start here tag between the lock and
-  # this read; a post without it cannot be created in a forum that
-  # requires a tag, and a rerun of /setup puts the tag back. No call after
-  # the read is expected, so listing or writing the posts fails the test.
+  # A Discord server admin can rename or delete the Start here tag between the
+  # lock and this read; a post without it cannot be created in a forum that
+  # requires a tag, and a rerun of /setup puts the tag back. No call after the
+  # read is expected, so listing or writing the posts fails the test.
   test "stops after reading the forum when it has no Start here tag" do
     forum = %Forum{locked_forum() | available_tags: []}
     expected = :start_here_tag_missing

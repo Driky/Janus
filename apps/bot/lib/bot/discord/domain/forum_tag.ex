@@ -4,7 +4,7 @@ defmodule Bot.Discord.Domain.ForumTag do
   nil for one not created yet, its name, whether it is moderated (only
   members with Manage Threads, such as the bot, may add or remove it), and
   its emoji, a custom one by ID or a standard one by name, kept as the
-  admin set it.
+  Discord server admin set it.
   """
 
   @enforce_keys [:id, :name, :moderated, :emoji_id, :emoji_name]

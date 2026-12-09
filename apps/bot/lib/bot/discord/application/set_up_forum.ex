@@ -1,15 +1,17 @@
 defmodule Bot.Discord.Application.SetUpForum do
   @moduledoc """
-  The use case behind `/setup`: a server admin picks a forum, the bot locks
-  it so only the bot creates posts and sets tags (`Bot.Discord.Domain.ForumLock`),
-  then asks the server to save it as the Discord server's forum channel.
+  The use case behind `/setup`: a Discord server admin picks a forum, the
+  bot locks it so only the bot creates posts and sets tags
+  (`Bot.Discord.Domain.ForumLock`), then asks the server to save it as the
+  Discord server's forum channel.
 
-  Only a server admin may: Discord shows the command by default to
-  members with Administrator, a default a server admin can widen, so a
-  member without admin rights (the `discord_server_admin?` of their
-  `Bot.Discord.Domain.DiscordMember`, false too when the bot could not
-  read them) gets a reply saying so, and nothing is touched. The server checks again, with the role check of
-  its Identity context, before it saves.
+  Only a Discord server admin may: Discord shows the command by default
+  to members with Administrator, a default a Discord server admin can
+  widen, so a member without admin rights (the `discord_server_admin?` of
+  their `Bot.Discord.Domain.DiscordMember`, false too when the bot could
+  not read them) gets a reply saying so, and nothing is touched. The
+  server checks again, with the role check of its Identity context,
+  before it saves.
 
   The lock goes in steps, each a call to Discord: the bot's own
   overwrite, then the `@everyone` overwrite, so a failure in between
@@ -36,7 +38,7 @@ defmodule Bot.Discord.Application.SetUpForum do
 
   Two things it does not do. Picking a different forum leaves the one
   picked before locked, with its Start here post: nothing unlocks or
-  cleans it, so an admin does that by hand, and that post's buttons keep
+  cleans it, so a Discord server admin does that by hand, and that post's buttons keep
   working, since they carry no event ID. And two setups of one server at
   once, on different forums, lock both, while the server keeps the one
   saved last.

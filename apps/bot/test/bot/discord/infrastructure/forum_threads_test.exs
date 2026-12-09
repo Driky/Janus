@@ -131,7 +131,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     # Listing a forum's closed posts takes Read Message History, and
     # without it Discord answers Missing Access (50001), as measured, not
     # Missing Permissions.
-    test "reports Discord's Missing Access as a refusal an admin can act on" do
+    test "reports Discord's Missing Access as a refusal a Discord server admin can act on" do
       error = %ApiError{status_code: 403, response: %{code: 50_001, message: "Missing Access"}}
       expected = {:error, :missing_access}
 
@@ -285,10 +285,10 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     end
   end
 
-  # Pinning, unpinning, reopening and deleting take Manage Threads, and
-  # creating takes Send Messages: Discord refuses each with Missing
-  # Permissions (50013) without them, which becomes a refusal an admin can
-  # act on, as the forums port's do. Every call gets the same mapping.
+  # Pinning, unpinning, reopening and deleting take Manage Threads, and creating
+  # takes Send Messages: Discord refuses each with Missing Permissions (50013)
+  # without them, which becomes a refusal a Discord server admin can act on, as
+  # the forums port's do. Every call gets the same mapping.
   for {label, call} <- [
         {"list_open_posts", quote(do: ForumThreads.list_open_posts(@guild_id, @forum_id))},
         {"list_closed_posts", quote(do: ForumThreads.list_closed_posts(@forum_id))},
@@ -303,7 +303,7 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
          quote(do: ForumThreads.edit_first_message(@post_id, %{content: "", buttons: []}))},
         {"set_post_flags", quote(do: ForumThreads.set_post_flags(@post_id, 2))}
       ] do
-    test "#{label} reports Discord's Missing Permissions as a refusal an admin can act on" do
+    test "#{label} reports Discord's Missing Permissions as a refusal a Discord server admin can act on" do
       error = %ApiError{
         status_code: 403,
         response: %{code: 50_013, message: "Missing Permissions"}

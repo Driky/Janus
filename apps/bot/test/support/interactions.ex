@@ -125,8 +125,8 @@ defmodule Bot.Test.Interactions do
 
   @doc """
   Has the Discord API mock's guild cache hold the guild, which Ada owns,
-  so she holds admin rights there: the tests that need a server admin read
-  them from it.
+  so she holds admin rights there: the tests that need a Discord server
+  admin read them from it.
   """
   def stub_guild_owned_by_member do
     guild = %Guild{

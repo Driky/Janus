@@ -92,7 +92,7 @@ defmodule Bot.Discord.Infrastructure.ForumChannels do
   defp discord_overwrite_type(:member), do: 1
 
   # A tag not created yet is sent without an ID, which Discord then gives
-  # it; the emoji goes back as the admin set it.
+  # it; the emoji goes back as the Discord server admin set it.
   defp discord_tag(%ForumTag{} = tag) do
     fields = %{
       name: tag.name,

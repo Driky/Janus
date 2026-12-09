@@ -2,7 +2,7 @@ defmodule Bot.Discord.Infrastructure.SetupRequest do
   @moduledoc """
   Translates a `/setup` interaction from Nostrum into the request of
   `Bot.Discord.Application.SetUpForum`: the acting member, already
-  translated, and the channel the admin picked in the `forum` option, with
+  translated, and the channel the member picked in the `forum` option, with
   its type as Discord resolved it, so no Discord type crosses inward.
   """
 

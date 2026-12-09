@@ -19,9 +19,9 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   which it counts as failed, though Nostrum still sends the request it
   queued. A fetch that raises, exits, throws or is killed counts as
   failed too. When neither gives the guild, or the interaction carries no
-  member, the member counts as no server admin, a warning names the guild
-  and the user by ID, and their Person is resolved all the same. In a DM
-  there is no server and no admin rights.
+  member, the member counts as no Discord server admin, a warning names
+  the guild and the user by ID, and their Person is resolved all the
+  same. In a DM there is no Discord server and no admin rights.
   """
 
   require Logger
@@ -72,7 +72,7 @@ defmodule Bot.Discord.Infrastructure.ActingMember do
   defp discord_server_admin?(%Interaction{guild_id: nil}), do: false
 
   # Not knowing the rights never grants them: the member counts as no
-  # server admin, and their Person is resolved all the same.
+  # Discord server admin, and their Person is resolved all the same.
   defp discord_server_admin?(%Interaction{guild_id: guild_id, member: %Member{} = member}) do
     case guild(guild_id) do
       {:ok, guild} ->

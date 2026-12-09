@@ -27,7 +27,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   setup :verify_on_exit!
 
   # Every interaction in a guild reads the acting member's admin rights
-  # there, and only a server admin may set up the forum: the tests about
+  # there, and only a Discord server admin may set up the forum: the tests about
   # something else find Ada owning the guild.
   setup do
     stub_guild_owned_by_member()
@@ -141,7 +141,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   # The member's admin rights come from the acting Person step, read once;
   # without them nothing on the forum or the server's save is expected, so
   # touching either fails the test.
-  test "replies that only server admins can run /setup to a member without admin rights, touching nothing" do
+  test "replies that only Discord server admins can run /setup to a member without admin rights, touching nothing" do
     interaction = setup_interaction(@forum_channel)
 
     expected_edit = %{
@@ -176,8 +176,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
   end
 
-  # The admin's reply says what to do; the log keeps what Discord said, for
-  # a refusal the reply does not detail.
+  # The reply to the member says what to do; the log keeps what Discord said,
+  # for a refusal the reply does not detail.
   test "logs a setup Discord refused as a warning with Discord's error" do
     interaction = setup_interaction(@forum_channel)
     refusal = %ApiError{status_code: 400, response: %{code: 50_035, message: "Invalid Form Body"}}

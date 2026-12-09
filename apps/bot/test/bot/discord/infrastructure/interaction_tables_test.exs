@@ -173,7 +173,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     end
   end
 
-  # /setup requires its forum option, the channel the admin picked, which
+  # /setup requires its forum option, the channel the member picked, which
   # Discord resolves; the acting member holds no admin rights, so the
   # setup answers so and touches nothing.
   defp with_required_options(%Interaction{data: %{name: "setup"} = data} = interaction) do

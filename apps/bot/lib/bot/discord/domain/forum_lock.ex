@@ -116,14 +116,14 @@ defmodule Bot.Discord.Domain.ForumLock do
   one of the bot's, whatever its case and the whitespace around it,
   counts as that tag and takes the bot's spelling, keeping its ID and
   emoji, so posts keep it and later code finds it by the bot's name.
-  Every one is moderated, an admin's own included, so only the bot and
-  moderators set them: with a tag required on every post, one tag members
+  Every one is moderated, a Discord server admin's own included, so only
+  the bot and moderators set them: with a tag required on every post, one tag members
   could set would let them create posts again.
 
   Discord allows at most 20 tags. When the forum's own tags leave no room
   for the bot's, the lock is refused with how many tags it would take,
-  rather than deleting an admin's tags, which would take them off their
-  posts.
+  rather than deleting a Discord server admin's tags, which would take
+  them off their posts.
   """
   @spec tags(Forum.t()) ::
           {:ok, [ForumTag.t()]} | {:error, {:too_many_tags, pos_integer()}}
@@ -173,12 +173,12 @@ defmodule Bot.Discord.Domain.ForumLock do
   end
 
   # Tag names are matched whatever their case and surrounding whitespace,
-  # so an admin's "done " counts as Done.
+  # so a Discord server admin's "done " counts as Done.
   defp tag_key(name), do: name |> String.trim() |> String.downcase()
 
   # A tag named like one of the bot's takes the bot's spelling, unless a
-  # tag already has it, an admin's own or one renamed before it: two tags
-  # of one name could be refused.
+  # tag already has it, a Discord server admin's own or one renamed before
+  # it: two tags of one name could be refused.
   defp spelled_as_the_bot(tags) do
     taken = MapSet.new(tags, & &1.name)
 

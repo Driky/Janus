@@ -1,7 +1,7 @@
 defmodule Bot.Discord.Infrastructure.SetupCommand do
   @moduledoc """
-  The handler of `/setup`, with which a server admin picks the forum the
-  bot posts events in. It acknowledges the command with a deferred private
+  The handler of `/setup`, with which a Discord server admin picks the
+  forum the bot posts events in. It acknowledges the command with a deferred private
   response, since locking the forum takes several Discord calls and one to
   the server, and Discord drops an interaction not answered within 3
   seconds; then, once `Bot.Discord.Infrastructure.InteractionHandling` has
@@ -34,11 +34,12 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
   @subject "/setup interaction"
 
   # By default only members with Administrator see /setup
-  # (default_member_permissions "8"), and only in a server (context 0). That
-  # is a default: a server admin can give it to others under Server
-  # Settings > Integrations, so the setup checks the member's admin rights
-  # itself, and the server checks them again. Its one option is a channel (option type 7)
-  # among the server's forums (channel type 15).
+  # (default_member_permissions "8"), and only in a Discord server (context
+  # 0). That is a default: a Discord server admin can give it to others
+  # under Server Settings > Integrations, so the setup checks the member's
+  # admin rights itself, and the server checks them again. Its one option
+  # is a channel (option type 7) among the Discord server's forums (channel
+  # type 15).
   @definition %{
     name: "setup",
     description: "Pick the forum channel where the bot posts events",
@@ -107,7 +108,7 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
   end
 
   # A success needs no line, and a crash has its own. The reply tells the
-  # admin what to do; the log keeps the whole outcome, such as Discord's
+  # member who ran /setup what to do; the log keeps the whole outcome, such as Discord's
   # error for a refusal the reply does not detail.
   defp log_failure({:locked, _forum_id, _post_id}, _interaction), do: :ok
   defp log_failure(:crashed, _interaction), do: :ok

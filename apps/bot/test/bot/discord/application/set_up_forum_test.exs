@@ -16,7 +16,7 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   @guild_id "1100000000000000001"
   @forum_id "1578694137836732426"
 
-  # The member who runs /setup: a server admin of the Discord server.
+  # The member who runs /setup: a Discord server admin of the Discord server.
   @member %DiscordMember{
     user_id: "80351110224678912",
     display_name: "Ada",
@@ -32,11 +32,11 @@ defmodule Bot.Discord.Application.SetUpForumTest do
   @text_channel 0
   @forum_channel 15
 
-  # Discord shows /setup by default to members with Administrator, a
-  # default a server admin can widen, so the bot checks the member's admin
-  # rights itself before any write. Neither mock expects a call, so
-  # touching Discord or the server fails the test.
-  test "refuses a member who is no server admin, touching nothing" do
+  # Discord shows /setup by default to members with Administrator, a default a
+  # Discord server admin can widen, so the bot checks the member's admin rights
+  # itself before any write. Neither mock expects a call, so touching Discord or
+  # the server fails the test.
+  test "refuses a member who is no Discord server admin, touching nothing" do
     member = %DiscordMember{@member | discord_server_admin?: false}
     request = %{member: member, channel_id: @forum_id, channel_type: @forum_channel}
 
@@ -188,9 +188,9 @@ defmodule Bot.Discord.Application.SetUpForumTest do
              expected
   end
 
-  # An admin can rename or delete the Start here tag between the lock and
-  # posting. That is no refusal of Discord's, so it has an outcome of its
-  # own. No listing is expected, so listing the posts fails the test.
+  # A Discord server admin can rename or delete the Start here tag between the
+  # lock and posting. That is no refusal of Discord's, so it has an outcome of
+  # its own. No listing is expected, so listing the posts fails the test.
   test "says the forum is saved but lost its Start here tag when the forum read again lacks it" do
     request = %{member: @member, channel_id: @forum_id, channel_type: @forum_channel}
     forum_without_tag = %Forum{locked_forum() | available_tags: []}

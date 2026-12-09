@@ -145,7 +145,7 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
   end
 
   # Manage Server lets a member change a server's settings in Discord, but
-  # only Administrator makes them server admin here.
+  # only Administrator makes them Discord server admin here.
   for {label, member_role_ids} <- [
         {"their only role grants Manage Server, not Administrator", [@manage_server_role_id]},
         {"a role grants Administrator but they do not hold it", []}

@@ -16,7 +16,8 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
     assert ForumSetup.reply({:locked, @forum_id, @post_id}) == expected_reply
   end
 
-  # Each failure says what went wrong and what the admin can do about it.
+  # Each failure says what went wrong and what the Discord server admin can do
+  # about it.
   for {label, outcome, expected_reply} <- [
         {"the member is no Discord server admin",
          {:not_discord_server_admin, "1578694137836732426"},
@@ -131,9 +132,9 @@ defmodule Bot.Discord.Domain.ForumSetupTest do
     end
   end
 
-  # An admin can rename or delete the Start here tag between the lock and
-  # posting; the forum is locked and saved by then, and a rerun puts the
-  # tag back.
+  # A Discord server admin can rename or delete the Start here tag between the
+  # lock and posting; the forum is locked and saved by then, and a rerun puts
+  # the tag back.
   test "replies that the forum is saved but lost its Start here tag, which a rerun puts back" do
     expected_reply =
       "<#1578694137836732426> is locked and saved as this server's forum, but I could not " <>

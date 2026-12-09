@@ -663,7 +663,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   # its side (a 5xx, as during a deploy) or limiting the rate (429), apart
   # from what only whoever runs the bot can: a refused token, or a request
   # the server refused or answered in a way the bot does not expect. A 403
-  # is the server's role check, which a server admin's own run settles.
+  # is the server's role check, which a Discord server admin's own run
+  # settles.
   defp save_failure(reason) when reason in [:unreachable, :timeout], do: :unreachable
 
   defp save_failure({:unexpected_status, status}) when status >= 500 or status == 429,

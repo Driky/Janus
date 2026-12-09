@@ -110,7 +110,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   @typedoc """
   Why a run failed: the forum lacks the tag of the event's status, which
-  a server admin renamed or deleted, and running `/setup` again puts back
+  a Discord server admin renamed or deleted, and running `/setup` again
+  puts back
   (`{:tag_missing, name}`); the event has no post and a status with no
   tag (Took place), while a locked forum requires one on every post
   (`{:no_status_tag, status}`); or the step the server or Discord
@@ -443,8 +444,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
     do: step(:fetch_forum, ports.forums.fetch_forum(forum_post.forum_channel_id))
 
   # The forum's tag of the event's status, found by the name the lock
-  # gives it. A server admin may have renamed or deleted it since /setup,
-  # which puts it back. A status with no tag (Took place) has none to
+  # gives it. A Discord server admin may have renamed or deleted it since
+  # /setup, which puts it back. A status with no tag (Took place) has none to
   # create a post with, which a locked forum requires.
   defp tag_id(%Forum{available_tags: tags}, %Event{} = event) do
     case StatusCard.tag(event) do

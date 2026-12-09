@@ -771,7 +771,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   end
 
   describe "set_forum_channel" do
-    # The server saves the forum only for a server admin of the Discord
+    # The server saves the forum only for a Discord server admin of the Discord
     # server, so the request carries the member who picked it, as
     # resolve_person sends them.
     test "saves the forum channel with a PUT to the member's Discord server, sending the member",
@@ -814,9 +814,9 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     end
   end
 
-  # The setup tells the admin what to do from the coarse reason alone: run
-  # it again when the server could not be reached, or ask whoever runs the
-  # bot when the server refused the token or the request.
+  # The setup tells the member who ran it what to do from the coarse reason
+  # alone: run it again when the server could not be reached, or ask whoever
+  # runs the bot when the server refused the token or the request.
   describe "set_forum_channel gives a coarse reason and logs why it failed" do
     @forum_path "/api/discord-servers/1100000000000000001/forum-channel"
     @forum_member %DiscordMember{
@@ -836,8 +836,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
            "it answered with status 429"},
           {"rejects the bot's API token", :forum_answers_401, :unauthorized,
            "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
-          {"counts the member as no server admin", :forum_answers_403, :not_discord_server_admin,
-           "it answered with status 403: "},
+          {"counts the member as no Discord server admin", :forum_answers_403,
+           :not_discord_server_admin, "it answered with status 403: "},
           {"refuses the request with 422", :forum_answers_422, :rejected,
            "it answered with status 422: "}
         ] do

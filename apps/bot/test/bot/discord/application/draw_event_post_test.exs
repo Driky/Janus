@@ -529,7 +529,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id) == {:ok, {:post_gone, @post_id}}
   end
 
-  # A server admin renamed or deleted the status's tag after /setup; the
+  # A Discord server admin renamed or deleted the status's tag after /setup; the
   # locked forum requires a tag on every post, and /setup puts it back.
   test "fails, naming the tag, when the forum has no tag of the event's status, creating nothing" do
     published = event()

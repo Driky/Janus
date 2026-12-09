@@ -26,8 +26,9 @@ config :bot, :health_file,
 
 # How long, in milliseconds, ActingMember waits for Discord's REST API to
 # answer when it fetches a guild its cache does not hold, before the member
-# counts as no server admin. Nostrum queues the call behind Discord's rate
-# limits with no time limit of its own. The tests wait less, to stay fast.
+# counts as no Discord server admin. Nostrum queues the call behind
+# Discord's rate limits with no time limit of its own. The tests wait less,
+# to stay fast.
 config :bot,
   guild_fetch_timeout_ms: if(config_env() == :test, do: 200, else: :timer.seconds(2))
 

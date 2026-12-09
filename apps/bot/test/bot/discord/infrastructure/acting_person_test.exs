@@ -20,7 +20,7 @@ defmodule Bot.Discord.Infrastructure.ActingPersonTest do
   # Not knowing the member's admin rights never costs them their Person:
   # a guild fetch that crashes, as Nostrum's REST call can, leaves them
   # with no admin rights, and the Person is resolved all the same.
-  test "resolves the Person as no server admin when fetching the guild raises" do
+  test "resolves the Person as no Discord server admin when fetching the guild raises" do
     interaction = guild_interaction()
 
     expected_member = %DiscordMember{

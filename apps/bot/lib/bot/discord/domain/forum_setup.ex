@@ -1,10 +1,10 @@
 defmodule Bot.Discord.Domain.ForumSetup do
   @moduledoc """
-  The setup of a server's forum channel, which a server admin asks for
-  with `/setup`, picking the forum, and the reply the bot gives them. The
-  reply names the channel as a mention (`<#id>`), which Discord shows as
-  its name, and, when the setup failed, says what to do in words an admin
-  can act on. Running `/setup` again is always safe: the lock leaves what
+  The setup of a Discord server's forum channel, which a Discord server
+  admin asks for with `/setup`, picking the forum, and the reply the bot
+  gives them. The reply names the channel as a mention (`<#id>`), which
+  Discord shows as its name, and, when the setup failed, says what to do
+  in words a Discord server admin can act on. Running `/setup` again is always safe: the lock leaves what
   is already in place as it is.
   """
 
@@ -56,8 +56,8 @@ defmodule Bot.Discord.Domain.ForumSetup do
   or limited the bot's rate (429), which a rerun can get past;
   `:unauthorized` when it refused the bot's API token;
   `:not_discord_server_admin` when its role check does not count the
-  member as a server admin there; `:rejected` when it refused the request
-  or answered it in a way the bot does not expect.
+  member as a Discord server admin there; `:rejected` when it refused the
+  request or answered it in a way the bot does not expect.
   """
   @type server_failure :: :unreachable | :unauthorized | :not_discord_server_admin | :rejected
 
@@ -118,9 +118,9 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   # Writing an overwrite takes Manage Roles, and Discord lets the bot
   # allow or deny, in one, only permissions it holds in the server. The
-  # lock keeps every bit already on the overwrites it writes, so one an
-  # admin set for a permission the bot lacks makes Discord refuse too;
-  # only an admin can remove it. That second cause could not be
+  # lock keeps every bit already on the overwrites it writes, so one a
+  # Discord server admin set for a permission the bot lacks makes Discord
+  # refuse too; only a Discord server admin can remove it. That second cause could not be
   # reproduced, since only a person can write such an overwrite.
   def reply({:discord_refused, forum_id, :permissions, :missing_permissions}) do
     "Discord would not let me change who may post in #{mention(forum_id)}. Give my role " <>
@@ -182,8 +182,8 @@ defmodule Bot.Discord.Domain.ForumSetup do
       "again is safe and finishes it."
   end
 
-  # An admin renamed or deleted the Start here tag between the lock and
-  # posting; the forum is locked and saved by then, and a rerun puts the
+  # A Discord server admin renamed or deleted the Start here tag between
+  # the lock and posting; the forum is locked and saved by then, and a rerun puts the
   # tag back.
   def reply({:start_here_tag_missing, forum_id}) do
     "#{mention(forum_id)} is locked and saved as this server's forum, but I could not " <>

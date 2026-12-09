@@ -11,16 +11,19 @@ defmodule Bot.Discord.Application.Server do
 
   @typedoc """
   A role a member holds in the Discord server they act in, as the server's
-  role check decides it: `:server_admin` when they hold admin rights there.
+  role check decides it: `:server_admin`, the Discord server admin role,
+  when they hold admin rights there. It keeps the name of the API's role
+  value `server_admin`.
   """
   @type role :: :server_admin
 
   @typedoc """
   The Person behind a Discord member: their ID on the server, whether this
   call registered them, and the roles they hold in the Discord server they
-  act in, none outside any server. Only the roles this bot knows are
-  listed: one the server added later is left out. A handler that gates on a role checks
-  for it in `roles`, such as `:server_admin in person.roles`.
+  act in, none outside any Discord server. Only the roles this bot knows
+  are listed: one the server added later is left out. A handler that gates
+  on a role checks for it in `roles`, such as
+  `:server_admin in person.roles`.
   """
   @type resolved_person :: %{person_id: String.t(), created?: boolean(), roles: [role()]}
 
@@ -43,11 +46,11 @@ defmodule Bot.Discord.Application.Server do
   Saves `forum_id`, a decimal string, as the forum channel of the Discord
   server `member` acts in, replacing the one it had, sending the member
   who picked it, as `c:resolve_person/1` does, since the server saves it
-  only for a server admin there. Returns `:ok`, or an error whose coarse
-  reason (`t:Bot.Discord.Domain.ForumSetup.server_failure/0`) says what
-  may fix it, the implementation having already logged the whole cause.
-  Unlike the other calls, its reason is coarse, since the setup's reply
-  tells an admin what to do from it.
+  only for a Discord server admin there. Returns `:ok`, or an error whose
+  coarse reason (`t:Bot.Discord.Domain.ForumSetup.server_failure/0`) says
+  what may fix it, the implementation having already logged the whole
+  cause. Unlike the other calls, its reason is coarse, since the setup's
+  reply tells the member who ran `/setup` what to do from it.
   """
   @callback set_forum_channel(DiscordMember.t(), forum_id :: String.t()) ::
               :ok | {:error, ForumSetup.server_failure()}
