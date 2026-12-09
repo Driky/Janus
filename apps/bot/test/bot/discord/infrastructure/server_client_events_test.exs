@@ -303,6 +303,28 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert {event.discord_server_id, event.forum_post, event.organizers} == expected
   end
 
+  # The status card shows how many participants are Interested.
+  test "get_event gives how many participants are Interested in the event", %{bypass: bypass} do
+    expected_interested_count = 3
+
+    counted_body =
+      @event_body
+      |> JSON.decode!()
+      |> Map.put("participation_counts", %{"interested" => expected_interested_count})
+      |> JSON.encode!()
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 200, counted_body)
+    )
+
+    {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+    assert event.interested_count == expected_interested_count
+  end
+
   # The bot's domain event handlers act for no Person, and see published
   # events only.
   test "get_event reads the event for a reader acting for no Person, naming none", %{
