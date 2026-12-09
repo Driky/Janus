@@ -1,6 +1,7 @@
 defmodule Server.EventPlanning.Application.DraftEventTest do
   use Server.DataCase, async: true
 
+  alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
@@ -174,6 +175,21 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       assert {:error, {:invalid, ^field_path, _message}} = result
       assert Repo.aggregate(EventRecord, :count) == 0
     end
+  end
+
+  # No Discord server admin ran /setup in the Discord server yet, so an
+  # event drafted there could never be published: nothing is drafted, and
+  # the client tells the member so. An outbox row is recorded with each
+  # draft, so none means nothing was.
+  test "refuses to draft in a Discord server with no forum channel, and drafts nothing" do
+    expected_counts = {0, 0}
+
+    result = DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, request(), @now)
+
+    assert result == {:error, :no_forum_channel}
+
+    assert {Repo.aggregate(EventRecord, :count), Repo.aggregate(OutboxRow, :count)} ==
+             expected_counts
   end
 
   # A draft as the web layer passes it on, with `changes` over it.
