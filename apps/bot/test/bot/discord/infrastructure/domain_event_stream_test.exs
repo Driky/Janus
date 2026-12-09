@@ -128,14 +128,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     # moves, and so does the checkpoint: a restart does not read it again.
     for {label, chunks} <- [
           {"a message with an id and no data", ["id: 7421-21\n\n"]},
-          {"an event of a type it does not know",
+          {"a domain event of a type it does not know",
            [
              "id: 7421-21\ndata: " <>
                ~s({"type":"EventRescheduled","id":"0193f1a2-0000-7000-8000-000000001701",) <>
                ~s("occurred_at":"2026-12-01T18:30:00Z","data":{}}\n\n)
            ]},
           {"a message whose data is not an envelope", ["id: 7421-21\ndata: {not json\n\n"]},
-          {"an event it skips as already handled",
+          {"a domain event it skips as already handled",
            [
              "id: 7421-20\ndata: " <>
                roster_changed_json("0193f1a2-0000-7000-8000-000000001702") <> "\n\n",
