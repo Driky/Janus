@@ -1,0 +1,38 @@
+defmodule Server.EventPlanning.Domain.Participation do
+  @moduledoc """
+  The Participation aggregate: one Person's part in one event, identified
+  by the two, with its status. Having one, whatever its status, makes the
+  Person a participant of the event; the roster is the participants who
+  are Interested or Going.
+
+  So far a Person becomes Interested by declaring interest
+  (`declare_interest/3`), which puts them on the roster. Going, Declined,
+  Withdrawn and Removed, and the plus-ones, join it with the stories that
+  add them.
+  """
+
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.InterestDeclared
+  alias Server.EventPlanning.Domain.PersonId
+
+  @typedoc "Where the participant stands: so far Interested, on the roster."
+  @type status :: :interested
+
+  @enforce_keys [:event_id, :person_id, :status]
+  defstruct @enforce_keys
+
+  @type t :: %__MODULE__{event_id: EventId.t(), person_id: PersonId.t(), status: status()}
+
+  @doc """
+  Declares the interest of `person_id` in `event`, given the Person's
+  participation in it, nil while they have none: the participation it
+  leaves them with, Interested, and the domain events it records.
+  """
+  @spec declare_interest(Event.t(), PersonId.t(), t() | nil) ::
+          {:ok, t(), [InterestDeclared.t()]}
+  def declare_interest(%Event{id: event_id}, %PersonId{} = person_id, nil) do
+    participation = %__MODULE__{event_id: event_id, person_id: person_id, status: :interested}
+    {:ok, participation, [%InterestDeclared{event_id: event_id, person_id: person_id}]}
+  end
+end

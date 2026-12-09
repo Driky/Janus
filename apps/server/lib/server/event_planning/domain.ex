@@ -22,6 +22,8 @@ defmodule Server.EventPlanning.Domain do
       ForumChannels,
       ForumPostReference,
       IdempotencyKey,
+      InterestDeclared,
+      Participation,
       PersonId,
       Schedule,
       TimeZone,
