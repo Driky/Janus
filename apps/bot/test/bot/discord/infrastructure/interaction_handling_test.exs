@@ -126,7 +126,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   # Discord refuses an acknowledgement that comes too late (10062 Unknown
   # interaction), and there is then nothing to answer. Neither the server
   # nor the handler may be called, so the mocks expect no call.
-  test "logs a refused acknowledgement of a command and neither resolves the Person nor handles it" do
+  test "logs a refused acknowledgement of a command, ends it not acknowledged and neither resolves the Person nor handles it" do
     interaction = command_interaction(@command_name)
 
     refusal = %ApiError{
@@ -150,7 +150,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     log =
       capture_log(fn ->
         assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction, @command_name) ==
-                 :ok
+                 {:not_acknowledged, :discord_call_failed}
       end)
 
     assert log =~ expected_line
