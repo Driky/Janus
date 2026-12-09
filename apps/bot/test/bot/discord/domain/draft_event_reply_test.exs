@@ -41,6 +41,16 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
     end
   end
 
+  # Said before any form opens, in a Discord server where the server
+  # drafts nothing yet: nothing was typed, so nothing is lost.
+  test "says events cannot be drafted in a Discord server with no forum channel, and who must run /setup" do
+    expected =
+      "Events cannot be drafted in this Discord server yet: it has no forum for events. " <>
+        "A Discord server admin must run /setup first."
+
+    assert DraftEventReply.no_forum_channel() == expected
+  end
+
   # The server drafted the event and only drawing its card failed, so the
   # member is told it exists and warned off drafting it a second time.
   test "says the event was drafted though its setup card could not be shown" do

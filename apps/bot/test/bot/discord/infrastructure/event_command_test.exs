@@ -6,6 +6,7 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
   import Bot.Test.Interactions
   import Mox
 
+  alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.StartHere
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.Consumer
@@ -62,6 +63,33 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
       assert command_form == button_form
       assert ended == :done
     end
+  end
+
+  # The server drafts nothing in a Discord server with no forum channel,
+  # so the member is told who must run /setup there rather than handed a
+  # form they would fill in for nothing.
+  test "/event new answers privately that a Discord server admin must run /setup first when the Discord server has no forum channel, and ends refused" do
+    command = subcommand_interaction("event", "new")
+    expected_answer = %{type: 4, data: %{content: DraftEventReply.no_forum_channel(), flags: 64}}
+    expected_ending = {:refused, :no_forum_channel}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id ->
+      {:ok, %{time_zone: "Europe/Paris", forum_channel?: false}}
+    end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {ended, _log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, command, %WSState{}})
+      end)
+
+    assert_received {:answered, ^expected_answer}
+    assert ended == expected_ending
   end
 
   defp defaults(:suggests_a_zone),
