@@ -35,6 +35,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.ConsumerPositionResponse
+  alias Janus.Client.DeclareInterestRequest
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
   alias Janus.Client.DraftAgainDefaults
@@ -335,6 +336,35 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp conflict("not_a_draft"), do: :not_a_draft
   defp conflict("start_passed"), do: :start_passed
   defp conflict("no_forum_channel"), do: :no_forum_channel
+
+  @impl true
+  def declare_interest(event_id, person_id),
+    do: declare_interest(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Declares a Person's interest like `declare_interest/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec declare_interest(String.t(), String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Server.declare_interest_failure()}
+  def declare_interest(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %DeclareInterestRequest{acting_person_id: person_id}
+
+    case Operations.declare_interest(event_id, body, options) do
+      {:ok, _participation} ->
+        :ok
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Declaring the interest of Person #{person_id} in event #{event_id}",
+          response: "Participation"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, read_failure(reason)}
+    end
+  end
 
   @impl true
   def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)
