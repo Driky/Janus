@@ -3,7 +3,7 @@ defmodule Bot.Discord.Infrastructure.RecentEventIdsTest do
 
   alias Bot.Discord.Infrastructure.RecentEventIds
 
-  test "remembers an event ID it was given" do
+  test "remembers an envelope ID it was given" do
     capacity = 2
     event_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
     other_event_id = "0193f1a2-7b3c-7def-8123-000000000000"
@@ -14,7 +14,7 @@ defmodule Bot.Discord.Infrastructure.RecentEventIdsTest do
     refute RecentEventIds.member?(ids, other_event_id)
   end
 
-  test "forgets the oldest event ID once it holds more than its capacity" do
+  test "forgets the oldest envelope ID once it holds more than its capacity" do
     capacity = 2
     oldest = "0193f1a2-7b3c-7def-8123-000000000001"
     middle = "0193f1a2-7b3c-7def-8123-000000000002"
