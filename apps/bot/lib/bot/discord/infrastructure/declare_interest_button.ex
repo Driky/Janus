@@ -67,12 +67,20 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
   end
 
   defp edit_reply(interaction, content, answer) do
-    {:ok, _message} =
-      DiscordCall.guarded(fn ->
-        discord_api().edit_interaction_response(interaction, %{content: content})
-      end)
+    case DiscordCall.guarded(fn ->
+           discord_api().edit_interaction_response(interaction, %{content: content})
+         end) do
+      {:ok, _message} ->
+        answer
 
-    answer
+      {:error, why} ->
+        Logger.error(
+          "Could not edit the private reply of the button interaction #{interaction.id} " <>
+            "after declaring interest: #{inspect(why)}"
+        )
+
+        {:answer_failed, answer}
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
