@@ -62,14 +62,14 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   # A button whose action was retired, or a custom ID the bot never made.
   # Discord shows "This interaction failed" for a click left unanswered for
   # 3 seconds, so the member who clicked is told, privately, instead.
-  for {label, custom_id} <- [
-        {"an action with no route", "rsvp"},
-        {"an action that is not lowercase snake case", "Ping"},
-        {"an event ID that is not a UUID", "interested:42"},
-        {"a third segment", "interested:0193f1a2-7b3c-7def-8123-456789abcdef:extra"}
+  for {label, custom_id, reason} <- [
+        {"an action with no route", "rsvp", :unknown_action},
+        {"an action that is not lowercase snake case", "Ping", :invalid_action},
+        {"an event ID that is not a UUID", "interested:42", :invalid_event_id},
+        {"a third segment", "interested:0193f1a2-7b3c-7def-8123-456789abcdef:extra", :malformed}
       ] do
     @tag :capture_log
-    test "answers privately that the button no longer works: #{label}" do
+    test "answers privately that the button no longer works, and ends the click refused: #{label}" do
       custom_id = unquote(custom_id)
 
       routes = %{
@@ -95,9 +95,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
         {:answer_later, %{}}
       end)
 
-      ButtonRouter.route(interaction, routes)
+      ended = ButtonRouter.route(interaction, routes)
 
       assert_received {:answered, ^interaction, ^expected_response}
+      assert ended == {:refused, unquote(reason)}
     end
   end
 
