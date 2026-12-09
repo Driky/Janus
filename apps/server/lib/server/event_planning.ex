@@ -13,8 +13,8 @@ defmodule Server.EventPlanning do
   # Interface code may use domain types, never the layers' modules that act
   # on them. The web layer reads the Event this API returns, with its
   # forum post reference, asks its Schedule for the instant it ends, and
-  # implements the ForumChannels port publishing reads a Discord server's
-  # forum channel through.
+  # implements the ForumChannels port drafting and publishing read a
+  # Discord server's forum channel through.
   use Boundary,
     deps: [Server.Repo, Server.DomainEvents],
     exports: [

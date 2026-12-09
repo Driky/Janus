@@ -9,6 +9,15 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   the event keeps it as a UTC instant, converted with the zone's rules
   (see `Server.EventPlanning.Domain.Schedule`).
 
+  An event is posted in its Discord server's forum channel, so none is
+  drafted in a Discord server with no forum channel yet
+  (`:no_forum_channel`), read through the
+  `Server.EventPlanning.Domain.ForumChannels` port it is handed: a
+  Discord server admin must run /setup there first. It is checked once the
+  Discord server ID is valid, before the other fields, since nothing else
+  in the request could make a draft there publishable, and not on a retry
+  of a request that drafted its event.
+
   Whether the acting Person exists is not checked here, and this context
   does not ask the Identity and Access context: the web layer does, before
   it calls this use case.

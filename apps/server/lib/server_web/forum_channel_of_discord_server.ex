@@ -1,7 +1,7 @@
 defmodule ServerWeb.ForumChannelOfDiscordServer do
   @moduledoc """
   The port Event Planning reads a Discord server's forum channel through
-  when it publishes an event (`Server.EventPlanning.Domain.ForumChannels`),
+  when it drafts or publishes an event (`Server.EventPlanning.Domain.ForumChannels`),
   over Discord Integration, which keeps each Discord server's settings.
 
   Neither context may call the other, and the web layer is where the two
