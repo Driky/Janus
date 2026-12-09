@@ -24,8 +24,13 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    :ok = server().declare_interest(ButtonId.event_id(button_id), person.person_id)
-    edit_reply(interaction, InterestReply.interested(), :done)
+    case server().declare_interest(ButtonId.event_id(button_id), person.person_id) do
+      :ok ->
+        edit_reply(interaction, InterestReply.interested(), :done)
+
+      {:error, :not_found} ->
+        edit_reply(interaction, InterestReply.no_longer_available(), {:refused, :not_found})
+    end
   end
 
   defp edit_reply(interaction, content, answer) do

@@ -8,4 +8,11 @@ defmodule Bot.Discord.Domain.InterestReply do
   @doc "What a member whose interest the server recorded is told, privately."
   @spec interested() :: String.t()
   def interested, do: "You are Interested in this event, and on its roster."
+
+  @doc """
+  What a member is told, privately, when there is no event they may see:
+  it was deleted, or they may not see it.
+  """
+  @spec no_longer_available() :: String.t()
+  def no_longer_available, do: "This event is no longer available."
 end
