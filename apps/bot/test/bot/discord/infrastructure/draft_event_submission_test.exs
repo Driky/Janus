@@ -150,30 +150,44 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   end
 
   # Discord shows the bot thinking until the reply is edited, so a bug in
-  # the bot still ends in a reply, and the crash is logged without the
-  # arguments its stack frames carry.
-  test "edits the reply into the crash reply, and logs the crash, when drafting crashes" do
-    expected_content = DraftEventReply.failure(:crashed)
+  # the bot still ends in a reply, with the Try again of the form
+  # submitted, and the crash is logged without the arguments its stack
+  # frames carry.
+  for {form, custom_id, try_again_id} <- @forms do
+    test "edits the reply to a #{form} submission into the crash reply and a Try again button that opens it again, and logs the crash, when drafting crashes" do
+      expected_edit = %{
+        content: DraftEventReply.failure(:crashed),
+        embeds: [],
+        components: [
+          %{
+            type: 1,
+            components: [
+              %{type: 2, style: 2, label: "Try again", custom_id: unquote(try_again_id)}
+            ]
+          }
+        ]
+      }
 
-    expected_line =
-      "[error] Drafting the event of the form submission 1300000000000000006 crashed: "
+      expected_line =
+        "[error] Drafting the event of the form submission 1300000000000000006 crashed: "
 
-    test_pid = self()
+      test_pid = self()
 
-    stub(Bot.ServerMock, :draft_event, fn _request -> raise ArgumentError, "bad port" end)
+      stub(Bot.ServerMock, :draft_event, fn _request -> raise ArgumentError, "bad port" end)
 
-    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
-      send(test_pid, {:edited, edit.content})
-      {:ok, %{}}
-    end)
-
-    log =
-      capture_interaction_log(fn ->
-        ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
       end)
 
-    assert_received {:edited, ^expected_content}
-    assert log =~ expected_line
+      log =
+        capture_interaction_log(fn ->
+          ModalRouter.route(modal_submit_interaction(unquote(custom_id), @submitted))
+        end)
+
+      assert_received {:edited, ^expected_edit}
+      assert log =~ expected_line
+    end
   end
 
   # Drawing the card is guarded apart from the drafting: the event exists
