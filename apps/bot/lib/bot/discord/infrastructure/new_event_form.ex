@@ -54,8 +54,9 @@ defmodule Bot.Discord.Infrastructure.NewEventForm do
 
   # The defaults are no reason to keep the member waiting or to fail the
   # interaction: on any failure the form opens with its zone empty,
-  # showing its example. The server client logs a failed call; a crash is
-  # logged here, without the arguments its stack frames carry.
+  # showing its example, and the server still refuses the submission where
+  # there is no forum channel. The server client logs a failed call; a
+  # crash is logged here, without the arguments its stack frames carry.
   defp defaults(interaction) do
     %{user_id: user_id, server_id: server_id} = ActingMember.ids(interaction)
 
@@ -68,8 +69,9 @@ defmodule Bot.Discord.Infrastructure.NewEventForm do
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
 
       Logger.warning(
-        "Opened the form of interaction #{interaction.id} with no time zone: reading the " <>
-          "suggested one crashed: #{crash}"
+        "Opened the form of interaction #{interaction.id} with no time zone and without " <>
+          "checking that the Discord server has a forum channel: reading the defaults " <>
+          "crashed: #{crash}"
       )
 
       %{time_zone: nil}
