@@ -111,6 +111,8 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
           "Could not edit the reply to the form submission #{interaction.id}: " <>
             inspect(reason)
         )
+
+        {:answer_failed, answer}
     end
   end
 
