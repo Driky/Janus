@@ -9,10 +9,12 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   second bot of an overlapping deploy, finds the post recorded, or by its
   post marker, and redraws it. A failure is logged here, with what fixes
   it, and returned, so the dispatcher logs and counts it and the stream
-  moves on (see the design's Handler failures): the organizer's Refresh
-  on the setup card draws the post again, and so does the next domain
-  event about the event whose handler draws its post, such as an
-  `InterestDeclared` from the web app.
+  moves on (see the design's Handler failures). Until later handlers
+  touch the event, the organizer's Refresh on the setup card is what
+  draws a post this handler failed to draw. An `InterestDeclared` redraws
+  a post it reaches, but it needs the Interested button of a post already
+  drawn, or a web client that declares interest, which does not exist
+  yet, so it does not repair a post that was never drawn.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
