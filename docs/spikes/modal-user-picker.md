@@ -138,7 +138,7 @@ Personal fields of the owner are replaced by placeholders here.
 
 | Option | Verdict | Why |
 | --- | --- | --- |
-| User select | Not as the main control | Offers the whole server, not the event; no web-only Persons or plus-ones; values are Discord IDs that the anti-corruption layer must map to persons; still capped at 25. |
+| User select | Not as the main control | Offers the whole Discord server, not the event; no web-only Persons or plus-ones; values are Discord IDs that the anti-corruption layer must map to persons; still capped at 25. |
 | String select of participants | **Recommended** | Lists exactly the participants, web-only Persons included; values are the bot's own keys (a `PersonId` is 36 characters, under the 100 allowed); `default: true` on every option pre-fills everyone. Plus-ones need no option of their own: their shares fall on the host's head count, as the domain model says. |
 | Checkbox group of participants | Optional, at most 10 participants | Same values as the string select, every name visible without opening a dropdown. Newest component (Feb 2026), so older clients are the risk. |
 | Both a user select and a string select | Rejected | Two "shared by" fields would disagree, and each costs one of the five slots. |

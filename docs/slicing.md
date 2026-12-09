@@ -138,7 +138,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-039 | Route buttons by action and event ID | Button IDs carry action and event ID; a click on an old message works after restart | S-011 | 7 |
 | S-035 | Consume the domain event stream in the bot | Bot reconnects with Last-Event-ID; a stream message received again is handled once (idempotent) | S-034, S-017 | 8 |
 | S-036 | Create a Person on first Discord interaction | First interaction creates a Person with a UUIDv7 PersonId and a linked Discord identity | S-017 | 8 |
-| S-037 | Configure the server's forum channel | A Discord server admin runs a setup command, picks the forum channel; settings saved per server | S-036, S-029 | 9 |
+| S-037 | Configure the Discord server's forum channel | A Discord server admin runs a setup command, picks the forum channel; settings saved per Discord server | S-036, S-029 | 9 |
 | S-040 | Recognise Discord server admins | A person with Discord admin rights is treated as Discord server admin in role checks | S-036 | 9 |
 | S-038 | Post the pinned Start here post | After setup, the bot posts and pins Start here with New event and My to-do list buttons | S-037 | 10 |
 
