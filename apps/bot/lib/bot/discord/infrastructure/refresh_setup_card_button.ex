@@ -95,7 +95,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   defp edit_card(interaction, edit) do
     case discord_api().edit_interaction_response(interaction, edit) do
       {:ok, _message} ->
-        :ok
+        :done
 
       {:error, why} ->
         Logger.error(
