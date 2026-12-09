@@ -137,6 +137,8 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
           "Could not say that the event of the button interaction #{interaction.id} " <>
             "was not published: #{inspect(why)}"
         )
+
+        {:answer_failed, {:refused, reason}}
     end
   end
 
