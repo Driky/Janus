@@ -43,7 +43,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   # Resolving crashed in the bot, which ActingPerson logged: there is no
   # member to draft for, and the member is told what a crash tells them.
   def handle(interaction, modal_id, :error),
-    do: edit_reply(interaction, failure_reply(modal_id, :crashed))
+    do: edit_reply(interaction, failed(modal_id, :crashed))
 
   defp draft(interaction, modal_id, member, person),
     do: edit_reply(interaction, drafted(interaction, modal_id, member, person))
@@ -53,12 +53,21 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   # drafted event, still ends in a reply. The two are caught apart: once
   # the server drafted the event, a crash drawing its card must not say it
   # was not drafted, nor offer a Try again that would draft a second one.
+  # Each returns the edit and how it answers the member.
   defp drafted(interaction, modal_id, member, person) do
     case draft_event(interaction, member, person) do
-      {:ok, event} -> card(interaction, event)
-      {:error, failure} -> failure_reply(modal_id, failure)
+      {:ok, event} -> {card(interaction, event), :done}
+      {:error, failure} -> failed(modal_id, failure)
     end
   end
+
+  # A refused start carries the server's words, which stay out of the
+  # outcome.
+  defp failed(modal_id, failure),
+    do: {failure_reply(modal_id, failure), {:refused, failure_reason(failure)}}
+
+  defp failure_reason({:refused_start, _why}), do: :refused_start
+  defp failure_reason(failure), do: failure
 
   defp draft_event(interaction, member, person) do
     DraftEvent.run(server(), %{
@@ -92,10 +101,10 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
       %{content: DraftEventReply.card_not_shown(), embeds: [], components: []}
   end
 
-  defp edit_reply(interaction, edit) do
+  defp edit_reply(interaction, {edit, answer}) do
     case discord_api().edit_interaction_response(interaction, edit) do
       {:ok, _message} ->
-        :done
+        answer
 
       {:error, reason} ->
         Logger.error(
