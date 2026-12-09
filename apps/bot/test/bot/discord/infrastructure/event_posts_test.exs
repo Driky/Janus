@@ -167,7 +167,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
   # What the log line of a failed run says, to act on.
   for {failure, expected} <- [
         {{:tag_missing, "Scheduled"},
-         "the forum has no Scheduled tag (a server admin renamed or deleted it): run /setup again, which puts the tags back"},
+         "the forum has no Scheduled tag (a Discord server admin renamed or deleted it): run /setup again, which puts the tags back"},
         {{:no_status_tag, "took_place"},
          "the event has no post yet and its status, took_place, has no tag to create one with"},
         {{:create_post, :missing_permissions},
