@@ -17,6 +17,9 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
 
+  # The draft a Draft again form is prefilled from, whose start has passed.
+  @draft_id "0193f1a2-0000-7def-8123-456789abcdef"
+
   @submitted %{
     "title" => "Picnic by the lake",
     "description" => "Bring something to share.",
@@ -73,6 +76,31 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # submission drafts once, and another submission is another draft.
   test "drafts the event for the acting Person, under the submission's key, and edits the reply into its setup card" do
     interaction = modal_submit_interaction("draft_event", @submitted)
+    expected_key = "discord-interaction:#{interaction.id}"
+    expected_card = drafted_card_edit()
+    test_pid = self()
+
+    expect(Bot.ServerMock, :draft_event, fn request ->
+      send(test_pid, {:drafted, request.person_id, request.idempotency_key})
+      {:ok, drafted_event()}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+    assert_received {:drafted, @person_id, ^expected_key}
+    assert_received {:edited, ^expected_card}
+  end
+
+  # The Draft again form, tied to the draft it is prefilled from, is the
+  # New event form under another custom ID: its submission drafts a new
+  # event, under its own key, as a New event submission does.
+  test "drafts the event of a Draft again submission for the acting Person, under the submission's key, and edits the reply into its setup card" do
+    interaction = modal_submit_interaction("draft_again:#{@draft_id}", @submitted)
     expected_key = "discord-interaction:#{interaction.id}"
     expected_card = drafted_card_edit()
     test_pid = self()
