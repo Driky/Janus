@@ -3,7 +3,7 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   The handler of `InterestDeclared`: a Person is on an event's roster,
   Interested, so the bot draws the event's forum post again
   (`Bot.Discord.Infrastructure.EventPosts`), whose status card shows the
-  count the server gives now.
+  count the server gives now. Every other domain event is left alone.
 
   A run converges on the event's current state, so the handler is
   idempotent, and a redraw counts every declaration made before it. A
@@ -32,4 +32,6 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
       failed
     end
   end
+
+  def handle_event(_domain_event), do: :ok
 end
