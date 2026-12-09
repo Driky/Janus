@@ -6,14 +6,15 @@ defmodule Server.DomainEvents.Outbox do
   ## Order without a lock
 
   Appends take no lock, so concurrent commands that record domain events
-  never wait on each other. Each row records the ID of the top-level transaction
-  that wrote it (the column default, `pg_current_xact_id()`, which a
-  savepoint does not change), and its `sequence` orders the rows of one
-  transaction, one insert per domain event in list order. Readers read the outbox
-  in `(transaction_id, sequence)` order and only past the visibility
-  horizon, the oldest transaction still open: `Server.DomainEvents.Feed`
-  explains why a reader that resumes from its position then never skips
-  a domain event, and why the horizon adds latency but never loses one.
+  never wait on each other. Each row records the ID of the top-level
+  transaction that wrote it (the column default, `pg_current_xact_id()`,
+  which a savepoint does not change), and its `sequence` orders the rows of
+  one transaction, one insert per domain event in list order. Readers read
+  the outbox in `(transaction_id, sequence)` order and only past the
+  visibility horizon, the oldest transaction still open:
+  `Server.DomainEvents.Feed` explains why a reader that resumes from its
+  position then never skips a domain event, and why the horizon adds latency
+  but never loses one.
 
   Gaps are expected: a transaction that appends and then rolls back has
   used its sequence numbers, and they are never handed out again. A
@@ -38,7 +39,8 @@ defmodule Server.DomainEvents.Outbox do
     rows = Enum.map(events, &%OutboxRow{type: Contract.type(&1), payload: Contract.payload(&1)})
 
     # One insert per domain event, in list order, so each row is paired with
-    # its own domain event without relying on the order a multi-row RETURNING gives.
+    # its own domain event without relying on the order a multi-row
+    # RETURNING gives.
     Enum.zip_with(rows, events, &published(Repo.insert!(&1), &2))
   end
 

@@ -2,9 +2,10 @@ defmodule Server.DomainEvents.Published do
   @moduledoc """
   A domain event after its command committed, with the identity its outbox
   row gave it: `transaction_id` and `sequence` (together its position in
-  the outbox, see `Server.DomainEvents.Position`), `event_id` (its
-  envelope ID, a UUIDv7), `type` and `occurred_at`. Handlers use
-  `event_id` to tell a repeated delivery from a new domain event. `event` is the domain event itself.
+  the outbox, see `Server.DomainEvents.Position`), `event_id` (its envelope
+  ID, a UUIDv7), `type` and `occurred_at`. Handlers use `event_id` to tell
+  a repeated delivery from a new domain event. `event` is the domain event
+  itself.
   """
 
   alias Server.DomainEvents.Position

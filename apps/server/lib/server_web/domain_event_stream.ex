@@ -204,8 +204,8 @@ defmodule ServerWeb.DomainEventStream do
   @typep step :: {:ok, state()} | {:closed, Plug.Conn.t()}
 
   @doc """
-  Streams the domain events past `after_position` on `conn`, and returns the conn
-  once the client has gone.
+  Streams the domain events past `after_position` on `conn`, and returns the
+  conn once the client has gone.
   """
   @spec serve(Plug.Conn.t(), Position.t(), keyword()) :: Plug.Conn.t()
   def serve(conn, %Position{} = after_position, opts \\ []) do

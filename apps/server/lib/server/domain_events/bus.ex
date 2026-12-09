@@ -27,9 +27,9 @@ defmodule Server.DomainEvents.Bus do
   logged with the type, envelope ID and position of every domain event
   whose handlers may not have run, and emits the
   `[:server, :domain_events, :dispatch, :failure]` telemetry event with
-  those domain events. The dispatcher reports a failure it
-  meets itself, so it is reported even once the command's process is
-  gone; the command's process reports a dispatcher killed from outside.
+  those domain events. The dispatcher reports a failure it meets itself,
+  so it is reported even once the command's process is gone; the command's
+  process reports a dispatcher killed from outside.
 
   ## Best effort
 
