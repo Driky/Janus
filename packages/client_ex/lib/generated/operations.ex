@@ -33,6 +33,7 @@ defmodule Janus.Client.Operations do
       request: [{"application/json", {Janus.Client.DeclareInterestRequest, :t}}],
       response: [
         {200, {Janus.Client.Participation, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
         {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},

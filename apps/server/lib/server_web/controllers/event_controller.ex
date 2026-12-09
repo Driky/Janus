@@ -375,6 +375,7 @@ defmodule ServerWeb.EventController do
       ok:
         {"The Person is Interested, on the event's roster: newly, or as they were already",
          "application/json", Participation},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       not_found:
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse},
