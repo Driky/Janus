@@ -26,6 +26,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.SetupCardMessage
 
   # Drafting asks the server, which may take its timeout and a retry.
@@ -102,7 +103,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   end
 
   defp edit_reply(interaction, {edit, answer}) do
-    case discord_api().edit_interaction_response(interaction, edit) do
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
       {:ok, _message} ->
         answer
 
@@ -113,6 +114,14 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
         )
 
         {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that edits the reply to the form submission #{interaction.id} " <>
+            "crashed, so whether Discord got it is unknown: #{crash}"
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
