@@ -651,7 +651,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       refute log =~ global_name
     end
 
-    test "then pings the server and edits the response into the server's answer" do
+    test "then pings the server, edits the response into the server's answer and ends the command done" do
       interaction = ping_interaction()
 
       expected_edit = %{
@@ -677,9 +677,10 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         {:ok, %{}}
       end)
 
-      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      ended = Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
 
       assert received_in_order(length(expected_calls)) == expected_calls
+      assert ended == :done
     end
 
     # Discord answers the acknowledgement with 204 and no body, but Nostrum
