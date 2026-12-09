@@ -25,6 +25,19 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     "time_zone" => "Europe/Paris"
   }
 
+  # Each way a submission drafts no event: how it comes about, and the
+  # failure the member is told.
+  @failures [
+    {"the Person could not be resolved", :person_unresolved, :person_unresolved},
+    {"resolving the Person crashed", :resolution_crashed, :crashed},
+    {"the start cannot be read", :unreadable_start, :invalid_start},
+    {"the server is unavailable", :server_unavailable, :unavailable},
+    {"the server refuses the title", :blank_title, :blank_title},
+    {"the server refuses the zone", :unknown_time_zone, :unknown_time_zone},
+    {"the server refuses the start", :past_start, {:refused_start, "the start is in the past"}},
+    {"the server refuses otherwise", :rejected, :rejected}
+  ]
+
   setup do
     stub(Bot.ServerMock, :resolve_person, fn _member ->
       {:ok, %{person_id: @person_id, created?: false, roles: []}}
@@ -61,36 +74,8 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   test "drafts the event for the acting Person, under the submission's key, and edits the reply into its setup card" do
     interaction = modal_submit_interaction("draft_event", @submitted)
     expected_key = "discord-interaction:#{interaction.id}"
+    expected_card = drafted_card_edit()
     test_pid = self()
-
-    expected_card = %{
-      content: "",
-      embeds: [
-        %{
-          title: "Picnic by the lake",
-          description: "Bring something to share.",
-          fields: [
-            %{
-              name: "When",
-              value:
-                "Sat 12 Dec 2099, 19:00 to 22:00, Europe/Paris\n" <>
-                  "In your time zone: <t:4100781600:F> (<t:4100781600:R>)"
-            },
-            %{name: "Duration", value: "3 hours"}
-          ],
-          footer: %{text: "Draft: only its organizers see it until it is published."}
-        }
-      ],
-      components: [
-        %{
-          type: 1,
-          components: [
-            %{type: 2, style: 2, label: "Publish", custom_id: "publish_event:#{@event_id}"},
-            %{type: 2, style: 2, label: "Refresh", custom_id: "refresh_setup_card:#{@event_id}"}
-          ]
-        }
-      ]
-    }
 
     expect(Bot.ServerMock, :draft_event, fn request ->
       send(test_pid, {:drafted, request.person_id, request.idempotency_key})
@@ -111,17 +96,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # Each failure edits the reply into what happened and what to do, with a
   # Try again button that opens the form again: Discord cannot open a form
   # in answer to a form.
-  for {label, arrangement, expected_failure} <- [
-        {"the Person could not be resolved", :person_unresolved, :person_unresolved},
-        {"resolving the Person crashed", :resolution_crashed, :crashed},
-        {"the start cannot be read", :unreadable_start, :invalid_start},
-        {"the server is unavailable", :server_unavailable, :unavailable},
-        {"the server refuses the title", :blank_title, :blank_title},
-        {"the server refuses the zone", :unknown_time_zone, :unknown_time_zone},
-        {"the server refuses the start", :past_start,
-         {:refused_start, "the start is in the past"}},
-        {"the server refuses otherwise", :rejected, :rejected}
-      ] do
+  for {label, arrangement, expected_failure} <- @failures do
     test "edits the reply into what happened and a Try again button when #{label}" do
       expected_edit = %{
         content: DraftEventReply.failure(unquote(Macro.escape(expected_failure))),
@@ -254,6 +229,38 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
 
     stub(Bot.ServerMock, :draft_event, fn _request -> {:error, reason} end)
     @submitted
+  end
+
+  # The reply edited into the setup card of drafted_event/0.
+  defp drafted_card_edit do
+    %{
+      content: "",
+      embeds: [
+        %{
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          fields: [
+            %{
+              name: "When",
+              value:
+                "Sat 12 Dec 2099, 19:00 to 22:00, Europe/Paris\n" <>
+                  "In your time zone: <t:4100781600:F> (<t:4100781600:R>)"
+            },
+            %{name: "Duration", value: "3 hours"}
+          ],
+          footer: %{text: "Draft: only its organizers see it until it is published."}
+        }
+      ],
+      components: [
+        %{
+          type: 1,
+          components: [
+            %{type: 2, style: 2, label: "Publish", custom_id: "publish_event:#{@event_id}"},
+            %{type: 2, style: 2, label: "Refresh", custom_id: "refresh_setup_card:#{@event_id}"}
+          ]
+        }
+      ]
+    }
   end
 
   defp drafted_event do
