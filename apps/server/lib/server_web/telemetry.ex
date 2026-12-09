@@ -89,7 +89,7 @@ defmodule ServerWeb.Telemetry do
       ),
       counter("server.domain_events.stream.held_back.count",
         description:
-          "Event streams held back by the visibility horizon past their warning threshold, once per stall"
+          "Domain event streams held back by the visibility horizon past their warning threshold, once per stall"
       ),
       counter("server.domain_events.retention.held_back.count",
         tags: [:consumer],
