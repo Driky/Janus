@@ -22,10 +22,11 @@ defmodule ServerWeb.EventController do
 
   # Before the cast, so a client other than the bot gets 403 for any
   # Discord server it states, whatever the spec would make of it. Every
-  # action runs it but publishing, which takes no Discord server and
-  # refuses one in the cast, from any client, as a field the spec does not
-  # describe. An action added later runs it unless it is listed here.
-  plug ServerWeb.RequireBotForDiscordServer when action not in [:publish]
+  # action runs it but publishing and declaring interest, which take no
+  # Discord server and refuse one in the cast, from any client, as a field
+  # the spec does not describe. An action added later runs it unless it is
+  # listed here.
+  plug ServerWeb.RequireBotForDiscordServer when action not in [:publish, :declare_interest]
   # Before the cast too: only the bot creates forum posts, so any other
   # client gets 403 whatever it sends.
   plug :require_bot when action in [:record_forum_post]

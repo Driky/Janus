@@ -6,7 +6,8 @@ defmodule ServerWeb.RequireBotForDiscordServer do
   and `Server.Identity` trusts the Discord server it is given, so this plug
   is where the rule holds: every controller action whose request body
   carries a Discord server must run it. `ServerWeb.EventController` runs
-  it for every action but publishing, which takes none, and a test that
+  it for every action but publishing and declaring interest, which take
+  none, and a test that
   goes through the API spec checks that every operation whose request
   carries one refuses it from any other client.
 
