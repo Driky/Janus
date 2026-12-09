@@ -56,6 +56,28 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # Drafting is refused in a Discord server with no forum channel, so the
+  # bot answers so instead of opening a form the member would fill in for
+  # nothing. Outside any Discord server there is no forum channel either.
+  for {label, forum_channel?, query, expected} <- [
+        {"a Discord server whose forum channel a Discord server admin set", true,
+         [discord_server_id: "1100000000000000001"], true},
+        {"a Discord server with no forum channel yet", false,
+         [discord_server_id: "1100000000000000001"], false},
+        {"a member outside any Discord server", true, [], false}
+      ] do
+    test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers whether there is a forum channel to #{label}",
+         %{conn: conn} do
+      expected = unquote(expected)
+      if unquote(forum_channel?), do: set_forum_channel!(@discord_server_id)
+
+      conn = get(conn, defaults_path(@discord_user_id, unquote(query)))
+
+      assert Map.fetch(json_response(conn, 200), "has_forum_channel") == {:ok, expected}
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
   # Only the bot reads Discord interactions, so only it names members by
   # their Discord ID.
   test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers 403 to a client other than the bot",
@@ -98,6 +120,18 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
       description: "",
       schedule: %{starts_at_local: "2999-06-12T18:00", time_zone: time_zone, duration_minutes: 60}
     }
+  end
+
+  # The forum channel a Discord server admin's /setup saved for the Discord
+  # server.
+  defp set_forum_channel!(discord_server_id) do
+    {:ok, _settings} =
+      Server.DiscordIntegration.set_forum_channel(%{
+        discord_server_id: discord_server_id,
+        forum_channel_id: "1578694137836732426"
+      })
+
+    :ok
   end
 
   defp defaults_path(discord_user_id, query),
