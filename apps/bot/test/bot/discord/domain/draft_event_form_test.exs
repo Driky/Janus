@@ -10,6 +10,12 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.action() == "draft_event"
   end
 
+  # The Draft again form's action, tied to the draft, which the router
+  # routes too: this pins it.
+  test "the Draft again form's action is draft_again" do
+    assert DraftEventForm.draft_again_action() == "draft_again"
+  end
+
   # Discord caps a form at five fields and a label at 45 characters. The
   # time zone is prefilled with the zone the server suggests.
   test "the form asks for a title, a description, a start, a duration and a time zone" do
