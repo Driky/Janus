@@ -30,6 +30,9 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
 
       {:error, :not_found} ->
         edit_reply(interaction, InterestReply.no_longer_available(), {:refused, :not_found})
+
+      {:error, reason} when reason in [:not_published, :no_longer_open] ->
+        edit_reply(interaction, InterestReply.no_longer_takes_interest(), {:refused, reason})
     end
   end
 
