@@ -12,8 +12,11 @@ defmodule Bot.Discord.Infrastructure.InteractionOutcome do
       handler caught and answered (`:crashed`) included;
     * `{:answer_failed, work}`: the work ended as `work` says (`:done` or a
       refusal), but Discord refused the answer, so the member may have
-      seen nothing. A call to Discord that crashes is not caught by the
-      handler: it is a crash of the work.
+      seen nothing;
+    * `{:answer_unknown, work}`: the work ended as `work` says, but the
+      call that answers the member crashed, as one to Nostrum's rate
+      limiter that times out exits, so whether Discord got the answer is
+      not known: the bot stopped waiting, which is not Discord refusing.
 
   The interaction handling and the routing give the others:
 
@@ -37,7 +40,7 @@ defmodule Bot.Discord.Infrastructure.InteractionOutcome do
   @type answer :: :done | {:refused, reason()}
 
   @typedoc "How a handler's work ended, which it returns."
-  @type work :: answer() | {:answer_failed, answer()}
+  @type work :: answer() | {:answer_failed, answer()} | {:answer_unknown, answer()}
 
   @typedoc "How an interaction ended."
   @type t ::

@@ -134,6 +134,11 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   defp describe({:answer_failed, {:refused, reason}}) when is_atom(reason),
     do: "refused (#{reason}), but its answer failed"
 
+  defp describe({:answer_unknown, :done}), do: "done, but whether its answer arrived is unknown"
+
+  defp describe({:answer_unknown, {:refused, reason}}) when is_atom(reason),
+    do: "refused (#{reason}), but whether its answer arrived is unknown"
+
   defp describe({:not_acknowledged, reason}) when is_atom(reason),
     do: "not acknowledged (#{reason})"
 
