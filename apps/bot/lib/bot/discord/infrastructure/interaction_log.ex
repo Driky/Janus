@@ -39,7 +39,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
     %{user_id: user_id, server_id: server_id} = ActingMember.logged_ids(interaction)
 
     "Interaction #{interaction.id} (#{what(interaction)}) " <>
-      "by member #{user_id} in Discord server #{server_id} " <>
+      "by member #{user_id} #{where(server_id)} " <>
       "ended in #{duration_ms} ms: #{describe(outcome)}."
   end
 
@@ -63,6 +63,9 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
     do: "form submission, custom ID #{custom_id(data.custom_id)}"
 
   defp custom_id(custom_id), do: inspect(custom_id, printable_limit: 100, limit: 10)
+
+  defp where(nil = _server_id), do: "in a direct message"
+  defp where(server_id), do: "in Discord server #{server_id}"
 
   defp describe(:done), do: "done"
   defp describe({:refused, reason}), do: "refused (#{reason})"
