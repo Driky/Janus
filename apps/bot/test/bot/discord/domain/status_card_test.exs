@@ -102,13 +102,12 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   for status <-
         ~w(gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
     test "has Interested, declare_interest:<event_id>, while the event is #{status}" do
-      expected_controls = [{"Interested", "declare_interest:#{@event_id}"}]
+      {:ok, expected_button_id} = ButtonId.decode("declare_interest:#{@event_id}")
+      expected_controls = [%{label: "Interested", button_id: expected_button_id}]
 
-      controls =
-        for control <- StatusCard.card(event(%{status: unquote(status)})).controls,
-            do: {control.label, ButtonId.encode(control.button_id)}
+      card = StatusCard.card(event(%{status: unquote(status)}))
 
-      assert controls == expected_controls
+      assert card.controls == expected_controls
     end
   end
 
