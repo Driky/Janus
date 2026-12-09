@@ -9,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.Consumer
+  alias Bot.Discord.Infrastructure.InteractionLog
   alias Nostrum.Struct.WSState
 
   setup :set_mox_private
@@ -115,6 +116,30 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     log = handle_logging(interaction)
 
     assert log =~ expected_line
+  end
+
+  # How each outcome reads, whichever interaction ended so.
+  for {outcome, expected_ending} <- [
+        {:done, "done"},
+        {{:refused, :start_passed}, "refused (start_passed)"},
+        {{:answer_failed, :done}, "done, but its answer failed"},
+        {{:answer_failed, {:refused, :rejected}}, "refused (rejected), but its answer failed"},
+        {{:not_acknowledged, :discord_call_failed}, "not acknowledged (discord_call_failed)"},
+        {{:not_acknowledged, :no_handler}, "not acknowledged (no_handler)"},
+        {{:crashed, :acknowledgement}, "crashed (in its acknowledgement)"},
+        {{:crashed, :work}, "crashed (in its work)"}
+      ] do
+    test "ends the line of an interaction that ended #{inspect(outcome)} with #{expected_ending}" do
+      interaction = button_interaction("ping")
+      outcome = unquote(Macro.escape(outcome))
+      expected_ending = ~r/ ended in \d+ ms: #{Regex.escape(unquote(expected_ending))}\.\n/
+
+      {ended, log} =
+        with_log([level: :info], fn -> InteractionLog.run(interaction, fn -> outcome end) end)
+
+      assert ended == outcome
+      assert log =~ expected_ending
+    end
   end
 
   defp handle_logging(interaction) do
