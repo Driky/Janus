@@ -48,16 +48,24 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
     assert DraftEventReply.card_not_shown() == expected
   end
 
-  # Discord cannot open a form in answer to a form: the button opens it
-  # again, through the New event button's own action.
-  test "offers a Try again button that opens the form again, new_event" do
-    {:ok, form_id} = ButtonId.new("draft_event")
-    expected_controls = [{"Try again", "new_event"}]
+  # Discord cannot open a form in answer to a form: the button opens the
+  # form submitted again, through the action of the button that opened it.
+  # The Draft again form's is the Draft again button of its draft, which
+  # reads the draft again to prefill it.
+  for {form, custom_id, expected_try_again} <- [
+        {"New event", "draft_event", "new_event"},
+        {"Draft again", "draft_again:0193f1a2-0000-7def-8123-456789abcdef",
+         "draft_again:0193f1a2-0000-7def-8123-456789abcdef"}
+      ] do
+    test "offers under a #{form} form's failure a Try again button that opens it again, #{expected_try_again}" do
+      {:ok, form_id} = ButtonId.decode(unquote(custom_id))
+      expected_controls = [{"Try again", unquote(expected_try_again)}]
 
-    controls =
-      for control <- DraftEventReply.controls(form_id),
-          do: {control.label, ButtonId.encode(control.button_id)}
+      controls =
+        for control <- DraftEventReply.controls(form_id),
+            do: {control.label, ButtonId.encode(control.button_id)}
 
-    assert controls == expected_controls
+      assert controls == expected_controls
+    end
   end
 end
