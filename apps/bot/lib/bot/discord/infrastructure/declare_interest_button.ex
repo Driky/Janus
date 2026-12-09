@@ -33,8 +33,20 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
 
       {:error, reason} when reason in [:not_published, :no_longer_open] ->
         edit_reply(interaction, InterestReply.no_longer_takes_interest(), {:refused, reason})
+
+      {:error, reason} when reason in [:unavailable, :rejected] ->
+        edit_reply(interaction, InterestReply.not_recorded(), {:refused, reason})
     end
   end
+
+  # Without the Person, no interest can be recorded for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: edit_reply(interaction, InterestReply.not_recorded(), {:refused, :unavailable})
+
+  def handle(interaction, _button_id, :error),
+    do: edit_reply(interaction, InterestReply.not_recorded(), {:refused, :crashed})
 
   defp edit_reply(interaction, content, answer) do
     {:ok, _message} =
