@@ -28,6 +28,15 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     "time_zone" => "Europe/Paris"
   }
 
+  # The forms whose submission is drafted: the New event form, and the
+  # same form opened by Draft again, tied to the draft it is prefilled
+  # from. Each row: the form, its custom ID, and the custom ID of the Try
+  # again on a reply for an event it did not draft, which opens it again.
+  @forms [
+    {"New event", "draft_event", "new_event"},
+    {"Draft again", "draft_again:#{@draft_id}", "draft_again:#{@draft_id}"}
+  ]
+
   # Each way a submission drafts no event: how it comes about, and the
   # failure the member is told.
   @failures [
@@ -73,92 +82,43 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   end
 
   # The submission's interaction ID is the key: a retry of the same
-  # submission drafts once, and another submission is another draft.
-  test "drafts the event for the acting Person, under the submission's key, and edits the reply into its setup card" do
-    interaction = modal_submit_interaction("draft_event", @submitted)
-    expected_key = "discord-interaction:#{interaction.id}"
-    expected_card = drafted_card_edit()
-    test_pid = self()
-
-    expect(Bot.ServerMock, :draft_event, fn request ->
-      send(test_pid, {:drafted, request.person_id, request.idempotency_key})
-      {:ok, drafted_event()}
-    end)
-
-    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
-      send(test_pid, {:edited, edit})
-      {:ok, %{}}
-    end)
-
-    capture_interaction_log(fn -> ModalRouter.route(interaction) end)
-
-    assert_received {:drafted, @person_id, ^expected_key}
-    assert_received {:edited, ^expected_card}
-  end
-
-  # The Draft again form, tied to the draft it is prefilled from, is the
-  # New event form under another custom ID: its submission drafts a new
-  # event, under its own key, as a New event submission does.
-  test "drafts the event of a Draft again submission for the acting Person, under the submission's key, and edits the reply into its setup card" do
-    interaction = modal_submit_interaction("draft_again:#{@draft_id}", @submitted)
-    expected_key = "discord-interaction:#{interaction.id}"
-    expected_card = drafted_card_edit()
-    test_pid = self()
-
-    expect(Bot.ServerMock, :draft_event, fn request ->
-      send(test_pid, {:drafted, request.person_id, request.idempotency_key})
-      {:ok, drafted_event()}
-    end)
-
-    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
-      send(test_pid, {:edited, edit})
-      {:ok, %{}}
-    end)
-
-    capture_interaction_log(fn -> ModalRouter.route(interaction) end)
-
-    assert_received {:drafted, @person_id, ^expected_key}
-    assert_received {:edited, ^expected_card}
-  end
-
-  # Each failure edits the reply into what happened and what to do, with a
-  # Try again button that opens the form again: Discord cannot open a form
-  # in answer to a form.
-  for {label, arrangement, expected_failure} <- @failures do
-    test "edits the reply into what happened and a Try again button when #{label}" do
-      expected_edit = %{
-        content: DraftEventReply.failure(unquote(Macro.escape(expected_failure))),
-        embeds: [],
-        components: [
-          %{
-            type: 1,
-            components: [%{type: 2, style: 2, label: "Try again", custom_id: "new_event"}]
-          }
-        ]
-      }
-
+  # submission drafts once, and another submission is another draft. The
+  # Draft again form is the New event form under another custom ID: its
+  # submission drafts a new event, under its own key, as a New event
+  # submission does.
+  for {form, custom_id, _try_again_id} <- @forms do
+    test "drafts the event of a #{form} submission for the acting Person, under the submission's key, and edits the reply into its setup card" do
+      interaction = modal_submit_interaction(unquote(custom_id), @submitted)
+      expected_key = "discord-interaction:#{interaction.id}"
+      expected_card = drafted_card_edit()
       test_pid = self()
-      submitted = arrange(unquote(arrangement))
+
+      expect(Bot.ServerMock, :draft_event, fn request ->
+        send(test_pid, {:drafted, request.person_id, request.idempotency_key})
+        {:ok, drafted_event()}
+      end)
 
       expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
         send(test_pid, {:edited, edit})
         {:ok, %{}}
       end)
 
-      capture_interaction_log(fn ->
-        ModalRouter.route(modal_submit_interaction("draft_event", submitted))
-      end)
+      capture_interaction_log(fn -> ModalRouter.route(interaction) end)
 
-      assert_received {:edited, ^expected_edit}
+      assert_received {:drafted, @person_id, ^expected_key}
+      assert_received {:edited, ^expected_card}
     end
   end
 
-  # Its Try again is the Draft again button of the draft the form was
-  # prefilled from, which opens the form prefilled from it again, not the
-  # New event form with only a zone. What was typed is lost all the same:
-  # a custom ID cannot carry it.
-  for {label, arrangement, expected_failure} <- @failures do
-    test "edits the reply to a Draft again submission into what happened and a Try again button that drafts again from the draft when #{label}" do
+  # Each failure edits the reply into what happened and what to do, with a
+  # Try again button that opens the form submitted again: Discord cannot
+  # open a form in answer to a form. A Draft again form's is the Draft
+  # again button of its draft, which opens the form prefilled from it
+  # again, not the New event form with only a zone. What was typed is lost
+  # either way: a custom ID cannot carry it.
+  for {form, custom_id, try_again_id} <- @forms,
+      {label, arrangement, expected_failure} <- @failures do
+    test "edits the reply to a #{form} submission into what happened and a Try again button that opens it again when #{label}" do
       expected_edit = %{
         content: DraftEventReply.failure(unquote(Macro.escape(expected_failure))),
         embeds: [],
@@ -166,7 +126,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
           %{
             type: 1,
             components: [
-              %{type: 2, style: 2, label: "Try again", custom_id: "draft_again:#{@draft_id}"}
+              %{type: 2, style: 2, label: "Try again", custom_id: unquote(try_again_id)}
             ]
           }
         ]
@@ -181,7 +141,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
       end)
 
       capture_interaction_log(fn ->
-        ModalRouter.route(modal_submit_interaction("draft_again:#{@draft_id}", submitted))
+        ModalRouter.route(modal_submit_interaction(unquote(custom_id), submitted))
       end)
 
       assert_received {:edited, ^expected_edit}
@@ -221,10 +181,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # server that breaks the contract, answering a duration of 0 minutes,
   # which the generated client does not check, makes the card refuse the
   # event.
-  for {form, custom_id} <- [
-        {"New event", "draft_event"},
-        {"Draft again", "draft_again:#{@draft_id}"}
-      ] do
+  for {form, custom_id, _try_again_id} <- @forms do
     test "edits the reply to a #{form} submission into saying the event was drafted, with no Try again, and logs the crash, when drawing the card crashes" do
       unwritable = %{
         drafted_event()
