@@ -178,6 +178,32 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert is_integer(duration) and duration >= 0
   end
 
+  # Discord sends every subcommand under its command's one name.
+  test "emits the telemetry event of a subcommand naming its command and the subcommand" do
+    interaction = subcommand_interaction("event", "new")
+    telemetry_event = InteractionLog.telemetry_event()
+
+    expected_metadata = %{
+      interaction_id: 1_300_000_000_000_000_004,
+      kind: :command,
+      command: "event",
+      subcommand: "new",
+      member_id: "80351110224678912",
+      server_id: "1100000000000000001",
+      outcome: :done
+    }
+
+    stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id ->
+      {:ok, %{time_zone: nil}}
+    end)
+
+    attach_telemetry(telemetry_event)
+
+    handle_logging(interaction)
+
+    assert_received {:telemetry, ^telemetry_event, _measurements, ^expected_metadata}
+  end
+
   test "names the telemetry event of an interaction that ended" do
     assert InteractionLog.telemetry_event() == [:bot, :interaction, :ended]
   end

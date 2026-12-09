@@ -7,13 +7,15 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
       80351110224678912 in Discord server 1100000000000000001 ended in
       212 ms: done.
 
-  The line names the interaction by its ID, its command, the member and
+  The line names the interaction by its ID, its command (with its
+  subcommand, as `command "event new"`), the member and
   the Discord server by their IDs, how long it took and how it ended
   (`Bot.Discord.Infrastructure.InteractionOutcome`). It never carries a
   text the member typed.
   """
 
   alias Bot.Discord.Infrastructure.ActingMember
+  alias Bot.Discord.Infrastructure.CommandInvocation
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Nostrum.Struct.Interaction
@@ -27,7 +29,8 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   measurement `duration` is how long it took, in native time units, and
   its metadata name the interaction (`interaction_id`, `kind`, which is
   `:command`, `:button` or `:form_submission`, and the command's `command`
-  or the button's or form's `custom_id`, as Discord sent them, without the
+  and `subcommand`, nil for a command run without one, or the button's or
+  form's `custom_id`, as Discord sent them, without the
   log line's caps: a handler that logs them caps them itself), the member and the Discord server
   by their IDs (`member_id`, `server_id`, nil in a direct message, either
   `:unknown` when the interaction does not hold it where Nostrum puts it)
@@ -90,7 +93,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   end
 
   defp subject(%Interaction{type: @application_command, data: data}),
-    do: %{kind: :command, command: data.name}
+    do: %{kind: :command, command: data.name, subcommand: CommandInvocation.subcommand(data)}
 
   defp subject(%Interaction{type: @message_component, data: data}),
     do: %{kind: :button, custom_id: data.custom_id}
@@ -111,11 +114,14 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
     :telemetry.execute(@telemetry_event, %{duration: duration}, metadata)
   end
 
-  # Discord caps a command's name at 32 characters and a custom ID at 100;
-  # the gateway's word is not taken for either, so the line gets at most
-  # that much of one.
-  defp what(%{kind: :command, command: command}),
+  # Discord caps a command's name at 32 characters, a subcommand's too,
+  # and a custom ID at 100; the gateway's word is not taken for any, so the
+  # line gets at most that much of one.
+  defp what(%{kind: :command, command: command, subcommand: nil}),
     do: "command #{inspect(command, printable_limit: 32, limit: 10)}"
+
+  defp what(%{kind: :command, command: command, subcommand: subcommand}),
+    do: "command #{inspect("#{command} #{subcommand}", printable_limit: 65, limit: 10)}"
 
   defp what(%{kind: :button, custom_id: custom_id}),
     do: "button, custom ID #{inspect(custom_id, printable_limit: 100, limit: 10)}"

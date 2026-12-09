@@ -43,6 +43,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.CommandInvocation
   alias Bot.Discord.Infrastructure.EventCommand
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionLog
@@ -55,12 +56,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Nostrum.Struct.User
 
   # Discord's interaction types for a slash command, a message component
-  # and a form's submission, the option type of a subcommand, and the
-  # component type of a button. Other components, such as select menus,
-  # are not routed yet, so they fall through to Nostrum's catch-all, which
-  # ignores them.
+  # and a form's submission, and the component type of a button. Other
+  # components, such as select menus, are not routed yet, so they fall
+  # through to Nostrum's catch-all, which ignores them.
   @application_command 2
-  @subcommand 1
   @message_component 3
   @button 2
   @modal_submit 5
@@ -142,19 +141,17 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   defp handles?(%{name: name} = definition, %{name: name} = data) do
     case declared_subcommands(definition) do
       [] -> true
-      subcommands -> subcommand(data) in subcommands
+      subcommands -> CommandInvocation.subcommand(data) in subcommands
     end
   end
 
   defp handles?(_definition, _data), do: false
 
   defp declared_subcommands(definition) do
-    for %{type: @subcommand, name: name} <- Map.get(definition, :options, []), do: name
-  end
+    subcommand_type = CommandInvocation.subcommand_type()
 
-  # Discord sends a subcommand as the command's one option.
-  defp subcommand(%{options: [%{type: @subcommand, name: name}]}), do: name
-  defp subcommand(_data), do: nil
+    for %{type: ^subcommand_type, name: name} <- Map.get(definition, :options, []), do: name
+  end
 
   # A command the bot no longer registers, such as one an older version
   # left registered, still reaches it, and so does a subcommand a newer
@@ -162,8 +159,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # caps a command's name, and a subcommand's, at 32 characters; the
   # gateway's word is not taken for it.
   defp log_unhandled_command(interaction) do
-    invocation = Enum.join([interaction.data.name | List.wrap(subcommand(interaction.data))], " ")
-    command = inspect(invocation, printable_limit: 65, limit: 10)
+    command = inspect(CommandInvocation.name(interaction.data), printable_limit: 65, limit: 10)
 
     Logger.warning(
       "The command interaction #{interaction.id} is ignored: the bot has no handler for " <>
