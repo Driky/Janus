@@ -367,7 +367,10 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
   for {label, arrangement, expected_line, expected_outcome} <- [
         {"the redrawn card", :edit_refused,
          "[error] The call to Discord that refreshes the setup card of the button interaction 1300000000000000002 crashed, so whether Discord got it is unknown: ** (exit) time out",
-         {:answer_unknown, :done}}
+         {:answer_unknown, :done}},
+        {"the private notice", :notice_refused,
+         "[error] The call to Discord that says the setup card of the button interaction 1300000000000000002 was not refreshed crashed, so whether Discord got it is unknown: ** (exit) time out",
+         {:answer_unknown, {:refused, :unavailable}}}
       ] do
     test "logs that the call for #{label} crashed and ends the click with whether its answer arrived unknown" do
       interaction = button_interaction(@custom_id)
