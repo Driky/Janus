@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Domain.StatusCardTest do
   use ExUnit.Case, async: true
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
@@ -91,6 +92,22 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     card = StatusCard.card(event(%{schedule: nil, interested_count: 2}))
 
     assert card.fields == expected_fields
+  end
+
+  # Every status the post is drawn for offers Interested; the server says
+  # whether the event still takes interest. The custom IDs already posted
+  # keep their action and event, so this pins them.
+  for status <-
+        ~w(gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
+    test "has Interested, declare_interest:<event_id>, while the event is #{status}" do
+      expected_controls = [{"Interested", "declare_interest:#{@event_id}"}]
+
+      controls =
+        for control <- StatusCard.card(event(%{status: unquote(status)})).controls,
+            do: {control.label, ButtonId.encode(control.button_id)}
+
+      assert controls == expected_controls
+    end
   end
 
   # An embed's description cannot be empty.
