@@ -393,7 +393,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
         fn conn ->
           conn = Plug.Conn.fetch_query_params(conn)
           send(test_process, {:query, conn.query_params})
-          respond(conn, 200, ~s({"time_zone":"America/New_York"}))
+          respond(conn, 200, ~s({"time_zone":"America/New_York","has_forum_channel":true}))
         end
       )
 

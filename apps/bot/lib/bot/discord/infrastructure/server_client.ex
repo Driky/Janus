@@ -39,6 +39,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.DiscordServerContext
   alias Janus.Client.DraftAgainDefaults
   alias Janus.Client.DraftAgainDefaultsConflict
+  alias Janus.Client.DraftEventConflict
   alias Janus.Client.DraftEventRequest
   alias Janus.Client.DraftEventSchedule
   alias Janus.Client.Error
@@ -249,6 +250,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       _other_fields -> :rejected
     end
   end
+
+  # No Discord server admin ran /setup in the Discord server yet.
+  defp draft_failure(
+         {:error_response, 409},
+         %DraftEventConflict{errors: %{reason: "no_forum_channel"}}
+       ),
+       do: :no_forum_channel
 
   defp draft_failure(_reason, _details), do: :rejected
 

@@ -72,6 +72,7 @@ defmodule Bot.Discord.Application.Server do
   """
   @type draft_failure ::
           :unavailable
+          | :no_forum_channel
           | :blank_title
           | :unknown_time_zone
           | {:refused_start, String.t()}
