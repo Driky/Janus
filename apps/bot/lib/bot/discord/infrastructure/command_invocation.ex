@@ -23,11 +23,13 @@ defmodule Bot.Discord.Infrastructure.CommandInvocation do
   @spec subcommand(term()) :: String.t() | nil
   def subcommand(%ApplicationCommandInteractionData{
         options: [%{type: @subcommand, name: subcommand}]
-      }),
+      })
+      when is_binary(subcommand),
       do: subcommand
 
   # The interaction log names whatever the interaction holds, so anything
-  # else is a command run without one, never a crash.
+  # else, a subcommand name that is not a string included, is a command run
+  # without one, never a crash.
   def subcommand(_data), do: nil
 
   @doc """
