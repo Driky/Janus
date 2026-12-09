@@ -35,6 +35,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.ConsumerPositionResponse
+  alias Janus.Client.DeclareInterestConflict
   alias Janus.Client.DeclareInterestRequest
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
@@ -355,16 +356,30 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       {:ok, _participation} ->
         :ok
 
-      {:error, %Error{reason: reason} = error} ->
+      {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
           action: "Declaring the interest of Person #{person_id} in event #{event_id}",
           response: "Participation"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, read_failure(reason)}
+        {:error, declare_interest_failure(reason, details)}
     end
   end
+
+  # The 409 says why the event takes no interest, machine readably; a 409
+  # without that reason, which the spec does not describe, is refused
+  # otherwise.
+  defp declare_interest_failure(
+         {:error_response, 409},
+         %DeclareInterestConflict{errors: %{reason: reason}}
+       ),
+       do: interest_conflict(reason)
+
+  defp declare_interest_failure(reason, _details), do: read_failure(reason)
+
+  defp interest_conflict("not_published"), do: :not_published
+  defp interest_conflict("no_longer_open"), do: :no_longer_open
 
   @impl true
   def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)
