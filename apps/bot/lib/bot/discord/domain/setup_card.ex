@@ -131,7 +131,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   def publish_failure(:no_forum_channel),
     do:
       "Could not publish this event: this Discord server has no forum for events yet. " <>
-        "A server admin must run /setup first, then click Publish again."
+        "A Discord server admin must run /setup first, then click Publish again."
 
   def publish_failure(:already_published),
     do:
