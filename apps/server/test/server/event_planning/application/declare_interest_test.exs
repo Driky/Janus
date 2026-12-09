@@ -52,6 +52,28 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
              {{:ok, first}, expected_recorded_count}
   end
 
+  # A draft is private to its organizers, as for publishing: anyone else
+  # gets what a missing event gets, since telling them apart would reveal
+  # it. The API spec takes any UUID, and EventIds are UUIDv7s only.
+  for {label, arrangement} <- [
+        {"a draft the Person does not organize", :draft},
+        {"an ID no event has", :no_event},
+        {"a UUID of another version, which no event has", :other_version}
+      ] do
+    test "finds no event for #{label}, recording nothing" do
+      event_id = event_id(unquote(arrangement))
+      expected_recorded = []
+
+      result = declare(event_id, @person_id)
+
+      assert {result, recorded("InterestDeclared")} == {{:error, :not_found}, expected_recorded}
+    end
+  end
+
+  defp event_id(:draft), do: draft!().id.value
+  defp event_id(:no_event), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+  defp event_id(:other_version), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
+
   defp declare(event_id, person_id) do
     DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, %{
       event_id: event_id,
@@ -72,6 +94,21 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
   # A draft by the organizer, published in its Discord server's forum
   # channel: Scheduled.
   defp publish! do
+    draft = draft!()
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: draft.id.value, acting_person_id: @organizer_id},
+        @now
+      )
+
+    draft.id.value
+  end
+
+  # A draft by the organizer, private to them.
+  defp draft! do
     {:ok, draft, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
@@ -91,14 +128,6 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
         @now
       )
 
-    {:ok, _published} =
-      PublishEvent.run(
-        EctoEventRepository,
-        ForumChannelsStubs.WithForum,
-        %{event_id: draft.id.value, acting_person_id: @organizer_id},
-        @now
-      )
-
-    draft.id.value
+    draft
   end
 end
