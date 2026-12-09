@@ -100,6 +100,34 @@ defmodule Bot.Discord.Infrastructure.ServerClientInterestTest do
     end
   end
 
+  # The server committed the first attempt but answered after the bot gave
+  # up on it: the retry gets the same answer, so the member is not told
+  # their interest was not recorded while the card counts it.
+  @tag :capture_log
+  test "declare_interest tries once more when the server does not answer in time, saying the server recorded it",
+       %{bypass: bypass} do
+    timeout_ms = 200
+    test_pid = self()
+
+    answers = [
+      &wait_for_the_test_to_end(&1, test_pid),
+      &respond(&1, 200, participation_body())
+    ]
+
+    answers = start_supervised!({Agent, fn -> answers end})
+
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, "POST", "/api/events/#{@event_id}/declare-interest", fn conn ->
+      answer = Agent.get_and_update(answers, fn [next | later] -> {next, later} end)
+      answer.(conn)
+    end)
+
+    result = ServerClient.declare_interest(@event_id, @person_id, timeout_ms)
+
+    assert result == :ok
+  end
+
   # Two attempts, each logged, then the member is told to try again.
   describe "declare_interest says the server is unavailable when the retry fails too" do
     for {label, status} <- [
@@ -135,6 +163,14 @@ defmodule Bot.Discord.Infrastructure.ServerClientInterestTest do
       {result, _log} = with_log(fn -> ServerClient.declare_interest(@event_id, @person_id) end)
 
       assert result == {:error, expected_reason}
+    end
+  end
+
+  defp wait_for_the_test_to_end(conn, test_pid) do
+    test_ref = Process.monitor(test_pid)
+
+    receive do
+      {:DOWN, ^test_ref, :process, ^test_pid, _reason} -> conn
     end
   end
 

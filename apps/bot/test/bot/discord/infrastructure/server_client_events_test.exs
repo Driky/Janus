@@ -205,7 +205,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
 
   # Two attempts, each logged, then the member is told to try again.
   describe "draft_event says the server is unavailable when the retry fails too" do
-    for {label, status} <- [{"fails", 503}, {"limits the bot's rate", 429}] do
+    for {label, status} <- [
+          {"fails", 503},
+          {"limits the bot's rate", 429},
+          {"gives up waiting for the request", 408}
+        ] do
       test "when it #{label} twice", %{bypass: bypass, base_url: base_url} do
         expected_line =
           "[warning] Drafting an event for Person #{@person_id} at #{base_url} failed: "
