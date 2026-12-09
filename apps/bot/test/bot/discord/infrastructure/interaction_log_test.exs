@@ -93,6 +93,18 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert log =~ expected_fragment
   end
 
+  # Discord caps a command's name at 32 characters; the gateway's word is
+  # not taken for it either.
+  test "names at most the first 32 characters of an overlong command name" do
+    interaction = command_interaction(String.duplicate("a", 1_000))
+    logged_part = String.duplicate("a", 32)
+    expected_fragment = ~s[(command "#{logged_part}" <> ...) by member]
+
+    log = handle_logging(interaction)
+
+    assert log =~ expected_fragment
+  end
+
   defp handle_logging(interaction) do
     capture_log([level: :info], fn ->
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
