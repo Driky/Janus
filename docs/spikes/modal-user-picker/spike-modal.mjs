@@ -172,13 +172,13 @@ const label = (text, component, description) => ({
 const userDefault = (id) => ({ id, type: "user" });
 
 // The simulated event roster: the person who ran the command, the bot, a
-// web-only guest and a plus-one. Only the first two are Discord members, which
-// is the point: a user select cannot offer the last two.
+// web-only Person and a plus-one. Only the first two are Discord members,
+// which is the point: a user select cannot offer the last two.
 function roster(invoker, botId) {
   return [
     { value: `discord:${invoker.id}`, label: invoker.name, description: "Discord member (you)" },
     { value: `discord:${botId}`, label: "Janus dev (bot)", description: "Discord member" },
-    { value: "guest:sam", label: "Sam", description: "Web-only guest, not on Discord" },
+    { value: "guest:sam", label: "Sam", description: "Web-only Person, not on Discord" },
     { value: `plus-one:${invoker.id}:1`, label: `${invoker.name} +1`, description: "Plus-one of yours" },
   ];
 }

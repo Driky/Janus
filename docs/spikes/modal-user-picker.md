@@ -12,7 +12,7 @@ channel) and the newer radio and checkbox groups.
 A user select offers every member of the server, and nothing in its payload
 can limit it to the event's participants: observed, it even accepts and
 returns a pre-filled user who is not a member of the server. It also cannot
-offer web-only guests, who are participants in Janus. Use a **string select
+offer web-only Persons, who are participants in Janus. Use a **string select
 whose options are the event's participants**, all selected by default, with
 the person's internal ID as each option's value. It has the same 25 limit as
 a user select, so past 25 participants the form drops the list and offers
@@ -138,8 +138,8 @@ Personal fields of the owner are replaced by placeholders here.
 
 | Option | Verdict | Why |
 | --- | --- | --- |
-| User select | Not as the main control | Offers the whole server, not the event; no web-only guests or plus-ones; values are Discord IDs that the anti-corruption layer must map to persons; still capped at 25. |
-| String select of participants | **Recommended** | Lists exactly the participants, web-only guests included; values are the bot's own keys (a `PersonId` is 36 characters, under the 100 allowed); `default: true` on every option pre-fills everyone. Plus-ones need no option of their own: their shares fall on the host's head count, as the domain model says. |
+| User select | Not as the main control | Offers the whole server, not the event; no web-only Persons or plus-ones; values are Discord IDs that the anti-corruption layer must map to persons; still capped at 25. |
+| String select of participants | **Recommended** | Lists exactly the participants, web-only Persons included; values are the bot's own keys (a `PersonId` is 36 characters, under the 100 allowed); `default: true` on every option pre-fills everyone. Plus-ones need no option of their own: their shares fall on the host's head count, as the domain model says. |
 | Checkbox group of participants | Optional, at most 10 participants | Same values as the string select, every name visible without opening a dropdown. Newest component (Feb 2026), so older clients are the risk. |
 | Both a user select and a string select | Rejected | Two "shared by" fields would disagree, and each costs one of the five slots. |
 
@@ -163,8 +163,8 @@ required fields), not the meaning, and a modified client could send values
 the form never offered (inferred). On every submit the bot checks:
 
 1. The modal `custom_id` names an event that exists, and the submitting user
-   may add an expense to it (a participant, an organizer, or a server admin),
-   and the event still accepts expenses (not settled or cancelled).
+   may add an expense to it (a participant, an organizer, or a Discord server
+   admin), and the event still accepts expenses (not settled or cancelled).
 2. Every "shared by" value is a participant of that event **now**, with a
    status eligible for cost splits. The roster may have changed while the
    form was open, and a user select lets anyone pick any server member, the
@@ -221,7 +221,7 @@ The three variants:
 
 | Variant | Components |
 | --- | --- |
-| `shared-by` | Amount (text input); shared by as a user select, `min_values: 1`, `max_values: 25`, `default_values` the invoker and the bot; shared by as a string select of a simulated roster (invoker, bot, a web-only guest, a plus-one), all `default: true`; the same roster as a checkbox group; paid by, a single user select pre-filled with the invoker. |
+| `shared-by` | Amount (text input); shared by as a user select, `min_values: 1`, `max_values: 25`, `default_values` the invoker and the bot; shared by as a string select of a simulated roster (invoker, bot, a web-only Person, a plus-one), all `default: true`; the same roster as a checkbox group; paid by, a single user select pre-filled with the invoker. |
 | `other-selects` | Mentionable select (optional, invoker as default); role select (optional); channel select limited to text channels, public threads and forums (optional); user select with `required: false`, `min_values: 0`; string select with 25 options. |
 | `edge` | Text display; user select whose `default_values` include the invoker, the bot and Discord's system account (a real user who is not a member of the guild); radio group for the split method; optional text input; required single user select with no default. |
 
