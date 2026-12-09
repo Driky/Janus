@@ -17,7 +17,11 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
   the Person, or `:error` after a crash.
 
   A command that answers later acknowledges with
-  `deferred_private_response/0` and edits that response in `c:handle/2`.
+  `deferred_private_response/0`, wrapped as `{:answer_later, response}`,
+  and edits that response in `c:handle/2`, which returns how the command
+  ended (see `Bot.Discord.Infrastructure.InteractionOutcome`). A command
+  whose acknowledgement is its whole answer returns `{:answered, response,
+  answer}` and has no `c:handle/2`.
   Discord shows the bot thinking until it does, so `c:handle/2` edits it
   after a crash of its own work too, guarding its own risky steps. An edit
   Discord refuses, or whose call crashes, is logged, and the member keeps

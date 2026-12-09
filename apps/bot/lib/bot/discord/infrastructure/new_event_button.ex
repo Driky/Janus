@@ -14,7 +14,8 @@ defmodule Bot.Discord.Infrastructure.NewEventButton do
   (the server client logs why, and this module a crash). That read
   registers nobody and has no side effect: it is not
   the resolution of the acting Person, which the interaction handling
-  still does after the acknowledgement, leaving this handler nothing to do.
+  still does after the acknowledgement, leaving this handler nothing to do:
+  the form is the whole answer, and the click ends `:done`.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler

@@ -33,7 +33,10 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
   or the read crashed in the bot
   (`Bot.Discord.Domain.SetupCard.draft_again_failure/1`).
   The server client logs a failed read, and this module a crash, without
-  its arguments.
+  its arguments. A form that opens ends the click `:done`; a draft that
+  no longer works ends it `{:refused, :not_found}` or `{:refused,
+  :not_a_draft}`, and a failed read `{:refused, :unavailable}`,
+  `{:refused, :rejected}` or `{:refused, :crashed}`.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler

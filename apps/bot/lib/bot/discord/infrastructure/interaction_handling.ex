@@ -8,6 +8,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   within 3 seconds, and resolving the Person can take up to the server's
   timeout, so the acknowledgement comes first; a handler that needs the
   member, as `/setup` does, gets it as an argument, so its work comes last.
+  An acknowledgement that is the whole answer, a form that opens or a
+  private message, still resolves the Person (a member's first interaction
+  registers them), but has no work to call.
 
   The button router (`run_button/3`), the form router (`run_modal/3`) and
   the consumer (`run_command/3`) call it, each with a handler from its
@@ -58,6 +61,13 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   lines name the interaction, and a click's action:
   `The handler of the button interaction ... (action ping) crashed: ...`,
   `Could not acknowledge the /ping interaction ...: ...`.
+
+  Each run returns how the interaction ended, a
+  `Bot.Discord.Infrastructure.InteractionOutcome`: the answer its
+  acknowledgement or its work gave, `{:not_acknowledged,
+  :discord_call_failed}` when the acknowledgement failed, or `{:crashed,
+  :acknowledgement | :work}` when the handler crashed.
+  `Bot.Discord.Infrastructure.InteractionLog` logs it.
   """
 
   alias Bot.Discord.Domain.ButtonId

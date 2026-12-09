@@ -29,6 +29,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   custom ID the same way. Any other interaction, a select menu's included,
   is ignored. A refused Discord call is logged, never raised.
 
+  Every command, click and form submission it hands on runs inside
+  `Bot.Discord.Infrastructure.InteractionLog`, which logs how it ended,
+  an unhandled command included (`{:not_acknowledged, :no_handler}`).
+
   It reaches Discord's REST API and the server through the modules in the
   `:bot` application's `:discord_api` and `:server` (see
   `config/config.exs`).

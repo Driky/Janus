@@ -6,8 +6,8 @@ defmodule Bot.Discord.Infrastructure.ButtonHandler do
   through `Bot.Discord.Infrastructure.InteractionHandling`, which sends the
   handler's `c:acknowledgement/2` within Discord's 3 seconds, then
   resolves the acting Person, a click being an interaction that may be
-  the member's first, then calls `c:handle/3` with that resolution. A
-  handler neither answers Discord first nor resolves the Person itself:
+  the member's first, then calls `c:handle/3` with that resolution, unless
+  the acknowledgement was the whole answer. A handler neither answers Discord first nor resolves the Person itself:
   the interaction handling's module doc lists the build check and the
   tests that catch one that does.
 
@@ -30,8 +30,16 @@ defmodule Bot.Discord.Infrastructure.ButtonHandler do
   what it needs to build itself, such as the time zone that prefills New
   event's form, with a timeout that keeps it within Discord's 3 seconds;
   such a read has no side effect and is not the resolution of the acting
-  Person, which the interaction handling still does after it. A refused
-  acknowledgement ends the click before `c:handle/3`. A handler that
+  Person, which the interaction handling still does after it.
+  `c:acknowledgement/2` returns `{:answer_later, response}` when
+  `c:handle/3` answers, by editing what the response deferred, and
+  `{:answered, response, answer}` when the response is the whole answer,
+  with how it answered (`:done`, or `{:refused, reason}` as for the "not
+  ready yet" message of My to-do list): such a handler has no
+  `c:handle/3`. `c:handle/3` returns how the click ended (see
+  `Bot.Discord.Infrastructure.InteractionOutcome`), which the interaction
+  log writes. A refused acknowledgement ends the click before
+  `c:handle/3`. A handler that
   crashes is logged as an error naming the interaction and the action, and
   the click is left as the handler left it, so a handler that must always
   edit its deferred response guards its own risky steps.
