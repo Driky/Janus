@@ -311,6 +311,29 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     assert ended == {:answer_failed, :done}
   end
 
+  # An exit is not Discord refusing: the card may have been redrawn, and
+  # the event was published, which the line must not hide behind a crash.
+  test "logs a redrawn card whose call crashes and ends done, with whether its answer arrived unknown" do
+    interaction = button_interaction(@custom_id)
+
+    expected_line =
+      "[error] The call to Discord that redraws the setup card of the button interaction " <>
+        "1300000000000000002 after publishing crashed, so whether Discord got it is unknown: " <>
+        "** (exit) time out"
+
+    stub(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:ok, published()} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      exit(:timeout)
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    refute log =~ "The handler of"
+    assert ended == {:answer_unknown, :done}
+  end
+
   # The member sees the card as it was and no word of why.
   test "logs a private follow-up Discord refuses and ends refused with its answer failed" do
     interaction = button_interaction(@custom_id)
