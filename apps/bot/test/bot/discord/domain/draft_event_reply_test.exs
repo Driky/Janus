@@ -19,6 +19,9 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
         {:unavailable,
          "Your event was not drafted: the server could not be reached or failed. Try again in " <>
            "a moment."},
+        {:no_forum_channel,
+         "Your event was not drafted: this Discord server has no forum for events yet. " <>
+           "A Discord server admin must run /setup first, then you can try again."},
         {:blank_title,
          "Your event was not drafted: its title is only spaces. Try again with a title."},
         {:unknown_time_zone,
