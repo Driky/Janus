@@ -92,14 +92,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   (`Bot.Discord.Infrastructure.RecentEventIds`, at most
   `:recent_event_ids` of them, the oldest forgotten first), and a domain
   event whose envelope ID it holds is not dispatched again, logged at
-  debug, while its stream message still moves the position. The envelope
-  ID decides, as the design prescribes, never the position: the server
-  sends only the stream messages past `Last-Event-ID`, in order, so a
-  filter on the position would skip nothing the server sends, while the
-  IDs catch a domain event read again while the process still remembers
-  it, as when it reads
-  from the start after a `400`. The set is empty after a restart, which
-  is why handlers must be idempotent on their own.
+  debug, while the stream message that carried it still moves the
+  position. The envelope ID decides, as the design prescribes, never the
+  position: the server sends only the stream messages past
+  `Last-Event-ID`, in order, so a filter on the position would skip
+  nothing the server sends, while the IDs catch a domain event read
+  again while the process still remembers it, as when it reads from the
+  start after a `400`. The set is empty after a restart, which is why
+  handlers must be idempotent on their own.
 
   After the server's database is restored from a backup, the Janus admin
   stops the bot first (a running bot would save the position in its
