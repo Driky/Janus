@@ -184,8 +184,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @doc """
   Drafts an event like `draft_event/1`, giving up on an attempt after
   `timeout_ms` milliseconds, with `client_options` as for `ping/2`. An
-  attempt that timed out, could not reach the server, or got a 5xx or a
-  429 is tried once more, with the same idempotency key, so the server
+  attempt that timed out, could not reach the server, or got a 5xx, a 408
+  or a 429 is tried once more, with the same idempotency key, so the server
   drafts once even when the first attempt committed; each failed attempt
   is logged.
   """
@@ -211,12 +211,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   # A failure that may not have reached the server, or that it may get
-  # past next time: a timeout, a refused connection, a 5xx, a 429.
+  # past next time: a timeout, a refused connection, a 5xx, a 408 (the
+  # server gave up waiting for the request) or a 429.
   defp may_pass?(reason) when reason in [:unreachable, :timeout], do: true
 
   defp may_pass?({status_kind, status})
        when status_kind in [:unexpected_status, :error_response] and
-              (status >= 500 or status == 429),
+              (status >= 500 or status in [408, 429]),
        do: true
 
   defp may_pass?(_reason), do: false
@@ -360,7 +361,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   Declares a Person's interest like `declare_interest/2`, giving up on an
   attempt after `timeout_ms` milliseconds, with `client_options` as for
   `ping/2`. An attempt that timed out, could not reach the server, or got
-  a 5xx or a 429 is tried once more, as for `draft_event/3`: the server
+  a 5xx, a 408 or a 429 is tried once more, as for `draft_event/3`: the server
   answers a repeat declaration the same and records nothing more, so a
   first attempt that committed after all is not told as a failure. Each
   failed attempt is logged.
