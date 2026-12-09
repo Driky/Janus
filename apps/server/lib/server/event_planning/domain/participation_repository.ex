@@ -14,6 +14,12 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   @callback fetch(EventId.t(), PersonId.t()) :: {:ok, Participation.t()} | {:error, :not_found}
 
   @doc """
+  How many participations the event has in each status, a status none
+  has left out.
+  """
+  @callback count_by_status(EventId.t()) :: %{Participation.status() => pos_integer()}
+
+  @doc """
   Stores a new participation and the domain events declaring it recorded,
   all or nothing. Refused when the Person already has a participation in
   the event, which happens when two declarations race: nothing is stored

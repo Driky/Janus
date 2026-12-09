@@ -9,6 +9,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
 
   @behaviour Server.EventPlanning.Domain.ParticipationRepository
 
+  import Ecto.Query
+
   alias Server.DomainEvents
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.Participation
@@ -23,6 +25,19 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
       nil -> {:error, :not_found}
       record -> {:ok, to_domain(record)}
     end
+  end
+
+  # The primary key, which starts with the event, serves it.
+  @impl true
+  @spec count_by_status(EventId.t()) :: %{Participation.status() => pos_integer()}
+  def count_by_status(%EventId{value: event_id}) do
+    Repo.all(
+      from participation in ParticipationRecord,
+        where: participation.event_id == ^event_id,
+        group_by: participation.status,
+        select: {participation.status, count()}
+    )
+    |> Map.new()
   end
 
   # The participation and its domain events, in one transaction. The event

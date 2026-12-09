@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Application do
   use Server.Layer,
     layer: :application,
     exports: [
+      CountParticipations,
       DeclareInterest,
       DraftEvent,
       GetDraftToDraftAgain,
