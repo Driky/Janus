@@ -18,6 +18,8 @@ defmodule Server.EventPlanning.Application.CountParticipations do
   @spec run(module(), String.t()) :: counts()
   def run(participations, event_id) do
     counts = participations.count_by_status(EventId.new!(event_id))
-    %{interested: counts.interested}
+
+    # The repository leaves out a status nobody is in.
+    %{interested: Map.get(counts, :interested, 0)}
   end
 end
