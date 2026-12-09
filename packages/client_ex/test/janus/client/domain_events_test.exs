@@ -23,9 +23,10 @@ defmodule Janus.Client.DomainEventsTest do
       end
     end
 
-    # The server deploys before the bot, so it can publish an event the bot
-    # does not know yet; the bot must be able to tell that apart and skip it.
-    test "reports a type the client does not know as an unknown event type" do
+    # The server deploys before the bot, so it can publish a domain event the
+    # bot does not know yet; the bot must be able to tell that apart and skip
+    # it.
+    test "reports a type the client does not know as an unknown domain event type" do
       unknown_type = "GuestTeleported"
       envelope = Map.put(envelope(RosterChanged), "type", unknown_type)
       expected_error = %Error{reason: :unknown_event_type, details: %{type: unknown_type}}
@@ -33,7 +34,7 @@ defmodule Janus.Client.DomainEventsTest do
       assert DomainEvents.decode(envelope) == {:error, expected_error}
     end
 
-    test "says where a known event does not match its variant's schema" do
+    test "says where a known domain event does not match its variant's schema" do
       malformed_occurred_at = "2026-12-05 at ten"
       envelope = Map.put(envelope(RosterChanged), "occurred_at", malformed_occurred_at)
       expected_reason = :invalid_body
@@ -43,8 +44,8 @@ defmodule Janus.Client.DomainEventsTest do
                DomainEvents.decode(envelope)
     end
 
-    # Unlike an unknown type, these are not events at all: the same reason
-    # as any body that does not match its schema.
+    # Unlike an unknown type, these are not domain events at all: the same
+    # reason as any body that does not match its schema.
     for {label, envelope} <- [
           {"has no type", %{"id" => @id}},
           {"has a type that is not a string", %{"type" => 1}},

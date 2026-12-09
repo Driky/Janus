@@ -225,8 +225,8 @@ defmodule Janus.Client.GeneratorTest do
       assert_raise RuntimeError, expected_message, fn -> generate!(context, spec) end
     end
 
-    # A variant left out of the mapping would be unknown to the client,
-    # which skips an unknown type: the event would be lost without a word.
+    # A variant left out of the mapping would be unknown to the client, which
+    # skips an unknown type: the domain event would be lost without a word.
     for {label, change, expected_message} <- [
           {"leaves out a member of its oneOf", :drop_from_mapping,
            "Utterance: its oneOf and its discriminator mapping name different schemas " <>

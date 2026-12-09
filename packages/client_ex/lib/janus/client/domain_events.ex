@@ -9,8 +9,8 @@ defmodule Janus.Client.DomainEvents do
   `Janus.Client.Decoder`: `id` stays a string, `occurred_at` becomes a
   `DateTime`, `data` the variant's payload struct.
 
-  This is what a transport of the event stream calls on each event it
-  receives; it is not that transport.
+  This is what a transport of the domain event stream calls on each
+  stream message it receives; it is not that transport.
   """
 
   alias Janus.Client.Decoder

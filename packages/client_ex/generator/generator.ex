@@ -251,7 +251,7 @@ defmodule Janus.Client.Generator do
 
   # The mapping must name exactly the schemas of the oneOf: a member it left
   # out would be missing from __variants__/0, so the client would skip that
-  # event as unknown.
+  # domain event as unknown.
   defp ensure_same_members!(name, one_of, mapped_components) do
     members = MapSet.new(one_of, &member_name/1)
     mapped = MapSet.new(mapped_components)

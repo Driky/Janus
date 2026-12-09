@@ -24,10 +24,11 @@ defmodule Janus.Client.Error do
       schema.
     * `:unsupported_type`: the response schema uses a type form the client
       cannot decode yet.
-    * `:unknown_event_type`: a domain event's `type` names no event this
-      client knows (`Janus.Client.DomainEvents.decode/1`); `details` is
+    * `:unknown_event_type`: a domain event's `type` names no domain event
+      this client knows (`Janus.Client.DomainEvents.decode/1`); `details` is
       `%{type: type}`. The server deploys before its clients, so it can
-      publish an event a client does not know yet: skip it rather than fail.
+      publish a domain event a client does not know yet: skip it rather
+      than fail.
 
   `details` holds what explains it, for logs: the transport error, the body,
   or a description of the mismatch. Never show it to end users.

@@ -1,6 +1,6 @@
 // Type-level tests of the domain events in the generated client. `vp check`
 // type-checks them, in the pre-push gate and in CI; nothing runs at runtime.
-// They name the variants they need only, so adding an event to the spec
+// They name the variants they need only, so adding a domain event to the spec
 // needs no change here.
 import { expectTypeOf } from "vite-plus/test";
 
