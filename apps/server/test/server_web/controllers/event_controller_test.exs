@@ -589,7 +589,7 @@ defmodule ServerWeb.EventControllerTest do
     expected_body = %{
       "errors" => %{
         "detail" =>
-          "The event's Discord server has no forum channel yet: a server admin must run /setup there first.",
+          "The event's Discord server has no forum channel yet: a Discord server admin must run /setup there first.",
         "reason" => "no_forum_channel"
       }
     }
