@@ -8,6 +8,7 @@ defmodule ServerWeb.EventController do
   alias OpenApiSpex.Schema
   alias Server.EventPlanning.Domain.Schedule
   alias Server.Identity.Domain.Person
+  alias ServerWeb.Schemas.DraftEventConflict
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.Event
@@ -57,6 +58,9 @@ defmodule ServerWeb.EventController do
       forbidden:
         {"The client is not the bot, which alone may state a Discord server (server): nothing is recorded",
          "application/json", ErrorResponse},
+      conflict:
+        {"The Discord server has no forum channel yet, which a Discord server admin sets with /setup (reason no_forum_channel): an event drafted there could never be published, so nothing is recorded. Checked once the Discord server ID is valid, before the other fields. A retry of a request that drafted its event still gets it",
+         "application/json", DraftEventConflict},
       unprocessable_entity:
         {"The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a start the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded",
          "application/json", ValidationErrorResponse}
@@ -83,6 +87,17 @@ defmodule ServerWeb.EventController do
       {:error, {:invalid, field_path, message}} ->
         pointer = "/" <> Enum.join(field_path, "/")
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
+
+      {:error, :no_forum_channel} ->
+        conn
+        |> put_status(:conflict)
+        |> json(%{
+          errors: %{
+            detail:
+              "The Discord server has no forum channel yet: a Discord server admin must run /setup there first.",
+            reason: "no_forum_channel"
+          }
+        })
     end
   end
 

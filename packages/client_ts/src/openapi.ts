@@ -335,6 +335,21 @@ export interface components {
       };
     };
     /**
+     * DraftEventConflict
+     * @description Why the event could not be drafted, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.
+     */
+    DraftEventConflict: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description no_forum_channel: the Discord server has no forum channel yet, so an event drafted there could never be published: a Discord server admin must run /setup there first.
+         * @enum {string}
+         */
+        reason: "no_forum_channel";
+      };
+    };
+    /**
      * DraftEventRequest
      * @description A new event with a fixed start and duration, drafted by a member in a Discord server: private to its organizers until it is published.
      */
@@ -1346,6 +1361,15 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The Discord server has no forum channel yet, which a Discord server admin sets with /setup (reason no_forum_channel): an event drafted there could never be published, so nothing is recorded. Checked once the Discord server ID is valid, before the other fields. A retry of a request that drafted its event still gets it */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DraftEventConflict"];
         };
       };
       /** @description The request body is larger than the server reads */

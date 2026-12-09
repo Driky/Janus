@@ -969,6 +969,7 @@ defmodule ServerWeb.EventControllerTest do
            {201, "Event"},
            {400, "ErrorResponse"},
            {403, "ErrorResponse"},
+           {409, "DraftEventConflict"},
            {422, "ValidationErrorResponse"}
          ]},
         {"getEvent", :get, "/api/events/{event_id}",

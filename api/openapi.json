@@ -165,6 +165,38 @@
         "title": "DraftAgainDefaultsConflict",
         "type": "object"
       },
+      "DraftEventConflict": {
+        "additionalProperties": false,
+        "description": "Why the event could not be drafted, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "no_forum_channel: the Discord server has no forum channel yet, so an event drafted there could never be published: a Discord server admin must run /setup there first.",
+                "enum": [
+                  "no_forum_channel"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "DraftEventConflict",
+        "type": "object"
+      },
       "DraftEventRequest": {
         "additionalProperties": false,
         "description": "A new event with a fixed start and duration, drafted by a member in a Discord server: private to its organizers until it is published.",
@@ -1769,6 +1801,16 @@
               }
             },
             "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftEventConflict"
+                }
+              }
+            },
+            "description": "The Discord server has no forum channel yet, which a Discord server admin sets with /setup (reason no_forum_channel): an event drafted there could never be published, so nothing is recorded. Checked once the Discord server ID is valid, before the other fields. A retry of a request that drafted its event still gets it"
           },
           "413": {
             "content": {
