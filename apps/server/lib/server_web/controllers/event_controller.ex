@@ -379,7 +379,10 @@ defmodule ServerWeb.EventController do
          "application/json", ErrorResponse},
       conflict:
         {"The event takes no interest, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open)",
-         "application/json", DeclareInterestConflict}
+         "application/json", DeclareInterestConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
     ]
 
   # The web layer checks with Identity that the acting Person exists, then
@@ -387,16 +390,19 @@ defmodule ServerWeb.EventController do
   def declare_interest(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
 
-    case Server.EventPlanning.declare_interest(%{
-           event_id: event_id,
-           acting_person_id: request.acting_person_id
-         }) do
-      {:ok, participation} ->
-        json(conn, %{
-          event_id: participation.event_id.value,
-          person_id: participation.person_id.value,
-          status: Atom.to_string(participation.status)
-        })
+    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, participation} <- Server.EventPlanning.declare_interest(input) do
+      json(conn, %{
+        event_id: participation.event_id.value,
+        person_id: participation.person_id.value,
+        status: Atom.to_string(participation.status)
+      })
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
 
       {:error, reason} ->
         no_interest_declared(conn, reason)
