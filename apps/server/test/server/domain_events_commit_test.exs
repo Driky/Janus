@@ -390,7 +390,8 @@ defmodule Server.DomainEventsCommitTest do
 
     assert log =~
              "domain event stream after position #{expected_position} has been held back " <>
-               "for #{duration} ms by the visibility horizon, transaction #{xmin}"
+               "for #{duration} ms by the visibility horizon, transaction #{xmin}: committed " <>
+               "domain events past it wait for that transaction"
   end
 
   # Under load, almost every read finds committed rows behind some young
