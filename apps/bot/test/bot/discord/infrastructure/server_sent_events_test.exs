@@ -193,7 +193,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
   end
 
   # A stream that never ends its line would grow the parser without bound;
-  # cutting the line short would hand on a truncated event.
+  # cutting the line short would hand on a truncated stream message.
   test "fails once an incomplete line passes the size it may hold" do
     max_pending_bytes = 16
     first_chunk = "data: 0123456789"
