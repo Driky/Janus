@@ -138,7 +138,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
   # So that alerting can count the refusals and crashes.
   test "emits a telemetry event naming the interaction and how it ended, with how long it took" do
     interaction = button_interaction("rsvp")
-    telemetry_event = [:bot, :interaction, :ended]
+    telemetry_event = InteractionLog.telemetry_event()
 
     expected_metadata = %{
       interaction_id: 1_300_000_000_000_000_002,
@@ -155,6 +155,10 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
 
     assert_received {:telemetry, ^telemetry_event, %{duration: duration}, ^expected_metadata}
     assert is_integer(duration) and duration >= 0
+  end
+
+  test "names the telemetry event of an interaction that ended" do
+    assert InteractionLog.telemetry_event() == [:bot, :interaction, :ended]
   end
 
   # How each outcome reads, whichever interaction ended so.

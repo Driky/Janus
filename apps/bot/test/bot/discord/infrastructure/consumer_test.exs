@@ -710,7 +710,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end
 
-    test "edits the response into the failure reply when the ping fails" do
+    # Telling whether the server is up is the ping's work, so a ping that
+    # fails is answered with the work done.
+    test "edits the response into the failure reply, and ends the command done, when the ping fails" do
       interaction = ping_interaction()
 
       expected_edit = %{
@@ -725,7 +727,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         ^interaction, ^expected_edit -> {:ok, %{}}
       end)
 
-      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      assert Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) == :done
     end
 
     # Once the response is deferred, Discord shows the bot thinking until it
