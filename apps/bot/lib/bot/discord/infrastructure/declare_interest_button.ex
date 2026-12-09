@@ -16,7 +16,10 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.InterestReply
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DiscordCall
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id),
@@ -24,7 +27,7 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case server().declare_interest(ButtonId.event_id(button_id), person.person_id) do
+    case declared(interaction, ButtonId.event_id(button_id), person) do
       :ok ->
         edit_reply(interaction, InterestReply.interested(), :done)
 
@@ -34,7 +37,7 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
       {:error, reason} when reason in [:not_published, :no_longer_open] ->
         edit_reply(interaction, InterestReply.no_longer_takes_interest(), {:refused, reason})
 
-      {:error, reason} when reason in [:unavailable, :rejected] ->
+      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
         edit_reply(interaction, InterestReply.not_recorded(), {:refused, reason})
     end
   end
@@ -47,6 +50,21 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
 
   def handle(interaction, _button_id, :error),
     do: edit_reply(interaction, InterestReply.not_recorded(), {:refused, :crashed})
+
+  # A crash of the declaration still gets the member an answer, and is
+  # logged without the arguments its stack frames carry.
+  defp declared(interaction, event_id, person) do
+    server().declare_interest(event_id, person.person_id)
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Declaring interest from the button interaction #{interaction.id} crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
 
   defp edit_reply(interaction, content, answer) do
     {:ok, _message} =
