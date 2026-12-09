@@ -1,13 +1,14 @@
 defmodule Bot.Discord.Infrastructure.RecentEventIds do
   @moduledoc """
-  The IDs of the domain events the bot handled recently, so that an event
-  the server delivers again, after a reconnect, is not handled twice (see
-  `Bot.Discord.Infrastructure.DomainEventStream`).
+  The IDs of the domain events the bot handled recently, so that a domain
+  event the server delivers again, after a reconnect, is not handled
+  twice (see `Bot.Discord.Infrastructure.DomainEventStream`).
 
   It holds at most its capacity of IDs: past it, the oldest is forgotten
-  first, so a stream open for months does not grow without limit. An event
-  delivered again after its ID was forgotten is handled again, which every
-  handler must bear anyway (see `Bot.Discord.Infrastructure.DomainEventHandler`).
+  first, so a stream open for months does not grow without limit. A
+  domain event delivered again after its ID was forgotten is handled
+  again, which every handler must bear anyway (see
+  `Bot.Discord.Infrastructure.DomainEventHandler`).
   """
 
   @opaque t :: %__MODULE__{

@@ -1,9 +1,9 @@
 defmodule Bot.Discord.Application.DrawEventPost do
   @moduledoc """
   Draws the forum post of an event: makes sure it exists, then redraws it
-  from the event as the server says it now. Every handler for an event
-  runs it, so the post converges on the event's current state whichever
-  ran last, and runs at once for one event end with one post.
+  from the event as the server says it now. Every domain event handler for
+  an event runs it, so the post converges on the event's current state
+  whichever ran last, and runs at once for one event end with one post.
 
   1. It reads the event as a reader acting for no Person. One it does not
      see (a draft, or gone) has no post: nothing to do.

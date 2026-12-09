@@ -90,8 +90,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     # A restart then resumes after the last message the stream dealt with,
     # whatever happens after: a crash between a handler's effect and its
-    # save replays that one event only.
-    test "saves its position after each event, before it handles the next", context do
+    # save replays that one stream message only.
+    test "saves its position after each stream message, before it handles the next", context do
       first = roster_changed("0193f1a2-0000-7000-8000-000000001501")
       second = roster_changed("0193f1a2-0000-7000-8000-000000001502")
       test_process = self()
@@ -162,10 +162,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       end
     end
 
-    # A failed handler is logged and not retried: its event is dealt with,
-    # so a restart does not hand it on again either.
+    # A failed handler is logged and not retried: its stream message is dealt
+    # with, so a restart does not hand it on again either.
     @tag :capture_log
-    test "saves its position after an event whose handler failed", context do
+    test "saves its position after a domain event whose handler failed", context do
       event = roster_changed("0193f1a2-0000-7000-8000-000000002401")
       position = "7421-81"
       test_process = self()
@@ -186,7 +186,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
     # SSE keeps the last ID for a message without one: the position does
     # not move, so there is nothing to save.
-    test "saves nothing after an event without an id", context do
+    test "saves nothing after a stream message without an id", context do
       event = roster_changed("0193f1a2-0000-7000-8000-000000001801")
       test_process = self()
 
@@ -540,11 +540,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       refute_received :reset_failed
     end
 
-    # A redeploy restarts the stream process. Against a server that keeps
-    # the checkpoint and serves what is past Last-Event-ID, as the real
-    # one does, the new process resumes after the last event the old one
-    # handled, and no handler sees an event at or below it again.
-    test "resumes after the events it handled before a restart, handing none of them on again",
+    # A redeploy restarts the stream process. Against a server that keeps the
+    # checkpoint and serves what is past Last-Event-ID, as the real one does,
+    # the new process resumes after the last stream message the old one handled,
+    # and no handler sees a stream message at or below it again.
+    test "resumes after the stream messages it handled before a restart, handing none of them on again",
          context do
       first = roster_changed("0193f1a2-0000-7000-8000-000000002301")
       second = roster_changed("0193f1a2-0000-7000-8000-000000002302")
@@ -622,7 +622,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
-  describe "a message of an event it does not know" do
+  describe "a message of an SSE event type it does not know" do
     # A later server may send another kind of message: the bot skips it,
     # as it skips a domain event type it does not know, and goes on.
     test "skips it with a warning and handles the next stream message", context do
@@ -653,7 +653,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   describe "a replay with no data" do
     # The server always sends a replay's position and envelope: one without
-    # is a server bug, not an event this bot does not know.
+    # is a server bug, not an SSE event type this bot does not know.
     test "is skipped with a warning that the server sent a replay with no data", context do
       next = roster_changed("0193f1a2-0000-7000-8000-000000003921")
       test_process = self()
@@ -679,8 +679,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
-  describe "a message of the default event" do
-    # Under SSE an empty event field, or the event message, names the
+  describe "a message of the default SSE event type" do
+    # Under SSE an empty `event` field, or `event: message`, names the
     # default message: a stream message like any other.
     for {label, event_line} <- [
           {"an empty event field", "event:\n"},
@@ -1081,7 +1081,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
-  test "asks the server for its event stream with the API token and no position on first connect",
+  test "asks the server for its domain event stream with the API token and no position on first connect",
        %{bypass: bypass} = context do
     test_process = self()
 
@@ -1099,7 +1099,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     refute List.keymember?(headers, "last-event-id", 0)
   end
 
-  test "hands each event the stream delivers to the handlers", %{bypass: bypass} = context do
+  test "hands each domain event the stream delivers to the handlers",
+       %{bypass: bypass} = context do
     event_id = "0193f1a2-0000-7000-8000-000000000101"
     expected_event = roster_changed(event_id)
     body = "retry: #{@never}\n\nid: 1\ndata: #{roster_changed_json(event_id)}\n\n"
@@ -1113,7 +1114,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_receive :served, @network_wait
   end
 
-  test "resumes after the last event it handled with Last-Event-ID when the stream ends",
+  test "resumes after the last stream message it handled with Last-Event-ID when the stream ends",
        context do
     first_id = "0193f1a2-0000-7000-8000-000000000201"
     second_id = "0193f1a2-0000-7000-8000-000000000203"
@@ -1141,10 +1142,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
-  # The bot handles events 1 to N, the connection drops, the bot reconnects,
-  # and the server delivers an event the bot already handled (same envelope
-  # ID, another position) along with a new one.
-  test "resumes after the last handled event and handles a replayed event only once", context do
+  # The bot handles stream messages 1 to N, the connection drops, the bot
+  # reconnects, and the server delivers a domain event the bot already handled
+  # (same envelope ID, another position) along with a new one.
+  test "resumes after the last handled stream message and handles a domain event delivered again only once",
+       context do
     first = roster_changed("0193f1a2-0000-7000-8000-000000000301")
     second = roster_changed("0193f1a2-0000-7000-8000-000000000302")
     third = roster_changed("0193f1a2-0000-7000-8000-000000000304")
@@ -1235,7 +1237,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # The server deploys before the bot, so it can publish a type this bot's
   # client does not know yet.
-  test "skips an event of a type it does not know and moves its position past it", context do
+  test "skips a domain event of a type it does not know and moves its position past it",
+       context do
     event_id = "0193f1a2-0000-7000-8000-000000000501"
     position = "7421-11"
     unknown_type = "EventRescheduled"
@@ -1337,7 +1340,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     refute log =~ unreadable_bytes
   end
 
-  test "logs at debug an event it skips as already handled, and still moves its position",
+  test "logs at debug a domain event it skips as already handled, and still moves its position",
        context do
     event = roster_changed("0193f1a2-0000-7000-8000-000000000601")
     replayed_position = "7421-14"
@@ -1479,7 +1482,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   # Sending the refused Last-Event-ID again would be refused again forever;
-  # replaying beats losing events, and the remembered envelope IDs skip
+  # replaying beats losing domain events, and the remembered envelope IDs skip
   # what the bot handled recently.
   @tag :capture_log
   test "drops its position after a 400 so the next connect reads from the start", context do
@@ -1503,7 +1506,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # A SERVER_BASE_URL that points at another service can answer 200 with a
   # page: per the SSE spec that fails the connection.
   @tag :capture_log
-  test "logs a 200 that is not an event stream as an error naming SERVER_BASE_URL and retries",
+  test "logs a 200 that is not text/event-stream as an error naming SERVER_BASE_URL and retries",
        context do
     content_type = "text/html; charset=utf-8"
     reconnect_delay = 10
@@ -1527,7 +1530,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert log =~ expected_line
   end
 
-  test "backs off from 200s that are not an event stream", context do
+  test "backs off from 200s that are not text/event-stream", context do
     not_a_stream = {:content_type, "application/json"}
     reconnect_delay = 10
     max_backoff = 50
@@ -1794,7 +1797,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     |> Enum.map(fn [delay] -> String.to_integer(delay) end)
   end
 
-  test "goes on with the next event after a handler fails", context do
+  test "goes on with the next stream message after a handler fails", context do
     first = roster_changed("0193f1a2-0000-7000-8000-000000000701")
     second = roster_changed("0193f1a2-0000-7000-8000-000000000702")
     test_process = self()
@@ -2083,10 +2086,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     refute inspect(:sys.get_state(stream)) =~ @api_token
   end
 
-  # The server sends an id with every event. A message without one, as a
-  # proxy or a later server could send, carries no position (SSE keeps the
+  # The server sends an id with every stream message. A message without one, as
+  # a proxy or a later server could send, carries no position (SSE keeps the
   # last ID) and must not send the bot back to the start of the outbox.
-  test "keeps its position on an event that comes without an id", context do
+  test "keeps its position on a stream message that comes without an id", context do
     first = roster_changed("0193f1a2-0000-7000-8000-000000000901")
     second = roster_changed("0193f1a2-0000-7000-8000-000000000902")
     last_id = "4"
@@ -2107,7 +2110,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # The envelope ID decides, never the position: the position is an opaque
   # token the bot never compares, so it keeps no filter of its own on it,
   # whatever the token looks like.
-  test "hands on a new event whatever its position looks like", context do
+  test "hands on a new domain event whatever its position looks like", context do
     first = roster_changed("0193f1a2-0000-7000-8000-000000001001")
     second = roster_changed("0193f1a2-0000-7000-8000-000000001002")
     second_position = "7420-3"
@@ -2126,7 +2129,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_received {:handled, Bot.DomainEventHandlerMock, ^second}
   end
 
-  test "hands on again an event whose ID it forgot past its capacity", context do
+  test "hands on again a domain event whose ID it forgot past its capacity", context do
     capacity = 1
     first = roster_changed("0193f1a2-0000-7000-8000-000000001101")
     second = roster_changed("0193f1a2-0000-7000-8000-000000001102")
@@ -2151,11 +2154,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     finish(context)
   end
 
-  # A server as the bot sees it: it keeps the stream's checkpoint, and
-  # streams the events past the Last-Event-ID it gets, in order, each with
-  # its position, then a retry field that keeps the stream from
-  # reconnecting during the test. It tells the test process of every
-  # stream request, with its Last-Event-ID, and of every checkpoint saved.
+  # A server as the bot sees it: it keeps the stream's checkpoint, and streams
+  # the stream messages past the Last-Event-ID it gets, in order, each with its
+  # position, then a retry field that keeps the stream from reconnecting during
+  # the test. It tells the test process of every stream request, with its
+  # Last-Event-ID, and of every checkpoint saved.
   defp start_fake_server(context, events) do
     test_process = self()
     server = start_supervised!({Agent, fn -> %{checkpoint: nil, events: events} end})
@@ -2196,7 +2199,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   defp checkpoint_body(nil = _checkpoint), do: %{"consumer" => "bot"}
   defp checkpoint_body(checkpoint), do: %{"consumer" => "bot", "position" => checkpoint}
 
-  # The events after the one at `last_event_id`, or all of them without it.
+  # The stream messages after the one at `last_event_id`, or all of them without
+  # it.
   defp events_past(events, last_event_id) do
     case Enum.find_index(events, fn {position, _event} -> position == last_event_id end) do
       nil -> events
@@ -2222,8 +2226,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     :ok
   end
 
-  # The next `count` events handled and positions saved, in the order they
-  # came.
+  # The next `count` domain events handled and positions saved, in the order
+  # they came.
   defp checkpoint_order(0), do: []
 
   defp checkpoint_order(count) do
@@ -2235,7 +2239,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
-  # The events handled so far, in the order they were handled.
+  # The domain events handled so far, in the order they were handled.
   defp handled_events do
     receive do
       {:handled, event} -> [event | handled_events()]
@@ -2369,7 +2373,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end
   end
 
-  # The handler tells the test process about every event it gets, without
+  # The handler tells the test process about every domain event it gets, without
   # expecting any.
   defp stub_handled do
     test_process = self()
@@ -2380,7 +2384,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     end)
   end
 
-  # The handler tells the test process about every event it gets.
+  # The handler tells the test process about every domain event it gets.
   defp expect_handled(handler, times \\ 1) do
     test_process = self()
 

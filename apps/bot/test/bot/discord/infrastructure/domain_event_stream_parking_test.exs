@@ -110,12 +110,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
     )
   end
 
-  # A server as the bot sees it: it keeps the stream's checkpoint, counts
-  # the crashes the bot reports in a row at one position and, at the
-  # third, parks the stream message there, saving the checkpoint at it and
-  # starting the count over; it streams the events past the Last-Event-ID
-  # it gets. It tells the test process of every crash reported and every
-  # stream message parked.
+  # A server as the bot sees it: it keeps the stream's checkpoint, counts the
+  # crashes the bot reports in a row at one position and, at the third, parks
+  # the stream message there, saving the checkpoint at it and starting the count
+  # over; it streams the stream messages past the Last-Event-ID it gets. It
+  # tells the test process of every crash reported and every stream message
+  # parked.
   defp start_fake_server(context, events) do
     test_process = self()
     initial = %{checkpoint: nil, crash: nil, events: events}
@@ -180,7 +180,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
   defp checkpoint_body(nil = _checkpoint), do: %{"consumer" => "bot"}
   defp checkpoint_body(checkpoint), do: %{"consumer" => "bot", "position" => checkpoint}
 
-  # The events after the one at `last_event_id`, or all of them without it.
+  # The stream messages after the one at `last_event_id`, or all of them without
+  # it.
   defp events_past(events, last_event_id) do
     case Enum.find_index(events, fn {position, _event} -> position == last_event_id end) do
       nil -> events

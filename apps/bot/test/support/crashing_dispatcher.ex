@@ -16,7 +16,7 @@ defmodule Bot.Test.CrashingDispatcher do
 
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
 
-  @doc "Makes `dispatch/3` raise on the events of these envelope IDs, until the test ends."
+  @doc "Makes `dispatch/3` raise on the domain events of these envelope IDs, until the test ends."
   @spec crash_on([String.t()]) :: :ok
   def crash_on(envelope_ids) do
     Application.put_env(:bot, __MODULE__, envelope_ids)

@@ -32,8 +32,8 @@ config :bot, :health_file,
 config :bot,
   guild_fetch_timeout_ms: if(config_env() == :test, do: 200, else: :timer.seconds(2))
 
-# The server's domain event stream (see "Event stream" in the README), in
-# milliseconds unless said otherwise:
+# The server's domain event stream (see "Domain event stream" in the
+# README), in milliseconds unless said otherwise:
 # - retry: the reconnect delay until the server sends its own (it sends
 #   3000);
 # - min_delay: the shortest reconnect delay, whatever the server's retry
@@ -43,17 +43,17 @@ config :bot,
 # - stall_timeout: how long a connection may send nothing at all before the
 #   bot drops it and reconnects; the server sends a keep-alive after 15
 #   seconds without a write, so three of them;
-# - handler_timeout: how long each handler may run on one event: drawing an
-#   event's forum post takes about eight Discord and server calls (up to
-#   about fifteen when another run's post won the record), the forum's
-#   listing to look for the post and to sweep included, and Nostrum pauses
-#   every request for up to 5 seconds on a 429, so 15 seconds; the stall
-#   timer does not run while handlers do (see the stream's handle_info of
-#   a chunk);
-# - recent_event_ids: how many envelope IDs of handled events the bot
-#   remembers, to skip an event delivered again;
+# - handler_timeout: how long each handler may run on one domain event:
+#   drawing an event's forum post takes about eight Discord and server
+#   calls (up to about fifteen when another run's post won the record), the
+#   forum's listing to look for the post and to sweep included, and Nostrum
+#   pauses every request for up to 5 seconds on a 429, so 15 seconds; the
+#   stall timer does not run while handlers do (see the stream's
+#   handle_info of a chunk);
+# - recent_event_ids: how many envelope IDs of handled domain events the
+#   bot remembers, to skip a domain event delivered again;
 # - max_pending_bytes: how much of a line or message not yet ended the
-#   bot holds, in bytes, before it drops the connection; an event's
+#   bot holds, in bytes, before it drops the connection; a domain event's
 #   envelope carries IDs and plain facts, far below 1 MiB;
 # - consumer: the name the server keeps the stream's checkpoint under,
 #   which must be the bot's API client name, so fixed here;
@@ -117,16 +117,16 @@ end
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
-# forum post. Each handler for an event draws its post again
+# forum post. Each domain event handler for an event draws its post again
 # (Bot.Discord.Application.DrawEventPost), so they converge.
 config :bot,
   domain_event_handlers: [Bot.Discord.Infrastructure.EventPublishedHandler]
 
 # The adapters the Discord consumer reaches the outside world through: the
 # server port and Discord's REST API. Nostrum calls the consumer without
-# arguments, in a new process for each event, so they cannot be passed to it
-# and are wired here. The tests replace both with the mocks defined in
-# test/test_helper.exs. gateway_sessions is what the health file process
+# arguments, in a new process for each gateway event, so they cannot be
+# passed to it and are wired here. The tests replace both with the mocks
+# defined in test/test_helper.exs. gateway_sessions is what the health file process
 # reads the shard sessions through; Bot.Application hands it over when it
 # starts that process, which it does only outside tests.
 if config_env() == :test do

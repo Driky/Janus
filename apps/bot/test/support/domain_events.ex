@@ -1,7 +1,7 @@
 defmodule Bot.Test.DomainEvents do
   @moduledoc """
-  Domain events as the server streams them, for the tests of the event
-  stream and of its dispatcher: the decoded struct a handler gets, and the
+  Domain events as the server streams them, for the tests of the domain
+  event stream and of its dispatcher: the decoded struct a handler gets, and the
   envelope JSON a message's data holds.
   """
 
@@ -14,7 +14,7 @@ defmodule Bot.Test.DomainEvents do
   @occurred_at "2026-12-01T18:30:00Z"
   @planned_event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
 
-  @doc "A `RosterChanged` event whose envelope ID is `id`, as the client decodes it."
+  @doc "A `RosterChanged` domain event whose envelope ID is `id`, as the client decodes it."
   @spec roster_changed(String.t()) :: RosterChanged.t()
   def roster_changed(id) do
     {:ok, occurred_at, 0} = DateTime.from_iso8601(@occurred_at)

@@ -15,16 +15,16 @@ Mox.defmock(Bot.CommandHandlerMock, for: Bot.Discord.Infrastructure.CommandHandl
 Mox.defmock(Bot.ModalHandlerMock, for: Bot.Discord.Infrastructure.ModalHandler)
 
 # Two handlers of the domain events the server streams, which the
-# dispatcher's and the event stream's tests configure.
+# dispatcher's and the domain event stream's tests configure.
 Mox.defmock(Bot.DomainEventHandlerMock, for: Bot.Discord.Infrastructure.DomainEventHandler)
 Mox.defmock(Bot.OtherDomainEventHandlerMock, for: Bot.Discord.Infrastructure.DomainEventHandler)
 
 # The server's keeping of the domain event stream's checkpoint, which the
-# event stream's tests configure.
+# domain event stream's tests configure.
 Mox.defmock(Bot.StreamCheckpointsMock, for: Bot.Discord.Infrastructure.StreamCheckpoints)
 
 # The server's counting of the domain event stream's crashes and its parked
-# stream messages, which the event stream's tests configure.
+# stream messages, which the domain event stream's tests configure.
 Mox.defmock(Bot.ParkedStreamMessagesMock, for: Bot.Discord.Infrastructure.ParkedStreamMessages)
 
 # Every test module that uses these mocks states its Mox mode in its first

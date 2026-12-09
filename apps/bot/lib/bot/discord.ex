@@ -1,8 +1,8 @@
 defmodule Bot.Discord do
   @moduledoc """
   The Discord Integration bounded context: the anti-corruption layer that
-  turns Discord interactions into commands for the server and the server's
-  events into Discord messages. No Discord type crosses inward.
+  turns Discord interactions into domain commands for the server and the
+  server's domain events into Discord messages. No Discord type crosses inward.
 
   `Bot.Discord` is a boundary (see the `boundary` library) with one
   sub-boundary per layer, the same layering as each context of the server:

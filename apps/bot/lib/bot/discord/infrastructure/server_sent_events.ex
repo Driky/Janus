@@ -1,6 +1,6 @@
 defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   @moduledoc """
-  Parses a `text/event-stream` body, as the server's event stream
+  Parses a `text/event-stream` body, as the server's domain event stream
   (`GET /api/domain-events`) sends it, following the parsing rules of the
   HTML standard's server-sent events. It is pure: the caller feeds it the
   body's chunks and keeps the parser between them.
@@ -33,9 +33,9 @@ defmodule Bot.Discord.Infrastructure.ServerSentEvents do
   - Any other field is ignored.
   - A blank line ends the message: it is returned as
     `{:message, event, id, data}` when it had an `id` or a `data` field,
-    where any of the three is `nil` when the message had none. Unlike a browser's `EventSource`, which keeps the last
-    ID for the messages without one, an `id` of `nil` means this message
-    carried none, so the caller moves its position only on a message that
+    where any of the three is `nil` when the message had none. Unlike a
+    browser's `EventSource`, which keeps the last ID for the messages
+    without one, an `id` of `nil` means this message carried none, so the caller moves its position only on a message that
     names one. A message with an ID and no data is how the server moves the
     client past rows it skipped.
   """

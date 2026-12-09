@@ -3,7 +3,7 @@ defmodule Bot.Discord.Infrastructure.Crash do
   Formats a crash caught while handling an interaction, or a domain event,
   for the log, without the arguments its stack frames carry or the terms its
   reason holds, which can include a member's names, the interaction's data or
-  an event's payload.
+  a domain event's payload.
   """
 
   @doc """

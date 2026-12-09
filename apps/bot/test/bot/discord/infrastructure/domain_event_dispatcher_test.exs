@@ -17,7 +17,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     {:ok, task_supervisor: start_supervised!(Task.Supervisor)}
   end
 
-  test "hands the event to every configured handler", %{task_supervisor: task_supervisor} do
+  test "hands the domain event to every configured handler", %{task_supervisor: task_supervisor} do
     event = roster_changed("0193f1a2-0000-7000-8000-000000000001")
     position = "7421-7"
     handlers = [Bot.DomainEventHandlerMock, Bot.OtherDomainEventHandlerMock]
@@ -70,7 +70,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
   # A FunctionClauseError's stack frame carries the arguments, here the
   # whole event: the server keeps payloads out of its logs, and so does the
   # bot.
-  test "logs a handler that fails on no matching clause without the event's payload", %{
+  test "logs a handler that fails on no matching clause without the domain event's payload", %{
     task_supervisor: task_supervisor
   } do
     event = roster_changed("0193f1a2-0000-7000-8000-000000000007")
@@ -127,8 +127,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     end
   end
 
-  # A handler's error can carry the event, or a Discord response body: the
-  # log names the shape of what it returned, never the values in it.
+  # A handler's error can carry the domain event, or a Discord response body:
+  # the log names the shape of what it returned, never the values in it.
   test "logs only the shape of what a failing handler returned", %{
     task_supervisor: task_supervisor
   } do

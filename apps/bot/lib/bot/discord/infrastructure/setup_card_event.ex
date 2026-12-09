@@ -12,8 +12,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   post on its way, and the failure is logged. Until later handlers touch
   the event, this is how a post the handler could not draw gets drawn.
   The card is private and ephemeral: once the organizer dismissed it or
-  reloaded Discord, nothing draws that post until a later handler for
-  the event runs, and only the log says so.
+  reloaded Discord, nothing draws that post until a later domain event
+  handler for the event runs, and only the log says so.
   """
 
   alias Bot.Discord.Application.ReadEvent

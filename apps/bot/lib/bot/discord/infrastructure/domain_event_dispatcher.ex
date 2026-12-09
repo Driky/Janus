@@ -5,15 +5,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
 
   Each handler is its own failure domain. It runs in a task of its own,
   under the task supervisor given as `:task_supervisor`, unlinked from the
-  stream, all of an event's handlers at once, and the dispatch returns once
+  stream, all of a domain event's handlers at once, and the dispatch
+  returns once
   each has finished or was stopped. A handler fails when it raises, throws
   or exits, when a process linked to its task takes it down, when it
   returns anything but `:ok` (such as `{:error, reason}`), or when it runs
   past `:timeout`, after which its task is killed. Every handler runs
   whatever the others do, and a failure never reaches the stream.
 
-  Each failure is logged as an error that names the handler, the event's
-  type, its envelope ID and the stream position it was delivered at (the
+  Each failure is logged as an error that names the handler, the domain
+  event's type, its envelope ID and the stream position it was delivered at (the
   SSE message's ID), such as `The domain event handler Bot.StatusCards
   failed on RosterChanged 0193... (position 7421-3): it did not finish
   within 15000 ms`, and emits the `:telemetry` event
@@ -21,12 +22,13 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   the arguments of its stack frames, and what a handler returned, or the
   reason a linked process exited with, only by its shape, such as
   `{:error, a binary}` (see `Bot.Discord.Infrastructure.Crash`), so no
-  event payload or Discord response body reaches the log.
+  domain event's payload or Discord response body reaches the log.
 
-  A failed handler is not retried, and the event still counts as handled:
-  the stream moves past it. The handlers render current state, as status
-  cards do, so the next event about the same thing repairs an edit a
-  failure missed, while a retry would hold up every event behind it.
+  A failed handler is not retried, and the domain event still counts as
+  handled: the stream moves past it. The handlers render current state, as
+  status cards do, so the next domain event about the same thing repairs
+  an edit a failure missed, while a retry would hold up every stream
+  message behind it.
   """
 
   require Logger
@@ -83,7 +85,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   # Inside the handler's task: a raise, throw or exit becomes a result, so
   # it is logged once, here, rather than as a task crash report too. It is
   # formatted without the arguments of its stack frames, which can hold the
-  # event: payloads stay out of the log, as they do on the server.
+  # domain event: payloads stay out of the log, as they do on the server.
   defp run(handler, event) do
     {:returned, handler.handle_event(event)}
   catch

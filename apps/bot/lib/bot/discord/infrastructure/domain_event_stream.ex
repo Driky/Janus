@@ -1,11 +1,11 @@
 defmodule Bot.Discord.Infrastructure.DomainEventStream do
   @moduledoc """
-  Reads the domain events the server publishes, from its event stream
-  `GET /api/domain-events` (server-sent events, see the server's README,
-  "Event stream"), and hands each one to the configured
+  Reads the domain events the server publishes, from its domain event
+  stream `GET /api/domain-events` (server-sent events, see the server's
+  README, "Domain event stream"), and hands each one to the configured
   `Bot.Discord.Infrastructure.DomainEventHandler`s through
-  `Bot.Discord.Infrastructure.DomainEventDispatcher`, one event after the
-  other, in the order of the stream.
+  `Bot.Discord.Infrastructure.DomainEventDispatcher`, one stream message
+  after the other, in the order of the stream.
 
   It sends the bot's API token as `Authorization: Bearer <token>` and
   `Accept: text/event-stream`, parses the body with
@@ -21,11 +21,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   sends back as it got it, never parsing or comparing it. A message moves
   it once it is fully dealt with, whatever happened to it:
 
-  - an event, once its handlers ran, whether they succeeded or not;
-  - an event skipped as already handled (see below);
+  - a domain event, once its handlers ran, whether they succeeded or not;
+  - a domain event skipped as already handled (see below);
   - a message with an `id` and no data, which the server sends after rows
     it skipped for good: it is never dispatched;
-  - an event of a type the client does not know yet (the server deploys
+  - a domain event of a type the client does not know yet (the server deploys
     first), skipped with an info line;
   - a message whose data is not JSON, or not a `DomainEvent` envelope,
     skipped with a warning.
@@ -57,16 +57,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     Reconnects resume from the position in memory, as before.
   - **Save after every message.** Once a message moves the position, the
     process saves it, synchronously, before it handles the next message.
-    A restart therefore hands on again at most the event that was in
-    flight: a crash between a handler's effect and its save replays that
-    one event, which is why handlers stay idempotent. Saves are not
-    coalesced within a chunk: a crash mid-chunk would replay the chunk's
-    handled events.
+    A restart therefore hands on again at most the stream message that
+    was in flight: a crash between a handler's effect and its save
+    replays that one stream message, which is why handlers stay
+    idempotent. Saves are not coalesced within a chunk: a crash mid-chunk
+    would replay the chunk's handled stream messages.
   - **A failed save** is logged with its cause and the position, as a
     warning, or as an error when the server refused it (see below), and
     does not stop the stream: the position stays in memory, and the next
-    message's save carries a newer one. Should no message come, the process saves it again after `:checkpoint_retry`,
-    with one such timer at most, which a successful save cancels. A
+    message's save carries a newer one. Should no message come, the
+    process saves it again after `:checkpoint_retry`, with one such timer
+    at most, which a successful save cancels. A
     position the server refused (a `4xx` other than `408` and `429`,
     whether the operation lists it or not) is not tried again, since it
     would be refused again: the refusal cancels a timer an earlier failure
@@ -85,17 +86,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   ## Deduplication
 
-  The bot may see an event twice: the event in flight when it stopped,
-  or a replay after a `400` (see below). The process remembers the
-  envelope IDs of the events it handled recently
+  The bot may see a domain event twice: the one in flight when it
+  stopped, or a replay after a `400` (see below). The process remembers
+  the envelope IDs of the domain events it handled recently
   (`Bot.Discord.Infrastructure.RecentEventIds`, at most
-  `:recent_event_ids` of them, the oldest forgotten first), and an event
-  whose envelope ID it holds is not dispatched again, logged at debug,
-  while its SSE event ID still moves the position. The envelope ID
-  decides, as the design prescribes, never the position: the server sends
-  only the events past `Last-Event-ID`, in order, so a filter on the
-  position would skip nothing the server sends, while the IDs catch an
-  event read again while the process still remembers it, as when it reads
+  `:recent_event_ids` of them, the oldest forgotten first), and a domain
+  event whose envelope ID it holds is not dispatched again, logged at
+  debug, while its stream message still moves the position. The envelope
+  ID decides, as the design prescribes, never the position: the server
+  sends only the stream messages past `Last-Event-ID`, in order, so a
+  filter on the position would skip nothing the server sends, while the
+  IDs catch a domain event read again while the process still remembers
+  it, as when it reads
   from the start after a `400`. The set is empty after a restart, which
   is why handlers must be idempotent on their own.
 
@@ -105,10 +107,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   checkpoint (`Server.Release.reset_consumer_positions/0` on the server)
   and starts the bot right after (a consumer without a checkpoint holds
   nothing back from the server's retention, so a gap could lose old rows
-  the bot has not reached), which then reads from the start of the outbox: a
-  position from before the restore may point past events the restored
-  outbox now holds, or sort after them, and resuming from it would skip
-  them for good. The server cannot always tell: it folds an outbox
+  the bot has not reached), which then reads from the start of the
+  outbox: a position from before the restore may point past domain events
+  the restored outbox now holds, or sort after them, and resuming from it
+  would skip them for good. The server cannot always tell: it folds an outbox
   restored into a new Postgres cluster into transaction 0, which reorders
   the restored history against the positions the old database handed
   out, and clears every checkpoint as it does, and transaction IDs of
@@ -127,17 +129,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   server that read the outbox by sequence also restarts that bot after
   the server's rollback, so it reads from the start. Rolling forward
   again deploys the server first; after a rollback to a version that read
-  by sequence, the Janus admin stops the bot, clears every checkpoint on the
-  new server and starts this bot right after, while after any other this
+  by sequence, the Janus admin stops the bot, clears every checkpoint on
+  the new server and starts this bot right after, while after any other this
   bot resumes after the checkpoint it saved before the rollback (see
   "Rolling back past the checkpoints" in the server's README).
 
   The first start of a bot with checkpoints, after one without, loads
   none and replays the whole outbox once. During a deploy the old and the
   new bot overlap until the new one turns healthy: both handle the same
-  events and save the one checkpoint, last write wins, so the old one's
-  last save can overwrite a newer position, and a restart before the new
-  one saves again hands those events on again.
+  stream messages and save the one checkpoint, last write wins, so the old
+  one's last save can overwrite a newer position, and a restart before
+  the new one saves again hands those stream messages on again.
 
   ## Crashes on a stream message, and replays
 
@@ -162,7 +164,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   `422`, any other refused `4xx`), or one that raised, gets no delay: the
   server would never count that crash, so the restarts come at once and
   the supervisors give up and stop the bot, rather than leave it up
-  without the server's events. The report never takes the crash's place:
+  without the server's domain events. The report never takes the crash's place:
   one that fails is logged by the port, one that raises is caught here. At
   the third crash in a row at one position the server parks the stream
   message and saves the checkpoint at it, so the restart resumes after it;
@@ -172,8 +174,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   on a message without an `id`, is not reported and restarts the process
   as it always did.
 
-  A replay of a parked stream message arrives as a message of event
-  `replay`, with no `id`, whose data holds its position and its envelope.
+  A replay of a parked stream message arrives as an `event: replay`
+  message, with no `id`, whose data holds its position and its envelope.
   The process dispatches it as any stream message, whatever envelope IDs
   it remembers (a Janus admin asked for it), moves no position and saves
   no checkpoint (it is out of the stream's order), and reports the outcome
@@ -181,17 +183,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   catches, included), or failed with why when it cannot be decoded or the
   replay crashed. A replay never crashes the process; a report that fails
   is logged and not tried again; a replay with no data, which the server
-  never sends, is skipped with a warning saying so. A message of an empty
-  event, or of the event `message`, is the SSE default message, handled
-  as a stream message; a message of any other event is skipped with a
-  warning.
+  never sends, is skipped with a warning saying so. A message whose SSE
+  `event` field is empty, or `message`, is the SSE default message,
+  handled as a stream message; a message with any other `event` field is
+  skipped with a warning.
 
   ## Reconnecting
 
   The connection is made by a process of its own, linked to this one, so
   that this process stays free to notice a stall. It hands over each chunk
   of a `200`'s body and reads the next only once this process acknowledged
-  it, after handling its events: the socket is read only as fast as the
+  it, after handling its stream messages: the socket is read only as fast as the
   handlers work, so a backlog, such as the whole outbox when the process
   reads from the start, waits in the server and TCP's flow control, not
   in this process's memory. The first chunk logs
@@ -212,11 +214,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     missing table) ends every stream right after them;
   - a stall: nothing at all, not even the server's keep-alive comment
     (every 15 seconds), arrived for `:stall_timeout`, counted from the
-    connect or from the moment the last chunk was handled. The connection is dropped and counts as
-    a failure only if it never proved healthy;
+    connect or from the moment the last chunk was handled. The
+    connection is dropped and counts as a failure only if it never
+    proved healthy;
   - more than `:max_pending_bytes` without the end of a line or a message:
-    the connection is dropped with a warning rather than cut an event
-    short, and counts as a failure whatever it delivered before, so a
+    the connection is dropped with a warning rather than cut a stream
+    message short, and counts as a failure whatever it delivered before, so a
     server that sends it again is backed off from.
 
   Every delay is at least `:min_delay` and at most `:max_backoff`, and the
@@ -231,8 +234,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   recovers without a restart. `400` means the server refused the position
   as `Last-Event-ID`: sending it again would be refused again, so the
   process drops it, logs an error saying so, and its next connect reads
-  from the start of the outbox (replaying beats losing events, and the
-  remembered envelope IDs skip what it handled recently). It also clears
+  from the start of the outbox (replaying beats losing domain events, and
+  the remembered envelope IDs skip what it handled recently). It also clears
   its checkpoint, so a restart before its next save does not load the
   refused position; a failed clear is logged and not tried again, since
   the next save overwrites the checkpoint, and a restart would get the
@@ -270,9 +273,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   @typedoc """
   - `:base_url`: the server's base URL (`SERVER_BASE_URL`).
   - `:api_token`: the bot's API token (`SERVER_API_TOKEN`).
-  - `:handlers`: the `DomainEventHandler` modules each event goes to.
+  - `:handlers`: the `DomainEventHandler` modules each domain event goes to.
   - `:task_supervisor`: the `Task.Supervisor` the handlers run under.
-  - `:handler_timeout`: how long each handler may run per event, in ms.
+  - `:handler_timeout`: how long each handler may run per domain event, in ms.
   - `:retry`: the reconnect delay until the server sends a `retry`, in ms.
   - `:min_delay`: the shortest reconnect delay, whatever `retry` says, in ms.
   - `:max_backoff`: the cap on the delay after failed connects, in ms.
@@ -290,7 +293,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   - `:crash_restart_delay`: how long the process waits after a crash on a
     stream message before it crashes for good, in ms.
   - `:dispatcher`: a test seam, which only tests set: the module whose
-    `dispatch/3` hands an event to the handlers,
+    `dispatch/3` hands a domain event to the handlers,
     `Bot.Discord.Infrastructure.DomainEventDispatcher` unless a test gives
     one that crashes the stream process on a stream message on purpose
     (the dispatcher catches every handler failure, so nothing else in the
@@ -416,9 +419,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   # A chunk of a 200's body. The connection reads no more of the socket
-  # until the chunk is acknowledged, once its events were handled, so the
-  # stall timer starts over from then: the time the handlers took is no
-  # silence from the server, and a timer that fired meanwhile is stale.
+  # until the chunk is acknowledged, once its stream messages were handled,
+  # so the stall timer starts over from then: the time the handlers took is
+  # no silence from the server, and a timer that fired meanwhile is stale.
   @impl GenServer
   def handle_info({:data, connection, ack, chunk}, %{connection: connection} = state) do
     state = note_connected(state)
@@ -507,11 +510,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   defp graceful?({:shutdown, _reason}), do: true
   defp graceful?(_crash), do: false
 
-  # A line or message that never ends would grow the parser without bound,
-  # and cutting it short would hand on a truncated event: the connection is
-  # dropped, and the next one reads it again from the position. A server
-  # that sends it again would be reconnected to at once, so the drop counts
-  # as a failed connect, whatever the connection delivered before.
+  # A line or message that never ends would grow the parser without bound, and
+  # cutting it short would hand on a truncated stream message: the connection is
+  # dropped, and the next one reads it again from the position. A server that
+  # sends it again would be reconnected to at once, so the drop counts as a
+  # failed connect, whatever the connection delivered before.
   defp drop_too_large(state) do
     Logger.warning(
       "The domain event stream at #{state.base_url} sent more than " <>
@@ -534,8 +537,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # Bounded at once, so no value the server sends can overflow a timer.
   defp handle_item({:retry, retry}, state), do: %{state | retry: min(retry, state.max_backoff)}
 
-  # Under SSE an empty event field, or the event message, names the default
-  # message, as no event field does.
+  # Under SSE an empty `event` field, or `event: message`, names the default
+  # message, as no `event` field does.
   defp handle_item({:message, event, id, data}, state) when event in ["", "message"],
     do: handle_item({:message, nil, id, data}, state)
 
@@ -725,7 +728,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # DomainEventStreamSupervisor. A report the server refused for good, or
   # one that raised, would fail again at every restart: the stream message
   # is never parked, so the restarts come at once and the supervisor gives
-  # up, rather than leave the bot up without the server's events.
+  # up, rather than leave the bot up without the server's domain events.
   defp restart_delay({:ok, _crash_report}, state), do: state.crash_restart_delay
   defp restart_delay({:error, @report_crashed}, _state), do: 0
 
@@ -1073,8 +1076,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # the stream process each chunk of a 200's body. It returns, and so ends
   # normally, once the server ended the stream, and otherwise ends with
   # `{:shutdown, cause}`, which the stream process logs, so a connection
-  # that ends as connections do writes no crash report. A 200 that is no
-  # event stream fails the connection, as the SSE spec has it.
+  # that ends as connections do writes no crash report. A 200 that is not
+  # `text/event-stream` fails the connection, as the SSE spec has it.
   defp read(request) do
     case get(request) do
       {:ok, %Req.Response{status: 200} = response} ->
@@ -1150,7 +1153,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   # The wait needs no timeout: the stream process is linked, so the
   # connection dies with it, and the acknowledgement's reference is new for
   # each chunk, so no other one can be taken for it. The body of another
-  # status, or of a 200 that is no event stream, is not read at all.
+  # status, or of a 200 that is not `text/event-stream`, is not read at all.
   defp forward(chunk, {_request, response} = acc, owner) do
     if response.status == 200 and event_stream?(response) do
       ack = make_ref()

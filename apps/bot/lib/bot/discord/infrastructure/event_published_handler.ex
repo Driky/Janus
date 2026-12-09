@@ -11,7 +11,7 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   it, and returned, so the dispatcher logs and counts it and the stream
   moves on (see the design's Handler failures): the organizer's Refresh
   on the setup card draws the post again, the repair path until later
-  handlers for the event do.
+  domain event handlers for the event do.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

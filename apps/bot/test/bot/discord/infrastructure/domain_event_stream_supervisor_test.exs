@@ -15,7 +15,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamSupervisorTest do
   # so a loaded machine does not fail a test that only waits.
   @restart_wait 2_000
 
-  # The stream hands its events to tasks of the handler supervisor, so it
+  # The stream hands its domain events to tasks of the handler supervisor, so it
   # must not outlive one that restarted.
   setup :set_mox_global
 

@@ -9,8 +9,8 @@ defmodule Bot.Application do
   #
   # The adapters the consumer uses (the server port and Discord's REST API)
   # are wired in config/config.exs instead: Nostrum starts the consumer
-  # without arguments and calls it in a new process for each event, so the
-  # application environment is the only way to hand them over.
+  # without arguments and calls it in a new process for each gateway event,
+  # so the application environment is the only way to hand them over.
   use Boundary, deps: [Bot.Discord]
 
   use Application
@@ -27,8 +27,8 @@ defmodule Bot.Application do
   end
 
   # Nostrum itself is not started in tests (see mix.exs), so neither is the
-  # consumer that joins its event stream, nor the health file process that
-  # reads its shard sessions.
+  # consumer that receives its gateway events, nor the health file process
+  # that reads its shard sessions.
   defp discord_children(true = _connect_to_discord) do
     health_file_options =
       :bot
