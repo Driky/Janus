@@ -134,7 +134,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | --- | --- | --- | --- | --- |
 | S-032 | Publish domain events through an outbox table | A domain event and its outbox row commit in one transaction | S-005 | 4 |
 | S-033 | Define the event envelope in the OpenAPI spec | oneOf envelope keyed by type; both generators emit typed structs | S-010 | 6 |
-| S-034 | Stream outbox events over SSE | SSE endpoint emits outbox rows with sequence numbers as event IDs | S-032, S-033 | 7 |
+| S-034 | Stream outbox events over SSE | SSE endpoint emits outbox rows with sequence numbers in the SSE `id` field | S-032, S-033 | 7 |
 | S-039 | Route buttons by action and event ID | Button IDs carry action and event ID; a click on an old message works after restart | S-011 | 7 |
 | S-035 | Consume the domain event stream in the bot | Bot reconnects with Last-Event-ID; a stream message received again is handled once (idempotent) | S-034, S-017 | 8 |
 | S-036 | Create a Person on first Discord interaction | First interaction creates a Person with a UUIDv7 PersonId and a linked Discord identity | S-017 | 8 |

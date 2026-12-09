@@ -16,10 +16,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   ## Position and checkpoint
 
-  The process keeps the position: the ID of the last message it dealt
-  with, an opaque token the server sends as the SSE event ID and the bot
-  sends back as it got it, never parsing or comparing it. A message moves
-  it once it is fully dealt with, whatever happened to it:
+  The process keeps the position of the last stream message it dealt
+  with, an opaque token the server sends in the SSE `id` field and the
+  bot sends back as it got it, never parsing or comparing it. A message
+  moves it once it is fully dealt with, whatever happened to it:
 
   - a domain event, once its handlers ran, whether they succeeded or not;
   - a domain event skipped as already handled (see below);

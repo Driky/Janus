@@ -574,7 +574,7 @@
   "epic": "E3",
   "epic_title": "Foundation: events pipe, identity, server setup",
   "title": "Stream outbox events over SSE",
-  "acceptance": "SSE endpoint emits outbox rows with sequence numbers as event IDs",
+  "acceptance": "SSE endpoint emits outbox rows with sequence numbers in the SSE `id` field",
   "blocked_by": [
    "S-032",
    "S-033"
