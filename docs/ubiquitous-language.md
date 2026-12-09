@@ -172,7 +172,7 @@ A core subdomain, modeled by the Expenses and Settlement bounded context. [Desig
 
 [Design: Forum layout](design.md#forum-layout), [Commands](design.md#commands), [Cards and controls](design.md#cards-and-controls), [Architecture](design.md#architecture) (Button IDs, Interactions)
 
-- **Action** (of a button or a form): the lowercase snake case name a button or a form carries, such as `new_event` or `draft_event`. Once posted, never renamed, removed or given another meaning.
+- **Action** (of a button or a form): the lowercase snake case name a button or a form carries, such as `new_event` or `draft_event`. Once posted, never renamed, removed or given another meaning. A form's actions and a button's are routed apart, so a form's action may share the name of the button action that opens it, as the Draft again form's `draft_again` does: one name, two actions, neither a second meaning of the other.
 - **Button ID:** what a button stands for, encoded in its Discord custom ID: `<action>`, or `<action>:<event_id>` for a button tied to an Event. Code: `Bot.Discord.Domain.ButtonId`.
 - **Chat-channel notice:** the optional one-line "new event" message with a link, posted in the **notice channel** a Discord server admin chooses.
 - **Discord server:** a Discord guild where the bot is installed. Code: `DiscordServerId`, `discord_server_id`; `guild_id` in Nostrum's terms; `server_id` on `DiscordMember`.
