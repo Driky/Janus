@@ -42,4 +42,16 @@ defmodule Bot.Discord.Domain.InterestReply do
   @spec not_confirmed() :: String.t()
   def not_confirmed,
     do: "Janus could not confirm your interest. Clicking Interested again is safe."
+
+  @doc """
+  What a member is told, privately, when the server refused to record
+  their interest in a way that does not pass with time: it refused the
+  bot's API token, no longer knows the acting Person, or gave a reason
+  this bot does not know, as a newer server may. Clicking again would be
+  refused the same, so the reply sends the member to whoever runs the
+  bot, whose log says why.
+  """
+  @spec not_recorded() :: String.t()
+  def not_recorded,
+    do: "Janus could not record your interest. Ask whoever runs the bot to check its log."
 end
