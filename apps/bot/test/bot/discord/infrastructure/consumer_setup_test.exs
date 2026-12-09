@@ -317,6 +317,31 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
     assert ended == {:answer_failed, :done}
   end
 
+  # An exit is not Discord refusing: the edit may have reached it, and the
+  # forum was set up.
+  test "logs an edit of the response that crashes and ends done, with whether its answer arrived unknown" do
+    interaction = setup_interaction(@forum_channel)
+
+    expected_line =
+      "[error] The call to Discord that edits the response to the /setup interaction " <>
+        "1300000000000000003 crashed, so whether Discord got it is unknown: ** (exit) time out"
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+    stub_forum_lock()
+    stub(Bot.ServerMock, :set_forum_channel, fn _member, _forum -> :ok end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ ->
+      exit(:timeout)
+    end)
+
+    {ended, log} =
+      with_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+
+    assert log =~ expected_line
+    refute log =~ "The handler of"
+    assert ended == {:answer_unknown, :done}
+  end
+
   # Discord's answers to the lock's calls, and to those that post the
   # Start here post, for a forum with nothing set but the Start here tag,
   # and no post.
