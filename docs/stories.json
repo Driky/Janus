@@ -1952,7 +1952,7 @@
   "id": "S-113",
   "epic": "E10",
   "epic_title": "Web app and web-only Persons",
-  "title": "Join as a guest by email link",
+  "title": "Join as a web-only Person by email link",
   "acceptance": "Invite link + emailed sign-in link creates a web-only Person, Interested",
   "blocked_by": [
    "S-111",

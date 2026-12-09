@@ -43,7 +43,7 @@ The project is cut into 134 thin stories under 13 epics, ordered in waves. Stori
 | 3 | A removed person's share is spread evenly over the remaining beneficiaries of that expense |
 | 4 | The organizers resolve disputed transfers as moderation, audited |
 | 5 | One currency per event |
-| 6 | Invite links expire at the event date; guests see display names only |
+| 6 | Invite links expire at the event date; web-only Persons see display names only |
 | 7 | Private events are not supported in v1 |
 | 8 | Web shows the browser's zone; emails state the event's zone |
 | 9 | Personal-data policy is a decision story (S-132) that blocks launch |
@@ -248,7 +248,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-115 | Email web-only participants | Same notifications as Discord by email, event time zone stated | S-112, S-069 | 10 |
 | S-109 | View an event on the web | Event page shows date, roster and my status | S-108, S-043 | 13 |
 | S-111 | Create an invite link | Organizer creates a revocable link expiring at the event date | S-043 | 13 |
-| S-113 | Join as a guest by email link | Invite link + emailed sign-in link creates a web-only Person, Interested | S-111, S-112, S-109 | 14 |
+| S-113 | Join as a web-only Person by email link | Invite link + emailed sign-in link creates a web-only Person, Interested | S-111, S-112, S-109 | 14 |
 | S-114 | Register a passkey | Signed-in user can add a passkey and sign in with it | S-113 | 15 |
 | S-116 | Link Discord to a web-only account | Persons merge: Discord RSVP and votes kept, shares summed, merge audited | S-113, S-108 | 15 |
 | S-110 | Fill the availability grid | Yes / if needed / no per option; tally matches Discord | S-109, S-063 | 16 |
