@@ -31,7 +31,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
   # The card is a snapshot: a click reads the event again, for the Person
   # who clicked, and redraws the card in place (a deferred update, type 6).
-  test "reads the event again for the Person who clicked and redraws the card in place" do
+  test "reads the event again for the Person who clicked, redraws the card in place and ends done" do
     interaction = button_interaction(@custom_id)
     retitled = %{event() | title: "Picnic by the river"}
     test_pid = self()
@@ -48,8 +48,9 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       {:ok, %{}}
     end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
+    assert ended == :done
     assert_received {:acknowledged, %{type: 6}}
     assert_received {:edited, %{embeds: [%{title: "Picnic by the river"}]}}
   end
