@@ -156,6 +156,27 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButtonTest do
     assert ended == {:refused, :crashed}
   end
 
+  # For example once the interaction's token has expired, 15 minutes after
+  # the click: the interest is recorded, but the member is not told.
+  test "logs a reply Discord refuses and ends done with its answer failed" do
+    interaction = button_interaction(@custom_id)
+
+    expected_line =
+      "[error] Could not edit the private reply of the button interaction 1300000000000000002 " <>
+        "after declaring interest: "
+
+    stub(Bot.ServerMock, :declare_interest, fn @event_id, @person_id -> :ok end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      {:error, %Nostrum.Error.ApiError{status_code: 401, response: %{code: 50_027}}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    assert ended == {:answer_failed, :done}
+  end
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :declare_interest, fn _event_id, _person_id ->
