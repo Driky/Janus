@@ -24,6 +24,7 @@ defmodule Server.EventPlanning.Domain do
       IdempotencyKey,
       InterestDeclared,
       Participation,
+      ParticipationRepository,
       PersonId,
       Schedule,
       TimeZone,

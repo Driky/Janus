@@ -6,5 +6,7 @@ defmodule Server.EventPlanning.Infrastructure do
   context's deps; see `Server.Layer`.
   """
 
-  use Server.Layer, layer: :infrastructure, exports: [EctoEventRepository]
+  use Server.Layer,
+    layer: :infrastructure,
+    exports: [EctoEventRepository, EctoParticipationRepository]
 end
