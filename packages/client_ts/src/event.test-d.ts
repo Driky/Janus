@@ -46,6 +46,8 @@ expectTypeOf<EventSchedule>().toEqualTypeOf<{
 
 // The bot reads a new event's defaults for a member, in the Discord server
 // they act in when there is one; a member with nothing to go on gets no zone.
+// It also learns whether that Discord server has a forum channel, without
+// which no event is drafted there.
 expectTypeOf<GetNewEventDefaults["parameters"]["path"]>().toEqualTypeOf<{
   discord_user_id: string;
 }>();
@@ -54,6 +56,7 @@ expectTypeOf<GetNewEventDefaults["parameters"]["query"]>().toEqualTypeOf<
 >();
 expectTypeOf<GetNewEventDefaults["responses"][200]["content"]["application/json"]>().toEqualTypeOf<{
   time_zone: string | null;
+  has_forum_channel: boolean;
 }>();
 
 // The whole lifecycle, so a later state needs no change in the web app's
