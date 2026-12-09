@@ -372,6 +372,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
           {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
           {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
           {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
+          {"that it gave up waiting for the request", 408, ~s({"errors":{}}), :unavailable},
           {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected}
         ] do
       test "when the server answers #{label}", %{bypass: bypass, base_url: base_url} do
