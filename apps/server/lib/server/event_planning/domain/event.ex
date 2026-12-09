@@ -122,6 +122,15 @@ defmodule Server.EventPlanning.Domain.Event do
   def publishable(%__MODULE__{}, %DateTime{}), do: {:error, :not_a_draft}
 
   @doc """
+  Whether `event` takes a declaration of interest, as far as the event
+  itself says: a draft does not, since it is not published
+  (`:not_published`).
+  """
+  @spec takes_interest(t()) :: :ok | {:error, :not_published}
+  def takes_interest(%__MODULE__{status: :draft}), do: {:error, :not_published}
+  def takes_interest(%__MODULE__{}), do: :ok
+
+  @doc """
   Records `post_id`, the forum post the bot created for the published
   `event`, in its forum post reference. The first post recorded wins (see
   `Server.EventPlanning.Domain.ForumPostReference.record_post/2`). A draft

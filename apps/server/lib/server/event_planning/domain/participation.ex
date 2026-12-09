@@ -29,19 +29,27 @@ defmodule Server.EventPlanning.Domain.Participation do
   participation in it, nil while they have none: the participation it
   leaves them with, Interested, and the domain events it records. A
   Person already Interested stays so and records nothing, so a repeat
-  click is answered as the first one was.
+  click is answered as the first one was. What
+  `Server.EventPlanning.Domain.Event.takes_interest/1` refuses is
+  refused, and nothing is recorded.
   """
   @spec declare_interest(Event.t(), PersonId.t(), t() | nil) ::
-          {:ok, t(), [InterestDeclared.t()]}
-  def declare_interest(%Event{id: event_id}, %PersonId{} = person_id, nil) do
+          {:ok, t(), [InterestDeclared.t()]} | {:error, :not_published}
+  def declare_interest(%Event{} = event, %PersonId{} = person_id, participation) do
+    with :ok <- Event.takes_interest(event),
+         do: interested(event.id, person_id, participation)
+  end
+
+  defp interested(event_id, person_id, nil) do
     participation = %__MODULE__{event_id: event_id, person_id: person_id, status: :interested}
     {:ok, participation, [%InterestDeclared{event_id: event_id, person_id: person_id}]}
   end
 
-  def declare_interest(
-        %Event{id: event_id},
-        %PersonId{} = person_id,
-        %__MODULE__{event_id: event_id, person_id: person_id, status: :interested} = participation
-      ),
-      do: {:ok, participation, []}
+  defp interested(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :interested} =
+           participation
+       ),
+       do: {:ok, participation, []}
 end
