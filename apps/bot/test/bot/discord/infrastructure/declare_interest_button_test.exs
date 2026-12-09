@@ -124,14 +124,14 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButtonTest do
     assert ended == {:refused, :no_longer_open}
   end
 
-  # Nothing was recorded, or nothing could be: the member may click again.
+  # The interest may or may not have been recorded, and a repeat
+  # declaration records nothing more: the member may click again.
   for {label, arrangement, reason} <- [
         {"the server is unavailable", :server_unavailable, :unavailable},
-        {"the server refuses", :server_rejects, :rejected},
         {"the Person could not be resolved", :person_unresolved, :unavailable},
         {"resolving the Person crashed", :resolution_crashed, :crashed}
       ] do
-    test "says privately that it could not record the interest, and ends refused, when #{label}" do
+    test "says privately that it could not confirm the interest, and ends refused, when #{label}" do
       interaction = button_interaction(@custom_id)
       expected_edit = %{content: InterestReply.not_confirmed()}
       test_pid = self()
@@ -150,9 +150,29 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButtonTest do
     end
   end
 
+  # A refusal does not pass with time, so the member is not told to click
+  # again.
+  test "says privately that it could not record the interest, and ends refused as rejected, when the server refuses" do
+    interaction = button_interaction(@custom_id)
+    expected_edit = %{content: InterestReply.not_recorded()}
+    test_pid = self()
+
+    arrange(:server_rejects)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :rejected}
+  end
+
   # A bug in the bot is logged without the arguments its stack frames
   # carry, and the member still gets an answer.
-  test "says privately that it could not record the interest, logs the crash and ends refused as crashed, when declaring crashes" do
+  test "says privately that it could not confirm the interest, logs the crash and ends refused as crashed, when declaring crashes" do
     interaction = button_interaction(@custom_id)
     expected_edit = %{content: InterestReply.not_confirmed()}
 
