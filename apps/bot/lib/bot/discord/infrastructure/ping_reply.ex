@@ -17,6 +17,7 @@ defmodule Bot.Discord.Infrastructure.PingReply do
   alias Bot.Discord.Application.PingServer
   alias Bot.Discord.Domain.ServerPing
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.PingButton
   alias Nostrum.Struct.Interaction
 
@@ -27,31 +28,34 @@ defmodule Bot.Discord.Infrastructure.PingReply do
   acknowledged, into the reply. `subject` names the interaction in the
   log, such as `"/ping interaction"`.
   """
-  @spec ping_and_edit(Interaction.t(), String.t()) :: :ok
+  @spec ping_and_edit(Interaction.t(), String.t()) :: InteractionOutcome.work()
   def ping_and_edit(interaction, subject) do
-    reply = ping_reply(interaction, subject)
-    edit_reply(interaction, reply, subject)
+    {reply, answer} = ping_reply(interaction, subject)
+    edit_reply(interaction, reply, answer, subject)
   end
 
   # Once the response is deferred, it holds no answer to this ping until it
   # is edited: a /ping shows the bot thinking, and a Ping again click's
   # reply still shows the previous answer. So a crash in the use case or
   # the server port still ends in the failure reply.
+  # A ping the server failed is answered all the same: telling whether the
+  # server is up is the work. A crash is answered as a failed ping, and
+  # ends refused.
   defp ping_reply(interaction, subject) do
-    PingServer.run(server())
+    {PingServer.run(server()), :done}
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
       Logger.error("The ping for the #{subject} #{interaction.id} crashed: #{crash}")
-      ServerPing.reply(:failed)
+      {ServerPing.reply(:failed), {:refused, :crashed}}
   end
 
-  defp edit_reply(interaction, reply, subject) do
+  defp edit_reply(interaction, reply, answer, subject) do
     edit = %{content: reply, components: PingButton.components()}
 
     case discord_api().edit_interaction_response(interaction, edit) do
       {:ok, _message} ->
-        :done
+        answer
 
       {:error, reason} ->
         Logger.error(
