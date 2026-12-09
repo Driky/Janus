@@ -929,6 +929,22 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
+  # A newer version that adds a subcommand registers it when it connects.
+  # During a rolling deploy both bots get every interaction, so the older
+  # one, which does not know the subcommand, gets it too: it leaves it to
+  # the newer one, as it does a command it has no handler for, rather than
+  # answer first with something else. No mock expects a call, so any call
+  # to Discord or the server fails the test.
+  describe "a subcommand with no handler" do
+    @tag :capture_log
+    test "is ignored, and ends not acknowledged for want of a handler" do
+      interaction = subcommand_interaction("event", "rename")
+
+      assert Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) ==
+               {:not_acknowledged, :no_handler}
+    end
+  end
+
   # The click reaches its handler through the button router, which catches
   # whatever the handler raises, a mock's unexpected call or unmatched
   # arguments included. So the mocks send what they get to the test, which
