@@ -27,16 +27,16 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   def handle(interaction, button_id, {:resolved, _member, person}) do
     case redrawn(interaction, ButtonId.event_id(button_id), person) do
       {:ok, edit} ->
-        edit_card(interaction, edit)
+        edit_card(interaction, edit, :done)
 
       # No event the Person may see: the card says so, with nothing left
       # to click.
       {:error, :not_found} ->
-        edit_card(interaction, %{
-          content: SetupCard.no_longer_available(),
-          embeds: [],
-          components: []
-        })
+        edit_card(
+          interaction,
+          %{content: SetupCard.no_longer_available(), embeds: [], components: []},
+          {:refused, :not_found}
+        )
 
       {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
         say_not_refreshed(interaction, reason)
@@ -92,10 +92,10 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
 
   # The click is a new interaction, so Discord lets the bot edit the card
   # for 15 minutes from now, however old the card is.
-  defp edit_card(interaction, edit) do
+  defp edit_card(interaction, edit, answer) do
     case discord_api().edit_interaction_response(interaction, edit) do
       {:ok, _message} ->
-        :done
+        answer
 
       {:error, why} ->
         Logger.error(
