@@ -65,7 +65,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
 
   # A second click, or two clicks racing: the event is published already,
   # so the card is read again and shows it as it is.
-  test "reads the event again and redraws the card when it is no longer a draft" do
+  test "reads the event again, redraws the card and ends done when it is no longer a draft" do
     interaction = button_interaction(@custom_id)
 
     recorded = %{
@@ -83,15 +83,16 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
       {:ok, %{}}
     end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:edited, %{embeds: [%{footer: %{text: "Status: scheduled."}}]}}
+    assert ended == :done
   end
 
   # Published already (a second click, or two clicks racing), but the read
   # that would redraw the card failed: the member is told the event is
   # published, not that publishing failed.
-  test "says privately that the event is already published when reading it again fails" do
+  test "says privately that the event is already published, and ends refused so, when reading it again fails" do
     interaction = button_interaction(@custom_id)
     expected_message = %{content: SetupCard.publish_failure(:already_published), flags: 64}
     test_pid = self()
@@ -108,14 +109,15 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
       {:ok, %{}}
     end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:followed_up, ^expected_message}
+    assert ended == {:refused, :already_published}
   end
 
   # The server refused to publish the draft: the card stays a draft as it
   # was, still true, and a private message says why and what to do.
-  test "leaves the card as it is and says privately that the Discord server has no forum yet, as no Discord server admin ran /setup there" do
+  test "leaves the card as it is, says privately that the Discord server has no forum yet, as no Discord server admin ran /setup there, and ends refused so" do
     reason = :no_forum_channel
     interaction = button_interaction(@custom_id)
     expected_message = %{content: SetupCard.publish_failure(reason), flags: 64}
@@ -132,15 +134,16 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
       {:ok, %{}}
     end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:followed_up, ^expected_message}
+    assert ended == {:refused, reason}
   end
 
   # A draft's start cannot be changed yet, so the way on is a new draft:
   # the private message carries the button that opens the New event form
   # prefilled from this one.
-  test "leaves the card as it is and says privately that the draft's start has passed, with a Draft again button" do
+  test "leaves the card as it is, says privately that the draft's start has passed, with a Draft again button, and ends refused so" do
     reason = :start_passed
     interaction = button_interaction(@custom_id)
 
@@ -170,9 +173,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
       {:ok, %{}}
     end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:followed_up, ^expected_message}
+    assert ended == {:refused, reason}
   end
 
   # No event the Person may see: deleted, or a draft they no longer
@@ -239,7 +243,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
 
   # A bug in the bot leaves the card as it was too, and is logged without
   # the arguments its stack frames carry.
-  test "says privately that it could not publish, and logs the crash, when publishing crashes" do
+  test "says privately that it could not publish, logs the crash and ends refused as crashed, when publishing crashes" do
     interaction = button_interaction(@custom_id)
     expected_message = %{content: SetupCard.publish_failure(:crashed), flags: 64}
 
@@ -257,11 +261,12 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
       {:ok}
     end)
 
-    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:followed_up, ^expected_message}
     assert log =~ expected_line
     refute log =~ "bad port"
+    assert ended == {:refused, :crashed}
   end
 
   # A Publish answered not a draft is the organizer's look at a published
