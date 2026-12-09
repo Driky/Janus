@@ -69,6 +69,18 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
     assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Gauging interest"}}, true}
   end
 
+  # The stream hands every domain event to every handler.
+  test "leaves every other domain event alone" do
+    published = %Janus.Client.EventPublished{
+      id: "0193f1a2-7b3c-7def-8123-000000000002",
+      type: "EventPublished",
+      occurred_at: ~U[2026-12-09 10:00:00Z],
+      data: %Janus.Client.EventPublishedData{event_id: @event_id}
+    }
+
+    assert InterestDeclaredHandler.handle_event(published) == :ok
+  end
+
   defp interest_declared do
     %InterestDeclared{
       id: "0193f1a2-7b3c-7def-8123-000000000003",
