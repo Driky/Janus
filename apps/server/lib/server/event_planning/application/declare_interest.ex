@@ -22,8 +22,25 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   def run(events, participations, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
     {:ok, event} = events.fetch(EventId.new!(input.event_id))
-    {:ok, participation, recorded} = Participation.declare_interest(event, acting_person_id, nil)
-    :ok = participations.add(participation, recorded)
+    current = current(participations, event.id, acting_person_id)
+
+    {:ok, participation, recorded} =
+      Participation.declare_interest(event, acting_person_id, current)
+
+    :ok = store(participations, participation, recorded)
     {:ok, participation}
   end
+
+  defp current(participations, event_id, person_id) do
+    case participations.fetch(event_id, person_id) do
+      {:ok, participation} -> participation
+      {:error, :not_found} -> nil
+    end
+  end
+
+  # A Person already Interested records nothing, and nothing changes.
+  defp store(_participations, _participation, []), do: :ok
+
+  defp store(participations, participation, recorded),
+    do: participations.add(participation, recorded)
 end
