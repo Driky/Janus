@@ -476,7 +476,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       schedule: to_schedule(event.schedule),
       discord_server_id: event.discord_server_id,
       forum_post: to_forum_post(event.forum_post),
-      organizers: Enum.map(event.organizers, &to_organizer/1)
+      organizers: Enum.map(event.organizers, &to_organizer/1),
+      interested_count: event.participation_counts.interested
     }
   end
 

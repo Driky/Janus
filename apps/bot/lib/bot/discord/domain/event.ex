@@ -4,7 +4,8 @@ defmodule Bot.Discord.Domain.Event do
   UUID, its title and description, its status in the lifecycle as the
   server names it (`draft`, `scheduled`, ...), its schedule, nil while it
   has no start yet, the Discord server it belongs to, its forum post
-  reference, nil for a draft, and its organizers, in order.
+  reference, nil for a draft, its organizers, in order, and how many
+  participants are Interested in it.
   """
 
   alias Bot.Discord.Domain.EventForumPost
@@ -12,7 +13,8 @@ defmodule Bot.Discord.Domain.Event do
   alias Bot.Discord.Domain.EventSchedule
 
   @enforce_keys [:event_id, :title, :description, :status, :schedule]
-  defstruct @enforce_keys ++ [discord_server_id: nil, forum_post: nil, organizers: []]
+  defstruct @enforce_keys ++
+              [discord_server_id: nil, forum_post: nil, organizers: [], interested_count: 0]
 
   @type t :: %__MODULE__{
           event_id: String.t(),
@@ -22,7 +24,8 @@ defmodule Bot.Discord.Domain.Event do
           schedule: EventSchedule.t() | nil,
           discord_server_id: String.t() | nil,
           forum_post: EventForumPost.t() | nil,
-          organizers: [EventOrganizer.t()]
+          organizers: [EventOrganizer.t()],
+          interested_count: non_neg_integer()
         }
 
   @doc """
