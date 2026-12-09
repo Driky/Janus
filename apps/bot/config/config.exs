@@ -123,10 +123,14 @@ end
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
-# forum post. Each domain event handler for an event draws its post again
-# (Bot.Discord.Application.DrawEventPost), so they converge.
+# forum post, and an InterestDeclared draws it again with the count the
+# server gives now. Each domain event handler for an event draws its post
+# again (Bot.Discord.Application.DrawEventPost), so they converge.
 config :bot,
-  domain_event_handlers: [Bot.Discord.Infrastructure.EventPublishedHandler]
+  domain_event_handlers: [
+    Bot.Discord.Infrastructure.EventPublishedHandler,
+    Bot.Discord.Infrastructure.InterestDeclaredHandler
+  ]
 
 # The adapters the Discord consumer reaches the outside world through: the
 # server port and Discord's REST API. Nostrum calls the consumer without
