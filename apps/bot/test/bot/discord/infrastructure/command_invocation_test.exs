@@ -4,6 +4,11 @@ defmodule Bot.Discord.Infrastructure.CommandInvocationTest do
   alias Bot.Discord.Infrastructure.CommandInvocation
   alias Nostrum.Struct.ApplicationCommandInteractionData
 
+  # Discord's option type for a subcommand, which the tests read from here.
+  test "names Discord's option type for a subcommand" do
+    assert CommandInvocation.subcommand_type() == 1
+  end
+
   # The logs name whatever the interaction holds and never take the
   # gateway's word for its shape: a subcommand whose name is not a string
   # is no subcommand, and naming the command must not raise on it.

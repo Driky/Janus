@@ -10,6 +10,7 @@ defmodule Bot.Test.Interactions do
   import ExUnit.Assertions
   import ExUnit.CaptureLog
 
+  alias Bot.Discord.Infrastructure.CommandInvocation
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
   alias Nostrum.Struct.Component
@@ -20,11 +21,10 @@ defmodule Bot.Test.Interactions do
   alias Nostrum.Struct.User
 
   # Discord's interaction types for a slash command and for a click on a
-  # message component, the data type of a slash command, the option type of
-  # a subcommand, and the component type of a button.
+  # message component, the data type of a slash command, and the component
+  # type of a button.
   @application_command 2
   @slash_command 1
-  @subcommand 1
   @message_component 3
   @button 2
   @modal_submit 5
@@ -110,7 +110,12 @@ defmodule Bot.Test.Interactions do
   """
   def subcommand_interaction(name, subcommand) do
     interaction = command_interaction(name)
-    option = %ApplicationCommandInteractionDataOption{name: subcommand, type: @subcommand}
+
+    option = %ApplicationCommandInteractionDataOption{
+      name: subcommand,
+      type: CommandInvocation.subcommand_type()
+    }
+
     %{interaction | data: %{interaction.data | options: [option]}}
   end
 

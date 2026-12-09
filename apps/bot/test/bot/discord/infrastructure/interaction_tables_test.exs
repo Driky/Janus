@@ -18,6 +18,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.CommandInvocation
   alias Bot.Discord.Infrastructure.Consumer
   alias Bot.Discord.Infrastructure.ModalHandler
   alias Bot.Discord.Infrastructure.ModalRouter
@@ -38,9 +39,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   # this ID are its own.
   @interaction_id 1_300_000_000_000_000_010
 
-  # Discord's option types for a subcommand and a channel, and its channel
-  # type for a forum.
-  @subcommand 1
+  # Discord's option type for a channel, and its channel type for a forum.
   @channel_option 7
   @forum_channel 15
 
@@ -166,7 +165,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       subcommands =
         for(
           %{type: type, name: name} <- definition[:options] || [],
-          type == @subcommand,
+          type == CommandInvocation.subcommand_type(),
           do: name
         ),
       subcommand <- if(subcommands == [], do: [nil], else: subcommands) do
