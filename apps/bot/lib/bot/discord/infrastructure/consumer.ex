@@ -127,7 +127,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   def handle_event(
         {:INTERACTION_CREATE, %Interaction{type: @modal_submit} = interaction, _ws_state}
       ),
-      do: ModalRouter.route(interaction)
+      do: InteractionLog.run(interaction, fn -> ModalRouter.route(interaction) end)
 
   # A command the bot no longer registers, such as one an older version
   # left registered, still reaches it. Discord caps a command's name at 32

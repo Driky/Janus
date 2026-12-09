@@ -43,16 +43,21 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
       "ended in #{duration_ms} ms: #{describe(outcome)}."
   end
 
-  # Discord's interaction types for a slash command and a message
-  # component, a button being the only one the consumer hands on.
+  # Discord's interaction types for a slash command, a message component,
+  # a button being the only one the consumer hands on, and a form's
+  # submission.
   @application_command 2
   @message_component 3
+  @modal_submit 5
 
   defp what(%Interaction{type: @application_command, data: data}),
     do: "command #{inspect(data.name)}"
 
   defp what(%Interaction{type: @message_component, data: data}),
     do: "button, custom ID #{inspect(data.custom_id)}"
+
+  defp what(%Interaction{type: @modal_submit, data: data}),
+    do: "form submission, custom ID #{inspect(data.custom_id)}"
 
   defp describe(:done), do: "done"
   defp describe({:refused, reason}), do: "refused (#{reason})"
