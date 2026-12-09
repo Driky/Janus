@@ -65,21 +65,24 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   instant, which a start may not be before.
   """
   @spec run(module(), module(), input(), DateTime.t()) ::
-          {:ok, Event.t(), outcome()} | {:error, error()}
-  def run(events, _forum_channels, input, now) do
+          {:ok, Event.t(), outcome()} | {:error, error() | :no_forum_channel}
+  def run(events, forum_channels, input, now) do
     with {:ok, acting_person_id} <-
            valid([:acting_person_id], PersonId.new(input.acting_person_id)),
          {:ok, idempotency_key} <-
            valid([:idempotency_key], IdempotencyKey.new(input.idempotency_key)) do
       case events.find_draft_request(acting_person_id, idempotency_key) do
-        {:ok, drafted} -> replay(events, drafted, input)
-        {:error, :not_found} -> draft(events, input, acting_person_id, idempotency_key, now)
+        {:ok, drafted} ->
+          replay(events, drafted, input)
+
+        {:error, :not_found} ->
+          draft(events, forum_channels, input, acting_person_id, idempotency_key, now)
       end
     end
   end
 
-  defp draft(events, input, acting_person_id, idempotency_key, now) do
-    with {:ok, event} <- event(events, input, acting_person_id, now) do
+  defp draft(events, forum_channels, input, acting_person_id, idempotency_key, now) do
+    with {:ok, event} <- event(events, forum_channels, input, acting_person_id, now) do
       add(events, input, event, acting_person_id, idempotency_key)
     end
   end
@@ -125,10 +128,14 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   end
 
   # The event the request describes, checked field by field, in the order
-  # of the request, stopping at the first that breaks a rule.
-  defp event(events, input, acting_person_id, now) do
+  # of the request, stopping at the first that breaks a rule. The Discord
+  # server's forum channel is checked as soon as the Discord server is
+  # known: without one, nothing else in the request could make a draft
+  # there publishable.
+  defp event(events, forum_channels, input, acting_person_id, now) do
     with {:ok, discord_server_id} <-
            valid([:server, :discord_server_id], DiscordServerId.new(input.discord_server_id)),
+         :ok <- has_forum_channel(forum_channels, discord_server_id),
          {:ok, title} <- valid([:title], Title.new(input.title)),
          {:ok, description} <- valid([:description], Description.new(input.description)),
          {:ok, schedule} <- schedule(input.schedule, now) do
@@ -143,6 +150,16 @@ defmodule Server.EventPlanning.Application.DraftEvent do
         )
 
       {:ok, {event, event_drafted}}
+    end
+  end
+
+  # An event is posted in its Discord server's forum channel, which a
+  # Discord server admin sets with /setup: until then, nothing is drafted
+  # there.
+  defp has_forum_channel(forum_channels, %DiscordServerId{value: discord_server_id}) do
+    case forum_channels.forum_channel(discord_server_id) do
+      {:ok, _forum_channel_id} -> :ok
+      :none -> {:error, :no_forum_channel}
     end
   end
 

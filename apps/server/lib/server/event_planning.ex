@@ -44,7 +44,8 @@ defmodule Server.EventPlanning do
   `Server.EventPlanning.Application.DraftEvent`.
   """
   @spec draft_event(DraftEvent.input(), module(), DateTime.t()) ::
-          {:ok, Event.t(), DraftEvent.outcome()} | {:error, DraftEvent.error()}
+          {:ok, Event.t(), DraftEvent.outcome()}
+          | {:error, DraftEvent.error() | :no_forum_channel}
   def draft_event(input, forum_channels, now \\ DateTime.utc_now()),
     do: DraftEvent.run(EctoEventRepository, forum_channels, input, now)
 

@@ -6,6 +6,14 @@ defmodule ServerWeb.EventControllerTest do
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
+  # Drafting asks for a forum channel in the Discord server: a Discord
+  # server admin set one with /setup in the one the requests name, as
+  # before every draft a member makes.
+  setup do
+    set_forum_channel!("1100000000000000001")
+    :ok
+  end
+
   @draft_operation_id "draftEvent"
   @get_operation_id "getEvent"
   @publish_operation_id "publishEvent"
@@ -514,7 +522,6 @@ defmodule ServerWeb.EventControllerTest do
     drafted =
       conn |> post_json(~p"/api/events", draft_request(organizer_id)) |> json_response(201)
 
-    set_forum_channel!("1100000000000000001")
     other_person_id = register_person!("80351110224678913")
     expected_status = :draft
     expected_published_count = 0
@@ -562,7 +569,6 @@ defmodule ServerWeb.EventControllerTest do
     drafted =
       conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
 
-    set_forum_channel!("1100000000000000001")
     path = ~p"/api/events/#{drafted["event_id"]}/publish"
     request = publish_request(acting_person_id, nil)
     _published = conn |> post_json(path, request) |> json_response(200)
@@ -580,14 +586,32 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
-  # No Discord server admin ran /setup in the event's Discord server yet: the
-  # bot tells the member so, and the event stays a draft.
+  # The event's Discord server has no forum channel: drafting needs one,
+  # so this draft was drafted where one was read then, which a Discord
+  # server admin's /setup never takes away. The bot tells the member so,
+  # and the event stays a draft.
   test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying the Discord server has no forum channel, recording nothing",
        %{conn: conn} do
     acting_person_id = register_person!()
+    request = draft_request(acting_person_id)
+    without_forum_channel = "1100000000000000002"
 
-    drafted =
-      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+    {:ok, drafted, :drafted} =
+      Server.EventPlanning.draft_event(
+        %{
+          acting_person_id: acting_person_id,
+          idempotency_key: request["idempotency_key"],
+          discord_server_id: without_forum_channel,
+          title: request["title"],
+          description: request["description"],
+          schedule: %{
+            starts_at_local: request["schedule"]["starts_at_local"],
+            time_zone: request["schedule"]["time_zone"],
+            duration_minutes: request["schedule"]["duration_minutes"]
+          }
+        },
+        Server.EventPlanning.ForumChannelsStubs.WithForum
+      )
 
     expected_body = %{
       "errors" => %{
@@ -600,7 +624,7 @@ defmodule ServerWeb.EventControllerTest do
     conn =
       post_json(
         conn,
-        ~p"/api/events/#{drafted["event_id"]}/publish",
+        ~p"/api/events/#{drafted.id.value}/publish",
         publish_request(acting_person_id, nil)
       )
 
@@ -616,7 +640,6 @@ defmodule ServerWeb.EventControllerTest do
     request = draft_request(acting_person_id)
     drafted_at = ~U[2020-01-01 00:00:00Z]
     past_start_local = "2020-06-12T18:00"
-    set_forum_channel!(request["server"]["discord_server_id"])
 
     {:ok, drafted, :drafted} =
       Server.EventPlanning.draft_event(
@@ -699,7 +722,6 @@ defmodule ServerWeb.EventControllerTest do
       drafted =
         conn |> post_json(~p"/api/events", draft_request(organizer_id)) |> json_response(201)
 
-      set_forum_channel!("1100000000000000001")
       server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
       expected_pointers = ["/server"]
       expected_published_count = 0
@@ -979,8 +1001,6 @@ defmodule ServerWeb.EventControllerTest do
 
     drafted =
       conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
-
-    set_forum_channel!("1100000000000000001")
 
     conn
     |> post_json(
