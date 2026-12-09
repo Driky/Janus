@@ -14,7 +14,7 @@ defmodule Bot.Discord.Infrastructure.DiscordCallTest do
   # its formatting without them comes back.
   for {kind, crash, expected_banner} <- [
         {"raises", quote(do: raise("Ada Lovelace")), "** (RuntimeError)"},
-        {"exits", quote(do: exit(:timeout)), "** (exit) :timeout"},
+        {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
         {"throws", quote(do: throw({:name, "Ada Lovelace"})), "** (throw) a tuple"}
       ] do
     test "returns a call that #{kind} as crashed, formatted without what it carried" do
