@@ -87,6 +87,8 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
           "Could not say that the setup card of the button interaction #{interaction.id} " <>
             "was not refreshed: #{inspect(why)}"
         )
+
+        {:answer_failed, {:refused, reason}}
     end
   end
 
@@ -102,6 +104,8 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
           "Could not refresh the setup card of the button interaction #{interaction.id}: " <>
             inspect(why)
         )
+
+        {:answer_failed, answer}
     end
   end
 
