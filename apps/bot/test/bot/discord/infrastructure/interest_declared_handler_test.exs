@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Domain.Event
@@ -42,6 +43,30 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
     assert InterestDeclaredHandler.handle_event(interest_declared()) == :ok
     assert_received {:redrawn, %{embed: %{fields: fields}}}
     assert expected_field in fields
+  end
+
+  # The dispatcher logs only the shape of what a handler returns, so the
+  # handler logs why, with what fixes it, as an error.
+  test "logs why it could not redraw the post, saying the next domain event about the event redraws it, and returns the failure" do
+    untagged_forum = %{forum() | available_tags: []}
+
+    expected_line =
+      "[error] Redrawing the forum post of event #{@event_id} after a declaration of interest " <>
+        "failed: the forum has no Gauging interest tag (someone renamed or deleted it): run " <>
+        "/setup again, which puts the tags back. The next domain event about the event " <>
+        "redraws it."
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post()} end)
+
+    {result, log} =
+      with_log(fn -> InterestDeclaredHandler.handle_event(interest_declared()) end)
+
+    assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Gauging interest"}}, true}
   end
 
   defp interest_declared do
