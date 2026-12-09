@@ -38,6 +38,22 @@ defmodule ServerWeb.RequestLogTest do
     end
   end
 
+  # The bot sends the interaction a request is made for as its ID, so the
+  # server's lines of the request can be matched with the bot's.
+  test "tags the request's log lines with the request ID the client sent", %{conn: conn} do
+    request_id = "discord-interaction-1300000000000000004"
+    expected_tag = "request_id=#{request_id}"
+
+    conn =
+      conn
+      |> put_api_token(:bot)
+      |> put_req_header("x-request-id", request_id)
+
+    log = capture_log([level: :info], fn -> get(conn, ~p"/api/ping") end)
+
+    assert log =~ expected_tag
+  end
+
   # At info, not warning: the public host gets internet scanners, which would
   # bury real warnings, and a misconfigured client of our own already logs a
   # warning of its own.
