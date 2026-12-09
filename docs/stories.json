@@ -1656,7 +1656,7 @@
   "acceptance": "The organizers, the bot admin and the Janus admin can amend or void any expense, audited",
   "blocked_by": [
    "S-094",
-   "S-040"
+   "S-128"
   ],
   "wave": 17,
   "labels": [
@@ -2117,8 +2117,7 @@
   "title": "Name co-organizers",
   "acceptance": "Co-organizers get organizer rights",
   "blocked_by": [
-   "S-043",
-   "S-040"
+   "S-043"
   ],
   "wave": 13,
   "labels": [
