@@ -143,13 +143,14 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   # crash of the handler's own code is told apart from Discord refusing.
   # Each step logs its own failure.
   defp run(interaction, subject, acknowledgement, handle) do
-    with {:ok, response} <- call_handler(subject, acknowledgement),
+    with {:ok, response} <- call_handler(subject, :acknowledgement, acknowledgement),
          :ok <- acknowledge(interaction, subject, response),
          {:ok, outcome} <-
-           call_handler(subject, fn -> handle.(ActingPerson.resolve(interaction)) end) do
+           call_handler(subject, :work, fn -> handle.(ActingPerson.resolve(interaction)) end) do
       outcome
     else
       {:not_acknowledged, _reason} = outcome -> outcome
+      {:crashed, :work} = outcome -> outcome
       _logged -> :ok
     end
   end
@@ -186,13 +187,13 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   # more is answered; a crash of its acknowledgement leaves nothing to
   # send. Either is logged, without the arguments its stack frames carry
   # (see `Crash`), and the consumer's task goes on.
-  defp call_handler(subject, callback) do
+  defp call_handler(subject, step, callback) do
     {:ok, callback.()}
   catch
     kind, reason ->
       crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
       Logger.error("The handler of the #{subject} crashed: #{crash}")
-      :crashed
+      {:crashed, step}
   end
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
