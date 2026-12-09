@@ -166,7 +166,7 @@ defmodule Bot.Discord.Infrastructure.ServerSentEventsTest do
   end
 
   # After rows it skipped, the server sends an id with no data: it carries no
-  # event, only a position.
+  # domain event, only a position.
   test "returns a message with an id and no data as one without data" do
     stream = "id: 12\n\n"
     expected = [{:message, nil, "12", nil}]

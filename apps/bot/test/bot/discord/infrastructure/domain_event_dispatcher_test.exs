@@ -67,8 +67,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
     end
   end
 
-  # A FunctionClauseError's stack frame carries the arguments, here the
-  # whole event: the server keeps payloads out of its logs, and so does the
+  # A FunctionClauseError's stack frame carries the arguments, here the whole
+  # domain event: the server keeps payloads out of its logs, and so does the
   # bot.
   test "logs a handler that fails on no matching clause without the domain event's payload", %{
     task_supervisor: task_supervisor
@@ -225,7 +225,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcherTest do
                "#{event_id} (position #{position}): it exited: :linked_process_broke"
   end
 
-  # A linked process can exit with a reason that holds the event.
+  # A linked process can exit with a reason that holds the domain event.
   test "logs only the shape of the reason a linked process took a handler down with", %{
     task_supervisor: task_supervisor
   } do

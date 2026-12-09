@@ -831,7 +831,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     # A server that refuses the report would refuse it again at every
     # restart, so it never parks the stream message: the restarts come at
     # once, and the stream supervisor gives up and stops the bot rather
-    # than run without the server's events.
+    # than run without the server's domain events.
     for {label, refusal} <- [
           {"answers 404, being older than the bot", {:unexpected_status, 404}},
           {"refuses the report with 422", {:error_response, 422}}
@@ -1690,8 +1690,8 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     assert_receive {:log, :warning, ^expected_start <> _cause}, @network_wait
   end
 
-  # A stream that never ends its line or message would grow the parser
-  # without bound, and cutting it short would hand on a truncated event.
+  # A stream that never ends its line or message would grow the parser without
+  # bound, and cutting it short would hand on a truncated stream message.
   @tag :capture_log
   test "drops a connection that sends more than it may hold without ending a message",
        context do
