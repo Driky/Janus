@@ -6,6 +6,8 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
   import ExUnit.CaptureLog
   import Mox
 
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Infrastructure.Consumer
   alias Nostrum.Struct.WSState
 
@@ -52,9 +54,52 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert log =~ expected_line
   end
 
+  # What the member typed (a title, a description) may name people or
+  # places, so it never reaches the log: only IDs and outcome names do.
+  test "logs one info line naming a form submission and its form's custom ID, without what the member typed" do
+    typed_title = "Picnic at Ada's place"
+    typed_description = "Bring something to share."
+
+    interaction =
+      modal_submit_interaction("draft_event", %{
+        "title" => typed_title,
+        "description" => typed_description,
+        "start" => "2099-06-12 18:00",
+        "duration" => "3h",
+        "time_zone" => "Europe/Paris"
+      })
+
+    expected_line =
+      ~r/\[info\] Interaction 1300000000000000006 \(form submission, custom ID "draft_event"\) by member 80351110224678912 in Discord server 1100000000000000001 ended in \d+ ms: done\.\n/
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, drafted_event()} end)
+
+    log = handle_logging(interaction)
+
+    assert log =~ expected_line
+    refute log =~ typed_title
+    refute log =~ typed_description
+  end
+
   defp handle_logging(interaction) do
     capture_log([level: :info], fn ->
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end)
+  end
+
+  # A draft as the server answers it, for the form submission it drafts.
+  defp drafted_event do
+    %Event{
+      event_id: "0193f1a2-7b3c-7def-8123-456789abcdef",
+      title: "Picnic at Ada's place",
+      description: "Bring something to share.",
+      status: "draft",
+      schedule: %EventSchedule{
+        starts_at: ~U[2099-06-12 16:00:00Z],
+        ends_at: ~U[2099-06-12 19:00:00Z],
+        time_zone: "Europe/Paris",
+        duration_minutes: 180
+      }
+    }
   end
 end
