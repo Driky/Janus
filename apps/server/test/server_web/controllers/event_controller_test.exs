@@ -1053,6 +1053,32 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @declare_interest_operation_id)
   end
 
+  for {label, acting_person_id} <- [
+        {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
+        {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
+      ] do
+    test "POST /api/events/:event_id/declare-interest answers the 422 the API spec describes to an acting Person ID that #{label}, recording nothing",
+         %{conn: conn} do
+      published = publish!(conn)
+      expected_pointers = ["/acting_person_id"]
+      expected_declared_count = 0
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/declare-interest",
+          declare_interest_request(unquote(acting_person_id))
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+
+      assert {Enum.map(fields, & &1["pointer"]), declared_count()} ==
+               {expected_pointers, expected_declared_count}
+
+      assert_operation_response(conn, @declare_interest_operation_id)
+    end
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
