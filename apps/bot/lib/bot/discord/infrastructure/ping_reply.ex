@@ -17,6 +17,7 @@ defmodule Bot.Discord.Infrastructure.PingReply do
   alias Bot.Discord.Application.PingServer
   alias Bot.Discord.Domain.ServerPing
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.PingButton
   alias Nostrum.Struct.Interaction
@@ -53,7 +54,7 @@ defmodule Bot.Discord.Infrastructure.PingReply do
   defp edit_reply(interaction, reply, answer, subject) do
     edit = %{content: reply, components: PingButton.components()}
 
-    case discord_api().edit_interaction_response(interaction, edit) do
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
       {:ok, _message} ->
         answer
 
@@ -64,6 +65,14 @@ defmodule Bot.Discord.Infrastructure.PingReply do
         )
 
         {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that edits the response to the #{subject} #{interaction.id} " <>
+            "crashed, so whether Discord got it is unknown: #{crash}"
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
