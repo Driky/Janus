@@ -857,13 +857,14 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
   # a call, so any call to Discord or the server fails the test.
   describe "a command with no handler" do
     @tag :capture_log
-    test "is ignored" do
+    test "is ignored, and ends not acknowledged for want of a handler" do
       interaction = %{
         ping_interaction()
         | data: %ApplicationCommandInteractionData{name: "event", type: 1}
       }
 
-      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      assert Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) ==
+               {:not_acknowledged, :no_handler}
     end
 
     # Its member sees "This interaction failed", so the log says why.
