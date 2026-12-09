@@ -407,16 +407,19 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
   end
 
   # A status card is an embed, whose description and field values Discord
-  # renders timestamp and mention markup in; it has no buttons yet.
-  test "create_post sends a first message that is an embed, with no text and no buttons" do
+  # renders timestamp and mention markup in, with its buttons under it in
+  # one action row (type 1), each a primary (style 1) button (type 2).
+  test "create_post sends a first message that is an embed with its buttons, and no text" do
     title = "Picnic by the lake"
     scheduled_tag_id = "1578694137836731003"
+    {:ok, button_id} = ButtonId.new("declare_interest", "0193f1a2-7b3c-7def-8123-456789abcdef")
 
     embed = %{
       title: title,
       description: "Bring something to share.",
       fields: [%{name: "Organizers", value: "<@80351110224678912>"}],
-      footer: "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef"
+      footer: "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef",
+      controls: [%{label: "Interested", button_id: button_id}]
     }
 
     expected_thread = %{
@@ -432,7 +435,19 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
             footer: %{text: "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef"}
           }
         ],
-        components: []
+        components: [
+          %{
+            type: 1,
+            components: [
+              %{
+                type: 2,
+                style: 1,
+                label: "Interested",
+                custom_id: "declare_interest:0193f1a2-7b3c-7def-8123-456789abcdef"
+              }
+            ]
+          }
+        ]
       }
     }
 
@@ -444,16 +459,36 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
              {:ok, @post_id}
   end
 
-  # A redraw replaces the status card in place.
-  test "edit_first_message replaces the first message with an embed, clearing its text and buttons" do
-    embed = %{title: "Picnic", description: "Bring food.", fields: [], footer: "Event ID x"}
+  # A redraw replaces the status card in place, its buttons included.
+  test "edit_first_message replaces the first message with an embed and its buttons, clearing its text" do
+    {:ok, button_id} = ButtonId.new("declare_interest", "0193f1a2-7b3c-7def-8123-456789abcdef")
+
+    embed = %{
+      title: "Picnic",
+      description: "Bring food.",
+      fields: [],
+      footer: "Event ID x",
+      controls: [%{label: "Interested", button_id: button_id}]
+    }
 
     expected_changes = %{
       content: "",
       embeds: [
         %{title: "Picnic", description: "Bring food.", fields: [], footer: %{text: "Event ID x"}}
       ],
-      components: []
+      components: [
+        %{
+          type: 1,
+          components: [
+            %{
+              type: 2,
+              style: 1,
+              label: "Interested",
+              custom_id: "declare_interest:0193f1a2-7b3c-7def-8123-456789abcdef"
+            }
+          ]
+        }
+      ]
     }
 
     expect(Bot.DiscordApiMock, :edit_message, fn
