@@ -50,7 +50,7 @@ The project is cut into 134 thin stories under 13 epics, ordered in waves. Stori
 
 ## Waves
 
-The critical path is 21 waves long and runs through the walking skeleton, the event stream, publishing an event, expenses, then settlement. A story's wave is one more than the highest wave among its blockers, so every story in a wave can start as soon as the previous waves land. Waves 1–8 are platform setup, the `/ping` slice and the spikes; Coolify (S-002) starts on day one in parallel with the repo skeleton.
+The critical path is 21 waves long and runs through the walking skeleton, the domain event stream, publishing an event, expenses, then settlement. A story's wave is one more than the highest wave among its blockers, so every story in a wave can start as soon as the previous waves land. Waves 1 to 8 are platform setup, the `/ping` slice and the spikes; Coolify (S-002) starts on day one in parallel with the repo skeleton.
 
 | Wave | Stories that can start in parallel |
 | --- | --- |
@@ -136,10 +136,10 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-033 | Define the event envelope in the OpenAPI spec | oneOf envelope keyed by type; both generators emit typed structs | S-010 | 6 |
 | S-034 | Stream outbox events over SSE | SSE endpoint emits outbox rows with sequence numbers as event IDs | S-032, S-033 | 7 |
 | S-039 | Route buttons by action and event ID | Button IDs carry action and event ID; a click on an old message works after restart | S-011 | 7 |
-| S-035 | Consume the event stream in the bot | Bot reconnects with Last-Event-ID; a replayed event is handled once (idempotent) | S-034, S-017 | 8 |
+| S-035 | Consume the domain event stream in the bot | Bot reconnects with Last-Event-ID; a stream message received again is handled once (idempotent) | S-034, S-017 | 8 |
 | S-036 | Create a Person on first Discord interaction | First interaction creates a Person with a UUIDv7 PersonId and a linked Discord identity | S-017 | 8 |
-| S-037 | Configure the server's forum channel | A server admin runs a setup command, picks the forum channel; settings saved per server | S-036, S-029 | 9 |
-| S-040 | Recognise server admins | A person with Discord admin rights is treated as server admin in role checks | S-036 | 9 |
+| S-037 | Configure the server's forum channel | A Discord server admin runs a setup command, picks the forum channel; settings saved per server | S-036, S-029 | 9 |
+| S-040 | Recognise Discord server admins | A person with Discord admin rights is treated as Discord server admin in role checks | S-036 | 9 |
 | S-038 | Post the pinned Start here post | After setup, the bot posts and pins Start here with New event and My to-do list buttons | S-037 | 10 |
 
 ### E4 Events and attendance
@@ -239,7 +239,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-105 | Confirm or dispute a transfer | Only the creditor confirms or disputes | S-104 | 20 |
 | S-106 | Resolve a dispute as organizer | The organizers resolve it, closing it as moderation if needed, audited; the bot admin and the Janus admin may close it as moderation too | S-105 | 21 |
 
-### E10 Web app and web-only guests
+### E10 Web app and web-only Persons
 
 | ID | Story | Acceptance | Blocked by | Wave |
 | --- | --- | --- | --- | --- |
@@ -265,7 +265,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-125 | Detect people leaving the post | PostLeft DMs withdraw-or-stay; blocked DMs flagged on /me and to the organizer | S-035, S-028, S-070 | 11 |
 | S-126 | Switch off member tracking per server | Server setting disables the Server Members feature | S-125 | 12 |
 | S-122 | Name co-organizers | Co-organizers get organizer rights | S-043, S-040 | 13 |
-| S-127 | Post a chat-channel notice on publish | Optional one-line notice with link in the admin's chosen channel | S-043, S-037 | 13 |
+| S-127 | Post a chat-channel notice on publish | Optional one-line notice with link in the Discord server admin's chosen channel | S-043, S-037 | 13 |
 | S-121 | Add plus-ones | Headcount includes plus-ones; shares split by head fall on the host | S-047, S-092 | 16 |
 | S-123 | Remove participants | Organizer removes one person or everyone not going | S-079 | 18 |
 | S-124 | Reassign a removed person's shares | Spread evenly over that expense's remaining beneficiaries; audited | S-123, S-092 | 19 |

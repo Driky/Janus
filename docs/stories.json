@@ -591,8 +591,8 @@
   "id": "S-035",
   "epic": "E3",
   "epic_title": "Foundation: events pipe, identity, server setup",
-  "title": "Consume the event stream in the bot",
-  "acceptance": "Bot reconnects with Last-Event-ID; a replayed event is handled once (idempotent)",
+  "title": "Consume the domain event stream in the bot",
+  "acceptance": "Bot reconnects with Last-Event-ID; a stream message received again is handled once (idempotent)",
   "blocked_by": [
    "S-034",
    "S-017"
@@ -627,7 +627,7 @@
   "epic": "E3",
   "epic_title": "Foundation: events pipe, identity, server setup",
   "title": "Configure the server's forum channel",
-  "acceptance": "A server admin runs a setup command, picks the forum channel; settings saved per server",
+  "acceptance": "A Discord server admin runs a setup command, picks the forum channel; settings saved per server",
   "blocked_by": [
    "S-036",
    "S-029"
@@ -678,8 +678,8 @@
   "id": "S-040",
   "epic": "E3",
   "epic_title": "Foundation: events pipe, identity, server setup",
-  "title": "Recognise server admins",
-  "acceptance": "A person with Discord admin rights is treated as server admin in role checks",
+  "title": "Recognise Discord server admins",
+  "acceptance": "A person with Discord admin rights is treated as Discord server admin in role checks",
   "blocked_by": [
    "S-036"
   ],
@@ -1653,7 +1653,7 @@
   "epic": "E8",
   "epic_title": "Expenses",
   "title": "Edit any expense as organizer",
-  "acceptance": "Organizer and admins can amend or void any expense, audited",
+  "acceptance": "The organizers, the bot admin and the Janus admin can amend or void any expense, audited",
   "blocked_by": [
    "S-094",
    "S-040"
@@ -1863,7 +1863,7 @@
  {
   "id": "S-108",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "Sign in to the web app with Discord",
   "acceptance": "Discord OAuth maps to the same Person as the bot",
   "blocked_by": [
@@ -1881,7 +1881,7 @@
  {
   "id": "S-109",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "View an event on the web",
   "acceptance": "Event page shows date, roster and my status",
   "blocked_by": [
@@ -1899,7 +1899,7 @@
  {
   "id": "S-110",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "Fill the availability grid",
   "acceptance": "Yes / if needed / no per option; tally matches Discord",
   "blocked_by": [
@@ -1917,7 +1917,7 @@
  {
   "id": "S-111",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "Create an invite link",
   "acceptance": "Organizer creates a revocable link expiring at the event date",
   "blocked_by": [
@@ -1934,7 +1934,7 @@
  {
   "id": "S-112",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "Send transactional email",
   "acceptance": "Mail provider wired; key in Coolify env",
   "blocked_by": [
@@ -1951,7 +1951,7 @@
  {
   "id": "S-113",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "Join as a guest by email link",
   "acceptance": "Invite link + emailed sign-in link creates a web-only Person, Interested",
   "blocked_by": [
@@ -1970,7 +1970,7 @@
  {
   "id": "S-114",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "Register a passkey",
   "acceptance": "Signed-in user can add a passkey and sign in with it",
   "blocked_by": [
@@ -1987,7 +1987,7 @@
  {
   "id": "S-115",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "Email web-only participants",
   "acceptance": "Same notifications as Discord by email, event time zone stated",
   "blocked_by": [
@@ -2005,7 +2005,7 @@
  {
   "id": "S-116",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "Link Discord to a web-only account",
   "acceptance": "Persons merge: Discord RSVP and votes kept, shares summed, merge audited",
   "blocked_by": [
@@ -2023,7 +2023,7 @@
  {
   "id": "S-117",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "Split expenses unevenly on the web",
   "acceptance": "By shares or exact amounts; shares sum to the amount",
   "blocked_by": [
@@ -2041,7 +2041,7 @@
  {
   "id": "S-118",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "View the audit log on the web",
   "acceptance": "Ordered expense and roster changes, visible to participants",
   "blocked_by": [
@@ -2059,7 +2059,7 @@
  {
   "id": "S-119",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "View the settlement overview on the web",
   "acceptance": "Transfers and their status for the event",
   "blocked_by": [
@@ -2077,7 +2077,7 @@
  {
   "id": "S-120",
   "epic": "E10",
-  "epic_title": "Web app and web-only guests",
+  "epic_title": "Web app and web-only Persons",
   "title": "Use the task board on the web",
   "acceptance": "Full task list with claim and done",
   "blocked_by": [
@@ -2204,7 +2204,7 @@
   "epic": "E11",
   "epic_title": "Refinements",
   "title": "Post a chat-channel notice on publish",
-  "acceptance": "Optional one-line notice with link in the admin's chosen channel",
+  "acceptance": "Optional one-line notice with link in the Discord server admin's chosen channel",
   "blocked_by": [
    "S-043",
    "S-037"
