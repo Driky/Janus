@@ -192,6 +192,32 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
              expected_counts
   end
 
+  # The forum channel is read once the Discord server ID is valid, and
+  # before the other fields: without one, nothing else in the request could
+  # make a draft there publishable, so a client is told to run /setup
+  # first rather than to fix a field it would then be refused for anyway.
+  test "refuses a request in a Discord server with no forum channel for that alone, whatever else breaks a rule" do
+    expected_result = {:error, :no_forum_channel}
+    changes = %{title: "   ", schedule: %{starts_at_local: "2026-12-06T12:59"}}
+
+    result =
+      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, request(changes), @now)
+
+    assert result == expected_result
+  end
+
+  # A Discord server ID that breaks its rule names no Discord server whose
+  # forum channel could be read.
+  test "refuses a Discord server ID that breaks its rule for that, before reading any forum channel" do
+    expected_field_path = [:server, :discord_server_id]
+    changes = %{discord_server_id: "1100000000000000001\n"}
+
+    result =
+      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, request(changes), @now)
+
+    assert {:error, {:invalid, ^expected_field_path, _message}} = result
+  end
+
   # A draft as the web layer passes it on, with `changes` over it.
   defp request(changes \\ %{}) do
     {schedule_changes, changes} = Map.pop(changes, :schedule, %{})

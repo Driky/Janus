@@ -613,10 +613,11 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @publish_operation_id)
   end
 
-  # The event's Discord server has no forum channel: drafting needs one,
-  # so this draft was drafted where one was read then, which a Discord
-  # server admin's /setup never takes away. The bot tells the member so,
-  # and the event stays a draft.
+  # The event's Discord server has no forum channel. Drafting refuses such
+  # a Discord server, so the draft is made through Event Planning with a
+  # port that reports one, to reach publishing's own check: a draft made
+  # before drafting checked. The bot tells the member so, and the event
+  # stays a draft.
   test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying the Discord server has no forum channel, recording nothing",
        %{conn: conn} do
     acting_person_id = register_person!()
