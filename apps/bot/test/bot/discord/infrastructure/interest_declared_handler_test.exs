@@ -47,14 +47,14 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
 
   # The dispatcher logs only the shape of what a handler returns, so the
   # handler logs why, with what fixes it, as an error.
-  test "logs why it could not redraw the post, saying the next domain event about the event redraws it, and returns the failure" do
+  test "logs why it could not redraw the post, saying the next declaration of interest or the organizer's Refresh redraws it, and returns the failure" do
     untagged_forum = %{forum() | available_tags: []}
 
     expected_line =
       "[error] Redrawing the forum post of event #{@event_id} after a declaration of interest " <>
         "failed: the forum has no Gauging interest tag (someone renamed or deleted it): run " <>
-        "/setup again, which puts the tags back. The next domain event about the event " <>
-        "redraws it."
+        "/setup again, which puts the tags back. The next declaration of interest in the " <>
+        "event, or the organizer's Refresh on the setup card, redraws it."
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
