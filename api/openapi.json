@@ -78,6 +78,7 @@
             "EventCancelled": "#/components/schemas/EventCancelled",
             "EventDrafted": "#/components/schemas/EventDrafted",
             "EventPublished": "#/components/schemas/EventPublished",
+            "InterestDeclared": "#/components/schemas/InterestDeclared",
             "RosterChanged": "#/components/schemas/RosterChanged"
           },
           "propertyName": "type"
@@ -94,6 +95,9 @@
           },
           {
             "$ref": "#/components/schemas/EventPublished"
+          },
+          {
+            "$ref": "#/components/schemas/InterestDeclared"
           }
         ],
         "title": "DomainEvent",
@@ -625,6 +629,62 @@
           "forum_channel_id"
         ],
         "title": "ForumChannelResponse",
+        "type": "object"
+      },
+      "InterestDeclared": {
+        "additionalProperties": false,
+        "description": "A Person declared interest in a published event: they are on its roster, Interested, and the bot redraws the event's status card with the new count.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/InterestDeclaredData"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always InterestDeclared for this one.",
+            "enum": [
+              "InterestDeclared"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "InterestDeclared",
+        "type": "object"
+      },
+      "InterestDeclaredData": {
+        "additionalProperties": false,
+        "description": "The payload of an InterestDeclared domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event the Person declared interest in.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the Person who declared interest.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "person_id"
+        ],
+        "title": "InterestDeclaredData",
         "type": "object"
       },
       "NewEventDefaults": {

@@ -304,7 +304,8 @@ export interface components {
       | components["schemas"]["RosterChanged"]
       | components["schemas"]["EventCancelled"]
       | components["schemas"]["EventDrafted"]
-      | components["schemas"]["EventPublished"];
+      | components["schemas"]["EventPublished"]
+      | components["schemas"]["InterestDeclared"];
     /**
      * DraftAgainDefaults
      * @description What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, duration and time zone. There is no start: the draft's has passed, and the organizer types a new one.
@@ -579,6 +580,44 @@ export interface components {
       discord_server_id: string;
       /** @description The forum channel's Discord channel ID, a snowflake as its decimal string. */
       forum_channel_id: string;
+    };
+    /**
+     * InterestDeclared
+     * @description A Person declared interest in a published event: they are on its roster, Interested, and the bot redraws the event's status card with the new count.
+     */
+    InterestDeclared: {
+      data: components["schemas"]["InterestDeclaredData"];
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always InterestDeclared for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "InterestDeclared";
+    };
+    /**
+     * InterestDeclaredData
+     * @description The payload of an InterestDeclared domain event.
+     */
+    InterestDeclaredData: {
+      /**
+       * Format: uuid
+       * @description The event the Person declared interest in.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The PersonId of the Person who declared interest.
+       */
+      person_id: string;
     };
     /**
      * NewEventDefaults
