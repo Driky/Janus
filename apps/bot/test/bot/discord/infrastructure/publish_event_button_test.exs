@@ -290,6 +290,27 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     assert log =~ expected_line
   end
 
+  # For example once the interaction's token has expired, 15 minutes after
+  # the click: the event is published, but the card still shows a draft.
+  test "logs a redrawn card Discord refuses and ends done with its answer failed" do
+    interaction = button_interaction(@custom_id)
+
+    expected_line =
+      "[error] Could not redraw the setup card of the button interaction 1300000000000000002 " <>
+        "after publishing: "
+
+    stub(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:ok, published()} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      {:error, %Nostrum.Error.ApiError{status_code: 401, response: %{code: 50_027}}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    assert ended == {:answer_failed, :done}
+  end
+
   defp published do
     %Event{
       event_id: @event_id,
