@@ -943,6 +943,23 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
       assert Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) ==
                {:not_acknowledged, :no_handler}
     end
+
+    # Its member sees "This interaction failed" when no bot answers, so the
+    # log names what went unanswered.
+    test "is logged as a warning naming the interaction, the command and the subcommand" do
+      interaction = subcommand_interaction("event", "rename")
+
+      expected_line =
+        "[warning] The command interaction #{interaction.id} is ignored: " <>
+          ~s(the bot has no handler for the command "event rename".)
+
+      log =
+        capture_log(fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
+
+      assert log =~ expected_line
+    end
   end
 
   # The click reaches its handler through the button router, which catches
