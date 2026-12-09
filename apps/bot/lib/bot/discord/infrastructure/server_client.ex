@@ -296,14 +296,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp reader(person_id), do: "for Person #{person_id}"
 
   defp read_failure({:error_response, 404}), do: :not_found
-  defp read_failure(reason) when reason in [:unreachable, :timeout], do: :unavailable
-
-  defp read_failure({status_kind, status})
-       when status_kind in [:unexpected_status, :error_response] and
-              (status >= 500 or status == 429),
-       do: :unavailable
-
-  defp read_failure(_reason), do: :rejected
+  defp read_failure(reason), do: if(may_pass?(reason), do: :unavailable, else: :rejected)
 
   @impl true
   def publish_event(event_id, request), do: publish_event(event_id, request, @timeout_ms)
