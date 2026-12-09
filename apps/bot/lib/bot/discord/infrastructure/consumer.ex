@@ -122,7 +122,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
          %Interaction{type: @message_component, data: %{component_type: @button}} = interaction,
          _ws_state}
       ),
-      do: ButtonRouter.route(interaction)
+      do: InteractionLog.run(interaction, fn -> ButtonRouter.route(interaction) end)
 
   def handle_event(
         {:INTERACTION_CREATE, %Interaction{type: @modal_submit} = interaction, _ws_state}

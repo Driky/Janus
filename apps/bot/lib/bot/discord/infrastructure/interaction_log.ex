@@ -38,10 +38,21 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   defp line(interaction, outcome, duration_ms) do
     %{user_id: user_id, server_id: server_id} = ActingMember.logged_ids(interaction)
 
-    "Interaction #{interaction.id} (command #{inspect(interaction.data.name)}) " <>
+    "Interaction #{interaction.id} (#{what(interaction)}) " <>
       "by member #{user_id} in Discord server #{server_id} " <>
       "ended in #{duration_ms} ms: #{describe(outcome)}."
   end
+
+  # Discord's interaction types for a slash command and a message
+  # component, a button being the only one the consumer hands on.
+  @application_command 2
+  @message_component 3
+
+  defp what(%Interaction{type: @application_command, data: data}),
+    do: "command #{inspect(data.name)}"
+
+  defp what(%Interaction{type: @message_component, data: data}),
+    do: "button, custom ID #{inspect(data.custom_id)}"
 
   defp describe(:done), do: "done"
   defp describe({:refused, reason}), do: "refused (#{reason})"
