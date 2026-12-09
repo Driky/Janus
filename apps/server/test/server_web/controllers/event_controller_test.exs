@@ -1079,6 +1079,34 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # Anyone who may see the event may declare interest, whatever their role
+  # in its Discord server, so the request takes no Discord server context:
+  # it is a field the spec does not describe, from the bot as from any
+  # client.
+  for client <- [:bot, :web] do
+    test "POST /api/events/:event_id/declare-interest answers the 422 the API spec describes, naming /server, to a Discord server the #{client} client states, recording nothing",
+         %{conn: conn} do
+      published = publish!(conn)
+      person_id = register_person!("80351110224678913")
+      server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
+      request = Map.put(declare_interest_request(person_id), "server", server)
+      expected_pointers = ["/server"]
+      expected_declared_count = 0
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(~p"/api/events/#{published["event_id"]}/declare-interest", request)
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+
+      assert {Enum.map(fields, & &1["pointer"]), declared_count()} ==
+               {expected_pointers, expected_declared_count}
+
+      assert_operation_response(conn, @declare_interest_operation_id)
+    end
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
