@@ -5,8 +5,6 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
   import ExUnit.CaptureLog
 
-  require Logger
-
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ServerClient
 

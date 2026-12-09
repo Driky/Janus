@@ -703,12 +703,24 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
        }
 
   # The options every operation gets: where the server is, the bot's API
-  # token and the timeout, then the caller's `client_options`.
+  # token, the timeout and, for a call made while an interaction is handled,
+  # the request ID that names it, then the caller's `client_options`.
   defp operation_options(timeout_ms, client_options) do
     base_url = Application.get_env(:bot, :server_base_url)
     api_token = Application.get_env(:bot, :server_api_token)
-    [base_url: base_url, api_token: api_token, timeout: timeout_ms] ++ client_options
+
+    [base_url: base_url, api_token: api_token, timeout: timeout_ms] ++
+      request_id_options(Logger.metadata()[:interaction_id]) ++ client_options
   end
+
+  # The interaction handling names the interaction in the Logger metadata
+  # of the process that handles it (see InteractionLog). The server logs
+  # the request under the ID, so its lines of every call the interaction
+  # makes can be matched with the bot's.
+  defp request_id_options(nil = _interaction_id), do: []
+
+  defp request_id_options(interaction_id),
+    do: [request_id: "discord-interaction-#{interaction_id}"]
 
   # One failure line for every call to the server: what was asked (the
   # call's action), and why it failed. The response schema names what the
