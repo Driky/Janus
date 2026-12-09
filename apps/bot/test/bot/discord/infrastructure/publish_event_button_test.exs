@@ -34,7 +34,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
   # the server publishes for the Person who clicked, stated alone, since
   # no role in the Discord server makes anyone an organizer, and the card
   # shows the event published.
-  test "publishes the event for the Person who clicked and redraws the card in place" do
+  test "publishes the event for the Person who clicked, redraws the card in place and ends done" do
     interaction = button_interaction(@custom_id)
     expected_request = %{person_id: @person_id}
     expected_footer = %{text: "Status: scheduled."}
@@ -55,8 +55,9 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
       {:ok, %{}}
     end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
+    assert ended == :done
     assert_received {:acknowledged, %{type: 6}}
     assert_received {:published_for, ^expected_request}
     assert_received {:edited, %{embeds: [%{footer: ^expected_footer}]}}
