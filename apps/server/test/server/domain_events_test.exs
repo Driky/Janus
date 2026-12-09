@@ -215,12 +215,16 @@ defmodule Server.DomainEventsTest do
     test "refuses to run inside another transaction, before running the command" do
       test_pid = self()
 
+      expected_message =
+        "Server.DomainEvents.transact/2 cannot run inside a transaction: the outer " <>
+          "transaction could still roll back after the domain events were dispatched"
+
       work = fn ->
         send(test_pid, :work_ran)
         {:ok, :done, []}
       end
 
-      assert_raise ArgumentError, ~r/inside a transaction/, fn ->
+      assert_raise ArgumentError, expected_message, fn ->
         Repo.transact(fn -> {:ok, DomainEvents.transact(work)} end)
       end
 
