@@ -421,8 +421,6 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
-  # A draft has no forum post yet: its forum channel is fixed when it is
-  # published.
   # The status card shows the count, redrawn from this read.
   test "GET /api/events/:event_id counts the participants Interested in the event, as the API spec describes",
        %{conn: conn} do
@@ -445,6 +443,8 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # A draft has no forum post yet: its forum channel is fixed when it is
+  # published.
   test "GET /api/events/:event_id gives a draft no forum post", %{conn: conn} do
     acting_person_id = register_person!()
 
