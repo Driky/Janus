@@ -16,6 +16,12 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
   and their Person, the member alone when the server could not resolve
   the Person, or `:error` after a crash.
 
+  A command with subcommands, such as `/event`, is one handler: its
+  definition declares them (options of type 1), the consumer hands it
+  only those it declares, and its callbacks answer each, as the
+  interaction's one option names it
+  (`Bot.Discord.Infrastructure.CommandInvocation`).
+
   A command that answers later acknowledges with
   `deferred_private_response/0`, wrapped as `{:answer_later, response}`,
   and edits that response in `c:handle/2`, which returns how the command

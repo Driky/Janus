@@ -1,7 +1,7 @@
 defmodule Bot.Discord.Domain.DraftEventForm do
   @moduledoc """
-  The form a member drafts an event with, which the New event button opens
-  (and, later, `/event new`) under the custom ID `draft_event`, and the
+  The form a member drafts an event with, which the New event button and
+  `/event new` open under the custom ID `draft_event`, and the
   Draft again button too, prefilled from the draft, under the custom ID
   `draft_again:<event_id>`, tied to that draft: its fields, and how the
   bot reads what was typed in them. Discord hands a form's fields back as

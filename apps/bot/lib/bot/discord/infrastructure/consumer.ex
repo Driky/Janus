@@ -16,13 +16,18 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   globally.
 
   The command table holds one `Bot.Discord.Infrastructure.CommandHandler`
-  per command, `Bot.Discord.Infrastructure.PingCommand` for `/ping` and
-  `Bot.Discord.Infrastructure.SetupCommand` for `/setup`, checked once the
+  per command, `Bot.Discord.Infrastructure.PingCommand` for `/ping`,
+  `Bot.Discord.Infrastructure.SetupCommand` for `/setup` and
+  `Bot.Discord.Infrastructure.EventCommand` for `/event`, checked once the
   consumer is compiled. A slash command is run through its handler, looked up
-  by the command's name, by `Bot.Discord.Infrastructure.InteractionHandling`,
-  which acknowledges it, resolves the acting Person and then calls the
-  handler. A command with no handler, such as one an older version left
-  registered, is logged as a warning and otherwise ignored. A button click
+  by the command's name, and for a command with subcommands by a subcommand
+  its definition declares too (`Bot.Discord.Infrastructure.CommandInvocation`),
+  by `Bot.Discord.Infrastructure.InteractionHandling`, which acknowledges it,
+  resolves the acting Person and then calls the handler. A command with no
+  handler, such as one an older version left registered, is logged as a
+  warning and otherwise ignored, and so is a subcommand no handler declares,
+  such as one a newer version registered: during a rolling deploy both
+  bots get every interaction, and the newer one answers it. A button click
   goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its
   custom ID alone, and a form's submission to
   `Bot.Discord.Infrastructure.ModalRouter`, which routes it by the form's

@@ -3,8 +3,9 @@ defmodule Bot.Discord.Infrastructure.DraftEventModal do
   The form to draft an event (`Bot.Discord.Domain.DraftEventForm`) as the
   interaction response that opens it in Discord: a modal (response type
   9), each field a text input (component type 4) in an action row of its
-  own. The New event and Draft again buttons open it, each under its own
-  custom ID, and so will `/event new`.
+  own. The New event button and `/event new` open it under one custom ID
+  (`Bot.Discord.Infrastructure.NewEventForm`), and the Draft again button
+  under its own.
   """
 
   alias Bot.Discord.Domain.ButtonId
