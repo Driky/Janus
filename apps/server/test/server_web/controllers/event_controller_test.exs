@@ -18,6 +18,7 @@ defmodule ServerWeb.EventControllerTest do
   @get_operation_id "getEvent"
   @publish_operation_id "publishEvent"
   @record_post_operation_id "recordEventForumPost"
+  @declare_interest_operation_id "declareInterest"
   @post_id "1578694137836732500"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -944,6 +945,33 @@ defmodule ServerWeb.EventControllerTest do
     assert_error_body_described(body, :put, "/api/events/{event_id}/forum-post", expected_status)
   end
 
+  # Both clients may declare interest: the web app for the Person of its
+  # session, the bot for the Person its interaction resolved.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+    test "POST /api/events/:event_id/declare-interest declares the interest of a Person for #{label}, answering their participation, as the API spec describes",
+         %{conn: conn} do
+      published = publish!(conn)
+      person_id = register_person!("80351110224678913")
+
+      expected_body = %{
+        "event_id" => published["event_id"],
+        "person_id" => person_id,
+        "status" => "interested"
+      }
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(
+          ~p"/api/events/#{published["event_id"]}/declare-interest",
+          declare_interest_request(person_id)
+        )
+
+      assert json_response(conn, 200) == expected_body
+      assert_operation_response(conn, @declare_interest_operation_id)
+    end
+  end
+
   # Plug.Parsers refuses a body that is not JSON before the controller runs,
   # and Phoenix renders its 400 with ErrorJSON.
   test "POST /api/events/:event_id/publish answers a malformed JSON body with the 400 the API spec describes",
@@ -1070,6 +1098,10 @@ defmodule ServerWeb.EventControllerTest do
 
   defp publish_request(acting_person_id, server),
     do: %{"acting_person_id" => acting_person_id, "server" => server}
+
+  # What a client sends to declare interest: the acting Person alone.
+  defp declare_interest_request(acting_person_id),
+    do: %{"acting_person_id" => acting_person_id}
 
   # The forum channel a Discord server admin's /setup saved for the Discord
   # server.
