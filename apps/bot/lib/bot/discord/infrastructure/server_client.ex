@@ -192,20 +192,38 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @spec draft_event(Server.draft_request(), pos_integer(), keyword()) ::
           {:ok, Event.t()} | {:error, Server.draft_failure()}
   def draft_event(request, timeout_ms, client_options \\ []) do
-    case attempt_draft(request, timeout_ms, client_options) do
+    once_more_if_it_may_pass(fn -> attempt_draft(request, timeout_ms, client_options) end)
+  end
+
+  # Runs `attempt`, and runs it once more when it failed in a way that may
+  # pass (see `may_pass?/1`), which it says with `{:error, {:retry,
+  # reason}}`; a second such failure says the server is unavailable. Only
+  # for a call the server answers the same when it gets it twice, since a
+  # first attempt that timed out may have committed after all.
+  defp once_more_if_it_may_pass(attempt) do
+    case attempt.() do
       {:error, {:retry, _reason}} ->
-        retried = attempt_draft(request, timeout_ms, client_options)
-        with {:error, {:retry, _reason}} <- retried, do: {:error, :unavailable}
+        with {:error, {:retry, _reason}} <- attempt.(), do: {:error, :unavailable}
 
       outcome ->
         outcome
     end
   end
 
-  # One attempt, logged when it fails. A failure that may not have reached
-  # the server, or that it may get past next time (a timeout, a refused
-  # connection, a 5xx, a 429), is worth one more try; the idempotency key
-  # makes a first attempt that committed after all draft nothing more.
+  # A failure that may not have reached the server, or that it may get
+  # past next time: a timeout, a refused connection, a 5xx, a 429.
+  defp may_pass?(reason) when reason in [:unreachable, :timeout], do: true
+
+  defp may_pass?({status_kind, status})
+       when status_kind in [:unexpected_status, :error_response] and
+              (status >= 500 or status == 429),
+       do: true
+
+  defp may_pass?(_reason), do: false
+
+  # One attempt, logged when it fails. A failure that may pass is worth one
+  # more try; the idempotency key makes a first attempt that committed
+  # after all draft nothing more.
   defp attempt_draft(request, timeout_ms, client_options) do
     options = operation_options(timeout_ms, client_options)
 
@@ -229,17 +247,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       {:error, %Error{reason: reason, details: details} = error} ->
         call = %{action: "Drafting an event for Person #{request.person_id}", response: "Event"}
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, draft_failure(reason, details)}
+        {:error, retry_or_failure(reason, &draft_failure(&1, details))}
     end
   end
 
-  defp draft_failure(reason, _details) when reason in [:unreachable, :timeout],
-    do: {:retry, reason}
-
-  defp draft_failure({status_kind, status} = reason, _details)
-       when status_kind in [:unexpected_status, :error_response] and
-              (status >= 500 or status == 429),
-       do: {:retry, reason}
+  defp retry_or_failure(reason, failure) do
+    if may_pass?(reason), do: {:retry, reason}, else: failure.(reason)
+  end
 
   # What the member can put right gets its own reason, from the field the
   # server named; the server's words on a refused start say whether it is
