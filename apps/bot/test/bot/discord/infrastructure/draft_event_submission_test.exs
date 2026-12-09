@@ -153,6 +153,41 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     end
   end
 
+  # Its Try again is the Draft again button of the draft the form was
+  # prefilled from, which opens the form prefilled from it again, not the
+  # New event form with only a zone. What was typed is lost all the same:
+  # a custom ID cannot carry it.
+  for {label, arrangement, expected_failure} <- @failures do
+    test "edits the reply to a Draft again submission into what happened and a Try again button that drafts again from the draft when #{label}" do
+      expected_edit = %{
+        content: DraftEventReply.failure(unquote(Macro.escape(expected_failure))),
+        embeds: [],
+        components: [
+          %{
+            type: 1,
+            components: [
+              %{type: 2, style: 2, label: "Try again", custom_id: "draft_again:#{@draft_id}"}
+            ]
+          }
+        ]
+      }
+
+      test_pid = self()
+      submitted = arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      capture_interaction_log(fn ->
+        ModalRouter.route(modal_submit_interaction("draft_again:#{@draft_id}", submitted))
+      end)
+
+      assert_received {:edited, ^expected_edit}
+    end
+  end
+
   # Discord shows the bot thinking until the reply is edited, so a bug in
   # the bot still ends in a reply, and the crash is logged without the
   # arguments its stack frames carry.
