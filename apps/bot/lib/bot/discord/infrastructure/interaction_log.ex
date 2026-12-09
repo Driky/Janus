@@ -54,10 +54,14 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
     do: "command #{inspect(data.name)}"
 
   defp what(%Interaction{type: @message_component, data: data}),
-    do: "button, custom ID #{inspect(data.custom_id)}"
+    do: "button, custom ID #{custom_id(data.custom_id)}"
 
   defp what(%Interaction{type: @modal_submit, data: data}),
-    do: "form submission, custom ID #{inspect(data.custom_id)}"
+    do: "form submission, custom ID #{custom_id(data.custom_id)}"
+
+  # Discord caps a custom ID at 100 characters; the gateway's word is not
+  # taken for it, so the line gets at most that much of one.
+  defp custom_id(custom_id), do: inspect(custom_id, printable_limit: 100, limit: 10)
 
   defp describe(:done), do: "done"
   defp describe({:refused, reason}), do: "refused (#{reason})"
