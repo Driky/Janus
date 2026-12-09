@@ -354,6 +354,28 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     assert ended == {:answer_failed, {:refused, :rejected}}
   end
 
+  # The publish was refused; whether the member was told is not known.
+  test "logs a private follow-up whose call crashes and ends refused, with whether its answer arrived unknown" do
+    interaction = button_interaction(@custom_id)
+
+    expected_line =
+      "[error] The call to Discord that says the event of the button interaction " <>
+        "1300000000000000002 was not published crashed, so whether Discord got it is unknown: " <>
+        "** (exit) time out"
+
+    stub(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :rejected} end)
+
+    stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message ->
+      exit(:timeout)
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    refute log =~ "The handler of"
+    assert ended == {:answer_unknown, {:refused, :rejected}}
+  end
+
   defp published do
     %Event{
       event_id: @event_id,
