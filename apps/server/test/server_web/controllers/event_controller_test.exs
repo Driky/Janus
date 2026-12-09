@@ -204,6 +204,33 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # No Discord server admin ran /setup in the Discord server yet, so an
+  # event drafted there could never be published: the bot tells the member
+  # so.
+  test "POST /api/events answers the 409 the API spec describes, saying the Discord server has no forum channel, drafting nothing",
+       %{conn: conn} do
+    without_forum_channel = "1100000000000000002"
+
+    request =
+      deep_merge(draft_request(register_person!()), %{
+        "server" => %{"discord_server_id" => without_forum_channel}
+      })
+
+    expected_body = %{
+      "errors" => %{
+        "detail" =>
+          "The Discord server has no forum channel yet: a Discord server admin must run /setup there first.",
+        "reason" => "no_forum_channel"
+      }
+    }
+
+    conn = post_json(conn, ~p"/api/events", request)
+
+    assert json_response(conn, 409) == expected_body
+    assert_operation_response(conn, @draft_operation_id)
+    assert Server.Repo.aggregate(Server.EventPlanning.Infrastructure.EventRecord, :count) == 0
+  end
+
   # An event belongs to the Discord server whose forum it is posted in,
   # and only the bot may state one, so the web app cannot draft at all.
   test "POST /api/events answers a draft from the web app, which states no Discord server, with the 422 the API spec describes",
