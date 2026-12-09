@@ -5,8 +5,14 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   transaction, which the bot reads from the domain event stream to redraw
   the event's status card.
 
-  An event the acting Person may not see is not found (`:not_found`), as
-  for publishing: a draft is private to its organizers.
+  It is refused, recording nothing, in this order: an event the acting
+  Person may not see is not found (`:not_found`), as for publishing, a
+  draft being private to its organizers; a draft its organizer sees is
+  not published (`:not_published`); and an event that took place, is
+  settling up, done or cancelled no longer takes interest
+  (`:no_longer_open`). A Person already Interested is answered with their
+  participation, and nothing is recorded, so a repeat click reads as the
+  first one did.
 
   Whether the acting Person exists is not checked here: the web layer asks
   the Identity and Access context before it calls this use case, so the
@@ -27,18 +33,17 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   `Server.EventPlanning.Domain.EventRepository`, and `participations`,
   one of `Server.EventPlanning.Domain.ParticipationRepository`.
   """
-  @spec run(module(), module(), input()) :: {:ok, Participation.t()} | {:error, :not_found}
+  @spec run(module(), module(), input()) ::
+          {:ok, Participation.t()} | {:error, :not_found | :not_published | :no_longer_open}
   def run(events, participations, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
 
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
-         :ok <- may_see(event, acting_person_id) do
-      current = current(participations, event.id, acting_person_id)
-
-      {:ok, participation, recorded} =
-        Participation.declare_interest(event, acting_person_id, current)
-
+         :ok <- may_see(event, acting_person_id),
+         current = current(participations, event.id, acting_person_id),
+         {:ok, participation, recorded} <-
+           Participation.declare_interest(event, acting_person_id, current) do
       :ok = store(participations, participation, recorded)
       {:ok, participation}
     end
