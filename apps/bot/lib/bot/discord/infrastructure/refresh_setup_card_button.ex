@@ -15,6 +15,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.SetupCardEvent
   alias Bot.Discord.Infrastructure.SetupCardMessage
 
@@ -95,7 +96,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   # The click is a new interaction, so Discord lets the bot edit the card
   # for 15 minutes from now, however old the card is.
   defp edit_card(interaction, edit, answer) do
-    case discord_api().edit_interaction_response(interaction, edit) do
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
       {:ok, _message} ->
         answer
 
@@ -106,6 +107,14 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
         )
 
         {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that refreshes the setup card of the button interaction " <>
+            "#{interaction.id} crashed, so whether Discord got it is unknown: #{crash}"
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
