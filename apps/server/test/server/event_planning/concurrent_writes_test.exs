@@ -9,13 +9,16 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
+  alias Server.EventPlanning.Infrastructure.ParticipationRecord
   alias Server.Repo
 
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a99"
@@ -106,6 +109,65 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     assert {winners, length(losers)} == {[stored_post_id], length(posts) - 1}
   end
 
+  # A Person clicking Interested twice at once, or the bot and the web app:
+  # each declaration finds no participation, but the event and the Person
+  # have one row at most, so one is stored, one InterestDeclared recorded,
+  # and every declaration is answered with the Person Interested.
+  test "declarations of interest of one Person at once store one participation and record one InterestDeclared" do
+    declarations = 10
+    person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a98"
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    input = %{event_id: event_id, acting_person_id: person_id}
+    expected_results = %{interested: declarations}
+    expected_stored = 1
+
+    expected_recorded = [
+      {"InterestDeclared", %{"event_id" => event_id, "person_id" => person_id}}
+    ]
+
+    results =
+      1..declarations
+      |> Enum.map(fn _n ->
+        Task.async(fn ->
+          DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+        end)
+      end)
+      |> Task.await_many()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, participation} -> participation.status
+        {:error, reason} -> reason
+      end)
+
+    stored =
+      Repo.aggregate(
+        from(participation in ParticipationRecord, where: participation.event_id == ^event_id),
+        :count
+      )
+
+    recorded =
+      Repo.all(
+        from row in OutboxRow,
+          where:
+            row.type == "InterestDeclared" and
+              fragment("?->>'event_id'", row.payload) == ^event_id,
+          select: {row.type, row.payload}
+      )
+
+    assert {tally, stored, recorded} == {expected_results, expected_stored, expected_recorded}
+  end
+
   defp draft! do
     {:ok, event, :drafted} =
       DraftEvent.run(
@@ -132,6 +194,10 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   defp delete_stored(event_id) do
     Repo.delete_all(
       from row in OutboxRow, where: fragment("?->>'event_id'", row.payload) == ^event_id
+    )
+
+    Repo.delete_all(
+      from participation in ParticipationRecord, where: participation.event_id == ^event_id
     )
 
     Repo.delete_all(from request in DraftRequestRecord, where: request.event_id == ^event_id)
