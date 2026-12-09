@@ -223,7 +223,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-098 | Keep shares of people who withdraw | Withdrawn people keep owing their shares | S-092, S-052 | 16 |
 | S-099 | Prompt for remaining expenses after the event | EventTookPlace prompts expense entry and suggests settling | S-059, S-092 | 16 |
 | S-095 | Void an expense | Void is audited; balances recomputed | S-094 | 17 |
-| S-096 | Edit any expense as organizer | The organizers, the bot admin and the Janus admin can amend or void any expense, audited | S-094, S-040 | 17 |
+| S-096 | Edit any expense as organizer | The organizers, the bot admin and the Janus admin can amend or void any expense, audited | S-094, S-128 | 17 |
 | S-097 | Record an expense from a done task | Done with a cost prompts a prefilled expense | S-084, S-092 | 17 |
 
 ### E9 Settlement
@@ -264,7 +264,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-128 | Let the bot admin moderate | The bot admin and the Janus admin can take every moderation action on any event; every action audited | S-040 | 10 |
 | S-125 | Detect people leaving the post | PostLeft DMs withdraw-or-stay; blocked DMs flagged on /me and to the organizer | S-035, S-028, S-070 | 11 |
 | S-126 | Switch off member tracking per server | Server setting disables the Server Members feature | S-125 | 12 |
-| S-122 | Name co-organizers | Co-organizers get organizer rights | S-043, S-040 | 13 |
+| S-122 | Name co-organizers | Co-organizers get organizer rights | S-043 | 13 |
 | S-127 | Post a chat-channel notice on publish | Optional one-line notice with link in the Discord server admin's chosen channel | S-043, S-037 | 13 |
 | S-121 | Add plus-ones | Headcount includes plus-ones; shares split by head fall on the host | S-047, S-092 | 16 |
 | S-123 | Remove participants | Organizer removes one person or everyone not going | S-079 | 18 |
