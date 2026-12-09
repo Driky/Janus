@@ -159,8 +159,8 @@ defmodule Bot.Discord.Domain.ForumSetup do
   # the bot's, which the bot's log tells apart.
   def reply({:server_failed, forum_id, :not_discord_server_admin}) do
     "#{mention(forum_id)} is locked, but I could not save it as this server's forum: " <>
-      "the Janus server says only server admins can run /setup, and it does not count " <>
-      "you as one here. Ask a server admin to run /setup."
+      "the Janus server says only Discord server admins can run /setup, and it does not " <>
+      "count you as one here. Ask a Discord server admin to run /setup."
   end
 
   def reply({:server_failed, forum_id, :rejected}) do
