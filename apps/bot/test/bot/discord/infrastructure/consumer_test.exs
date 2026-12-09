@@ -822,7 +822,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
     # For example once the interaction's token has expired, 15 minutes after
     # the command.
-    test "logs a refused edit of the response" do
+    test "logs a refused edit of the response and ends the command done with its answer failed" do
       interaction = ping_interaction()
 
       refusal = %ApiError{
@@ -840,12 +840,13 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
         {:error, refusal}
       end)
 
-      log =
-        capture_log(fn ->
+      {ended, log} =
+        with_log(fn ->
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
       assert log =~ expected_line
+      assert ended == {:answer_failed, :done}
     end
   end
 
