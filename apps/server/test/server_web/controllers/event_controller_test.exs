@@ -424,18 +424,25 @@ defmodule ServerWeb.EventControllerTest do
   # The status card shows the count, redrawn from this read.
   test "GET /api/events/:event_id counts the participants Interested in the event, as the API spec describes",
        %{conn: conn} do
-    published = publish!(conn)
-
-    for discord_user_id <- ["80351110224678913", "80351110224678914"] do
-      conn
-      |> post_json(
-        ~p"/api/events/#{published["event_id"]}/declare-interest",
-        declare_interest_request(register_person!(discord_user_id))
-      )
-      |> json_response(200)
-    end
-
+    first_discord_user_id = "80351110224678913"
+    second_discord_user_id = "80351110224678914"
     expected_counts = %{"interested" => 2}
+    published = publish!(conn)
+    declare_interest_path = ~p"/api/events/#{published["event_id"]}/declare-interest"
+
+    conn
+    |> post_json(
+      declare_interest_path,
+      declare_interest_request(register_person!(first_discord_user_id))
+    )
+    |> json_response(200)
+
+    conn
+    |> post_json(
+      declare_interest_path,
+      declare_interest_request(register_person!(second_discord_user_id))
+    )
+    |> json_response(200)
 
     conn = get(conn, ~p"/api/events/#{published["event_id"]}")
 
