@@ -51,7 +51,7 @@ defmodule Bot.Discord.Infrastructure.PingReply do
 
     case discord_api().edit_interaction_response(interaction, edit) do
       {:ok, _message} ->
-        :ok
+        :done
 
       {:error, reason} ->
         Logger.error(
