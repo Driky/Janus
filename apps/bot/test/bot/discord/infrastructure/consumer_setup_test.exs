@@ -291,7 +291,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
 
   # For example once the interaction's token has expired, 15 minutes after
   # the command.
-  test "logs a refused edit of the /setup reply" do
+  test "logs a refused edit of the /setup reply and ends done with its answer failed" do
     interaction = setup_interaction(@forum_channel)
 
     refusal = %ApiError{
@@ -310,10 +310,11 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
       {:error, refusal}
     end)
 
-    log =
-      capture_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
+    {ended, log} =
+      with_log(fn -> Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) end)
 
     assert log =~ expected_line
+    assert ended == {:answer_failed, :done}
   end
 
   # Discord's answers to the lock's calls, and to those that post the
