@@ -422,6 +422,28 @@ defmodule ServerWeb.EventControllerTest do
 
   # A draft has no forum post yet: its forum channel is fixed when it is
   # published.
+  # The status card shows the count, redrawn from this read.
+  test "GET /api/events/:event_id counts the participants Interested in the event, as the API spec describes",
+       %{conn: conn} do
+    published = publish!(conn)
+
+    for discord_user_id <- ["80351110224678913", "80351110224678914"] do
+      conn
+      |> post_json(
+        ~p"/api/events/#{published["event_id"]}/declare-interest",
+        declare_interest_request(register_person!(discord_user_id))
+      )
+      |> json_response(200)
+    end
+
+    expected_counts = %{"interested" => 2}
+
+    conn = get(conn, ~p"/api/events/#{published["event_id"]}")
+
+    assert json_response(conn, 200)["participation_counts"] == expected_counts
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   test "GET /api/events/:event_id gives a draft no forum post", %{conn: conn} do
     acting_person_id = register_person!()
 
