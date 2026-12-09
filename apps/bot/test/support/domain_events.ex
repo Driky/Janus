@@ -1,8 +1,8 @@
 defmodule Bot.Test.DomainEvents do
   @moduledoc """
   Domain events as the server streams them, for the tests of the domain
-  event stream and of its dispatcher: the decoded struct a handler gets, and the
-  envelope JSON a message's data holds.
+  event stream and of its dispatcher: the decoded struct a handler gets,
+  and the envelope JSON a stream message's data holds.
   """
 
   # Test code, outside the bot's layers, as the server's test support is.
