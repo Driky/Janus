@@ -274,6 +274,29 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     assert ended == {:answer_failed, :done}
   end
 
+  # An exit is not Discord refusing: the edit may have reached it, and the
+  # event was drafted.
+  test "logs an edit of the reply that crashes and ends done, with whether its answer arrived unknown" do
+    expected_line =
+      "[error] The call to Discord that edits the reply to the form submission " <>
+        "1300000000000000006 crashed, so whether Discord got it is unknown: ** (exit) time out"
+
+    stub(Bot.ServerMock, :draft_event, fn _request -> {:ok, drafted_event()} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      exit(:timeout)
+    end)
+
+    {ended, log} =
+      with_interaction_log(fn ->
+        ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
+      end)
+
+    assert log =~ expected_line
+    refute log =~ "The handler of"
+    assert ended == {:answer_unknown, :done}
+  end
+
   # How each failure comes about; returns what the member typed.
   defp arrange(:person_unresolved) do
     stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
