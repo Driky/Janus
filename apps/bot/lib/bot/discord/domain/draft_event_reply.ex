@@ -30,6 +30,9 @@ defmodule Bot.Discord.Domain.DraftEventReply do
       start or the duration, and asked the server nothing;
     * `:unavailable`: the server could not be reached, timed out, failed
       (5xx) or limited the bot's rate (429), even after one more try;
+    * `:no_forum_channel`: the Discord server has no forum channel yet,
+      which a Discord server admin sets with `/setup`, so the server
+      drafts nothing there;
     * `:blank_title`, `:unknown_time_zone`: the server refused the title or
       the time zone;
     * `{:refused_start, why}`: the server refused the start, saying why in
@@ -43,6 +46,7 @@ defmodule Bot.Discord.Domain.DraftEventReply do
           | :invalid_start
           | :invalid_duration
           | :unavailable
+          | :no_forum_channel
           | :blank_title
           | :unknown_time_zone
           | {:refused_start, String.t()}
@@ -77,6 +81,12 @@ defmodule Bot.Discord.Domain.DraftEventReply do
 
   def failure(:unavailable),
     do: @prefix <> "the server could not be reached or failed. Try again in a moment."
+
+  def failure(:no_forum_channel),
+    do:
+      @prefix <>
+        "this Discord server has no forum for events yet. A Discord server admin must run " <>
+        "/setup first, then you can try again."
 
   def failure(:blank_title),
     do: @prefix <> "its title is only spaces. Try again with a title."

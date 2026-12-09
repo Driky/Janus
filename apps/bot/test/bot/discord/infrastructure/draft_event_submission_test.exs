@@ -49,6 +49,8 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     {"the start cannot be read", :unreadable_start, :invalid_start, :invalid_start},
     {"the duration cannot be read", :unreadable_duration, :invalid_duration, :invalid_duration},
     {"the server is unavailable", :server_unavailable, :unavailable, :unavailable},
+    {"the Discord server has no forum channel", :no_forum_channel, :no_forum_channel,
+     :no_forum_channel},
     {"the server refuses the title", :blank_title, :blank_title, :blank_title},
     {"the server refuses the zone", :unknown_time_zone, :unknown_time_zone, :unknown_time_zone},
     {"the server refuses the start", :past_start, {:refused_start, "the start is in the past"},
@@ -315,6 +317,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     reason =
       %{
         server_unavailable: :unavailable,
+        no_forum_channel: :no_forum_channel,
         blank_title: :blank_title,
         unknown_time_zone: :unknown_time_zone,
         past_start: {:refused_start, "the start is in the past"},
