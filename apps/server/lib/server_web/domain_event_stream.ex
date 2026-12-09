@@ -461,8 +461,8 @@ defmodule ServerWeb.DomainEventStream do
 
     Logger.warning(
       "domain event stream after position #{position} has been held back for #{held_for} ms " <>
-        "by the visibility horizon, transaction #{xmin}: committed events past it wait for " <>
-        "that transaction, the oldest still open on the Postgres cluster, to end (a session " <>
+        "by the visibility horizon, transaction #{xmin}: committed domain events past it wait " <>
+        "for that transaction, the oldest still open on the Postgres cluster, to end (a session " <>
         "idle in a transaction or a prepared transaction left open holds it until it ends)"
     )
 
