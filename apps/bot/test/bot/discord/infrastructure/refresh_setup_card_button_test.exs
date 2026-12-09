@@ -339,13 +339,15 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
   # Discord can refuse the edit or the message, as when the card vanished;
   # nothing can answer then, so the bot logs it.
-  for {label, arrangement, expected_line} <- [
+  for {label, arrangement, expected_line, expected_outcome} <- [
         {"the redrawn card", :edit_refused,
-         "[error] Could not refresh the setup card of the button interaction 1300000000000000002: "},
+         "[error] Could not refresh the setup card of the button interaction 1300000000000000002: ",
+         {:answer_failed, :done}},
         {"the private notice", :notice_refused,
-         "[error] Could not say that the setup card of the button interaction 1300000000000000002 was not refreshed: "}
+         "[error] Could not say that the setup card of the button interaction 1300000000000000002 was not refreshed: ",
+         {:answer_failed, {:refused, :unavailable}}}
       ] do
-    test "logs that Discord refused #{label}" do
+    test "logs that Discord refused #{label} and ends the click with its answer failed" do
       interaction = button_interaction(@custom_id)
       refusal = {:error, %Nostrum.Error.ApiError{status_code: 404, response: %{code: 10_015}}}
 
@@ -353,9 +355,10 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> refusal end)
       stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> refusal end)
 
-      log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+      {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert log =~ unquote(expected_line)
+      assert ended == unquote(Macro.escape(expected_outcome))
     end
   end
 
