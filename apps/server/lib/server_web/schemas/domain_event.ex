@@ -3,10 +3,10 @@ defmodule ServerWeb.Schemas.DomainEvent do
   The envelope of every domain event the server publishes: a `oneOf` of the
   variants below, keyed by their `type` property.
 
-  The list of variants is the single place an event is registered: the
-  `oneOf`, the discriminator's mapping and `ServerWeb.ApiSpec`'s components
-  all derive from it, so adding an event means writing its variant module
-  and adding it here.
+  The list of variants is the single place a domain event is registered:
+  the `oneOf`, the discriminator's mapping and `ServerWeb.ApiSpec`'s
+  components all derive from it, so adding a domain event means writing
+  its variant module and adding it here.
   """
 
   @behaviour OpenApiSpex.Schema

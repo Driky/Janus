@@ -283,7 +283,7 @@ export interface components {
        * @description The Person's internal ID, a UUIDv7, never a Discord ID.
        */
       person_id: string;
-      /** @description The roles the Person holds in the Discord server the request says they act in, as the Identity and Access role check decides them. The one role known today is server_admin, held when they hold admin rights there. Empty when they hold none, or act outside any server. Later versions add roles, so a client ignores a value it does not know. */
+      /** @description The roles the Person holds in the Discord server the request says they act in, as the Identity and Access role check decides them. The one role known today is server_admin, the Discord server admin role, held when they hold admin rights there. Empty when they hold none, or act outside any Discord server. Later versions add roles, so a client ignores a value it does not know. */
       roles: string[];
     };
     /**
@@ -435,7 +435,7 @@ export interface components {
     };
     /**
      * EventCancelledData
-     * @description The payload of an EventCancelled event.
+     * @description The payload of an EventCancelled domain event.
      */
     EventCancelledData: {
       /**
@@ -468,7 +468,7 @@ export interface components {
     };
     /**
      * EventDraftedData
-     * @description The payload of an EventDrafted event.
+     * @description The payload of an EventDrafted domain event.
      */
     EventDraftedData: {
       /**
@@ -492,7 +492,7 @@ export interface components {
      * @description A Person who organizes an event, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.
      */
     EventOrganizer: {
-      /** @description The organizer's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only user). */
+      /** @description The organizer's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only Person). */
       discord_user_id: string | null;
       /** @description The name the organizer goes by. */
       display_name: string;
@@ -526,7 +526,7 @@ export interface components {
     };
     /**
      * EventPublishedData
-     * @description The payload of an EventPublished event.
+     * @description The payload of an EventPublished domain event.
      */
     EventPublishedData: {
       /**
@@ -604,7 +604,7 @@ export interface components {
         /** @description Why, in words. */
         detail: string;
         /**
-         * @description not_a_draft: the event is already published, or cancelled; read it to show it as it is. start_passed: the draft's start has passed, as drafting refuses such a start; the event stays a draft, and its start cannot be changed yet. no_forum_channel: the event's Discord server has no forum channel yet, so a server admin must run /setup there first; the event stays a draft.
+         * @description not_a_draft: the event is already published, or cancelled; read it to show it as it is. start_passed: the draft's start has passed, as drafting refuses such a start; the event stays a draft, and its start cannot be changed yet. no_forum_channel: the event's Discord server has no forum channel yet, so a Discord server admin must run /setup there first; the event stays a draft.
          * @enum {string}
          */
         reason: "not_a_draft" | "start_passed" | "no_forum_channel";
@@ -689,7 +689,7 @@ export interface components {
     };
     /**
      * RosterChangedData
-     * @description The payload of a RosterChanged event.
+     * @description The payload of a RosterChanged domain event.
      */
     RosterChangedData: {
       /**
@@ -708,7 +708,7 @@ export interface components {
     };
     /**
      * SetForumChannelRequest
-     * @description The forum channel a server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest, with the Discord server they act in (server), which is required here.
+     * @description The forum channel a Discord server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest, with the Discord server they act in (server), which is required here.
      */
     SetForumChannelRequest: {
       /** @description The member's Discord user ID: a snowflake, an unsigned 64-bit integer, as its decimal string with no leading zero. */
@@ -805,7 +805,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description Nothing is saved: the client is not the bot, which alone may state a Discord server (server), or the member is not a server admin of the Discord server in the path, as the role check of the Identity context decides it from the Discord server they act in */
+      /** @description Nothing is saved: the client is not the bot, which alone may state a Discord server (server), or the member is not a Discord server admin of the Discord server in the path, as the role check of the Identity context decides it from the Discord server they act in */
       403: {
         headers: {
           [name: string]: unknown;
@@ -847,7 +847,7 @@ export interface operations {
     parameters: {
       query?: never;
       header?: {
-        /** @description The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615 and 20 digits, the sequence at most 9223372036854775807 and 19 digits; leading zeros are read, and count toward the digits), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first event the server still holds, so a client without a stored position sees every event the server still holds again (delivery is at least once; the server deletes events past its retention window that every client with a checkpoint has read). A client that must not see events again keeps its position as a checkpoint on the server (`getConsumerPosition`, `saveConsumerPosition`) and sends it back here. A bare sequence of decimal digits (at most 9223372036854775807 and 20 digits, leading zeros included), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the events recorded before positions were tokens, then sends every event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start. */
+        /** @description The `id` of the last message the client handled, as an SSE client sends it when it reconnects: the stream resumes after that position. It is an opaque token, `<transaction>-<sequence>` in decimal digits (the transaction at most 18446744073709551615 and 20 digits, the sequence at most 9223372036854775807 and 19 digits; leading zeros are read, and count toward the digits), which the client sends back as it got it. Without it, or empty (as some SSE libraries send it on their first connect), the stream starts from the first domain event the server still holds, so a client without a stored position sees every domain event the server still holds again (delivery is at least once; the server deletes domain events past its retention window that every client with a checkpoint has read). A client that must not see domain events again keeps its position as a checkpoint on the server (`getConsumerPosition`, `saveConsumerPosition`) and sends it back here. A bare sequence of decimal digits (at most 9223372036854775807 and 20 digits, leading zeros included), the `id` an earlier server sent, is still read: the stream resumes after that sequence among the domain events recorded before positions were tokens, then sends every domain event recorded since, some of which the client may have handled already and skips by their envelope `id`. Anything else gets `400`, and so does a position of another database (the database was restored into a new cluster), after which the client reads from the start. */
         "Last-Event-ID"?: string;
       };
       path?: never;
@@ -855,7 +855,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; these messages have no `event` field, so the envelope's `type` tells them apart. The one other kind of message is a replay, which a client that never reports crashes never gets: `event: replay`, no `id` (so it moves no `Last-Event-ID`), and data a `ParkedStreamMessageReplay` (see the components), a parked stream message of the requesting client a Janus admin asked to replay, sent once, out of the stream's order; the client dispatches its domain event and reports the outcome with `reportParkedStreamMessageReplay`. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox event whose type has no `DomainEvent` variant; after such events it may send a message with an `id` and no `data`, which carries no event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first. */
+      /** @description A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; these messages have no `event` field, so the envelope's `type` tells them apart. The one other kind of message is a replay, which a client that never reports crashes never gets: `event: replay`, no `id` (so it moves no `Last-Event-ID`), and data a `ParkedStreamMessageReplay` (see the components), a parked stream message of the requesting client a Janus admin asked to replay, sent once, out of the stream's order; the client dispatches its domain event and reports the outcome with `reportParkedStreamMessageReplay`. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox row whose type has no `DomainEvent` variant; after such rows it may send a message with an `id` and no `data`, which carries no domain event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -1598,7 +1598,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), its start has passed (reason start_passed), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel). The reasons are checked in that order */
+      /** @description The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), its start has passed (reason start_passed), or its Discord server has no forum channel yet, which a Discord server admin sets with /setup (reason no_forum_channel). The reasons are checked in that order */
       409: {
         headers: {
           [name: string]: unknown;

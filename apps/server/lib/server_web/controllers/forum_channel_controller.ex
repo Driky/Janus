@@ -38,7 +38,7 @@ defmodule ServerWeb.ForumChannelController do
          ForumChannelResponse},
       bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
       forbidden:
-        {"Nothing is saved: the client is not the bot, which alone may state a Discord server (server), or the member is not a server admin of the Discord server in the path, as the role check of the Identity context decides it from the Discord server they act in",
+        {"Nothing is saved: the client is not the bot, which alone may state a Discord server (server), or the member is not a Discord server admin of the Discord server in the path, as the role check of the Identity context decides it from the Discord server they act in",
          "application/json", ErrorResponse},
       unprocessable_entity:
         {"The Discord server ID in the path, or the body, is not what is described here",

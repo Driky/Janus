@@ -151,7 +151,7 @@ defmodule ServerWeb.EventController do
   end
 
   # Event Planning knows organizers by PersonId only: Identity says who
-  # they are, in the same order. A web-only user has no Discord account.
+  # they are, in the same order. A web-only Person has no Discord account.
   # A PersonId no Person has any more (a merge of two Persons will leave
   # one gone) stays in organizer_ids and is left out here, logged, so the
   # event is still answered.
@@ -270,7 +270,7 @@ defmodule ServerWeb.EventController do
         {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published, and being Discord server admin of its Discord server makes nobody an organizer",
          "application/json", ErrorResponse},
       conflict:
-        {"The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), its start has passed (reason start_passed), or its Discord server has no forum channel yet, which a server admin sets with /setup (reason no_forum_channel). The reasons are checked in that order",
+        {"The event cannot be published, and nothing is recorded: it is not a draft (already published, or cancelled; reason not_a_draft), its start has passed (reason start_passed), or its Discord server has no forum channel yet, which a Discord server admin sets with /setup (reason no_forum_channel). The reasons are checked in that order",
          "application/json", PublishEventConflict},
       unprocessable_entity:
         {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other",

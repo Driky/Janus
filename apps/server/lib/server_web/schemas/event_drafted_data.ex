@@ -7,7 +7,7 @@ defmodule ServerWeb.Schemas.EventDraftedData do
   alias ServerWeb.Schemas.DomainEvent
 
   OpenApiSpex.schema(
-    DomainEvent.data_schema("EventDraftedData", "The payload of an EventDrafted event.", %{
+    DomainEvent.data_schema("EventDraftedData", "The payload of an EventDrafted domain event.", %{
       event_id: %Schema{
         type: :string,
         format: :uuid,

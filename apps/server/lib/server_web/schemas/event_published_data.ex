@@ -7,13 +7,17 @@ defmodule ServerWeb.Schemas.EventPublishedData do
   alias ServerWeb.Schemas.DomainEvent
 
   OpenApiSpex.schema(
-    DomainEvent.data_schema("EventPublishedData", "The payload of an EventPublished event.", %{
-      event_id: %Schema{
-        type: :string,
-        format: :uuid,
-        description: "The event that was published."
+    DomainEvent.data_schema(
+      "EventPublishedData",
+      "The payload of an EventPublished domain event.",
+      %{
+        event_id: %Schema{
+          type: :string,
+          format: :uuid,
+          description: "The event that was published."
+        }
       }
-    }),
+    ),
     struct?: false,
     derive?: false
   )

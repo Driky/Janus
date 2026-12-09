@@ -17,7 +17,7 @@ defmodule ServerWeb.Schemas.SetForumChannelRequest do
     %{
       title: "SetForumChannelRequest",
       description:
-        "The forum channel a server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest, with the Discord server they act in (server), which is required here.",
+        "The forum channel a Discord server admin picked for the bot to post events in, and the member who picked it, as in ResolveDiscordPersonRequest, with the Discord server they act in (server), which is required here.",
       type: :object,
       properties:
         Map.put(@member_properties, :forum_channel_id, %Schema{

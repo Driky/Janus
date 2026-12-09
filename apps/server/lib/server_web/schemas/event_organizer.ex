@@ -27,7 +27,7 @@ defmodule ServerWeb.Schemas.EventOrganizer do
           nullable: true,
           pattern: DiscordUserId.pattern(),
           description:
-            "The organizer's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only user)."
+            "The organizer's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only Person)."
         }
       },
       required: [:person_id, :display_name, :discord_user_id],
