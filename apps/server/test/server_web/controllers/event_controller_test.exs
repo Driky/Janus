@@ -1150,6 +1150,14 @@ defmodule ServerWeb.EventControllerTest do
            {409, "PublishEventConflict"},
            {422, "ValidationErrorResponse"}
          ]},
+        {"declareInterest", :post, "/api/events/{event_id}/declare-interest",
+         [
+           {200, "Participation"},
+           {400, "ErrorResponse"},
+           {404, "ErrorResponse"},
+           {409, "DeclareInterestConflict"},
+           {422, "ValidationErrorResponse"}
+         ]},
         {"recordEventForumPost", :put, "/api/events/{event_id}/forum-post",
          [
            {200, "Event"},
