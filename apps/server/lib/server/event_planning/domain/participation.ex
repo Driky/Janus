@@ -27,7 +27,9 @@ defmodule Server.EventPlanning.Domain.Participation do
   @doc """
   Declares the interest of `person_id` in `event`, given the Person's
   participation in it, nil while they have none: the participation it
-  leaves them with, Interested, and the domain events it records.
+  leaves them with, Interested, and the domain events it records. A
+  Person already Interested stays so and records nothing, so a repeat
+  click is answered as the first one was.
   """
   @spec declare_interest(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [InterestDeclared.t()]}
@@ -35,4 +37,11 @@ defmodule Server.EventPlanning.Domain.Participation do
     participation = %__MODULE__{event_id: event_id, person_id: person_id, status: :interested}
     {:ok, participation, [%InterestDeclared{event_id: event_id, person_id: person_id}]}
   end
+
+  def declare_interest(
+        %Event{id: event_id},
+        %PersonId{} = person_id,
+        %__MODULE__{event_id: event_id, person_id: person_id, status: :interested} = participation
+      ),
+      do: {:ok, participation, []}
 end
