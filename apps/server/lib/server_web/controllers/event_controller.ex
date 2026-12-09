@@ -8,10 +8,12 @@ defmodule ServerWeb.EventController do
   alias OpenApiSpex.Schema
   alias Server.EventPlanning.Domain.Schedule
   alias Server.Identity.Domain.Person
+  alias ServerWeb.Schemas.DeclareInterestRequest
   alias ServerWeb.Schemas.DraftEventConflict
   alias ServerWeb.Schemas.DraftEventRequest
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.Event
+  alias ServerWeb.Schemas.Participation
   alias ServerWeb.Schemas.PublishEventConflict
   alias ServerWeb.Schemas.PublishEventRequest
   alias ServerWeb.Schemas.RecordEventForumPostRequest
@@ -355,6 +357,39 @@ defmodule ServerWeb.EventController do
           "The event's Discord server has no forum channel yet: a Discord server admin must run /setup there first.",
         reason: "no_forum_channel"
       }
+    })
+  end
+
+  operation :declare_interest,
+    operation_id: "declareInterest",
+    summary: "Declare interest in a published event, joining its roster as Interested",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person declaring interest", "application/json", DeclareInterestRequest,
+       required: true},
+    responses: [
+      ok:
+        {"The Person is Interested, on the event's roster: newly, or as they were already",
+         "application/json", Participation}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning declares the interest of that Person.
+  def declare_interest(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+
+    {:ok, participation} =
+      Server.EventPlanning.declare_interest(%{
+        event_id: event_id,
+        acting_person_id: request.acting_person_id
+      })
+
+    json(conn, %{
+      event_id: participation.event_id.value,
+      person_id: participation.person_id.value,
+      status: Atom.to_string(participation.status)
     })
   end
 

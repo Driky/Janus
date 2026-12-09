@@ -6,6 +6,42 @@ defmodule Janus.Client.Operations do
   @default_client Janus.Client.Client
 
   @doc """
+  Declare interest in a published event, joining its roster as Interested
+
+  Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person declaring interest
+  """
+  @spec declare_interest(
+          event_id :: String.t(),
+          body :: Janus.Client.DeclareInterestRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Participation.t()} | {:error, Janus.Client.Error.t()}
+  def declare_interest(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :declare_interest},
+      url: "/api/events/#{event_id}/declare-interest",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.DeclareInterestRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Participation, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Draft an event with a fixed start and duration, private to its organizers until it is published
 
   Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.

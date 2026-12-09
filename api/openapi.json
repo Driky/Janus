@@ -21,6 +21,22 @@
         "title": "ConsumerPositionResponse",
         "type": "object"
       },
+      "DeclareInterestRequest": {
+        "additionalProperties": false,
+        "description": "The Person declaring interest in an event. It states no Discord server: anyone who may see the event may declare interest in it, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person declaring interest (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id"
+        ],
+        "title": "DeclareInterestRequest",
+        "type": "object"
+      },
       "DiscordPersonResponse": {
         "additionalProperties": false,
         "description": "The Person behind a Discord account.",
@@ -731,6 +747,36 @@
           "domain_event"
         ],
         "title": "ParkedStreamMessageReplay",
+        "type": "object"
+      },
+      "Participation": {
+        "additionalProperties": false,
+        "description": "One Person's part in one event: having one, whatever its status, makes the Person a participant of the event.",
+        "properties": {
+          "event_id": {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The internal ID of the participant (PersonId, never a Discord ID).",
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "description": "The Participation status. interested: on the event's roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.",
+            "enum": [
+              "interested"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "person_id",
+          "status"
+        ],
+        "title": "Participation",
         "type": "object"
       },
       "PingResponse": {
@@ -1991,6 +2037,89 @@
           }
         },
         "summary": "Read an event as the acting Person may see it, or as a reader acting for no Person",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/declare-interest": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+        "operationId": "declareInterest",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclareInterestRequest"
+              }
+            }
+          },
+          "description": "The Person declaring interest",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Participation"
+                }
+              }
+            },
+            "description": "The Person is Interested, on the event's roster: newly, or as they were already"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          }
+        },
+        "summary": "Declare interest in a published event, joining its roster as Interested",
         "tags": []
       }
     },

@@ -143,6 +143,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/declare-interest": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Declare interest in a published event, joining its roster as Interested
+     * @description Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.
+     */
+    post: operations["declareInterest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/forum-post": {
     parameters: {
       query?: never;
@@ -270,6 +290,17 @@ export interface components {
       consumer: string;
       /** @description The opaque position token the consumer saved, as the stream sent it as a message's id, to send back as Last-Event-ID. Absent when the consumer saved none, or its checkpoint was reset: it then reads the stream from the start. */
       position?: string;
+    };
+    /**
+     * DeclareInterestRequest
+     * @description The Person declaring interest in an event. It states no Discord server: anyone who may see the event may declare interest in it, whatever their role in its Discord server.
+     */
+    DeclareInterestRequest: {
+      /**
+       * Format: uuid
+       * @description The internal ID of the Person declaring interest (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
+       */
+      acting_person_id: string;
     };
     /**
      * DiscordPersonResponse
@@ -639,6 +670,27 @@ export interface components {
       position: string;
       /** @description The number of this replay of the parked stream message (1 for the first a Janus admin asked for, 2 for the next). The consumer echoes it with the outcome, so that the late outcome of an earlier replay never settles a newer one. */
       replay: number;
+    };
+    /**
+     * Participation
+     * @description One Person's part in one event: having one, whatever its status, makes the Person a participant of the event.
+     */
+    Participation: {
+      /**
+       * Format: uuid
+       * @description The event's internal ID (EventId), a UUIDv7.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
+       * @description The internal ID of the participant (PersonId, never a Discord ID).
+       */
+      person_id: string;
+      /**
+       * @description The Participation status. interested: on the event's roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.
+       * @enum {string}
+       */
+      status: "interested";
     };
     /**
      * PingResponse
@@ -1493,6 +1545,63 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  declareInterest: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    /** @description The Person declaring interest */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DeclareInterestRequest"];
+      };
+    };
+    responses: {
+      /** @description The Person is Interested, on the event's roster: newly, or as they were already */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Participation"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
         };
       };
     };

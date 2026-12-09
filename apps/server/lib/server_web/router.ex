@@ -75,6 +75,7 @@ defmodule ServerWeb.Router do
     post "/events", EventController, :draft
     get "/events/:event_id", EventController, :show
     post "/events/:event_id/publish", EventController, :publish
+    post "/events/:event_id/declare-interest", EventController, :declare_interest
     put "/events/:event_id/forum-post", EventController, :record_forum_post
   end
 

@@ -12,7 +12,8 @@ defmodule Server.EventPlanning do
 
   # Interface code may use domain types, never the layers' modules that act
   # on them. The web layer reads the Event this API returns, with its
-  # forum post reference, asks its Schedule for the instant it ends, and
+  # forum post reference, asks its Schedule for the instant it ends, reads
+  # the Participation a declaration of interest returns, and
   # implements the ForumChannels port drafting and publishing read a
   # Discord server's forum channel through.
   use Boundary,
@@ -22,9 +23,11 @@ defmodule Server.EventPlanning do
       Domain.Event,
       Domain.ForumChannels,
       Domain.ForumPostReference,
+      Domain.Participation,
       Domain.Schedule
     ]
 
+  alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
@@ -32,7 +35,9 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
 
   @doc """
   Drafts an event, private to its organizers until it is published, and
@@ -77,6 +82,17 @@ defmodule Server.EventPlanning do
           | {:error, :not_found | :not_a_draft | :start_passed | :no_forum_channel}
   def publish_event(input, forum_channels, now \\ DateTime.utc_now()),
     do: PublishEvent.run(EctoEventRepository, forum_channels, input, now)
+
+  @doc """
+  Declares the acting Person's interest in an event, which puts them on
+  its roster, Interested, and records `InterestDeclared`, or answers a
+  Person already Interested with their participation, recording nothing;
+  see `Server.EventPlanning.Application.DeclareInterest`.
+  """
+  @spec declare_interest(DeclareInterest.input()) ::
+          {:ok, Participation.t()} | {:error, :not_found | :not_published | :no_longer_open}
+  def declare_interest(input),
+    do: DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
 
   @doc """
   Records the forum post the bot created for a published event, the first
