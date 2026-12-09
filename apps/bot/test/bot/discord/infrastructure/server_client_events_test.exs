@@ -131,6 +131,25 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
       end
     end
 
+    # No Discord server admin ran /setup in the Discord server yet: the reply
+    # says who must, so the refusal has its own reason. Retrying would get
+    # the same answer.
+    test "when it refuses a Discord server with no forum channel with a 409",
+         %{bypass: bypass, base_url: base_url} do
+      expected_reason = :no_forum_channel
+      body = ~s({"errors":{"detail":"No forum channel.","reason":"no_forum_channel"}})
+
+      expected_line =
+        "[warning] Drafting an event for Person #{@person_id} at #{base_url} failed: " <>
+          "it answered with status 409"
+
+      Bypass.expect_once(bypass, "POST", "/api/events", &respond(&1, 409, body))
+
+      {result, log} = with_log(fn -> ServerClient.draft_event(draft_request()) end)
+
+      assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+    end
+
     for {label, status, body, expected_cause} <- [
           {"the bot's API token", 401, ~s({"errors":{"detail":"Unauthorized"}}),
            "the server rejected the bot's API token (401)"},
