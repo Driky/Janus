@@ -197,7 +197,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   # The acknowledgement call can exit, as a call to Nostrum's rate limiter
   # timing out during a 429 pause does. Discord may or may not have the
   # acknowledgement, so the command goes no further, as after a refusal.
-  test "logs an acknowledgement of a command that exits and neither resolves the Person nor handles it" do
+  test "logs an acknowledgement of a command that exits, ends it not acknowledged and neither resolves the Person nor handles it" do
     interaction = command_interaction(@command_name)
 
     expected_line =
@@ -215,7 +215,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     log =
       capture_log(fn ->
         assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction, @command_name) ==
-                 :ok
+                 {:not_acknowledged, :discord_call_failed}
       end)
 
     assert log =~ expected_line

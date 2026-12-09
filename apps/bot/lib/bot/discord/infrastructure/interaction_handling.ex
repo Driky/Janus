@@ -149,6 +149,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
            call_handler(subject, fn -> handle.(ActingPerson.resolve(interaction)) end) do
       outcome
     else
+      {:not_acknowledged, _reason} = outcome -> outcome
       _logged -> :ok
     end
   end
@@ -162,7 +163,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
 
       {:not_acknowledged, why} ->
         Logger.error("Could not acknowledge the #{subject}: #{why}")
-        :not_acknowledged
+        {:not_acknowledged, :discord_call_failed}
     end
   end
 
