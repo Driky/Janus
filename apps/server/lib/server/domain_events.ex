@@ -92,7 +92,7 @@ defmodule Server.DomainEvents do
     if Repo.in_transaction?() do
       raise ArgumentError,
             "Server.DomainEvents.transact/2 cannot run inside a transaction: the outer " <>
-              "transaction could still roll back after the events were dispatched"
+              "transaction could still roll back after the domain events were dispatched"
     end
 
     bus = Keyword.get_lazy(opts, :bus, &Bus.fetch/0)
