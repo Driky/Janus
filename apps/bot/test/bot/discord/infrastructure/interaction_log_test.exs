@@ -42,6 +42,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     log = handle_logging(interaction)
 
     assert log =~ expected_line
+    assert ended_lines(log) == 1
   end
 
   test "logs one info line naming a click, its button's custom ID, its member, its Discord server and how it ended" do
@@ -53,6 +54,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     log = handle_logging(interaction)
 
     assert log =~ expected_line
+    assert ended_lines(log) == 1
   end
 
   # What the member typed (a title, a description) may name people or
@@ -78,6 +80,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     log = handle_logging(interaction)
 
     assert log =~ expected_line
+    assert ended_lines(log) == 1
     refute log =~ typed_title
     refute log =~ typed_description
   end
@@ -116,6 +119,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     log = handle_logging(interaction)
 
     assert log =~ expected_line
+    assert ended_lines(log) == 1
   end
 
   # So that every line logged while the interaction is handled, by the
@@ -185,11 +189,45 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     end
   end
 
+  # A crash outside the handler's callbacks, in the routing or the runner
+  # itself, must not take the interaction's line with it.
+  test "logs a handling that crashes outside its handler's callbacks as crashed in its handling, without the crash's message" do
+    interaction = button_interaction("ping")
+    secret = "Ada Lovelace"
+
+    {ended, log} =
+      with_log([level: :info], fn ->
+        InteractionLog.run(interaction, fn -> raise secret end)
+      end)
+
+    assert ended == {:crashed, :handling}
+    assert log =~ ~r/\[error\] The handling of the interaction 1300000000000000002 crashed: /
+    assert log =~ ~r/ ended in \d+ ms: crashed \(in its handling\)\.\n/
+    refute log =~ secret
+  end
+
+  # A handler that returns something other than an outcome is a bug, but
+  # its interaction still gets its line, naming only the shape it returned.
+  test "names only the shape of a result that is not an outcome" do
+    interaction = button_interaction("ping")
+
+    {ended, log} =
+      with_log([level: :info], fn ->
+        InteractionLog.run(interaction, fn -> {:refused, %{title: "Ada's picnic"}} end)
+      end)
+
+    assert ended == {:refused, %{title: "Ada's picnic"}}
+    assert log =~ ~r/ ended in \d+ ms: an outcome the bot does not know \(:refused\)\.\n/
+    refute log =~ "Ada"
+  end
+
   defp handle_logging(interaction) do
     capture_log([level: :info], fn ->
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end)
   end
+
+  defp ended_lines(log), do: length(Regex.scan(~r/\] Interaction \d+ .* ended in \d+ ms: /, log))
 
   # Other tests may hand the consumer interactions while this one is
   # attached, so a test matches the event of its own interaction.
