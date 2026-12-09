@@ -203,7 +203,7 @@ defmodule Server.DomainEvents.RetentionTest do
     end
 
     # A consumer that is gone keeps its checkpoint, and with it every row
-    # past it, for good: the operator must hear about it.
+    # past it, for good: the Janus admin must hear about it.
     test "warns, naming the consumer, its position and when it saved it, when a checkpoint holds back rows past the window" do
       consumer = unique_consumer()
 

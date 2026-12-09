@@ -144,10 +144,10 @@ defmodule Server.ReleaseTest do
              )
   end
 
-  # The operator's step after a restore, or when rolling forward from a
-  # rollback to a server that read the outbox by sequence: every consumer
-  # then reads the stream from the start. The checkpoints live in Server.Repo, the repo of the SQL sandbox
-  # here.
+  # The Janus admin's step after a restore, or when rolling forward from a
+  # rollback to a server that read the outbox by sequence: every consumer then
+  # reads the stream from the start. The checkpoints live in Server.Repo, the
+  # repo of the SQL sandbox here.
   test "reset_consumer_positions clears every consumer's checkpoint and returns the consumers it cleared" do
     owner = Sandbox.start_owner!(Server.Repo, shared: true)
     on_exit(fn -> Sandbox.stop_owner(owner) end)
@@ -163,7 +163,7 @@ defmodule Server.ReleaseTest do
   end
 
   # A consumer that is gone for good holds back retention at its
-  # checkpoint: the operator clears that one alone.
+  # checkpoint: the Janus admin clears that one alone.
   test "reset_consumer_positions clears the named consumer's checkpoint only" do
     owner = Sandbox.start_owner!(Server.Repo, shared: true)
     on_exit(fn -> Sandbox.stop_owner(owner) end)

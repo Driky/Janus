@@ -52,7 +52,7 @@ defmodule Server.Identity.Domain.Person do
   @doc """
   The Discord account linked to the Person, picked by its kind among
   their identities (email and passkeys will join it), or nil for a Person
-  with none, such as a web-only user. A Person has one at most so far.
+  with none, such as a web-only Person. A Person has one at most so far.
   """
   @spec discord_account(t()) :: DiscordAccount.t() | nil
   def discord_account(%__MODULE__{identities: identities}),

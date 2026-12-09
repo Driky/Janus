@@ -211,7 +211,7 @@ defmodule Server.DomainEvents.Feed do
   this database's IDs have not reached it, so one close to this
   database's `xmax` passes as soon as a few transactions have run, and a
   point-in-time restore of the same cluster rewinds the IDs, leaving
-  positions it cannot tell from its own. After a restore the operator
+  positions it cannot tell from its own. After a restore the Janus admin
   clears every consumer's checkpoint
   (`Server.Release.reset_consumer_positions/0`) before the bot starts
   again, so it reads from the start.
