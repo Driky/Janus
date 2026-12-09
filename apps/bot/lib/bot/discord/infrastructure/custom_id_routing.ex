@@ -89,7 +89,7 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
 
     case send_no_longer_works(interaction, kind) do
       :ok ->
-        :ok
+        {:refused, reason}
 
       {:not_answered, why} ->
         Logger.error(
