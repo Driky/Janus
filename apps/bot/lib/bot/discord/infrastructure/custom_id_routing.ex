@@ -19,6 +19,7 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Nostrum.Struct.Interaction
 
   require Logger
@@ -37,11 +38,14 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
   @type kind :: %{
           subject: String.t(),
           noun: String.t(),
-          run: (module(), Interaction.t(), ButtonId.t() -> :ok)
+          run: (module(), Interaction.t(), ButtonId.t() -> InteractionOutcome.t())
         }
 
-  @doc "Hands `interaction` to the handler of its action in `routes`, as `kind` says."
-  @spec route(Interaction.t(), routes(), kind()) :: :ok
+  @doc """
+  Hands `interaction` to the handler of its action in `routes`, as `kind`
+  says, and returns how it ended.
+  """
+  @spec route(Interaction.t(), routes(), kind()) :: InteractionOutcome.t()
   def route(interaction, routes, kind) do
     with {:ok, custom_id} <- ButtonId.decode(interaction.data.custom_id),
          {:ok, {handler, event_tie}} <- fetch_route(routes, ButtonId.action(custom_id)),
@@ -96,6 +100,8 @@ defmodule Bot.Discord.Infrastructure.CustomIdRouting do
           "Could not answer the #{kind.subject} #{interaction.id} that the #{kind.noun} " <>
             "no longer works: #{why}"
         )
+
+        {:not_acknowledged, :discord_call_failed}
     end
   end
 

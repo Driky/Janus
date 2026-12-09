@@ -20,6 +20,7 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.DraftEventSubmission
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.ModalHandler
   alias Nostrum.Struct.Interaction
 
@@ -54,7 +55,7 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   def routes, do: @routes
 
   @doc "Hands the submission `interaction` to the handler of its action in `routes`."
-  @spec route(Interaction.t(), routes()) :: :ok
+  @spec route(Interaction.t(), routes()) :: InteractionOutcome.t()
   def route(interaction, routes \\ @routes) do
     CustomIdRouting.route(interaction, routes, %{
       subject: "form submission",

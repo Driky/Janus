@@ -25,6 +25,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.DraftAgainButton
   alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.NewEventButton
   alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.PublishEventButton
@@ -82,7 +83,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   def routes, do: @routes
 
   @doc "Hands the click `interaction` to the handler of its action in `routes`."
-  @spec route(Interaction.t(), routes()) :: :ok
+  @spec route(Interaction.t(), routes()) :: InteractionOutcome.t()
   def route(interaction, routes \\ @routes) do
     CustomIdRouting.route(interaction, routes, %{
       subject: "button interaction",

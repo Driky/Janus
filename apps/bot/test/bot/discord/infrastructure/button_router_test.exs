@@ -252,7 +252,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
         {"exits", quote(do: exit(:timeout)), "** (exit) time out"},
         {"throws", quote(do: throw(:discord_bug)), "** (throw) an atom"}
       ] do
-    test "logs an answer to an unknown button that #{label} as an error and returns" do
+    test "logs an answer to an unknown button that #{label} as an error and ends the click not acknowledged" do
       custom_id = "rsvp"
       routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
       interaction = button_interaction(custom_id)
@@ -265,7 +265,11 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
         unquote(crash)
       end)
 
-      log = capture_log(fn -> assert ButtonRouter.route(interaction, routes) == :ok end)
+      log =
+        capture_log(fn ->
+          assert ButtonRouter.route(interaction, routes) ==
+                   {:not_acknowledged, :discord_call_failed}
+        end)
 
       assert log =~ expected_line
     end
