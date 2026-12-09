@@ -735,7 +735,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
           {"throws", quote(do: fn -> throw(:bad_ping) end)}
         ] do
       @tag :capture_log
-      test "edits the response into the failure reply when the ping #{label}" do
+      test "edits the response into the failure reply when the ping #{label}, and ends the command refused as crashed" do
         interaction = ping_interaction()
 
         expected_edit = %{
@@ -750,7 +750,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
           ^interaction, ^expected_edit -> {:ok, %{}}
         end)
 
-        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        assert Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) ==
+                 {:refused, :crashed}
       end
     end
 
