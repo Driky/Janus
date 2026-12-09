@@ -56,7 +56,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
   describe "on a /setup interaction" do
     # Discord's 3 seconds run until the deferral, so the Person is resolved
     # after it, before the forum is locked; the reply comes last.
-    test "acknowledges it privately, resolves the acting Person, locks and saves the forum, then edits the reply" do
+    test "acknowledges it privately, resolves the acting Person, locks and saves the forum, then edits the reply and ends done" do
       interaction = setup_interaction(@forum_channel)
 
       expected_member = %DiscordMember{
@@ -101,9 +101,10 @@ defmodule Bot.Discord.Infrastructure.ConsumerSetupTest do
         {:ok, %{}}
       end)
 
-      Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      ended = Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
 
       assert received_in_order(length(expected_calls)) == expected_calls
+      assert ended == :done
     end
 
     # Once the response is deferred, Discord shows the bot thinking until it
