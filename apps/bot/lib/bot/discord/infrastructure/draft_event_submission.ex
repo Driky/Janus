@@ -95,7 +95,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   defp edit_reply(interaction, edit) do
     case discord_api().edit_interaction_response(interaction, edit) do
       {:ok, _message} ->
-        :ok
+        :done
 
       {:error, reason} ->
         Logger.error(
