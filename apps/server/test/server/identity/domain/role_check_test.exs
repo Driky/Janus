@@ -15,14 +15,14 @@ defmodule Server.Identity.Domain.RoleCheckTest do
     server_id = DiscordServerId.new!("1100000000000000001")
     actor = Actor.in_server(@person_id, server_id, true)
 
-    assert RoleCheck.server_admin?(actor, server_id)
+    assert RoleCheck.discord_server_admin?(actor, server_id)
   end
 
   test "does not treat a member without admin rights in the Discord server as its server admin" do
     server_id = DiscordServerId.new!("1100000000000000001")
     actor = Actor.in_server(@person_id, server_id, false)
 
-    refute RoleCheck.server_admin?(actor, server_id)
+    refute RoleCheck.discord_server_admin?(actor, server_id)
   end
 
   # A member acting in a direct message holds no rights in any server.
@@ -30,7 +30,7 @@ defmodule Server.Identity.Domain.RoleCheckTest do
     server_id = DiscordServerId.new!("1100000000000000001")
     actor = Actor.outside_server(@person_id)
 
-    refute RoleCheck.server_admin?(actor, server_id)
+    refute RoleCheck.discord_server_admin?(actor, server_id)
   end
 
   property "never treats admin rights in one Discord server as admin rights in another" do
@@ -40,7 +40,7 @@ defmodule Server.Identity.Domain.RoleCheckTest do
       other_id = other |> Integer.to_string() |> DiscordServerId.new!()
       actor = Actor.in_server(@person_id, acting_in_id, true)
 
-      refute RoleCheck.server_admin?(actor, other_id)
+      refute RoleCheck.discord_server_admin?(actor, other_id)
     end
   end
 

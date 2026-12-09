@@ -21,7 +21,7 @@ defmodule Server.IdentityTest do
 
     {:ok, %{actor: actor}} = Identity.resolve_discord_person(input)
 
-    assert Identity.server_admin?(actor, DiscordServerId.new!(discord_server_id))
+    assert Identity.discord_server_admin?(actor, DiscordServerId.new!(discord_server_id))
   end
 
   # Every other context names Persons by their PersonId; the web layer

@@ -61,7 +61,7 @@ defmodule ServerWeb.ForumChannelController do
 
     with {:ok, %{actor: actor}} <- Server.Identity.resolve_discord_person(member(request)),
          {:ok, acting_server_id} <- acting_server_id(discord_server_id),
-         true <- Server.Identity.server_admin?(actor, acting_server_id) do
+         true <- Server.Identity.discord_server_admin?(actor, acting_server_id) do
       save(conn, discord_server_id, request.forum_channel_id)
     else
       false ->

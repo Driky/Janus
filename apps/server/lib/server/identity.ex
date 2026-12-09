@@ -9,13 +9,14 @@ defmodule Server.Identity do
   `Server.Identity.Application` and `Server.Identity.Infrastructure` (see
   `Server.Layer`). Its tables live in the Postgres schema `identity`.
 
-  The actor `server_admin?/2` takes comes from `resolve_discord_person/1`,
-  which trusts the Discord server and admin rights it is given: it does
-  not know which client stated them. The web layer passes them only from
-  the bot's API token, the one client that reads Discord interactions,
-  through the plug `ServerWeb.RequireBotForDiscordServer`, which every
-  controller action whose request body carries a Discord server must
-  run. Other contexts must not build an actor from their own input.
+  The actor `discord_server_admin?/2` takes comes from
+  `resolve_discord_person/1`, which trusts the Discord server and admin
+  rights it is given: it does not know which client stated them. The web
+  layer passes them only from the bot's API token, the one client that
+  reads Discord interactions, through the plug
+  `ServerWeb.RequireBotForDiscordServer`, which every controller action
+  whose request body carries a Discord server must run. Other contexts
+  must not build an actor from their own input.
   `Server.Identity.Domain.Actor` is exported so the web layer can read the
   actor this API returns, which exposes its constructors too; they are
   not a way to grant admin rights.
@@ -24,10 +25,11 @@ defmodule Server.Identity do
   # Interface code may use domain types, never the layers' modules that act
   # on them. The web layer reads the Person this API returns, made up of
   # Domain.Person and Domain.PersonId, and the Domain.Actor it returns with
-  # it, which server_admin?/2 takes. It checks a request's Discord user ID
-  # and Discord server ID with Domain.DiscordUserId's and
+  # it, which discord_server_admin?/2 takes. It checks a request's Discord
+  # user ID and Discord server ID with Domain.DiscordUserId's and
   # Domain.DiscordServerId's pattern/0, refusing them with their rule/0, and
-  # builds the Discord server ID server_admin?/2 takes with the latter.
+  # builds the Discord server ID discord_server_admin?/2 takes with the
+  # latter.
   use Boundary,
     deps: [Server.Repo],
     exports: [
@@ -65,8 +67,8 @@ defmodule Server.Identity do
   `discord_server_id`. Only admin rights Discord stated for the Discord
   server they act in count; see `Server.Identity.Domain.RoleCheck`.
   """
-  @spec server_admin?(Actor.t(), DiscordServerId.t()) :: boolean()
-  defdelegate server_admin?(actor, discord_server_id), to: RoleCheck
+  @spec discord_server_admin?(Actor.t(), DiscordServerId.t()) :: boolean()
+  defdelegate discord_server_admin?(actor, discord_server_id), to: RoleCheck
 
   @doc """
   The Persons with the PersonIds `person_ids`, in that order; see
