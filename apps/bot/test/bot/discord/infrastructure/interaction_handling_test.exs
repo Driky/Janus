@@ -76,6 +76,25 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     assert received_in_order(length(expected_calls)) == expected_calls
   end
 
+  # The interaction ends as the handler's work says, which the consumer
+  # logs.
+  test "ends a command with the outcome the handler's work gives" do
+    interaction = command_interaction(@command_name)
+    outcome = {:refused, :start_passed}
+
+    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction -> %{type: 5} end)
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    stub(Bot.CommandHandlerMock, :handle, fn _interaction, _resolution -> outcome end)
+
+    assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction, @command_name) ==
+             outcome
+  end
+
   # Discord answers the acknowledgement with 204 and no body, but Nostrum
   # returns {:ok, body} for a 200, which Discord sends when asked for the
   # created response, so the command goes on the same way.
