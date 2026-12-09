@@ -118,7 +118,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
       ) do
     InteractionLog.run(interaction, fn ->
       case Enum.find(@command_handlers, &handles?(&1.definition(), interaction.data)) do
-        nil -> log_unhandled_command(interaction, name)
+        nil -> log_unhandled_command(interaction)
         handler -> InteractionHandling.run_command(handler, interaction, name)
       end
     end)
@@ -157,10 +157,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   defp subcommand(_data), do: nil
 
   # A command the bot no longer registers, such as one an older version
-  # left registered, still reaches it. Discord caps a command's name at 32
-  # characters; the gateway's word is not taken for it.
-  defp log_unhandled_command(interaction, name) do
-    command = inspect(name, printable_limit: 32, limit: 10)
+  # left registered, still reaches it, and so does a subcommand a newer
+  # version registered. It is named with its subcommand, if any. Discord
+  # caps a command's name, and a subcommand's, at 32 characters; the
+  # gateway's word is not taken for it.
+  defp log_unhandled_command(interaction) do
+    invocation = Enum.join([interaction.data.name | List.wrap(subcommand(interaction.data))], " ")
+    command = inspect(invocation, printable_limit: 65, limit: 10)
 
     Logger.warning(
       "The command interaction #{interaction.id} is ignored: the bot has no handler for " <>
