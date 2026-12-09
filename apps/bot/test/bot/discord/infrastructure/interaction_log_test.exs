@@ -12,8 +12,6 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
   alias Bot.Discord.Infrastructure.InteractionLog
   alias Nostrum.Struct.WSState
 
-  require Logger
-
   setup :set_mox_private
   setup :verify_on_exit!
 

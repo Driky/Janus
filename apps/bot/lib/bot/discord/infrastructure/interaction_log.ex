@@ -25,6 +25,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   """
   @spec run(Interaction.t(), (-> InteractionOutcome.t())) :: InteractionOutcome.t()
   def run(interaction, handling) do
+    Logger.metadata(interaction_id: interaction.id)
     started = System.monotonic_time()
     outcome = handling.()
 
@@ -33,6 +34,8 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
 
     Logger.info(line(interaction, outcome, duration_ms))
     outcome
+  after
+    Logger.metadata(interaction_id: nil)
   end
 
   defp line(interaction, outcome, duration_ms) do
