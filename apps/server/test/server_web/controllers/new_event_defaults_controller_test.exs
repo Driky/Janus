@@ -59,17 +59,18 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
   # Drafting is refused in a Discord server with no forum channel, so the
   # bot answers so instead of opening a form the member would fill in for
   # nothing. Outside any Discord server there is no forum channel either.
-  for {label, forum_channel?, query, expected} <- [
-        {"a Discord server whose forum channel a Discord server admin set", true,
-         [discord_server_id: "1100000000000000001"], true},
-        {"a Discord server with no forum channel yet", false,
-         [discord_server_id: "1100000000000000001"], false},
-        {"a member outside any Discord server", true, [], false}
+  # Each row names the Discord servers whose forum channel is set.
+  for {label, servers_with_forum, query, expected} <- [
+        {"a Discord server whose forum channel a Discord server admin set", [@discord_server_id],
+         [discord_server_id: @discord_server_id], true},
+        {"a Discord server with no forum channel yet", [],
+         [discord_server_id: @discord_server_id], false},
+        {"a member outside any Discord server", [@discord_server_id], [], false}
       ] do
     test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers whether there is a forum channel to #{label}",
          %{conn: conn} do
       expected = unquote(expected)
-      if unquote(forum_channel?), do: set_forum_channel!(@discord_server_id)
+      Enum.each(unquote(servers_with_forum), &set_forum_channel!/1)
 
       conn = get(conn, defaults_path(@discord_user_id, unquote(query)))
 
