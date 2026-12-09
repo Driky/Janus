@@ -9,6 +9,15 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
   `Bot.Discord.Domain.InterestReply`). The click never edits the status
   card: the server records `InterestDeclared`, from which the bot redraws
   it.
+
+  The reply says the member is on the roster, Interested, whether this
+  click put them there or they were already; that the event is no longer
+  available, when there is no event the Person may see; that it no longer
+  takes interest, for a draft or an event that took place, is settling
+  up, done or cancelled; and otherwise, when the server failed or refused,
+  the Person could not be resolved or the bot crashed, which is logged
+  without its arguments, that their interest could not be recorded and to
+  try again.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
