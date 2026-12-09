@@ -162,7 +162,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # submitted, and the crash is logged without the arguments its stack
   # frames carry.
   for {form, custom_id, try_again_id} <- @forms do
-    test "edits the reply to a #{form} submission into the crash reply and a Try again button that opens it again, and logs the crash, when drafting crashes" do
+    test "edits the reply to a #{form} submission into the crash reply and a Try again button that opens it again, logs the crash and ends refused as crashed, when drafting crashes" do
       expected_edit = %{
         content: DraftEventReply.failure(:crashed),
         embeds: [],
@@ -188,13 +188,14 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
         {:ok, %{}}
       end)
 
-      log =
-        capture_interaction_log(fn ->
+      {ended, log} =
+        with_interaction_log(fn ->
           ModalRouter.route(modal_submit_interaction(unquote(custom_id), @submitted))
         end)
 
       assert_received {:edited, ^expected_edit}
       assert log =~ expected_line
+      assert ended == {:refused, :crashed}
     end
   end
 
@@ -205,7 +206,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # which the generated client does not check, makes the card refuse the
   # event.
   for {form, custom_id, _try_again_id} <- @forms do
-    test "edits the reply to a #{form} submission into saying the event was drafted, with no Try again, and logs the crash, when drawing the card crashes" do
+    test "edits the reply to a #{form} submission into saying the event was drafted, with no Try again, logs the crash and ends done, when drawing the card crashes" do
       unwritable = %{
         drafted_event()
         | schedule: %{drafted_event().schedule | duration_minutes: 0}
@@ -226,13 +227,14 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
         {:ok, %{}}
       end)
 
-      log =
-        capture_interaction_log(fn ->
+      {ended, log} =
+        with_interaction_log(fn ->
           ModalRouter.route(modal_submit_interaction(unquote(custom_id), @submitted))
         end)
 
       assert_received {:edited, ^expected_edit}
       assert log =~ expected_line
+      assert ended == :done
     end
   end
 
