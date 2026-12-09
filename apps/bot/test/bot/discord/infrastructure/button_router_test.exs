@@ -200,7 +200,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
   # Discord refuses an answer that comes too late (10062 Unknown
   # interaction). The warning about the click is logged before the answer
   # is sent, so it says the answer is being given, not that it was.
-  test "logs a refused answer to an unknown button" do
+  test "logs a refused answer to an unknown button and ends the click not acknowledged" do
     custom_id = "rsvp"
     routes = %{"ping" => {Bot.ButtonHandlerMock, :no_event}}
     interaction = button_interaction(custom_id)
@@ -218,9 +218,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
       {:error, refusal}
     end)
 
-    log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
+    {ended, log} = with_log(fn -> ButtonRouter.route(interaction, routes) end)
 
     assert log =~ expected_line
+    assert ended == {:not_acknowledged, :discord_call_failed}
   end
 
   # An exit reason can hold whatever the exiting process held, such as the
