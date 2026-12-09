@@ -17,6 +17,13 @@ defmodule Bot.Discord.Domain.InterestReply do
   def no_longer_available, do: "This event is no longer available."
 
   @doc """
+  What a member is told, privately, when the event is a draft, which is
+  its organizers' alone and has never taken interest.
+  """
+  @spec not_published() :: String.t()
+  def not_published, do: "This event is not published yet."
+
+  @doc """
   What a member is told, privately, when the event takes no interest: a
   draft, which is its organizers' alone, or an event that took place, is
   settling up, done or cancelled.
