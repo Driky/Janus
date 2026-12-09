@@ -25,22 +25,41 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
     end
   end
 
-  # The participation and its domain events, in one transaction.
+  # The participation and its domain events, in one transaction. The event
+  # and the Person are the table's key, so they decide a race between two
+  # declarations: the insert that comes second waits for the first one's
+  # transaction, then skips its row, and this one returns an error, which
+  # rolls its transaction back, so the losing InterestDeclared is never
+  # recorded. ON CONFLICT DO NOTHING rather than catching the unique
+  # violation keeps the transaction usable until the rollback.
   @impl true
-  @spec add(Participation.t(), [struct()]) :: :ok
+  @spec add(Participation.t(), [struct()]) :: :ok | {:error, :participation_exists}
   def add(%Participation{} = participation, events) do
-    {:ok, :stored, _published} =
-      DomainEvents.transact(fn ->
-        Repo.insert!(%ParticipationRecord{
-          event_id: participation.event_id.value,
-          person_id: participation.person_id.value,
-          status: participation.status
-        })
+    now = DateTime.utc_now()
 
-        {:ok, :stored, events}
+    row = %{
+      event_id: participation.event_id.value,
+      person_id: participation.person_id.value,
+      status: participation.status,
+      inserted_at: now,
+      updated_at: now
+    }
+
+    result =
+      DomainEvents.transact(fn ->
+        case Repo.insert_all(ParticipationRecord, [row],
+               on_conflict: :nothing,
+               conflict_target: [:event_id, :person_id]
+             ) do
+          {1, nil} -> {:ok, :stored, events}
+          {0, nil} -> {:error, :participation_exists}
+        end
       end)
 
-    :ok
+    case result do
+      {:ok, :stored, _published} -> :ok
+      {:error, :participation_exists} -> {:error, :participation_exists}
+    end
   end
 
   # Stored values passed the domain's rules when they were written, so they

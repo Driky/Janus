@@ -44,8 +44,7 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
          current = current(participations, event.id, acting_person_id),
          {:ok, participation, recorded} <-
            Participation.declare_interest(event, acting_person_id, current) do
-      :ok = store(participations, participation, recorded)
-      {:ok, participation}
+      store(participations, participation, recorded)
     end
   end
 
@@ -71,8 +70,18 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   end
 
   # A Person already Interested records nothing, and nothing changes.
-  defp store(_participations, _participation, []), do: :ok
+  defp store(_participations, participation, []), do: {:ok, participation}
 
-  defp store(participations, participation, recorded),
-    do: participations.add(participation, recorded)
+  # Another declaration of the same Person stored theirs first, between the
+  # read above and this write, and recorded the one InterestDeclared: the
+  # Person is answered with the participation stored.
+  defp store(participations, participation, recorded) do
+    case participations.add(participation, recorded) do
+      :ok ->
+        {:ok, participation}
+
+      {:error, :participation_exists} ->
+        participations.fetch(participation.event_id, participation.person_id)
+    end
+  end
 end

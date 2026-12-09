@@ -15,7 +15,10 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
 
   @doc """
   Stores a new participation and the domain events declaring it recorded,
-  all or nothing.
+  all or nothing. Refused when the Person already has a participation in
+  the event, which happens when two declarations race: nothing is stored
+  then, and the caller reads the one stored first.
   """
-  @callback add(Participation.t(), [InterestDeclared.t()]) :: :ok
+  @callback add(Participation.t(), [InterestDeclared.t()]) ::
+              :ok | {:error, :participation_exists}
 end
