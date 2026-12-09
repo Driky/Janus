@@ -95,6 +95,41 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
              outcome
   end
 
+  # A form that opens, or a private message, can be the whole answer, and
+  # how it went is known only when it is built. The Person is still
+  # resolved, as for every interaction, but no work is left.
+  test "ends a click whose acknowledgement is its whole answer as that answer says, after resolving the Person, without the handler's work" do
+    interaction = button_interaction("ping")
+    {:ok, button_id} = ButtonId.new("ping")
+    answer = %{type: 4, data: %{content: "This button no longer works.", flags: 64}}
+    outcome = {:refused, :not_found}
+    test_pid = self()
+
+    stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id ->
+      {:answered, answer, outcome}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:acknowledged, response})
+      {:ok}
+    end)
+
+    expect(Bot.ServerMock, :resolve_person, fn _member ->
+      send(test_pid, :resolved)
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    expect(Bot.ButtonHandlerMock, :handle, 0, fn _interaction, _button_id, _resolution ->
+      :done
+    end)
+
+    assert InteractionHandling.run_button(Bot.ButtonHandlerMock, interaction, button_id) ==
+             outcome
+
+    assert_received {:acknowledged, ^answer}
+    assert_received :resolved
+  end
+
   # Discord answers the acknowledgement with 204 and no body, but Nostrum
   # returns {:ok, body} for a 200, which Discord sends when asked for the
   # created response, so the command goes on the same way.
