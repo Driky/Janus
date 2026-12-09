@@ -225,7 +225,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
   # Discord's, so it is logged as the handler crashing. There is no
   # response to send, so the command goes no further: Discord is not
   # called, nor the server, nor the handler's work.
-  test "logs a command handler whose acknowledgement raises as crashed and goes no further" do
+  test "logs a command handler whose acknowledgement raises as crashed, ends the command crashed in its acknowledgement and goes no further" do
     interaction = command_interaction(@command_name)
 
     expected_line =
@@ -240,7 +240,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     log =
       capture_log(fn ->
         assert InteractionHandling.run_command(Bot.CommandHandlerMock, interaction, @command_name) ==
-                 :ok
+                 {:crashed, :acknowledgement}
       end)
 
     assert log =~ expected_line
@@ -283,7 +283,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
   # The same for a button's handler, as a click on an action its
   # acknowledgement has no answer for would make it raise.
-  test "logs a button handler whose acknowledgement raises as crashed and goes no further" do
+  test "logs a button handler whose acknowledgement raises as crashed, ends the click crashed in its acknowledgement and goes no further" do
     interaction = button_interaction("ping")
     {:ok, button_id} = ButtonId.new("ping")
 
@@ -305,7 +305,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     log =
       capture_log(fn ->
         assert InteractionHandling.run_button(Bot.ButtonHandlerMock, interaction, button_id) ==
-                 :ok
+                 {:crashed, :acknowledgement}
       end)
 
     assert log =~ expected_line
