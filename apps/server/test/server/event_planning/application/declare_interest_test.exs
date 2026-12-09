@@ -39,6 +39,19 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
              {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
   end
 
+  # A repeat click is answered as the first one was, and the bot hears of
+  # the Person's interest once.
+  test "answers a Person who declares interest again with their participation, recording nothing more" do
+    event_id = publish!()
+    {:ok, first} = declare(event_id, @person_id)
+    expected_recorded_count = 1
+
+    result = declare(event_id, @person_id)
+
+    assert {result, length(recorded("InterestDeclared"))} ==
+             {{:ok, first}, expected_recorded_count}
+  end
+
   defp declare(event_id, person_id) do
     DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, %{
       event_id: event_id,
