@@ -101,4 +101,46 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButtonTest do
       assert ended == {:refused, reason}
     end
   end
+
+  # Nothing was recorded, or nothing could be: the member may click again.
+  for {label, arrangement, reason} <- [
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the server refuses", :server_rejects, :rejected},
+        {"the Person could not be resolved", :person_unresolved, :unavailable},
+        {"resolving the Person crashed", :resolution_crashed, :crashed}
+      ] do
+    test "says privately that it could not record the interest, and ends refused, when #{label}" do
+      interaction = button_interaction(@custom_id)
+      expected_edit = %{content: InterestReply.not_recorded()}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, unquote(reason)}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do:
+      stub(Bot.ServerMock, :declare_interest, fn _event_id, _person_id ->
+        {:error, :unavailable}
+      end)
+
+  defp arrange(:server_rejects),
+    do:
+      stub(Bot.ServerMock, :declare_interest, fn _event_id, _person_id -> {:error, :rejected} end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
 end
