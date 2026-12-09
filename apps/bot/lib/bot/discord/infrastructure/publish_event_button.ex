@@ -42,7 +42,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
 
     case redrawn(interaction, event_id, person) do
       {:ok, edit} ->
-        edit_card(interaction, edit)
+        edit_card(interaction, edit, :done)
 
       {:error, reason}
       when reason in [
@@ -58,11 +58,11 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
       # No event the Person may see: the card says so, with nothing left
       # to click.
       {:error, :not_found} ->
-        edit_card(interaction, %{
-          content: SetupCard.no_longer_available(),
-          embeds: [],
-          components: []
-        })
+        edit_card(
+          interaction,
+          %{content: SetupCard.no_longer_available(), embeds: [], components: []},
+          {:refused, :not_found}
+        )
     end
   end
 
@@ -145,10 +145,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   defp with_controls(message, controls),
     do: Map.put(message, :components, SetupCardMessage.components(controls))
 
-  defp edit_card(interaction, edit) do
+  defp edit_card(interaction, edit, answer) do
     case discord_api().edit_interaction_response(interaction, edit) do
       {:ok, _message} ->
-        :done
+        answer
 
       {:error, why} ->
         Logger.error(
