@@ -6,11 +6,12 @@ defmodule Bot.Discord.Domain.StatusCard do
 
   In this version the card shows the event's title, its description, when
   it takes place in its own time zone and in each viewer's (Discord
-  timestamp markup), how long it lasts and its organizers. It never shows
-  money. It shows no counts and no open tasks yet, since no participation
-  or task exists yet: they come with participation and tasks. It has no
-  buttons yet either: each control comes with the feature that adds it,
-  since a button with no handler would answer that it no longer works.
+  timestamp markup), how long it lasts, how many participants are
+  Interested and its organizers. It never shows money. The Going and
+  Declined counts come with the stories that add those statuses, and open
+  tasks with tasks. It has no buttons yet: each control comes with the
+  feature that adds it, since a button with no handler would answer that
+  it no longer works.
 
   Its footer is the post marker, `Event ID <event_id>`, which says which
   event the post is about: the bot holds no state, so it finds a post it
@@ -44,7 +45,10 @@ defmodule Bot.Discord.Domain.StatusCard do
       description: EventCard.description(event.description),
       fields:
         schedule_fields(event.schedule) ++
-          [EventCard.field("Organizers", organizers(event.organizers))],
+          [
+            EventCard.field("Interested", Integer.to_string(event.interested_count)),
+            EventCard.field("Organizers", organizers(event.organizers))
+          ],
       footer: post_marker(event.event_id)
     }
   end

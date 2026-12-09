@@ -58,7 +58,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   end
 
   # Paris is on UTC+1 in December. The footer is the post marker.
-  test "shows the event's title, description, when, duration and organizers, with the post marker as its footer" do
+  test "shows the event's title, description, when, duration, Interested count and organizers, with the post marker as its footer" do
     expected_card = %{
       title: "Picnic by the lake",
       description: "Bring something to share.",
@@ -70,6 +70,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
               "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
         },
         %{name: "Duration", value: "3 hours"},
+        %{name: "Interested", value: "0"},
         %{name: "Organizers", value: "<@80351110224678912>"}
       ],
       footer: "Event ID #{@event_id}"
@@ -121,6 +122,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   test "says an event with no schedule has no date yet" do
     expected_fields = [
       %{name: "When", value: "No date yet."},
+      %{name: "Interested", value: "0"},
       %{name: "Organizers", value: "<@80351110224678912>"}
     ]
 
