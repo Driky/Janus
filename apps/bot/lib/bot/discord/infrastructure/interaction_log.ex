@@ -19,31 +19,41 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
 
   require Logger
 
+  @telemetry_event [:bot, :interaction, :ended]
+
+  @doc """
+  The `:telemetry` event emitted once per interaction, when it ended: its
+  measurement `duration` is how long it took, in native time units, and
+  its metadata name the interaction (`interaction_id`, `kind`, which is
+  `:command`, `:button` or `:form_submission`, and the command's `command`
+  or the button's or form's `custom_id`), the member and the Discord server
+  by their IDs (`member_id`, `server_id`, nil in a direct message, either
+  `:unknown` when the interaction does not hold it where Nostrum puts it)
+  and how it ended (`outcome`, a
+  `t:Bot.Discord.Infrastructure.InteractionOutcome.t/0`).
+  """
+  @spec telemetry_event() :: [:bot | :interaction | :ended, ...]
+  def telemetry_event, do: @telemetry_event
+
   @doc """
   Runs `handling`, which hands `interaction` on and returns how it ended,
-  logs that, and returns it.
+  logs that and emits `telemetry_event/0`, and returns it. Every line
+  logged while it runs carries the interaction's ID in its metadata
+  (`interaction_id`).
   """
   @spec run(Interaction.t(), (-> InteractionOutcome.t())) :: InteractionOutcome.t()
   def run(interaction, handling) do
     Logger.metadata(interaction_id: interaction.id)
     started = System.monotonic_time()
     outcome = handling.()
+    duration = System.monotonic_time() - started
+    handled = handled(interaction)
 
-    duration_ms =
-      System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
-
-    Logger.info(line(interaction, outcome, duration_ms))
+    Logger.info(line(interaction.id, handled, outcome, duration))
+    emit(interaction.id, handled, outcome, duration)
     outcome
   after
     Logger.metadata(interaction_id: nil)
-  end
-
-  defp line(interaction, outcome, duration_ms) do
-    %{user_id: user_id, server_id: server_id} = ActingMember.logged_ids(interaction)
-
-    "Interaction #{interaction.id} (#{what(interaction)}) " <>
-      "by member #{user_id} #{where(server_id)} " <>
-      "ended in #{duration_ms} ms: #{describe(outcome)}."
   end
 
   # Discord's interaction types for a slash command, a message component,
@@ -53,19 +63,49 @@ defmodule Bot.Discord.Infrastructure.InteractionLog do
   @message_component 3
   @modal_submit 5
 
+  # What was handled, and for whom, as the line and the telemetry event
+  # name it.
+  defp handled(interaction) do
+    %{user_id: user_id, server_id: server_id} = ActingMember.logged_ids(interaction)
+
+    interaction
+    |> subject()
+    |> Map.merge(%{member_id: user_id, server_id: server_id})
+  end
+
+  defp subject(%Interaction{type: @application_command, data: data}),
+    do: %{kind: :command, command: data.name}
+
+  defp subject(%Interaction{type: @message_component, data: data}),
+    do: %{kind: :button, custom_id: data.custom_id}
+
+  defp subject(%Interaction{type: @modal_submit, data: data}),
+    do: %{kind: :form_submission, custom_id: data.custom_id}
+
+  defp line(interaction_id, handled, outcome, duration) do
+    duration_ms = System.convert_time_unit(duration, :native, :millisecond)
+
+    "Interaction #{interaction_id} (#{what(handled)}) " <>
+      "by member #{handled.member_id} #{where(handled.server_id)} " <>
+      "ended in #{duration_ms} ms: #{describe(outcome)}."
+  end
+
+  defp emit(interaction_id, handled, outcome, duration) do
+    metadata = Map.merge(handled, %{interaction_id: interaction_id, outcome: outcome})
+    :telemetry.execute(@telemetry_event, %{duration: duration}, metadata)
+  end
+
   # Discord caps a command's name at 32 characters and a custom ID at 100;
   # the gateway's word is not taken for either, so the line gets at most
   # that much of one.
-  defp what(%Interaction{type: @application_command, data: data}),
-    do: "command #{inspect(data.name, printable_limit: 32, limit: 10)}"
+  defp what(%{kind: :command, command: command}),
+    do: "command #{inspect(command, printable_limit: 32, limit: 10)}"
 
-  defp what(%Interaction{type: @message_component, data: data}),
-    do: "button, custom ID #{custom_id(data.custom_id)}"
+  defp what(%{kind: :button, custom_id: custom_id}),
+    do: "button, custom ID #{inspect(custom_id, printable_limit: 100, limit: 10)}"
 
-  defp what(%Interaction{type: @modal_submit, data: data}),
-    do: "form submission, custom ID #{custom_id(data.custom_id)}"
-
-  defp custom_id(custom_id), do: inspect(custom_id, printable_limit: 100, limit: 10)
+  defp what(%{kind: :form_submission, custom_id: custom_id}),
+    do: "form submission, custom ID #{inspect(custom_id, printable_limit: 100, limit: 10)}"
 
   defp where(nil = _server_id), do: "in a direct message"
   defp where(server_id), do: "in Discord server #{server_id}"
