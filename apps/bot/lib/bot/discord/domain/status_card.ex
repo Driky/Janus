@@ -9,15 +9,17 @@ defmodule Bot.Discord.Domain.StatusCard do
   timestamp markup), how long it lasts, how many participants are
   Interested and its organizers. It never shows money. The Going and
   Declined counts come with the stories that add those statuses, and open
-  tasks with tasks. It has no buttons yet: each control comes with the
-  feature that adds it, since a button with no handler would answer that
-  it no longer works.
+  tasks with tasks. Its one button so far is Interested, on every status
+  the post is drawn for, since the server says whether the event still
+  takes interest; each other control comes with the feature that adds it,
+  since a button with no handler would answer that it no longer works.
 
   Its footer is the post marker, `Event ID <event_id>`, which says which
   event the post is about: the bot holds no state, so it finds a post it
   created but could not record by that marker.
   """
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
@@ -25,17 +27,32 @@ defmodule Bot.Discord.Domain.StatusCard do
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.ForumLock
 
-  @typedoc "The card as an embed's parts: title, description, fields and footer."
+  @typedoc "A button under the card: its label and the ID it carries."
+  @type control :: %{label: String.t(), button_id: ButtonId.t()}
+
+  @typedoc """
+  The card as an embed's parts, title, description, fields and footer,
+  and the buttons under it.
+  """
   @type t :: %{
           title: String.t(),
           description: String.t(),
           fields: [EventCard.field()],
-          footer: String.t()
+          footer: String.t(),
+          controls: [control(), ...]
         }
+
+  # Never renamed: the posts already drawn carry it (see the README's
+  # "Buttons").
+  @declare_interest "declare_interest"
 
   # Discord takes a post's name of at most 100 characters, counted as
   # Unicode code points.
   @max_post_title 100
+
+  @doc "The action of the Interested button, tied to the event. Never renamed."
+  @spec declare_interest_action() :: String.t()
+  def declare_interest_action, do: @declare_interest
 
   @doc "The status card of `event`, as the server says it is now."
   @spec card(Event.t()) :: t()
@@ -49,7 +66,8 @@ defmodule Bot.Discord.Domain.StatusCard do
             EventCard.field("Interested", Integer.to_string(event.interested_count)),
             EventCard.field("Organizers", organizers(event.organizers))
           ],
-      footer: post_marker(event.event_id)
+      footer: post_marker(event.event_id),
+      controls: [control("Interested", @declare_interest, event.event_id)]
     }
   end
 
@@ -68,6 +86,11 @@ defmodule Bot.Discord.Domain.StatusCard do
   """
   @spec post_marker(String.t()) :: String.t()
   def post_marker(event_id), do: "Event ID " <> event_id
+
+  defp control(label, action, event_id) do
+    {:ok, button_id} = ButtonId.new(action, event_id)
+    %{label: label, button_id: button_id}
+  end
 
   defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
   defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)

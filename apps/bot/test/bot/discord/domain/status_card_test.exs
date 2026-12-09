@@ -77,7 +77,9 @@ defmodule Bot.Discord.Domain.StatusCardTest do
       footer: "Event ID #{@event_id}"
     }
 
-    assert StatusCard.card(event()) == expected_card
+    card = StatusCard.card(event())
+
+    assert Map.delete(card, :controls) == expected_card
   end
 
   # The count the server gives, between when the event takes place and who
