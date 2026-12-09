@@ -202,7 +202,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
         {"the server refuses", :server_rejects, :rejected},
         {"resolving the Person crashed", :resolution_crashed, :crashed}
       ] do
-    test "leaves the card as it is and says privately that it could not publish when #{label}" do
+    test "leaves the card as it is, says privately that it could not publish and ends refused when #{label}" do
       interaction = button_interaction(@custom_id)
       expected_message = %{content: SetupCard.publish_failure(unquote(reason)), flags: 64}
       test_pid = self()
@@ -218,9 +218,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
         {:ok, %{}}
       end)
 
-      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert_received {:followed_up, ^expected_message}
+      assert ended == {:refused, unquote(reason)}
     end
   end
 
