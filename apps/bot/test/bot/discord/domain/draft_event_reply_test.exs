@@ -51,10 +51,11 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
   # Discord cannot open a form in answer to a form: the button opens it
   # again, through the New event button's own action.
   test "offers a Try again button that opens the form again, new_event" do
+    {:ok, form_id} = ButtonId.new("draft_event")
     expected_controls = [{"Try again", "new_event"}]
 
     controls =
-      for control <- DraftEventReply.controls(),
+      for control <- DraftEventReply.controls(form_id),
           do: {control.label, ButtonId.encode(control.button_id)}
 
     assert controls == expected_controls

@@ -2,9 +2,13 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   @moduledoc """
   The private reply to a member whose event was not drafted: what happened
   and what to do. Every such reply carries a Try again button, which opens
-  the form again, empty but for its suggested time zone: Discord cannot
-  open a form in answer to a form, and a button's custom ID cannot carry
-  what the member typed.
+  the form again as the button that opened it did (`controls/1`): the New
+  event form, empty but for its suggested time zone, or the Draft again
+  form, prefilled from the draft it is tied to. Discord cannot open a form
+  in answer to a form, and a button's custom ID cannot carry what the
+  member typed, so what was typed is lost either way: Try again on a
+  Draft again form refills it from the draft, not from the refused
+  attempt.
 
   It also holds the reply to a member whose event was drafted but whose
   setup card the bot could not draw (`card_not_shown/0`). That reply
@@ -13,6 +17,8 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DraftEventForm
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Domain.StartHere
 
   @typedoc """
@@ -43,6 +49,10 @@ defmodule Bot.Discord.Domain.DraftEventReply do
           | :crashed
 
   @prefix "Your event was not drafted: "
+
+  # The actions of the forms whose submission is drafted.
+  @new_event_form DraftEventForm.action()
+  @draft_again_form DraftEventForm.draft_again_action()
 
   @doc "The reply's text for `failure`."
   @spec failure(failure()) :: String.t()
@@ -98,12 +108,23 @@ defmodule Bot.Discord.Domain.DraftEventReply do
         "setup card. Do not draft it again: ask whoever runs the bot, whose log names the event."
 
   @doc """
-  The buttons under a reply for a failure: Try again, which carries the New
-  event button's action, so a click opens the form again.
+  The buttons under a reply for a failure of the form submitted under
+  `form_id`: Try again, which carries the action of the button that opens
+  that form, so a click opens it again. Under the New event form's
+  (`draft_event`), the New event button's (`new_event`); under the Draft
+  again form's (`draft_again:<event_id>`), the Draft again button of the
+  same draft (`draft_again:<event_id>`), which reads the draft again to
+  prefill the form.
   """
-  @spec controls() :: [%{label: String.t(), button_id: ButtonId.t()}, ...]
-  def controls do
-    {:ok, button_id} = ButtonId.new(StartHere.new_event_action())
+  @spec controls(ButtonId.t()) :: [%{label: String.t(), button_id: ButtonId.t()}, ...]
+  def controls(form_id) do
+    {:ok, button_id} = try_again(ButtonId.action(form_id), ButtonId.event_id(form_id))
     [%{label: "Try again", button_id: button_id}]
   end
+
+  defp try_again(@new_event_form, nil = _event_id),
+    do: ButtonId.new(StartHere.new_event_action())
+
+  defp try_again(@draft_again_form, event_id),
+    do: ButtonId.new(SetupCard.draft_again_action(), event_id)
 end

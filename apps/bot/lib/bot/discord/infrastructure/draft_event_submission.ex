@@ -1,13 +1,20 @@
 defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   @moduledoc """
   The handler of a submitted New event form (action `draft_event`, see
-  `Bot.Discord.Domain.DraftEventForm`): it acknowledges the submission with
-  a private deferred reply, since drafting asks the server, then, once the
-  interaction handling resolved the acting Person, drafts the event the
-  form asks for (`Bot.Discord.Application.DraftEvent`) under the
-  idempotency key `discord-interaction:<the submission's interaction ID>`,
-  and edits the reply into the event's setup card
-  (`Bot.Discord.Domain.SetupCard`).
+  `Bot.Discord.Domain.DraftEventForm`), and of the same form opened by
+  Draft again (`draft_again:<event_id>`, tied to the draft it is
+  prefilled from): it acknowledges the submission with a private deferred
+  reply, since drafting asks the server, then, once the interaction
+  handling resolved the acting Person, drafts the event the form asks for
+  (`Bot.Discord.Application.DraftEvent`) under the idempotency key
+  `discord-interaction:<the submission's interaction ID>`, and edits the
+  reply into the event's setup card (`Bot.Discord.Domain.SetupCard`).
+
+  Both forms are drafted alike: a new event, with its own EventId, the
+  draft drafted again from staying a draft. They differ only in the Try
+  again button on a failure reply (`Bot.Discord.Domain.DraftEventReply`),
+  which opens the form submitted again: the New event form for the one,
+  and for the other the Draft again form, prefilled from the draft again.
   """
 
   @behaviour Bot.Discord.Infrastructure.ModalHandler
@@ -26,29 +33,29 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   def acknowledgement(_interaction, _modal_id), do: CommandHandler.deferred_private_response()
 
   @impl Bot.Discord.Infrastructure.ModalHandler
-  def handle(interaction, _modal_id, {:resolved, member, person}),
-    do: draft(interaction, member, person)
+  def handle(interaction, modal_id, {:resolved, member, person}),
+    do: draft(interaction, modal_id, member, person)
 
-  def handle(interaction, _modal_id, {:unresolved, member}),
-    do: draft(interaction, member, nil)
+  def handle(interaction, modal_id, {:unresolved, member}),
+    do: draft(interaction, modal_id, member, nil)
 
   # Resolving crashed in the bot, which ActingPerson logged: there is no
   # member to draft for, and the member is told what a crash tells them.
-  def handle(interaction, _modal_id, :error),
-    do: edit_reply(interaction, failure_reply(:crashed))
+  def handle(interaction, modal_id, :error),
+    do: edit_reply(interaction, failure_reply(modal_id, :crashed))
 
-  defp draft(interaction, member, person),
-    do: edit_reply(interaction, drafted(interaction, member, person))
+  defp draft(interaction, modal_id, member, person),
+    do: edit_reply(interaction, drafted(interaction, modal_id, member, person))
 
   # Once the reply is deferred, Discord shows the bot thinking until it is
   # edited, so a crash of the drafting, or of drawing the card of the
   # drafted event, still ends in a reply. The two are caught apart: once
   # the server drafted the event, a crash drawing its card must not say it
   # was not drafted, nor offer a Try again that would draft a second one.
-  defp drafted(interaction, member, person) do
+  defp drafted(interaction, modal_id, member, person) do
     case draft_event(interaction, member, person) do
       {:ok, event} -> card(interaction, event)
-      {:error, failure} -> failure_reply(failure)
+      {:error, failure} -> failure_reply(modal_id, failure)
     end
   end
 
@@ -98,12 +105,12 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   end
 
   # A failure replaces the reply's whole content, so no card of an earlier
-  # edit stays behind.
-  defp failure_reply(failure) do
+  # edit stays behind. Its Try again opens the form submitted again.
+  defp failure_reply(modal_id, failure) do
     %{
       content: DraftEventReply.failure(failure),
       embeds: [],
-      components: SetupCardMessage.components(DraftEventReply.controls())
+      components: SetupCardMessage.components(DraftEventReply.controls(modal_id))
     }
   end
 
