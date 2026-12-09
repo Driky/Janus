@@ -27,6 +27,16 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
     assert counts == expected_counts
   end
 
+  # A draft takes no interest, and a published event starts with nobody.
+  test "counts nobody Interested in an event nobody declared interest in" do
+    event_id = publish!("discord-interaction:1300000000000000020")
+    expected_counts = %{interested: 0}
+
+    counts = CountParticipations.run(EctoParticipationRepository, event_id)
+
+    assert counts == expected_counts
+  end
+
   defp declare!(event_id, person_id) do
     {:ok, _participation} =
       DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, %{
