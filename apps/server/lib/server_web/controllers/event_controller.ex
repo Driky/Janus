@@ -372,7 +372,10 @@ defmodule ServerWeb.EventController do
     responses: [
       ok:
         {"The Person is Interested, on the event's roster: newly, or as they were already",
-         "application/json", Participation}
+         "application/json", Participation},
+      not_found:
+        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse}
     ]
 
   # The web layer checks with Identity that the acting Person exists, then
@@ -380,17 +383,22 @@ defmodule ServerWeb.EventController do
   def declare_interest(%{body_params: request} = conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
 
-    {:ok, participation} =
-      Server.EventPlanning.declare_interest(%{
-        event_id: event_id,
-        acting_person_id: request.acting_person_id
-      })
+    case Server.EventPlanning.declare_interest(%{
+           event_id: event_id,
+           acting_person_id: request.acting_person_id
+         }) do
+      {:ok, participation} ->
+        json(conn, %{
+          event_id: participation.event_id.value,
+          person_id: participation.person_id.value,
+          status: Atom.to_string(participation.status)
+        })
 
-    json(conn, %{
-      event_id: participation.event_id.value,
-      person_id: participation.person_id.value,
-      status: Atom.to_string(participation.status)
-    })
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+    end
   end
 
   operation :record_forum_post,

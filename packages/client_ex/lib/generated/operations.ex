@@ -34,6 +34,7 @@ defmodule Janus.Client.Operations do
       response: [
         {200, {Janus.Client.Participation, :t}},
         {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {413, {Janus.Client.ErrorResponse, :t}}
       ],
