@@ -51,8 +51,10 @@ config :janus_server, ServerWeb.Endpoint,
 # configured to run both http and https servers on
 # different ports.
 
-# Do not include metadata nor timestamps in development logs
-config :logger, :default_formatter, format: "[$level] $message\n"
+# Development logs keep the format of config.exs, timestamps and the
+# request's ID included, so a request's lines can be told apart from
+# another's and matched with the bot's: the bot sends the interaction a
+# request is made for as its ID (discord-interaction-<interaction ID>).
 
 # Set a higher stacktrace during development. Avoid configuring such
 # in production as building large stacktraces may be expensive.
