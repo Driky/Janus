@@ -1,14 +1,15 @@
 defmodule Bot.Discord.Domain.DraftEventReply do
   @moduledoc """
   The private reply to a member whose event was not drafted: what happened
-  and what to do. Every such reply carries a Try again button, which opens
-  the form again as the button that opened it did (`controls/1`): the New
-  event form, empty but for its suggested time zone, or the Draft again
-  form, prefilled from the draft it is tied to. Discord cannot open a form
-  in answer to a form, and a button's custom ID cannot carry what the
-  member typed, so what was typed is lost either way: Try again on a
-  Draft again form refills it from the draft, not from the refused
-  attempt.
+  and what to do. Every such reply carries a Try again button, which
+  clicks the button that opened the form again (`controls/1`): New event,
+  which opens the form empty but for its suggested time zone, or Draft
+  again, which reads the draft again and opens the form prefilled from
+  it, or, when the draft is gone or no longer a draft, or the read fails,
+  answers why it could not, as its own click does. Discord cannot open a
+  form in answer to a form, and a button's custom ID cannot carry what the
+  member typed, so what was typed is lost either way: Try again on a Draft
+  again form refills it from the draft, not from the refused attempt.
 
   It also holds the reply to a member whose event was drafted but whose
   setup card the bot could not draw (`card_not_shown/0`). That reply
@@ -115,6 +116,11 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   again form's (`draft_again:<event_id>`), the Draft again button of the
   same draft (`draft_again:<event_id>`), which reads the draft again to
   prefill the form.
+
+  Raises for any other form ID: there is a Try again only for the two
+  forms `Bot.Discord.Infrastructure.ModalRouter` hands to
+  `Bot.Discord.Infrastructure.DraftEventSubmission`, under the tie its
+  route gives each, and the router hands it no other.
   """
   @spec controls(ButtonId.t()) :: [%{label: String.t(), button_id: ButtonId.t()}, ...]
   def controls(form_id) do
