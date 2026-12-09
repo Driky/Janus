@@ -38,7 +38,9 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   # this ID are its own.
   @interaction_id 1_300_000_000_000_000_010
 
-  # Discord's option type for a channel, and its channel type for a forum.
+  # Discord's option types for a subcommand and a channel, and its channel
+  # type for a forum.
+  @subcommand 1
   @channel_option 7
   @forum_channel 15
 
@@ -153,12 +155,30 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
       assert CommandHandler in behaviours(handler)
     end
+  end
 
-    test "a /#{name} command is acknowledged, then resolves the acting Person, then reaches its handler" do
+  # A command with subcommands is walked once per subcommand its
+  # definition declares (option type 1), since Discord sends each of them
+  # under the command's one name; a command without is walked once, as a
+  # nil subcommand.
+  for handler <- Consumer.commands(),
+      definition = handler.definition(),
+      subcommands =
+        for(
+          %{type: type, name: name} <- definition[:options] || [],
+          type == @subcommand,
+          do: name
+        ),
+      subcommand <- if(subcommands == [], do: [nil], else: subcommands) do
+    name = definition.name
+    invocation = Enum.join([name | List.wrap(subcommand)], " ")
+
+    test "a /#{invocation} command is acknowledged, then resolves the acting Person, then reaches its handler" do
       handler = unquote(handler)
 
       interaction =
-        %{command_interaction(unquote(name)) | id: @interaction_id} |> with_required_options()
+        %{command_interaction(unquote(name), unquote(subcommand)) | id: @interaction_id}
+        |> with_required_options()
 
       expected_calls =
         [
@@ -174,6 +194,9 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       assert calls == expected_calls
     end
   end
+
+  defp command_interaction(name, nil = _subcommand), do: command_interaction(name)
+  defp command_interaction(name, subcommand), do: subcommand_interaction(name, subcommand)
 
   # /setup requires its forum option, the channel the member picked, which
   # Discord resolves; the acting member holds no admin rights, so the

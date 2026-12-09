@@ -5,7 +5,8 @@ defmodule Bot.Discord.Infrastructure.NewEventForm do
   `Bot.Discord.Infrastructure.DraftEventModal`) under the custom ID
   `draft_event`, its time zone prefilled with the one the server suggests
   for the member. The New event button
-  (`Bot.Discord.Infrastructure.NewEventButton`) opens it.
+  (`Bot.Discord.Infrastructure.NewEventButton`) opens it, and `/event new`
+  (`Bot.Discord.Infrastructure.EventCommand`) opens the same.
 
   Discord opens a form only as an interaction's first answer, within its 3
   seconds, so the suggested zone is read first, with a short timeout, or

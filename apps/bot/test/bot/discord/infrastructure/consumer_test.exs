@@ -83,9 +83,22 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     ]
   }
 
-  @commands [@ping_command, @setup_command]
+  # Every member sees /event, which opens what an organizer needs, but only
+  # in a server (context 0), where events belong. Each subcommand is an
+  # option of type 1.
+  @event_command %{
+    name: "event",
+    description: "Draft an event",
+    type: 1,
+    contexts: [0],
+    options: [
+      %{type: 1, name: "new", description: "Open the form to draft a new event"}
+    ]
+  }
 
-  describe "on READY, the /ping and /setup commands" do
+  @commands [@ping_command, @setup_command, @event_command]
+
+  describe "on READY, the /ping, /setup and /event commands" do
     # Guild commands show up at once, so a developer can try a change
     # straight away.
     test "are registered in the test guild when one is configured" do
@@ -120,8 +133,8 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
 
     for {label, test_guild_id, expected_line} <- [
           {"in the test guild", 1_100_000_000_000_000_001,
-           "[info] Registered the /ping and /setup commands in test guild 1100000000000000001."},
-          {"globally", nil, "[info] Registered the /ping and /setup commands globally."}
+           "[info] Registered the /ping, /setup and /event commands in test guild 1100000000000000001."},
+          {"globally", nil, "[info] Registered the /ping, /setup and /event commands globally."}
         ] do
       test "logs that they were registered #{label}" do
         test_guild_id = unquote(test_guild_id)
@@ -143,8 +156,9 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     # scope, Discord refuses with 403 Missing Access.
     for {label, test_guild_id, expected_line} <- [
           {"in the test guild", 1_100_000_000_000_000_001,
-           "[error] Could not register the /ping and /setup commands in test guild 1100000000000000001: "},
-          {"globally", nil, "[error] Could not register the /ping and /setup commands globally: "}
+           "[error] Could not register the /ping, /setup and /event commands in test guild 1100000000000000001: "},
+          {"globally", nil,
+           "[error] Could not register the /ping, /setup and /event commands globally: "}
         ] do
       test "logs a refused registration #{label} instead of crashing" do
         test_guild_id = unquote(test_guild_id)
@@ -888,7 +902,7 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     test "is ignored, and ends not acknowledged for want of a handler" do
       interaction = %{
         ping_interaction()
-        | data: %ApplicationCommandInteractionData{name: "event", type: 1}
+        | data: %ApplicationCommandInteractionData{name: "events", type: 1}
       }
 
       assert Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}}) ==
@@ -899,12 +913,12 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     test "is logged as a warning naming the interaction and the command" do
       interaction = %{
         ping_interaction()
-        | data: %ApplicationCommandInteractionData{name: "event", type: 1}
+        | data: %ApplicationCommandInteractionData{name: "events", type: 1}
       }
 
       expected_line =
         "[warning] The command interaction 1300000000000000001 is ignored: " <>
-          ~s(the bot has no handler for the command "event".)
+          ~s(the bot has no handler for the command "events".)
 
       log =
         capture_log(fn ->

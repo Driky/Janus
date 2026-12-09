@@ -43,6 +43,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Bot.Discord.Infrastructure.ApplicationFacts
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.EventCommand
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionLog
   alias Bot.Discord.Infrastructure.ModalRouter
@@ -71,7 +72,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   # compiled, which, unlike a check in the module body, does not make the
   # consumer recompile whenever a handler or what it calls changes. The
   # definitions are read at runtime for the same reason.
-  @command_handlers [PingCommand, SetupCommand]
+  @command_handlers [PingCommand, SetupCommand, EventCommand]
 
   @after_verify __MODULE__
 
