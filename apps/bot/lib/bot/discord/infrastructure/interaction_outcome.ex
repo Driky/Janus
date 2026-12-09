@@ -30,8 +30,11 @@ defmodule Bot.Discord.Infrastructure.InteractionOutcome do
   @typedoc "Why a handler's work answered that it was not done."
   @type reason :: atom()
 
+  @typedoc "What a handler answered the member: the work done, or why not."
+  @type answer :: :done | {:refused, reason()}
+
   @typedoc "How a handler's work ended, which it returns."
-  @type work :: :done | {:refused, reason()} | {:answer_failed, :done | {:refused, reason()}}
+  @type work :: answer() | {:answer_failed, answer()}
 
   @typedoc "How an interaction ended."
   @type t ::

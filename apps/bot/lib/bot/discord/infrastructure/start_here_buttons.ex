@@ -28,10 +28,6 @@ defmodule Bot.Discord.Infrastructure.StartHereButtons do
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, button_id) do
     content = Map.fetch!(@answers, ButtonId.action(button_id))
-    %{type: 4, data: %{content: content, flags: 64}}
+    {:answered, %{type: 4, data: %{content: content, flags: 64}}, {:refused, :not_ready}}
   end
-
-  # The answer is the acknowledgement: nothing is left to do.
-  @impl Bot.Discord.Infrastructure.ButtonHandler
-  def handle(_interaction, _button_id, _resolution), do: :ok
 end

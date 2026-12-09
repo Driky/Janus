@@ -21,7 +21,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   require Logger
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
-  def acknowledgement(_interaction, _button_id), do: %{type: 6}
+  def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do

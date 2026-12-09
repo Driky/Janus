@@ -59,12 +59,13 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
       {:ok}
     end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:answered,
                      %{type: 9, data: %{custom_id: ^expected_form_id, title: "New event"} = form}}
 
     assert input_values(form) == expected_values
+    assert ended == :done
   end
 
   # A draft the member may not see (gone, or one they do not organize,
@@ -74,7 +75,7 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
         {"a draft the member may not see", :not_found},
         {"an event that is no longer a draft", :not_a_draft}
       ] do
-    test "answers privately that the button no longer works for #{label}, opening no form" do
+    test "answers privately that the button no longer works for #{label}, opening no form, and ends the click refused" do
       interaction = button_interaction(@custom_id)
       expected_response = CustomIdRouting.no_longer_works("button")
       test_pid = self()
@@ -88,9 +89,10 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
         {:ok}
       end)
 
-      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert_received {:answered, ^expected_response}
+      assert ended == {:refused, unquote(reason)}
     end
   end
 
@@ -103,7 +105,7 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
         {"the server refuses the request", :rejected, :rejected},
         {"reading the draft crashes", :crashes, :crashed}
       ] do
-    test "answers privately why the form could not be opened when #{label}" do
+    test "answers privately why the form could not be opened when #{label}, and ends the click refused" do
       interaction = button_interaction(@custom_id)
 
       expected_response = %{
@@ -122,9 +124,10 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
         {:ok}
       end)
 
-      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert_received {:answered, ^expected_response}
+      assert ended == {:refused, unquote(reason)}
     end
   end
 

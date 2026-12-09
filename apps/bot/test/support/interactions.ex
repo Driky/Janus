@@ -151,8 +151,17 @@ defmodule Bot.Test.Interactions do
   module that uses it is not async.
   """
   def capture_interaction_log(handing) do
-    log = capture_log(handing)
-    refute log =~ @handler_crash, "An interaction handler crashed:\n#{log}"
+    {_ended, log} = with_interaction_log(handing)
     log
+  end
+
+  @doc """
+  Runs `handing` as `capture_interaction_log/1` does, and returns what it
+  returned, such as how the interaction ended, with what it logged.
+  """
+  def with_interaction_log(handing) do
+    {ended, log} = with_log(handing)
+    refute log =~ @handler_crash, "An interaction handler crashed:\n#{log}"
+    {ended, log}
   end
 end

@@ -63,12 +63,25 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.ActingPerson
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Nostrum.Struct.Interaction
 
   require Logger
 
+  @typedoc """
+  What a handler's acknowledgement callback gives: the interaction
+  response to send first, within Discord's 3 seconds, and whether the
+  handler's work answers later (`{:answer_later, response}`, a deferred
+  reply or update its work edits), or the response is the whole answer
+  (`{:answered, response, answer}`, a form that opens or a private
+  message), with how it answered. The handler's work is not called after
+  a whole answer.
+  """
+  @type acknowledgement ::
+          {:answer_later, map()} | {:answered, map(), InteractionOutcome.answer()}
+
   @doc "Runs the button click `interaction`, on `button_id`, through its `handler`."
-  @spec run_button(module(), Interaction.t(), ButtonId.t()) :: :ok
+  @spec run_button(module(), Interaction.t(), ButtonId.t()) :: InteractionOutcome.t()
   def run_button(handler, interaction, button_id) do
     action = ButtonId.action(button_id)
 
@@ -84,7 +97,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   Runs the form submission `interaction`, on the form `modal_id`, through
   its `handler`.
   """
-  @spec run_modal(module(), Interaction.t(), ButtonId.t()) :: :ok
+  @spec run_modal(module(), Interaction.t(), ButtonId.t()) :: InteractionOutcome.t()
   def run_modal(handler, interaction, modal_id) do
     action = ButtonId.action(modal_id)
 
@@ -104,7 +117,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   nothing of the handler but its acknowledgement callback before the
   acknowledgement is sent.
   """
-  @spec run_command(module(), Interaction.t(), String.t()) :: :ok
+  @spec run_command(module(), Interaction.t(), String.t()) :: InteractionOutcome.t()
   def run_command(handler, interaction, name) do
     run(
       interaction,
@@ -141,16 +154,26 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
 
   # The handler's acknowledgement is built before Discord is called, so a
   # crash of the handler's own code is told apart from Discord refusing.
-  # Each step logs its own failure.
+  # Each step logs its own failure and says how the interaction ended. The
+  # Person is resolved even when the acknowledgement was the whole answer:
+  # the interaction may be the member's first.
   defp run(interaction, subject, acknowledgement, handle) do
-    with {:ok, response} <- call_handler(subject, :acknowledgement, acknowledgement),
-         :ok <- acknowledge(interaction, subject, response),
-         {:ok, outcome} <-
-           call_handler(subject, :work, fn -> handle.(ActingPerson.resolve(interaction)) end) do
-      outcome
-    else
-      # Each failed step logged itself, and says how the interaction ended.
-      ended -> ended
+    with {:ok, acknowledgement} <- call_handler(subject, :acknowledgement, acknowledgement),
+         :ok <- acknowledge(interaction, subject, response(acknowledgement)) do
+      resolution = ActingPerson.resolve(interaction)
+      work(acknowledgement, subject, fn -> handle.(resolution) end)
+    end
+  end
+
+  defp response({:answer_later, response}), do: response
+  defp response({:answered, response, _outcome}), do: response
+
+  defp work({:answered, _response, outcome}, _subject, _handle), do: outcome
+
+  defp work({:answer_later, _response}, subject, handle) do
+    case call_handler(subject, :work, handle) do
+      {:ok, outcome} -> outcome
+      {:crashed, :work} = crashed -> crashed
     end
   end
 
@@ -181,7 +204,7 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   end
 
   # Calls the handler's acknowledgement, or its work once the Person is
-  # resolved. A crash of its work may come after it edited its response,
+  # resolved, and returns what it gave. A crash of its work may come after it edited its response,
   # and an interaction's response is not known to be unedited, so nothing
   # more is answered; a crash of its acknowledgement leaves nothing to
   # send. Either is logged, without the arguments its stack frames carry

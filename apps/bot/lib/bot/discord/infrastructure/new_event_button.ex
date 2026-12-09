@@ -28,9 +28,12 @@ defmodule Bot.Discord.Infrastructure.NewEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(interaction, _button_id) do
-    %{time_zone: suggested_time_zone(interaction)}
-    |> DraftEventForm.form()
-    |> DraftEventModal.response()
+    form =
+      %{time_zone: suggested_time_zone(interaction)}
+      |> DraftEventForm.form()
+      |> DraftEventModal.response()
+
+    {:answered, form, :done}
   end
 
   # A prefill is no reason to keep the member waiting or to fail the click:
@@ -55,10 +58,6 @@ defmodule Bot.Discord.Infrastructure.NewEventButton do
 
       nil
   end
-
-  # The form is the answer: its submission is another interaction.
-  @impl Bot.Discord.Infrastructure.ButtonHandler
-  def handle(_interaction, _button_id, _resolution), do: :ok
 
   defp server, do: Application.fetch_env!(:bot, :server)
 end

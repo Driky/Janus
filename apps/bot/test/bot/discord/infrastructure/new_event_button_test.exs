@@ -27,7 +27,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
   # Discord opens a form only as the click's first answer (interaction
   # response type 9), within its 3 seconds, so the zone the server suggests
   # is read before that, and the Person is resolved only after.
-  test "opens the form to draft an event, its zone prefilled with the one the server suggests" do
+  test "opens the form to draft an event, its zone prefilled with the one the server suggests, and ends the click done" do
     interaction = button_interaction(StartHere.new_event_action())
     time_zone = "America/New_York"
     test_pid = self()
@@ -41,10 +41,11 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
       {:ok}
     end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:answered, %{type: 9, data: %{custom_id: "draft_event"} = form}}
     assert time_zone_input(form).value == time_zone
+    assert ended == :done
   end
 
   # A prefill is no reason to keep the member waiting or to fail the click:

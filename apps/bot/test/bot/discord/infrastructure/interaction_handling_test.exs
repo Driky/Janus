@@ -54,7 +54,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
 
     test_pid = self()
 
-    stub(Bot.CommandHandlerMock, :acknowledgement, fn ^interaction -> acknowledgement end)
+    stub(Bot.CommandHandlerMock, :acknowledgement, fn ^interaction ->
+      {:answer_later, acknowledgement}
+    end)
 
     expect(Bot.DiscordApiMock, :create_interaction_response, fn ^interaction, response ->
       send(test_pid, {:acknowledged, response})
@@ -82,7 +84,10 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     interaction = command_interaction(@command_name)
     outcome = {:refused, :start_passed}
 
-    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction -> %{type: 5} end)
+    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction ->
+      {:answer_later, %{type: 5}}
+    end)
+
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
 
     stub(Bot.ServerMock, :resolve_person, fn _member ->
@@ -138,7 +143,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     acknowledgement_body = %{"type" => 5}
     test_pid = self()
 
-    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction -> %{type: 5} end)
+    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction ->
+      {:answer_later, %{type: 5}}
+    end)
 
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
       {:ok, acknowledgement_body}
@@ -173,7 +180,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
       "[error] Could not acknowledge the /ping interaction 1300000000000000004: " <>
         inspect(refusal)
 
-    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction -> %{type: 5} end)
+    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction ->
+      {:answer_later, %{type: 5}}
+    end)
 
     expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
       {:error, refusal}
@@ -207,7 +216,10 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
         "[error] The handler of the /ping interaction 1300000000000000004 crashed: " <>
           unquote(expected_crash)
 
-      stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction -> %{type: 5} end)
+      stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction ->
+        {:answer_later, %{type: 5}}
+      end)
+
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
 
       stub(Bot.ServerMock, :resolve_person, fn _member ->
@@ -238,7 +250,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     expected_line =
       "[error] Could not acknowledge the /ping interaction 1300000000000000004: ** (exit) time out"
 
-    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction -> %{type: 5} end)
+    stub(Bot.CommandHandlerMock, :acknowledgement, fn _interaction ->
+      {:answer_later, %{type: 5}}
+    end)
 
     expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ ->
       exit(:timeout)
@@ -295,7 +309,10 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
         "[error] The handler of the button interaction 1300000000000000002 (action ping) " <>
           "crashed: #{unquote(expected_crash)}"
 
-      stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id -> %{type: 6} end)
+      stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id ->
+        {:answer_later, %{type: 6}}
+      end)
+
       stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
 
       stub(Bot.ServerMock, :resolve_person, fn _member ->
@@ -354,7 +371,10 @@ defmodule Bot.Discord.Infrastructure.InteractionHandlingTest do
     member_name = "SecretMemberName"
     expected_crash = "** (FunctionClauseError)"
 
-    stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id -> %{type: 6} end)
+    stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id ->
+      {:answer_later, %{type: 6}}
+    end)
+
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
 
     stub(Bot.ServerMock, :resolve_person, fn _member ->

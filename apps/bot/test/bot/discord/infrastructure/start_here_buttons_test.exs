@@ -37,7 +37,7 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
         {"My to-do list", StartHere.my_to_do_list_action(),
          "Your to-do list is not ready yet. It is coming in a next version of Janus."}
       ] do
-    test "answers a #{label} click privately that it is not ready yet" do
+    test "answers a #{label} click privately that it is not ready yet, and ends it refused as not ready" do
       interaction = button_interaction(unquote(custom_id))
       expected_response = %{type: 4, data: %{content: unquote(expected_content), flags: 64}}
       test_pid = self()
@@ -47,9 +47,10 @@ defmodule Bot.Discord.Infrastructure.StartHereButtonsTest do
         {:ok}
       end)
 
-      capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
       assert_received {:answered, ^interaction, ^expected_response}
+      assert ended == {:refused, :not_ready}
     end
   end
 

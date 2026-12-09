@@ -25,11 +25,17 @@ defmodule Bot.Discord.Infrastructure.ModalHandler do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.ActingPerson
+  alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Nostrum.Struct.Interaction
 
   @doc "The interaction response to send first, within Discord's 3 seconds."
-  @callback acknowledgement(Interaction.t(), ButtonId.t()) :: map()
+  @callback acknowledgement(Interaction.t(), ButtonId.t()) ::
+              InteractionHandling.acknowledgement()
 
   @doc "The submission's work, once it is acknowledged and the acting Person resolved."
-  @callback handle(Interaction.t(), ButtonId.t(), ActingPerson.resolution()) :: :ok
+  @callback handle(Interaction.t(), ButtonId.t(), ActingPerson.resolution()) ::
+              InteractionOutcome.work()
+
+  @optional_callbacks handle: 3
 end

@@ -1,8 +1,10 @@
 defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   # Every handler the button router and the consumer register is built on
   # the enforced path: it implements its table's behaviour, and the click
-  # or command, fed to the consumer as Nostrum delivers it, reaches it only
-  # once acknowledged and once the acting Person is resolved. A handler
+  # or command, fed to the consumer as Nostrum delivers it, reaches its
+  # work only once acknowledged and once the acting Person is resolved; a
+  # handler whose acknowledgement is the whole answer has no work, and the
+  # Person is resolved all the same. A handler
   # added to a table later is checked here too, and so is a consumer clause
   # that would take a click or a command away from its table.
   use ExUnit.Case, async: true
@@ -92,11 +94,11 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       handler = unquote(handler)
       interaction = %{button_interaction(unquote(custom_id)) | id: @interaction_id}
 
-      expected_calls = [
-        {Bot.DiscordApiMock, :create_interaction_response},
-        {Bot.ServerMock, :resolve_person},
-        {handler, :handle}
-      ]
+      expected_calls =
+        [
+          {Bot.DiscordApiMock, :create_interaction_response},
+          {Bot.ServerMock, :resolve_person}
+        ] ++ work(handler)
 
       calls =
         traced_calls(handler, fn ->
@@ -128,11 +130,11 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
         | id: @interaction_id
       }
 
-      expected_calls = [
-        {Bot.DiscordApiMock, :create_interaction_response},
-        {Bot.ServerMock, :resolve_person},
-        {handler, :handle}
-      ]
+      expected_calls =
+        [
+          {Bot.DiscordApiMock, :create_interaction_response},
+          {Bot.ServerMock, :resolve_person}
+        ] ++ work(handler)
 
       calls =
         traced_calls(handler, fn ->
@@ -158,11 +160,11 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       interaction =
         %{command_interaction(unquote(name)) | id: @interaction_id} |> with_required_options()
 
-      expected_calls = [
-        {Bot.DiscordApiMock, :create_interaction_response},
-        {Bot.ServerMock, :resolve_person},
-        {handler, :handle}
-      ]
+      expected_calls =
+        [
+          {Bot.DiscordApiMock, :create_interaction_response},
+          {Bot.ServerMock, :resolve_person}
+        ] ++ work(handler)
 
       calls =
         traced_calls(handler, fn ->
@@ -222,6 +224,18 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
   defp submitted_fields(_action), do: %{}
 
+  # A handler whose acknowledgement is the whole answer, as a form that
+  # opens, has no work, so the click ends once the Person is resolved.
+  defp work(handler) do
+    if work?(handler), do: [{handler, :handle}], else: []
+  end
+
+  # function_exported?/3 sees only a loaded module's functions.
+  defp work?(handler) do
+    Code.ensure_loaded!(handler)
+    Enum.any?([2, 3], &function_exported?(handler, :handle, &1))
+  end
+
   defp behaviours(module) do
     module.module_info(:attributes)
     |> Keyword.get_values(:behaviour)
@@ -242,11 +256,11 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     session = :trace.session_create(:interaction_tables_test, tracer, [])
 
     try do
-      for mfa <- [
-            {Bot.DiscordApiMock, :create_interaction_response, 2},
-            {Bot.ServerMock, :resolve_person, 1},
-            {handler, :handle, :_}
-          ] do
+      for mfa <-
+            [
+              {Bot.DiscordApiMock, :create_interaction_response, 2},
+              {Bot.ServerMock, :resolve_person, 1}
+            ] ++ handle_mfa(handler) do
         traced = :trace.function(session, mfa, true, [])
 
         assert traced == 1,
@@ -280,6 +294,10 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     after
       :trace.session_destroy(session)
     end
+  end
+
+  defp handle_mfa(handler) do
+    if work?(handler), do: [{handler, :handle, :_}], else: []
   end
 
   defp collect_traced_calls(calls \\ []) do

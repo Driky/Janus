@@ -26,16 +26,20 @@ defmodule Bot.Discord.Infrastructure.CommandHandler do
   """
 
   alias Bot.Discord.Infrastructure.ActingPerson
+  alias Bot.Discord.Infrastructure.InteractionHandling
+  alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Nostrum.Struct.Interaction
 
   @doc "The command as it is registered with Discord, its name included."
   @callback definition() :: map()
 
   @doc "The interaction response to send first, within Discord's 3 seconds."
-  @callback acknowledgement(Interaction.t()) :: map()
+  @callback acknowledgement(Interaction.t()) :: InteractionHandling.acknowledgement()
 
   @doc "The command's work, once it is acknowledged and the acting Person resolved."
-  @callback handle(Interaction.t(), ActingPerson.resolution()) :: :ok
+  @callback handle(Interaction.t(), ActingPerson.resolution()) :: InteractionOutcome.work()
+
+  @optional_callbacks handle: 2
 
   @doc """
   Returns `handlers` when no two of them define a command of the same

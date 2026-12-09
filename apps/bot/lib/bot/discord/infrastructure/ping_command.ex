@@ -24,7 +24,8 @@ defmodule Bot.Discord.Infrastructure.PingCommand do
 
   # The server may take up to the ping's timeout.
   @impl CommandHandler
-  def acknowledgement(_interaction), do: CommandHandler.deferred_private_response()
+  def acknowledgement(_interaction),
+    do: {:answer_later, CommandHandler.deferred_private_response()}
 
   # The ping works without the member's Person, so the reply does not
   # depend on how resolving it went.

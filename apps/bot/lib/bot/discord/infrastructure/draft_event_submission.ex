@@ -30,7 +30,8 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
 
   # Drafting asks the server, which may take its timeout and a retry.
   @impl Bot.Discord.Infrastructure.ModalHandler
-  def acknowledgement(_interaction, _modal_id), do: CommandHandler.deferred_private_response()
+  def acknowledgement(_interaction, _modal_id),
+    do: {:answer_later, CommandHandler.deferred_private_response()}
 
   @impl Bot.Discord.Infrastructure.ModalHandler
   def handle(interaction, modal_id, {:resolved, member, person}),

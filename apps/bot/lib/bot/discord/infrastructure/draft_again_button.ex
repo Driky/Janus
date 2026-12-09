@@ -54,18 +54,20 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
 
     case draft_again_defaults(interaction, event_id) do
       {:ok, defaults} ->
-        event_id |> DraftEventForm.draft_again_form(defaults) |> DraftEventModal.response()
+        form = event_id |> DraftEventForm.draft_again_form(defaults) |> DraftEventModal.response()
+        {:answered, form, :done}
 
       # A draft the member may not see (gone, or one they do not organize,
       # which the server does not tell apart), or one published or
       # cancelled since: the button leads nowhere any more.
       {:error, reason} when reason in [:not_found, :not_a_draft] ->
-        CustomIdRouting.no_longer_works("button")
+        {:answered, CustomIdRouting.no_longer_works("button"), {:refused, reason}}
 
       # No form opens without the draft it is prefilled from: the member is
       # told so, privately, and why.
       {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
-        %{type: 4, data: %{content: SetupCard.draft_again_failure(reason), flags: 64}}
+        answer = %{type: 4, data: %{content: SetupCard.draft_again_failure(reason), flags: 64}}
+        {:answered, answer, {:refused, reason}}
     end
   end
 
@@ -85,11 +87,6 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
 
       {:error, :crashed}
   end
-
-  # The form, or the private answer when none opens, is the whole answer:
-  # the form's submission is another interaction.
-  @impl Bot.Discord.Infrastructure.ButtonHandler
-  def handle(_interaction, _button_id, _resolution), do: :ok
 
   defp server, do: Application.fetch_env!(:bot, :server)
 end

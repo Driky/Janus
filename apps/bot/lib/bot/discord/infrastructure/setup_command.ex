@@ -63,7 +63,8 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
 
   # Locking the forum takes several Discord calls and one to the server.
   @impl CommandHandler
-  def acknowledgement(_interaction), do: CommandHandler.deferred_private_response()
+  def acknowledgement(_interaction),
+    do: {:answer_later, CommandHandler.deferred_private_response()}
 
   # The forum is set up for the member that resolving the acting Person
   # read, whether the server resolved their Person or not; when resolving

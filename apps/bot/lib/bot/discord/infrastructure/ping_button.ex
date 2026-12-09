@@ -41,7 +41,7 @@ defmodule Bot.Discord.Infrastructure.PingButton do
   end
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
-  def acknowledgement(_interaction, _button_id), do: @deferred_update_response
+  def acknowledgement(_interaction, _button_id), do: {:answer_later, @deferred_update_response}
 
   # The ping works without the member's Person, so the reply does not
   # depend on how resolving it went.

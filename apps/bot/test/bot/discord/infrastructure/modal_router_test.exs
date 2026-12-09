@@ -25,7 +25,10 @@ defmodule Bot.Discord.Infrastructure.ModalRouterTest do
     stub_guild_without_admin_rights()
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
     stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :not_under_test} end)
-    stub(Bot.ModalHandlerMock, :acknowledgement, fn _interaction, _modal_id -> %{type: 5} end)
+
+    stub(Bot.ModalHandlerMock, :acknowledgement, fn _interaction, _modal_id ->
+      {:answer_later, %{type: 5}}
+    end)
 
     stub(Bot.ModalHandlerMock, :handle, fn received_interaction, modal_id, _resolution ->
       send(test_pid, {:handled, received_interaction, modal_id})
@@ -47,7 +50,10 @@ defmodule Bot.Discord.Infrastructure.ModalRouterTest do
     stub_guild_without_admin_rights()
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
     stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :not_under_test} end)
-    stub(Bot.ModalHandlerMock, :acknowledgement, fn _interaction, _modal_id -> %{type: 5} end)
+
+    stub(Bot.ModalHandlerMock, :acknowledgement, fn _interaction, _modal_id ->
+      {:answer_later, %{type: 5}}
+    end)
 
     stub(Bot.ModalHandlerMock, :handle, fn _interaction, _modal_id, _resolution ->
       raise ArgumentError, "a mistake in the handler"
@@ -84,7 +90,9 @@ defmodule Bot.Discord.Infrastructure.ModalRouterTest do
         {:ok}
       end)
 
-      expect(Bot.ModalHandlerMock, :acknowledgement, 0, fn _interaction, _modal_id -> %{} end)
+      expect(Bot.ModalHandlerMock, :acknowledgement, 0, fn _interaction, _modal_id ->
+        {:answer_later, %{}}
+      end)
 
       log = capture_log(fn -> ModalRouter.route(interaction, routes) end)
 

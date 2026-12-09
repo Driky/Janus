@@ -34,7 +34,10 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     stub_guild_without_admin_rights()
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
     stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :not_under_test} end)
-    stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id -> %{type: 6} end)
+
+    stub(Bot.ButtonHandlerMock, :acknowledgement, fn _interaction, _button_id ->
+      {:answer_later, %{type: 6}}
+    end)
 
     stub(Bot.ButtonHandlerMock, :handle, fn received_interaction, button_id, _resolution ->
       send(test_pid, {:handled, received_interaction, button_id})
@@ -42,7 +45,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
     end)
 
     stub(Bot.OtherButtonHandlerMock, :acknowledgement, fn _interaction, _button_id ->
-      %{type: 6}
+      {:answer_later, %{type: 6}}
     end)
 
     stub(Bot.OtherButtonHandlerMock, :handle, fn received_interaction, button_id, _resolution ->
@@ -88,7 +91,9 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
         {:ok}
       end)
 
-      expect(Bot.ButtonHandlerMock, :acknowledgement, 0, fn _interaction, _button_id -> %{} end)
+      expect(Bot.ButtonHandlerMock, :acknowledgement, 0, fn _interaction, _button_id ->
+        {:answer_later, %{}}
+      end)
 
       ButtonRouter.route(interaction, routes)
 
@@ -134,7 +139,9 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
       {:ok}
     end)
 
-    expect(Bot.ButtonHandlerMock, :acknowledgement, 0, fn _interaction, _button_id -> %{} end)
+    expect(Bot.ButtonHandlerMock, :acknowledgement, 0, fn _interaction, _button_id ->
+      {:answer_later, %{}}
+    end)
 
     log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
 
@@ -163,7 +170,9 @@ defmodule Bot.Discord.Infrastructure.ButtonRouterTest do
       {:ok}
     end)
 
-    expect(Bot.ButtonHandlerMock, :acknowledgement, 0, fn _interaction, _button_id -> %{} end)
+    expect(Bot.ButtonHandlerMock, :acknowledgement, 0, fn _interaction, _button_id ->
+      {:answer_later, %{}}
+    end)
 
     log = capture_log(fn -> ButtonRouter.route(interaction, routes) end)
 
