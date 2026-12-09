@@ -10,6 +10,7 @@ defmodule Janus.Client.Event do
           forum_post: Janus.Client.EventForumPost.t() | nil,
           organizer_ids: [String.t()],
           organizers: [Janus.Client.EventOrganizer.t()],
+          participation_counts: Janus.Client.EventParticipationCounts.t(),
           schedule: Janus.Client.EventSchedule.t() | nil,
           status: String.t(),
           title: String.t()
@@ -22,6 +23,7 @@ defmodule Janus.Client.Event do
     :forum_post,
     :organizer_ids,
     :organizers,
+    :participation_counts,
     :schedule,
     :status,
     :title
@@ -39,6 +41,7 @@ defmodule Janus.Client.Event do
       forum_post: {:union, [{Janus.Client.EventForumPost, :t}, :null]},
       organizer_ids: [string: "uuid"],
       organizers: [{Janus.Client.EventOrganizer, :t}],
+      participation_counts: {Janus.Client.EventParticipationCounts, :t},
       schedule: {:union, [{Janus.Client.EventSchedule, :t}, :null]},
       status:
         {:enum,
@@ -68,6 +71,7 @@ defmodule Janus.Client.Event do
       :forum_post,
       :organizer_ids,
       :organizers,
+      :participation_counts,
       :schedule,
       :status,
       :title

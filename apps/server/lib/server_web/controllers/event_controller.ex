@@ -169,7 +169,8 @@ defmodule ServerWeb.EventController do
       schedule: schedule_body(event.schedule),
       forum_post: forum_post_body(event.forum_post),
       organizer_ids: Enum.map(event.organizer_ids, & &1.value),
-      organizers: organizers(event.id.value, event.organizer_ids)
+      organizers: organizers(event.id.value, event.organizer_ids),
+      participation_counts: Server.EventPlanning.participation_counts(event.id.value)
     }
   end
 

@@ -47,7 +47,8 @@ defmodule ServerWeb.EventControllerTest do
           "display_name" => "Ada",
           "discord_user_id" => "80351110224678912"
         }
-      ]
+      ],
+      "participation_counts" => %{"interested" => 0}
     }
 
     conn = post_json(conn, ~p"/api/events", draft_request(acting_person_id))

@@ -62,6 +62,20 @@ defmodule ServerWeb.Schemas.Event do
           items: ServerWeb.Schemas.EventOrganizer,
           description:
             "The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. An organizer whose Person is gone (a merge of two Persons will leave one gone while events still name it) stays in organizer_ids and is left out here, so this list can be shorter than organizer_ids, even empty."
+        },
+        participation_counts: %Schema{
+          type: :object,
+          description:
+            "How many participants the event has in each Participation status, counted when the event is read. Going and Declined counts join with the stories that add those statuses.",
+          properties: %{
+            interested: %Schema{
+              type: :integer,
+              minimum: 0,
+              description: "How many participants are Interested. A draft has none."
+            }
+          },
+          required: [:interested],
+          additionalProperties: false
         }
       },
       required: [
@@ -73,7 +87,8 @@ defmodule ServerWeb.Schemas.Event do
         :schedule,
         :forum_post,
         :organizer_ids,
-        :organizers
+        :organizers,
+        :participation_counts
       ],
       additionalProperties: false
     },

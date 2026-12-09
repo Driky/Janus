@@ -27,6 +27,7 @@ defmodule Server.EventPlanning do
       Domain.Schedule
     ]
 
+  alias Server.EventPlanning.Application.CountParticipations
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
@@ -93,6 +94,14 @@ defmodule Server.EventPlanning do
           {:ok, Participation.t()} | {:error, :not_found | :not_published | :no_longer_open}
   def declare_interest(input),
     do: DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  How many participants the event `event_id`, read already, has in each
+  status; see `Server.EventPlanning.Application.CountParticipations`.
+  """
+  @spec participation_counts(String.t()) :: CountParticipations.counts()
+  def participation_counts(event_id),
+    do: CountParticipations.run(EctoParticipationRepository, event_id)
 
   @doc """
   Records the forum post the bot created for a published event, the first

@@ -456,6 +456,11 @@ export interface components {
       organizer_ids: string[];
       /** @description The Persons who organize the event, in the order of organizer_ids, with what a client writes them with. An organizer whose Person is gone (a merge of two Persons will leave one gone while events still name it) stays in organizer_ids and is left out here, so this list can be shorter than organizer_ids, even empty. */
       organizers: components["schemas"]["EventOrganizer"][];
+      /** @description How many participants the event has in each Participation status, counted when the event is read. Going and Declined counts join with the stories that add those statuses. */
+      participation_counts: {
+        /** @description How many participants are Interested. A draft has none. */
+        interested: number;
+      };
       schedule: components["schemas"]["EventSchedule"];
       /**
        * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with no start yet. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed start becomes scheduled when it is published. took_place: its date has passed and remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.

@@ -387,6 +387,21 @@
             "minItems": 0,
             "type": "array"
           },
+          "participation_counts": {
+            "additionalProperties": false,
+            "description": "How many participants the event has in each Participation status, counted when the event is read. Going and Declined counts join with the stories that add those statuses.",
+            "properties": {
+              "interested": {
+                "description": "How many participants are Interested. A draft has none.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "interested"
+            ],
+            "type": "object"
+          },
           "schedule": {
             "$ref": "#/components/schemas/EventSchedule"
           },
@@ -418,7 +433,8 @@
           "schedule",
           "forum_post",
           "organizer_ids",
-          "organizers"
+          "organizers",
+          "participation_counts"
         ],
         "title": "Event",
         "type": "object"

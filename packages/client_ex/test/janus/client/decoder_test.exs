@@ -168,7 +168,8 @@ defmodule Janus.Client.DecoderTest do
               "display_name" => "Ada",
               "discord_user_id" => nil
             }
-          ]
+          ],
+          "participation_counts" => %{"interested" => 0}
         }
 
         expected_event = %Janus.Client.Event{
@@ -186,7 +187,8 @@ defmodule Janus.Client.DecoderTest do
               display_name: "Ada",
               discord_user_id: nil
             }
-          ]
+          ],
+          participation_counts: %Janus.Client.EventParticipationCounts{interested: 0}
         }
 
         assert Decoder.decode(body, {Janus.Client.Event, :t}) == {:ok, expected_event}

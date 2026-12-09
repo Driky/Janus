@@ -28,7 +28,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
           "display_name" => "Ada",
           "discord_user_id" => "80351110224678912"
         }
-      ]
+      ],
+      "participation_counts" => %{"interested" => 0}
     })
   end
 
