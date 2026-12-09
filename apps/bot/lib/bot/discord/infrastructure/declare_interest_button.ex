@@ -80,6 +80,15 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
         )
 
         {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that edits the private reply of the button interaction " <>
+            "#{interaction.id} after declaring interest crashed, so whether Discord got it " <>
+            "is unknown: " <> crash
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
