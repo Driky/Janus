@@ -9,18 +9,17 @@ defmodule Server.Identity.Domain.RoleCheck do
   alias Server.Identity.Domain.DiscordServerId
 
   @typedoc """
-  A role an actor holds in the Discord server they act in. `:server_admin`
-  is the Discord server admin role; it keeps the name of the API's role
-  value `server_admin`, which clients already read.
+  A role an actor holds in the Discord server they act in:
+  `:discord_server_admin`, the Discord server admin role.
   """
-  @type server_role :: :server_admin
+  @type server_role :: :discord_server_admin
 
   @doc "The roles `actor` holds in the Discord server they act in."
   @spec roles(Actor.t()) :: [server_role()]
   def roles(%Actor{discord_server_id: nil}), do: []
 
   def roles(%Actor{discord_server_id: discord_server_id} = actor) do
-    if discord_server_admin?(actor, discord_server_id), do: [:server_admin], else: []
+    if discord_server_admin?(actor, discord_server_id), do: [:discord_server_admin], else: []
   end
 
   @doc """
