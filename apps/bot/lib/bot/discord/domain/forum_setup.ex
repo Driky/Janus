@@ -84,7 +84,7 @@ defmodule Bot.Discord.Domain.ForumSetup do
   end
 
   def reply({:not_discord_server_admin, forum_id}),
-    do: "Only server admins can run /setup, so I left #{mention(forum_id)} as it was."
+    do: "Only Discord server admins can run /setup, so I left #{mention(forum_id)} as it was."
 
   def reply({:not_a_forum, channel_id}),
     do:
