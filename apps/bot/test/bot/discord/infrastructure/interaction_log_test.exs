@@ -135,6 +135,28 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert Logger.metadata()[:interaction_id] == nil
   end
 
+  # So that alerting can count the refusals and crashes.
+  test "emits a telemetry event naming the interaction and how it ended, with how long it took" do
+    interaction = button_interaction("rsvp")
+    telemetry_event = [:bot, :interaction, :ended]
+
+    expected_metadata = %{
+      interaction_id: 1_300_000_000_000_000_002,
+      kind: :button,
+      custom_id: "rsvp",
+      member_id: "80351110224678912",
+      server_id: "1100000000000000001",
+      outcome: {:refused, :unknown_action}
+    }
+
+    attach_telemetry(telemetry_event)
+
+    handle_logging(interaction)
+
+    assert_received {:telemetry, ^telemetry_event, %{duration: duration}, ^expected_metadata}
+    assert is_integer(duration) and duration >= 0
+  end
+
   # How each outcome reads, whichever interaction ended so.
   for {outcome, expected_ending} <- [
         {:done, "done"},
@@ -163,6 +185,25 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     capture_log([level: :info], fn ->
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
     end)
+  end
+
+  # Other tests may hand the consumer interactions while this one is
+  # attached, so a test matches the event of its own interaction.
+  defp attach_telemetry(telemetry_event) do
+    handler_id = make_ref()
+    test_process = self()
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        telemetry_event,
+        fn name, measurements, metadata, _config ->
+          send(test_process, {:telemetry, name, measurements, metadata})
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
   end
 
   # A draft as the server answers it, for the form submission it drafts.
