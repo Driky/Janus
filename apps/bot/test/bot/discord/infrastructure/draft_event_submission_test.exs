@@ -43,6 +43,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     {"the Person could not be resolved", :person_unresolved, :person_unresolved},
     {"resolving the Person crashed", :resolution_crashed, :crashed},
     {"the start cannot be read", :unreadable_start, :invalid_start},
+    {"the duration cannot be read", :unreadable_duration, :invalid_duration},
     {"the server is unavailable", :server_unavailable, :unavailable},
     {"the server refuses the title", :blank_title, :blank_title},
     {"the server refuses the zone", :unknown_time_zone, :unknown_time_zone},
@@ -245,6 +246,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   end
 
   defp arrange(:unreadable_start), do: %{@submitted | "start" => "12/12/2026 19:00"}
+  defp arrange(:unreadable_duration), do: %{@submitted | "duration" => "three hours"}
 
   defp arrange(server_failure) do
     reason =
