@@ -220,7 +220,7 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
   # The server does not tell a draft the Person may no longer see from a
   # missing event, and neither does the card.
-  test "redraws the card into a line saying the event is no longer available to the Person" do
+  test "redraws the card into a line saying the event is no longer available to the Person, and ends refused as not found" do
     interaction = button_interaction(@custom_id)
 
     expected_edit = %{
@@ -238,9 +238,10 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
       {:ok, %{}}
     end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :not_found}
   end
 
   # The card stays as it was, still true as of its last refresh; a new
