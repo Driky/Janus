@@ -28,6 +28,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.SetupCardEvent
   alias Bot.Discord.Infrastructure.SetupCardMessage
 
@@ -148,7 +149,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
     do: Map.put(message, :components, SetupCardMessage.components(controls))
 
   defp edit_card(interaction, edit, answer) do
-    case discord_api().edit_interaction_response(interaction, edit) do
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
       {:ok, _message} ->
         answer
 
@@ -159,6 +160,15 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
         )
 
         {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that redraws the setup card of the button interaction " <>
+            "#{interaction.id} after publishing crashed, so whether Discord got it is unknown: " <>
+            crash
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
