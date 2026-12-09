@@ -10,6 +10,12 @@ config :nostrum,
 
 config :bot, connect_to_discord: config_env() != :test
 
+# Every line logged while an interaction is handled carries its ID
+# (`interaction_id=...`), and so does the line that says how it ended (see
+# Bot.Discord.Infrastructure.InteractionLog), so a member's "nothing
+# happened" can be traced. The format is Elixir's default.
+config :logger, :default_formatter, metadata: [:interaction_id]
+
 # The IANA time zone database DateTime reads, in every environment and in
 # the release: the bot writes an event's time in the event's own zone.
 config :elixir, :time_zone_database, Tz.TimeZoneDatabase
