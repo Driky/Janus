@@ -123,12 +123,21 @@ defmodule Server.EventPlanning.Domain.Event do
 
   @doc """
   Whether `event` takes a declaration of interest, as far as the event
-  itself says: a draft does not, since it is not published
-  (`:not_published`).
+  itself says: one gauging interest, picking a date or scheduled does; a
+  draft does not, since it is not published (`:not_published`), nor one
+  that took place, is settling up, done or cancelled
+  (`:no_longer_open`).
   """
-  @spec takes_interest(t()) :: :ok | {:error, :not_published}
+  @spec takes_interest(t()) :: :ok | {:error, :not_published | :no_longer_open}
+  def takes_interest(%__MODULE__{status: status})
+      when status in [:gauging_interest, :picking_a_date, :scheduled],
+      do: :ok
+
   def takes_interest(%__MODULE__{status: :draft}), do: {:error, :not_published}
-  def takes_interest(%__MODULE__{}), do: :ok
+
+  def takes_interest(%__MODULE__{status: status})
+      when status in [:took_place, :settling_up, :done, :cancelled],
+      do: {:error, :no_longer_open}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published
