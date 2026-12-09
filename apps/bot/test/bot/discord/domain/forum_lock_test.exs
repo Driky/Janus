@@ -60,8 +60,8 @@ defmodule Bot.Discord.Domain.ForumLockTest do
       assert ForumLock.bot_overwrite(forum, @bot_user_id) == expected
     end
 
-    # What a Discord server admin added to the bot's overwrite stays; only what
-    # the bot needs is allowed, and no longer denied.
+    # What someone else added to the bot's overwrite stays; only what the
+    # bot needs is allowed, and no longer denied.
     property "keeps every other bit of the bot's existing overwrite and denies none of what it needs" do
       bot_permissions = ForumLock.bot_permissions()
 

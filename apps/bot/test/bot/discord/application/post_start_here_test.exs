@@ -215,7 +215,7 @@ defmodule Bot.Discord.Application.PostStartHereTest do
              {{:ok, new_post_id}, expected_calls}
   end
 
-  # A rerun that raced another, or a post a Discord server admin had unpinned,
+  # A rerun that raced another, or a post someone had unpinned,
   # leaves several of the bot's: only the one kept stays.
   test "deletes the bot's other Start here posts, open or closed, before updating the one kept" do
     kept = %ForumPost{our_post() | flags: @pinned}

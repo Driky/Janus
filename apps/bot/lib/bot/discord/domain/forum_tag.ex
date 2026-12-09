@@ -3,8 +3,8 @@ defmodule Bot.Discord.Domain.ForumTag do
   A tag of a Discord forum, as plain data: its ID as a decimal string, or
   nil for one not created yet, its name, whether it is moderated (only
   members with Manage Threads, such as the bot, may add or remove it), and
-  its emoji, a custom one by ID or a standard one by name, kept as whoever
-  made the tag set it.
+  its emoji, a custom one by ID or a standard one by name, kept as it was
+  set.
   """
 
   @enforce_keys [:id, :name, :moderated, :emoji_id, :emoji_name]

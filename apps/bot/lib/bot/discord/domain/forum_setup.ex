@@ -118,11 +118,10 @@ defmodule Bot.Discord.Domain.ForumSetup do
 
   # Writing an overwrite takes Manage Roles, and Discord lets the bot
   # allow or deny, in one, only permissions it holds in the server. The
-  # lock keeps every bit already on the overwrites it writes, so one a
-  # Discord server admin set for a permission the bot lacks makes Discord
-  # refuse too; only a Discord server admin can remove it. That second
-  # cause could not be reproduced, since only a person can write such an
-  # overwrite.
+  # lock keeps every bit already on the overwrites it writes, so one
+  # someone set for a permission the bot lacks makes Discord refuse too;
+  # only a person with Manage Roles can remove it. That second cause could
+  # not be reproduced, since only a person can write such an overwrite.
   def reply({:discord_refused, forum_id, :permissions, :missing_permissions}) do
     "Discord would not let me change who may post in #{mention(forum_id)}. Give my role " <>
       "Manage Roles, and View Channel, Send Messages, Send Messages in Threads, Manage " <>
