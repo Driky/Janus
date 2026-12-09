@@ -573,7 +573,7 @@
   "id": "S-034",
   "epic": "E3",
   "epic_title": "Foundation: events pipe, identity, server setup",
-  "title": "Stream outbox events over SSE",
+  "title": "Stream the outbox's domain events over SSE",
   "acceptance": "SSE endpoint emits outbox rows with sequence numbers in the SSE `id` field",
   "blocked_by": [
    "S-032",
