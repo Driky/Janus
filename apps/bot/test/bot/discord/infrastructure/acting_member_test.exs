@@ -192,8 +192,8 @@ defmodule Bot.Discord.Infrastructure.ActingMemberTest do
 
     expected_line =
       "Could not read the admin rights of Discord user #{@user_id} in guild #{@guild_id}, " <>
-        "so they count as no server admin: the guild cache does not hold the guild and " <>
-        "fetching it failed (:timeout)."
+        "so they count as no Discord server admin: the guild cache does not hold the guild " <>
+        "and fetching it failed (:timeout)."
 
     stub(Bot.DiscordApiMock, :cached_guild, fn @guild_id -> {:error, :not_found} end)
     stub(Bot.DiscordApiMock, :fetch_guild, fn @guild_id -> refusal end)
