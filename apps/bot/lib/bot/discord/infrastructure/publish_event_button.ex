@@ -155,6 +155,8 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
           "Could not redraw the setup card of the button interaction #{interaction.id} " <>
             "after publishing: #{inspect(why)}"
         )
+
+        {:answer_failed, answer}
     end
   end
 
