@@ -36,16 +36,16 @@ defmodule ServerWeb.DomainEventStream do
   all the wake-ups queued at once with one read.
 
   `Server.DomainEvents.Feed.list_after/2` only reads rows past the
-  visibility horizon, so a row waits while any older transaction that
-  wrote anything is still open, anywhere on the Postgres cluster: any
-  write transaction that overlaps a commit, however short. The horizon
-  adds latency, never loss: a wake-up from a commit can find nothing new,
-  and nothing wakes the stream when the older transaction ends unless it
-  recorded events. So while a read finds rows held back, the stream reads
-  again soon, after `:held_back_retry`, then twice as long each time it
-  is still held back, up to the poll interval; once a read finds nothing
-  held back, it waits for the poll interval again. A read that fails
-  because the database is away waits for the poll interval too.
+  visibility horizon, so a row waits while any older transaction that wrote
+  anything is still open, anywhere on the Postgres cluster: any write
+  transaction that overlaps a commit, however short. The horizon adds
+  latency, never loss: a wake-up from a commit can find nothing new, and
+  nothing wakes the stream when the older transaction ends unless it
+  recorded domain events. So while a read finds rows held back, the stream
+  reads again soon, after `:held_back_retry`, then twice as long each time
+  it is still held back, up to the poll interval; once a read finds nothing
+  held back, it waits for the poll interval again. A read that fails because
+  the database is away waits for the poll interval too.
 
   ## Held back by the horizon
 
@@ -388,7 +388,7 @@ defmodule ServerWeb.DomainEventStream do
   end
 
   # Held back rows wait for an older transaction to end, and nothing wakes
-  # the stream when it does unless it recorded an event: most such
+  # the stream when it does unless it recorded a domain event: most such
   # transactions are short, so the stream reads again soon, after a delay
   # that doubles up to the poll interval while it stays held back.
   @spec retry_if_held_back(state(), Feed.horizon()) :: state()

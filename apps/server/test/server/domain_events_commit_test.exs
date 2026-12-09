@@ -648,7 +648,7 @@ defmodule Server.DomainEventsCommitTest do
 
   # Any write transaction that overlaps a commit holds the committed rows
   # back, and when it ends nothing wakes the stream if it recorded no
-  # event. The stream reads again soon while held back, rather than wait
+  # domain event. The stream reads again soon while held back, rather than wait
   # for the poll.
   test "the stream sends a row held back by a short older transaction soon after it ends, with no wake-up",
        %{notebook: notebook, tasks: tasks, test: test} do
