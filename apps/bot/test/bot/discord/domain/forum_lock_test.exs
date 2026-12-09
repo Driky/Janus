@@ -195,7 +195,7 @@ defmodule Bot.Discord.Domain.ForumLockTest do
     # Of two tags named like one of the bot's, neither spelled as the bot
     # spells it, only the first takes the bot's spelling, for the same
     # reason.
-    test "give the bot's spelling to the first only of two of a Discord server admin's tags named like one of the bot's" do
+    test "give the bot's spelling to only the first of two tags named like one of the bot's when neither has it" do
       done = %ForumTag{
         id: "1578694137836730003",
         name: "done",
