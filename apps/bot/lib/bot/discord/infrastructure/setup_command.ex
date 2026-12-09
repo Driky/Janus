@@ -25,6 +25,7 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.ForumChannels
   alias Bot.Discord.Infrastructure.ForumThreads
   alias Bot.Discord.Infrastructure.SetupRequest
@@ -83,7 +84,7 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
 
     edit = %{content: ForumSetup.reply(outcome)}
 
-    case discord_api().edit_interaction_response(interaction, edit) do
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
       {:ok, _message} ->
         answer(outcome)
 
@@ -93,6 +94,14 @@ defmodule Bot.Discord.Infrastructure.SetupCommand do
         )
 
         {:answer_failed, answer(outcome)}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that edits the response to the #{@subject} #{interaction.id} " <>
+            "crashed, so whether Discord got it is unknown: #{crash}"
+        )
+
+        {:answer_unknown, answer(outcome)}
     end
   end
 
