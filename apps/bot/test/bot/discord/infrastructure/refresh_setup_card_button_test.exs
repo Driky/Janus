@@ -362,6 +362,34 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     end
   end
 
+  # An exit is not Discord refusing: the edit or the message may have
+  # reached it, so whether the member saw the answer is not known.
+  for {label, arrangement, expected_line, expected_outcome} <- [
+        {"the redrawn card", :edit_refused,
+         "[error] The call to Discord that refreshes the setup card of the button interaction 1300000000000000002 crashed, so whether Discord got it is unknown: ** (exit) time out",
+         {:answer_unknown, :done}}
+      ] do
+    test "logs that the call for #{label} crashed and ends the click with whether its answer arrived unknown" do
+      interaction = button_interaction(@custom_id)
+
+      arrange(unquote(arrangement))
+
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+        exit(:timeout)
+      end)
+
+      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message ->
+        exit(:timeout)
+      end)
+
+      {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert log =~ unquote(expected_line)
+      refute log =~ "The handler of"
+      assert ended == unquote(Macro.escape(expected_outcome))
+    end
+  end
+
   defp arrange(:edit_refused),
     do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, event()} end)
 
