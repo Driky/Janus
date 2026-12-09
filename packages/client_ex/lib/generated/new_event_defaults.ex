@@ -3,16 +3,16 @@ defmodule Janus.Client.NewEventDefaults do
   Provides struct and type for a NewEventDefaults
   """
 
-  @type t :: %__MODULE__{time_zone: String.t() | nil}
+  @type t :: %__MODULE__{has_forum_channel: boolean, time_zone: String.t() | nil}
 
-  defstruct [:time_zone]
+  defstruct [:has_forum_channel, :time_zone]
 
   @doc false
   @spec __fields__(atom) :: keyword
   def __fields__(type \\ :t)
 
   def __fields__(:t) do
-    [time_zone: {:union, [:string, :null]}]
+    [has_forum_channel: :boolean, time_zone: {:union, [:string, :null]}]
   end
 
   @doc false
@@ -20,6 +20,6 @@ defmodule Janus.Client.NewEventDefaults do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:time_zone]
+    [:has_forum_channel, :time_zone]
   end
 end

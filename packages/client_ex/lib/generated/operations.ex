@@ -132,7 +132,7 @@ defmodule Janus.Client.Operations do
   @doc """
   Read what the form of a new event is prefilled with for a Discord member
 
-  Only the bot may call it: it names Discord IDs. The bot reads it before it opens the form, which is the first answer to a click and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody.
+  Only the bot may call it: it names Discord IDs. The bot reads it before it opens the form, which is the first answer to a click or a command and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody. It also says whether the Discord server has a forum channel, without which draftEvent refuses a draft, so the bot answers that rather than open a form filled in for nothing.
 
   ## Options
 

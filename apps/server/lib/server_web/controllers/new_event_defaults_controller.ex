@@ -18,7 +18,7 @@ defmodule ServerWeb.NewEventDefaultsController do
     operation_id: "getNewEventDefaults",
     summary: "Read what the form of a new event is prefilled with for a Discord member",
     description:
-      "Only the bot may call it: it names Discord IDs. The bot reads it before it opens the form, which is the first answer to a click and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody.",
+      "Only the bot may call it: it names Discord IDs. The bot reads it before it opens the form, which is the first answer to a click or a command and must leave within Discord's 3 seconds, so before the member's Person is resolved: it registers nobody. It also says whether the Discord server has a forum channel, without which draftEvent refuses a draft, so the bot answers that rather than open a form filled in for nothing.",
     parameters: [
       discord_user_id: [
         in: :path,
@@ -45,9 +45,10 @@ defmodule ServerWeb.NewEventDefaultsController do
          ValidationErrorResponse}
     ]
 
-  # The web layer asks the two contexts in turn: the member's own zone from
-  # Identity, else the Discord server's last one from Event Planning.
-  # Neither calls the other.
+  # The web layer asks the contexts in turn: the member's own zone from
+  # Identity, else the Discord server's last one from Event Planning, and
+  # the Discord server's forum channel from Discord Integration. None calls
+  # another.
   def show(conn, _params) do
     params = conn.private.open_api_spex.params
     discord_server_id = Map.get(params, :discord_server_id)
@@ -58,7 +59,17 @@ defmodule ServerWeb.NewEventDefaultsController do
         {:ok, time_zone} -> {:ok, time_zone}
       end
 
-    json(conn, %{time_zone: time_zone})
+    json(conn, %{time_zone: time_zone, has_forum_channel: forum_channel?(discord_server_id)})
+  end
+
+  # Drafting is refused where there is none (see draftEvent's 409).
+  defp forum_channel?(nil = _outside_any_server), do: false
+
+  defp forum_channel?(discord_server_id) do
+    case Server.DiscordIntegration.forum_channel(discord_server_id) do
+      {:ok, _forum_channel_id} -> true
+      :none -> false
+    end
   end
 
   defp server_time_zone(nil = _outside_any_server), do: {:ok, nil}

@@ -16,11 +16,11 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
     time_zone = "America/New_York"
     person_id = register_person!(@discord_user_id)
     :ok = Server.Identity.remember_time_zone(person_id, time_zone)
-    expected_body = %{"time_zone" => time_zone}
+    expected_time_zone = time_zone
 
     conn = get(conn, defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
 
-    assert json_response(conn, 200) == expected_body
+    assert Map.fetch(json_response(conn, 200), "time_zone") == {:ok, expected_time_zone}
     assert_operation_response(conn, @operation_id)
   end
 
@@ -36,22 +36,22 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
         Server.EventPlanning.ForumChannelsStubs.WithForum
       )
 
-    expected_body = %{"time_zone" => time_zone}
+    expected_time_zone = time_zone
 
     conn = get(conn, defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
 
-    assert json_response(conn, 200) == expected_body
+    assert Map.fetch(json_response(conn, 200), "time_zone") == {:ok, expected_time_zone}
     assert_operation_response(conn, @operation_id)
   end
 
   # Nothing to go on: the form starts empty, and never on UTC by default.
   test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers no zone for a member new to a Discord server with no event, registering nobody",
        %{conn: conn} do
-    expected_body = %{"time_zone" => nil}
+    expected_time_zone = nil
 
     conn = get(conn, defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
 
-    assert json_response(conn, 200) == expected_body
+    assert Map.fetch(json_response(conn, 200), "time_zone") == {:ok, expected_time_zone}
     assert Server.Identity.time_zone_for_discord_user(@discord_user_id) == {:ok, nil}
     assert_operation_response(conn, @operation_id)
   end
