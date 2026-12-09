@@ -250,6 +250,36 @@ defmodule Janus.Client.ClientTest do
     assert_received {:request_id, ^expected_header}
   end
 
+  # A request with a body has its content type to send too.
+  test "sends the request ID beside a request body's content type", %{
+    bypass: bypass,
+    base_url: base_url
+  } do
+    request_id = "discord-interaction-1300000000000000004"
+
+    request = %ResolveDiscordPersonRequest{
+      discord_user_id: "80351110224678912",
+      display_name: "Ada"
+    }
+
+    expected_headers = {["application/json"], [request_id]}
+    person_body = ~s({"person_id":"01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f","created":true})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "POST", "/api/persons/discord", fn conn ->
+      headers =
+        {Plug.Conn.get_req_header(conn, "content-type"),
+         Plug.Conn.get_req_header(conn, "x-request-id")}
+
+      send(test_process, {:headers, headers})
+      Plug.Conn.resp(conn, 201, person_body)
+    end)
+
+    Operations.resolve_discord_person(request, base_url: base_url, request_id: request_id)
+
+    assert_received {:headers, ^expected_headers}
+  end
+
   test "sends no Authorization header without an API token", %{bypass: bypass, base_url: base_url} do
     expected_authorization = []
     ping_body = ~s({"message":"pong"})
