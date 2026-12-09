@@ -83,6 +83,37 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.form(%{time_zone: time_zone}) == expected_form
   end
 
+  # The Draft again form is the New event form, prefilled the same way,
+  # under its own custom ID, tied to the draft it is prefilled from, so a
+  # refused submission's Try again can draft again from that draft.
+  test "the Draft again form is the New event form, prefilled, under draft_again tied to the draft" do
+    event_id = "0193f1a2-0000-7def-8123-456789abcdef"
+    expected_custom_id = "draft_again:#{event_id}"
+
+    expected_values = %{
+      "title" => "Picnic by the lake",
+      "description" => "Bring something to share.",
+      "start" => nil,
+      "duration" => "2h30",
+      "time_zone" => "Europe/Paris"
+    }
+
+    prefill = %{
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      duration_minutes: 150,
+      time_zone: "Europe/Paris"
+    }
+
+    new_event_form = DraftEventForm.form(prefill)
+
+    form = DraftEventForm.draft_again_form(event_id, prefill)
+
+    assert ButtonId.encode(form.form_id) == expected_custom_id
+    assert Map.delete(form, :form_id) == Map.delete(new_event_form, :form_id)
+    assert Map.new(form.fields, &{&1.id, &1.value}) == expected_values
+  end
+
   # Drafting again prefills the form from the draft, so the member only
   # types a new start.
   test "prefills the title and description of the draft drafted again from" do
