@@ -105,6 +105,18 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     assert log =~ expected_fragment
   end
 
+  # Discord sends a direct message's interaction with no guild.
+  test "says an interaction in a direct message was in no Discord server" do
+    interaction = %{command_interaction("ping") | guild_id: nil, member: nil}
+
+    expected_line =
+      ~r/\[info\] Interaction 1300000000000000004 \(command "ping"\) by member 80351110224678912 in a direct message ended in \d+ ms: done\.\n/
+
+    log = handle_logging(interaction)
+
+    assert log =~ expected_line
+  end
+
   defp handle_logging(interaction) do
     capture_log([level: :info], fn ->
       Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
