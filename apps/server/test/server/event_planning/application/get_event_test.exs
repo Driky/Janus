@@ -3,6 +3,7 @@ defmodule Server.EventPlanning.Application.GetEventTest do
 
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetEvent
+  alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
@@ -51,6 +52,7 @@ defmodule Server.EventPlanning.Application.GetEventTest do
     {:ok, event, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
+        ForumChannelsStubs.WithForum,
         %{
           acting_person_id: @organizer_id,
           idempotency_key: "discord-interaction:1300000000000000020",

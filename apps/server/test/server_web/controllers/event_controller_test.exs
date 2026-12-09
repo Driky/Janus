@@ -94,18 +94,21 @@ defmodule ServerWeb.EventControllerTest do
     expected_time_zone = request["schedule"]["time_zone"]
 
     {:ok, _committed, :drafted} =
-      Server.EventPlanning.draft_event(%{
-        acting_person_id: request["acting_person_id"],
-        idempotency_key: request["idempotency_key"],
-        discord_server_id: request["server"]["discord_server_id"],
-        title: request["title"],
-        description: request["description"],
-        schedule: %{
-          starts_at_local: request["schedule"]["starts_at_local"],
-          time_zone: request["schedule"]["time_zone"],
-          duration_minutes: request["schedule"]["duration_minutes"]
-        }
-      })
+      Server.EventPlanning.draft_event(
+        %{
+          acting_person_id: request["acting_person_id"],
+          idempotency_key: request["idempotency_key"],
+          discord_server_id: request["server"]["discord_server_id"],
+          title: request["title"],
+          description: request["description"],
+          schedule: %{
+            starts_at_local: request["schedule"]["starts_at_local"],
+            time_zone: request["schedule"]["time_zone"],
+            duration_minutes: request["schedule"]["duration_minutes"]
+          }
+        },
+        Server.EventPlanning.ForumChannelsStubs.WithForum
+      )
 
     _retried = post_json(conn, ~p"/api/events", request)
 
@@ -629,6 +632,7 @@ defmodule ServerWeb.EventControllerTest do
             duration_minutes: request["schedule"]["duration_minutes"]
           }
         },
+        Server.EventPlanning.ForumChannelsStubs.WithForum,
         drafted_at
       )
 

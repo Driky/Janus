@@ -60,12 +60,13 @@ defmodule Server.EventPlanning.Application.DraftEvent do
 
   @doc """
   Runs the use case with `events`, an implementation of
-  `Server.EventPlanning.Domain.EventRepository`, at `now`, the current
+  `Server.EventPlanning.Domain.EventRepository`, and `forum_channels`, one
+  of `Server.EventPlanning.Domain.ForumChannels`, at `now`, the current
   instant, which a start may not be before.
   """
-  @spec run(module(), input(), DateTime.t()) ::
+  @spec run(module(), module(), input(), DateTime.t()) ::
           {:ok, Event.t(), outcome()} | {:error, error()}
-  def run(events, input, now) do
+  def run(events, _forum_channels, input, now) do
     with {:ok, acting_person_id} <-
            valid([:acting_person_id], PersonId.new(input.acting_person_id)),
          {:ok, idempotency_key} <-

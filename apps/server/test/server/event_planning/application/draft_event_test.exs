@@ -3,6 +3,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
 
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.EventPlanning.LateEventRepository
@@ -26,6 +27,7 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     {:ok, event, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
+        ForumChannelsStubs.WithForum,
         request(%{title: "  Picnic by the lake ", description: "  Bring something to share.  "}),
         @now
       )
@@ -49,8 +51,10 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   test "answers a retried request with the event the first one drafted, drafting nothing more" do
     expected_event_count = 1
 
-    {:ok, first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
-    retried = DraftEvent.run(EctoEventRepository, request(), @now)
+    {:ok, first, :drafted} =
+      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
+
+    retried = DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
 
     assert {retried, Repo.aggregate(EventRecord, :count)} ==
              {{:ok, first, :replayed}, expected_event_count}
@@ -61,9 +65,11 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   test "answers a retry that comes after the start passed with the event the first one drafted" do
     later = ~U[2027-06-13 12:00:00Z]
 
-    {:ok, first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
+    {:ok, first, :drafted} =
+      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
 
-    assert DraftEvent.run(EctoEventRepository, request(), later) == {:ok, first, :replayed}
+    assert DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), later) ==
+             {:ok, first, :replayed}
   end
 
   # Keys are unique per acting Person: two Persons' clients may happen on
@@ -72,10 +78,16 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
     expected_event_count = 2
 
-    {:ok, _first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
+    {:ok, _first, :drafted} =
+      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
 
     {:ok, _second, :drafted} =
-      DraftEvent.run(EctoEventRepository, request(%{acting_person_id: other_person_id}), @now)
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(%{acting_person_id: other_person_id}),
+        @now
+      )
 
     assert Repo.aggregate(EventRecord, :count) == expected_event_count
   end
@@ -86,8 +98,10 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   test "answers the loser of a race between two requests with one key as a retry" do
     expected_event_count = 1
 
-    {:ok, winner, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
-    loser = DraftEvent.run(LateEventRepository, request(), @now)
+    {:ok, winner, :drafted} =
+      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
+
+    loser = DraftEvent.run(LateEventRepository, ForumChannelsStubs.WithForum, request(), @now)
 
     assert {loser, Repo.aggregate(EventRecord, :count)} ==
              {{:ok, winner, :replayed}, expected_event_count}
@@ -106,9 +120,17 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     test "refuses a request with #{label} under a key the acting Person already used" do
       expected_field_path = [:idempotency_key]
       expected_event_count = 1
-      {:ok, _first, :drafted} = DraftEvent.run(EctoEventRepository, request(), @now)
 
-      result = DraftEvent.run(EctoEventRepository, request(unquote(Macro.escape(changes))), @now)
+      {:ok, _first, :drafted} =
+        DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
+
+      result =
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          request(unquote(Macro.escape(changes))),
+          @now
+        )
 
       assert {:error, {:invalid, ^expected_field_path, _message}} = result
       assert Repo.aggregate(EventRecord, :count) == expected_event_count
@@ -141,7 +163,13 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     test "refuses #{label}, naming the field, and drafts nothing" do
       field_path = unquote(field_path)
 
-      result = DraftEvent.run(EctoEventRepository, request(unquote(Macro.escape(changes))), @now)
+      result =
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          request(unquote(Macro.escape(changes))),
+          @now
+        )
 
       assert {:error, {:invalid, ^field_path, _message}} = result
       assert Repo.aggregate(EventRecord, :count) == 0

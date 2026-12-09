@@ -110,6 +110,7 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     {:ok, event, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
+        ForumChannelsStubs.WithForum,
         %{
           acting_person_id: @organizer_id,
           idempotency_key: "concurrent-publishes:#{System.unique_integer([:positive])}",

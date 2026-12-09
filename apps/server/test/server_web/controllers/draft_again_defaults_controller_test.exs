@@ -190,6 +190,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
             duration_minutes: 150
           }
         },
+        Server.EventPlanning.ForumChannelsStubs.WithForum,
         drafted_at
       )
 

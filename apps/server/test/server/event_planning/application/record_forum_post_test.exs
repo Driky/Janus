@@ -105,6 +105,7 @@ defmodule Server.EventPlanning.Application.RecordForumPostTest do
     {:ok, event, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
+        ForumChannelsStubs.WithForum,
         %{
           acting_person_id: @organizer_id,
           idempotency_key: "discord-interaction:1300000000000000020",

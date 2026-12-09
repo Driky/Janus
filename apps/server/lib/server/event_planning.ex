@@ -38,13 +38,15 @@ defmodule Server.EventPlanning do
   Drafts an event, private to its organizers until it is published, and
   records `EventDrafted`, at `now` (the current instant by default), which
   its start may not be before, and says whether it drafted the event or
-  answered a retry with the event its first request drafted; see
+  answered a retry with the event its first request drafted. It reads the
+  Discord server's forum channel through `forum_channels`, an
+  implementation of `Server.EventPlanning.Domain.ForumChannels`; see
   `Server.EventPlanning.Application.DraftEvent`.
   """
-  @spec draft_event(DraftEvent.input(), DateTime.t()) ::
+  @spec draft_event(DraftEvent.input(), module(), DateTime.t()) ::
           {:ok, Event.t(), DraftEvent.outcome()} | {:error, DraftEvent.error()}
-  def draft_event(input, now \\ DateTime.utc_now()),
-    do: DraftEvent.run(EctoEventRepository, input, now)
+  def draft_event(input, forum_channels, now \\ DateTime.utc_now()),
+    do: DraftEvent.run(EctoEventRepository, forum_channels, input, now)
 
   @doc """
   The event as the acting Person, or a reader acting for no Person (nil),

@@ -68,7 +68,11 @@ defmodule ServerWeb.EventController do
   # the other.
   def draft(%{body_params: request} = conn, _params) do
     with :ok <- acting_person_exists(request.acting_person_id),
-         {:ok, event, outcome} <- Server.EventPlanning.draft_event(draft_input(request)) do
+         {:ok, event, outcome} <-
+           Server.EventPlanning.draft_event(
+             draft_input(request),
+             ServerWeb.ForumChannelOfDiscordServer
+           ) do
       remember_time_zone(request.acting_person_id, event, outcome)
 
       conn
