@@ -682,7 +682,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   # holds no meaning here yet.
   defp known_roles(roles), do: Enum.flat_map(roles, &known_role/1)
 
-  defp known_role("server_admin"), do: [:server_admin]
+  defp known_role("discord_server_admin"), do: [:discord_server_admin]
 
   defp known_role(role) do
     Logger.debug("Left out the role #{inspect(role)}, which this bot does not know.")

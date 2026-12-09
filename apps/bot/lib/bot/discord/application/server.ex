@@ -11,11 +11,10 @@ defmodule Bot.Discord.Application.Server do
 
   @typedoc """
   A role a member holds in the Discord server they act in, as the server's
-  role check decides it: `:server_admin`, the Discord server admin role,
-  when they hold admin rights there. It keeps the name of the API's role
-  value `server_admin`.
+  role check decides it: `:discord_server_admin`, the Discord server admin
+  role, when they hold admin rights there.
   """
-  @type role :: :server_admin
+  @type role :: :discord_server_admin
 
   @typedoc """
   The Person behind a Discord member: their ID on the server, whether this
@@ -23,7 +22,7 @@ defmodule Bot.Discord.Application.Server do
   act in, none outside any Discord server. Only the roles this bot knows
   are listed: one the server added later is left out. A handler that gates
   on a role checks for it in `roles`, such as
-  `:server_admin in person.roles`.
+  `:discord_server_admin in person.roles`.
   """
   @type resolved_person :: %{person_id: String.t(), created?: boolean(), roles: [role()]}
 
