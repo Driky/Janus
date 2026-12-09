@@ -3,8 +3,10 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   Runs `Bot.Discord.Application.DrawEventPost` with the ports configured
   under `:event_post` in `config/config.exs` (the server port, the forums
   and forum posts ports, and the delay before its one retry), for every
-  caller: the `EventPublished` handler, and a setup card's Refresh and
-  Publish, which repair a post the handler could not draw.
+  caller: the `EventPublished` handler, the `InterestDeclared` handler,
+  which redraws the status card with the count the server gives now, and
+  a setup card's Refresh and Publish, which repair a post the handlers
+  could not draw.
 
   It logs, once for every caller, what only the log can say: a post
   recorded that a moderator deleted, which the bot leaves be;
@@ -99,7 +101,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def describe_stopped_sweep(failure), do: describe(failure)
 
   # The run's deadline is the stream's handler timeout from now: a run for
-  # the EventPublished handler is killed then, and a setup card's repair
+  # a domain event handler is killed then, and a setup card's repair
   # gets no more time, so a Refresh never waits on it longer either.
   defp ports do
     config = Application.fetch_env!(:bot, :event_post)

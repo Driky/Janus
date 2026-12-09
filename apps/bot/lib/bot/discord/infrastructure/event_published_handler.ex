@@ -10,8 +10,9 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   post marker, and redraws it. A failure is logged here, with what fixes
   it, and returned, so the dispatcher logs and counts it and the stream
   moves on (see the design's Handler failures): the organizer's Refresh
-  on the setup card draws the post again, the repair path until later
-  domain event handlers for the event do.
+  on the setup card draws the post again, and so does the next domain
+  event about the event whose handler draws its post, such as an
+  `InterestDeclared` from the web app.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
