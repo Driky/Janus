@@ -2,7 +2,7 @@ defmodule Bot.Discord.Domain.InterestReply do
   @moduledoc """
   The private reply to a member who clicked Interested on a status card
   (see `Bot.Discord.Domain.StatusCard`): that they are on the event's
-  roster, or why their interest was not recorded.
+  roster, or why their interest could not be recorded or confirmed.
   """
 
   @doc "What a member whose interest the server recorded is told, privately."
@@ -32,8 +32,8 @@ defmodule Bot.Discord.Domain.InterestReply do
 
   @doc """
   What a member is told, privately, when Janus could not confirm their
-  interest: the server could not be reached, failed or refused, or the
-  bot failed. The interest may or may not have been recorded: a
+  interest: the server could not be reached or failed, the acting Person
+  could not be resolved, or the bot failed. The interest may or may not have been recorded: a
   declaration whose attempts both timed out may have committed after all,
   and a crash may have come after the call reached the server. Clicking
   again is safe either way, since the server answers a repeat declaration
