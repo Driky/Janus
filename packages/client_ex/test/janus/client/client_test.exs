@@ -250,6 +250,20 @@ defmodule Janus.Client.ClientTest do
     assert_received {:request_id, ^expected_header}
   end
 
+  test "sends no request ID when it is given none", %{bypass: bypass, base_url: base_url} do
+    ping_body = ~s({"message":"pong"})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, {:request_id, Plug.Conn.get_req_header(conn, "x-request-id")})
+      Plug.Conn.resp(conn, 200, ping_body)
+    end)
+
+    Operations.ping(base_url: base_url)
+
+    assert_received {:request_id, []}
+  end
+
   # A request with a body has its content type to send too.
   test "sends the request ID beside a request body's content type", %{
     bypass: bypass,

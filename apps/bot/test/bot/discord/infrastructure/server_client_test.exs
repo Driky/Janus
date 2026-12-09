@@ -70,6 +70,25 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
     assert_received {:request_id, ^expected_request_id}
   end
 
+  # A call made for no interaction, such as a domain event handler's,
+  # leaves the server to give the request an ID of its own.
+  test "sends no request ID when it is called for no interaction", %{bypass: bypass} do
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, {:request_id, Plug.Conn.get_req_header(conn, "x-request-id")})
+
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(200, @ping_body)
+    end)
+
+    Logger.metadata(interaction_id: nil)
+    ServerClient.ping()
+
+    assert_received {:request_id, []}
+  end
+
   test "reports a ping that fails as an error with the client's reason", %{bypass: bypass} do
     expected_reason = :unreachable
 
