@@ -98,7 +98,7 @@ defmodule Bot.Discord.Infrastructure.HealthFile do
     end
   end
 
-  # The health check then fails, which is what an operator sees; the bot
+  # The health check then fails, which is what a Janus admin sees; the bot
   # itself keeps answering Discord.
   defp log_failure(:ok, _action, _path), do: :ok
 

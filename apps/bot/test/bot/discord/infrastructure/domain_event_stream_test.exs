@@ -1924,7 +1924,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   # The HTTP client's message names the scheme it refused and the URL, which
   # every line of the stream names already: it holds no secret, and tells
-  # the operator what to fix.
+  # the Janus admin what to fix.
   @tag :capture_log
   test "names the invalid scheme of a SERVER_BASE_URL it cannot request", context do
     base_url = "ftp://localhost:#{context.bypass.port}"
@@ -1941,7 +1941,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   end
 
   # The connection process catches what its request raises, so only an exit
-  # signal from another process, such as one an operator sends from a
+  # signal from another process, such as one a Janus admin sends from a
   # remote console, ends it with any other reason. That reason can hold
   # anything: the stream logs only its shape.
   @tag :capture_log

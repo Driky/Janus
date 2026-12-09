@@ -106,7 +106,7 @@ defmodule Bot.Discord.Domain.StatusCard do
     Enum.join(shown, ", ") <> " and #{more} more"
   end
 
-  # A Person with no Discord account (a web-only user) has nothing to
+  # A Person with no Discord account (a web-only Person) has nothing to
   # mention: their display name stands for them.
   defp organizer(%EventOrganizer{discord_user_id: nil, display_name: display_name}),
     do: display_name

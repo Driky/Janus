@@ -99,7 +99,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   from the start after a `400`. The set is empty after a restart, which
   is why handlers must be idempotent on their own.
 
-  After the server's database is restored from a backup, the operator
+  After the server's database is restored from a backup, the Janus admin
   stops the bot first (a running bot would save the position in its
   memory again), restores, lets the server start, clears every
   checkpoint (`Server.Release.reset_consumer_positions/0` on the server)
@@ -120,14 +120,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   A server rolled back past the checkpoints serves none, nor the reset:
   this process then logs every failed load and does not stream, by
-  design. So the operator rolls the bot back first, to a version that
+  design. So the Janus admin rolls the bot back first, to a version that
   keeps its position in memory only, which starts with no position and so
   replays the whole outbox once, as the first start of a bot with
   checkpoints does (see below), then the server; a rollback to a
   server that read the outbox by sequence also restarts that bot after
   the server's rollback, so it reads from the start. Rolling forward
   again deploys the server first; after a rollback to a version that read
-  by sequence, the operator stops the bot, clears every checkpoint on the
+  by sequence, the Janus admin stops the bot, clears every checkpoint on the
   new server and starts this bot right after, while after any other this
   bot resumes after the checkpoint it saved before the rollback (see
   "Rolling back past the checkpoints" in the server's README).
@@ -1105,7 +1105,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   # A base URL whose scheme is not http or https. Finch's message names the
   # scheme and the URL, which every line of the stream names already, so it
-  # holds no secret, and it tells the operator what to fix.
+  # holds no secret, and it tells the Janus admin what to fix.
   defp format_crash(:error, %ArgumentError{} = error, [{Finch.Request, :parse_url, _, _} | _]) do
     Exception.message(error) <>
       "; check that SERVER_BASE_URL starts with http:// or https://."
