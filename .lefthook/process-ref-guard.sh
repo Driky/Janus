@@ -15,8 +15,9 @@ patterns_file="$here/process-ref-patterns.txt"
 patterns=$(grep -Ev '^[[:space:]]*(#|$)' "$patterns_file" | paste -sd'|' -)
 [ -z "$patterns" ] && exit 0
 
-# Generated or vendored files, and prose docs that may legitimately cite tickets.
-exclude='(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|uv\.lock|Cargo\.lock|go\.sum)$|\.lock$|\.min\.[a-z]+$|\.snap$|\.md$'
+# Generated or vendored files, prose docs that may legitimately cite tickets,
+# and the slicing's stories export, whose every entry is keyed by story ID.
+exclude='(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|uv\.lock|Cargo\.lock|go\.sum)$|\.lock$|\.min\.[a-z]+$|\.snap$|\.md$|^docs/stories\.json$'
 
 hits=$(cd "$root" && "$here/staged-added-lines.sh" "$exclude" | grep -E "$patterns" | head -20 || true)
 [ -z "$hits" ] && exit 0
