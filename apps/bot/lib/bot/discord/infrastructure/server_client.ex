@@ -384,8 +384,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     options = [discord_server_id: server_id] ++ operation_options(timeout_ms, client_options)
 
     case Operations.get_new_event_defaults(user_id, options) do
-      {:ok, %NewEventDefaults{time_zone: time_zone}} ->
-        {:ok, %{time_zone: time_zone}}
+      {:ok, %NewEventDefaults{time_zone: time_zone, has_forum_channel: forum_channel?}} ->
+        {:ok, %{time_zone: time_zone, forum_channel?: forum_channel?}}
 
       {:error, %Error{reason: reason} = error} ->
         call = %{

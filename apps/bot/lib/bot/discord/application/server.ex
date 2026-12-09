@@ -154,9 +154,12 @@ defmodule Bot.Discord.Application.Server do
 
   @typedoc """
   What the form of a new event is prefilled with: the IANA time zone the
-  server suggests for the member, or nil when it suggests none.
+  server suggests for the member, or nil when it suggests none; and
+  whether the Discord server has a forum channel, which a Discord server
+  admin sets with `/setup` (false outside any): without one, the server
+  drafts nothing there, so the form is not worth opening.
   """
-  @type new_event_defaults :: %{time_zone: String.t() | nil}
+  @type new_event_defaults :: %{time_zone: String.t() | nil, forum_channel?: boolean()}
 
   @doc """
   Reads what the form of a new event is prefilled with for the Discord
