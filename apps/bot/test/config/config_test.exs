@@ -9,6 +9,13 @@ defmodule Bot.ConfigTest do
     assert Application.fetch_env!(:bot, :domain_event_handlers) == expected_handlers
   end
 
+  # Every line logged while an interaction is handled names it, so the
+  # lines of one interaction can be told apart from another's and matched
+  # with how it ended.
+  test "writes the interaction's ID in every log line logged while it is handled" do
+    assert :interaction_id in Application.fetch_env!(:logger, :default_formatter)[:metadata]
+  end
+
   # Drawing an event post takes about eight Discord and server calls (up
   # to about fifteen when another run's post won the record), the forum's
   # listing to look for the post and to sweep included, and Nostrum
