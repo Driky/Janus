@@ -232,6 +232,24 @@ defmodule Janus.Client.ClientTest do
     assert_received {:query_string, ^expected_query_string}
   end
 
+  # The server logs each request under the ID it is sent, so a caller can
+  # match the server's lines of a request with its own.
+  test "sends the request ID it is given as X-Request-ID", %{bypass: bypass, base_url: base_url} do
+    request_id = "discord-interaction-1300000000000000004"
+    expected_header = [request_id]
+    ping_body = ~s({"message":"pong"})
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, {:request_id, Plug.Conn.get_req_header(conn, "x-request-id")})
+      Plug.Conn.resp(conn, 200, ping_body)
+    end)
+
+    Operations.ping(base_url: base_url, request_id: request_id)
+
+    assert_received {:request_id, ^expected_header}
+  end
+
   test "sends no Authorization header without an API token", %{bypass: bypass, base_url: base_url} do
     expected_authorization = []
     ping_body = ~s({"message":"pong"})
