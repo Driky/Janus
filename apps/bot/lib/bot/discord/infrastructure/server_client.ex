@@ -361,10 +361,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   Declares a Person's interest like `declare_interest/2`, giving up on an
   attempt after `timeout_ms` milliseconds, with `client_options` as for
   `ping/2`. An attempt that timed out, could not reach the server, or got
-  a 5xx, a 408 or a 429 is tried once more, as for `draft_event/3`: the server
-  answers a repeat declaration the same and records nothing more, so a
-  first attempt that committed after all is not told as a failure. Each
-  failed attempt is logged.
+  a 5xx, a 408 or a 429 is tried once more, as for `draft_event/3`: the
+  server answers a repeat declaration the same and records nothing more,
+  so a first attempt that committed after all is not told as a failure.
+  Each failed attempt is logged.
   """
   @spec declare_interest(String.t(), String.t(), pos_integer(), keyword()) ::
           :ok | {:error, Server.declare_interest_failure()}
