@@ -14,11 +14,13 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
   click put them there or they were already; that the event is no longer
   available, when there is no event the Person may see; that it is not
   published yet, for a draft; that it no longer takes interest, for an
-  event that took place, is settling up, done or cancelled; that Janus could not record their interest and to ask whoever runs the bot, when the server refused it in a way that does not pass with time;
-  and otherwise, when the server could not be reached or failed,
-  the Person could not be resolved or the bot crashed, which is logged
-  without its arguments, that Janus could not confirm their interest and
-  that clicking Interested again is safe.
+  event that took place, is settling up, done or cancelled; that Janus
+  could not record their interest and to ask whoever runs the bot, when
+  the server refused it in a way that does not pass with time; and
+  otherwise, when the server could not be reached or failed, the Person
+  could not be resolved or the bot crashed, which is logged without its
+  arguments, that Janus could not confirm their interest and that clicking
+  Interested again is safe.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
