@@ -23,6 +23,7 @@ defmodule Bot.Discord.Domain do
       ForumPost,
       ForumSetup,
       ForumTag,
+      InterestReply,
       PermissionOverwrite,
       ServerPing,
       SetupCard,
