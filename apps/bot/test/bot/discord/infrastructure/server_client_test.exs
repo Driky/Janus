@@ -877,6 +877,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
           {"fails with 503", :forum_answers_503, :unreachable, "it answered with status 503"},
           {"limits the bot's rate with 429", :forum_answers_429, :unreachable,
            "it answered with status 429"},
+          {"gives up waiting for the request with 408", :forum_answers_408, :unreachable,
+           "it answered with status 408"},
           {"rejects the bot's API token", :forum_answers_401, :unauthorized,
            "the server rejected the bot's API token (401); check SERVER_API_TOKEN"},
           {"counts the member as no Discord server admin", :forum_answers_403,
@@ -978,6 +980,14 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
       conn
       |> Plug.Conn.put_resp_content_type("application/json")
       |> Plug.Conn.resp(429, @error_body)
+    end)
+  end
+
+  defp arrange(:forum_answers_408, bypass) do
+    Bypass.expect_once(bypass, "PUT", @forum_path, fn conn ->
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(408, @error_body)
     end)
   end
 
