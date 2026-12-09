@@ -70,8 +70,6 @@ defmodule Bot.Discord.Infrastructure.ServerClientInterestTest do
           {"an event that no longer takes interest", 409,
            ~s({"errors":{"detail":"No longer open.","reason":"no_longer_open"}}),
            :no_longer_open},
-          {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
-          {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
           {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
           {"a refusal of the bot's request", 422, ~s({"errors":{"detail":"x"}}), :rejected},
           {"a conflict it does not describe", 409, ~s({"errors":{"detail":"Conflict"}}),
@@ -100,13 +98,39 @@ defmodule Bot.Discord.Infrastructure.ServerClientInterestTest do
         assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
       end
     end
+  end
 
-    test "when the server cannot be reached", %{bypass: bypass} do
+  # Two attempts, each logged, then the member is told to try again.
+  describe "declare_interest says the server is unavailable when the retry fails too" do
+    for {label, status} <- [{"fails", 503}, {"limits the bot's rate", 429}] do
+      test "when it #{label} twice", %{bypass: bypass, base_url: base_url} do
+        expected_line =
+          "[warning] Declaring the interest of Person #{@person_id} in event #{@event_id} at #{base_url} failed: "
+
+        expected_lines = 2
+
+        Bypass.expect(
+          bypass,
+          "POST",
+          "/api/events/#{@event_id}/declare-interest",
+          &respond(&1, unquote(status), ~s({"errors":{}}))
+        )
+
+        {result, log} =
+          with_log(fn -> ServerClient.declare_interest(@event_id, @person_id) end)
+
+        assert {result, length(String.split(log, expected_line)) - 1} ==
+                 {{:error, :unavailable}, expected_lines}
+      end
+    end
+
+    test "when it cannot be reached", %{bypass: bypass} do
+      expected_reason = :unavailable
       Bypass.down(bypass)
 
       {result, _log} = with_log(fn -> ServerClient.declare_interest(@event_id, @person_id) end)
 
-      assert result == {:error, :unavailable}
+      assert result == {:error, expected_reason}
     end
   end
 

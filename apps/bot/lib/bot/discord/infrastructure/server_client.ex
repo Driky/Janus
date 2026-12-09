@@ -357,12 +357,23 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     do: declare_interest(event_id, person_id, @timeout_ms)
 
   @doc """
-  Declares a Person's interest like `declare_interest/2`, giving up after
-  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  Declares a Person's interest like `declare_interest/2`, giving up on an
+  attempt after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`. An attempt that timed out, could not reach the server, or got
+  a 5xx or a 429 is tried once more, as for `draft_event/3`: the server
+  answers a repeat declaration the same and records nothing more, so a
+  first attempt that committed after all is not told as a failure. Each
+  failed attempt is logged.
   """
   @spec declare_interest(String.t(), String.t(), pos_integer(), keyword()) ::
           :ok | {:error, Server.declare_interest_failure()}
   def declare_interest(event_id, person_id, timeout_ms, client_options \\ []) do
+    once_more_if_it_may_pass(fn ->
+      attempt_declare_interest(event_id, person_id, timeout_ms, client_options)
+    end)
+  end
+
+  defp attempt_declare_interest(event_id, person_id, timeout_ms, client_options) do
     options = operation_options(timeout_ms, client_options)
     body = %DeclareInterestRequest{acting_person_id: person_id}
 
@@ -377,7 +388,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, declare_interest_failure(reason, details)}
+        {:error, retry_or_failure(reason, &declare_interest_failure(&1, details))}
     end
   end
 
