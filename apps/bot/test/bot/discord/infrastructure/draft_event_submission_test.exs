@@ -255,7 +255,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
 
   # Nothing can answer once the edit itself fails: the member sees the bot
   # thinking until Discord gives up on the interaction.
-  test "logs an edit of the reply that Discord refuses" do
+  test "logs an edit of the reply that Discord refuses and ends done with its answer failed" do
     expected_line =
       "[error] Could not edit the reply to the form submission 1300000000000000006: "
 
@@ -265,12 +265,13 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
       {:error, %Nostrum.Error.ApiError{status_code: 404, response: %{code: 10_015}}}
     end)
 
-    log =
-      capture_interaction_log(fn ->
+    {ended, log} =
+      with_interaction_log(fn ->
         ModalRouter.route(modal_submit_interaction("draft_event", @submitted))
       end)
 
     assert log =~ expected_line
+    assert ended == {:answer_failed, :done}
   end
 
   # How each failure comes about; returns what the member typed.
