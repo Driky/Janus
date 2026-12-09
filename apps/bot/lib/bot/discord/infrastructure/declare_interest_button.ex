@@ -16,8 +16,8 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
   published yet, for a draft; that it no longer takes interest, for an
   event that took place, is settling up, done or cancelled; and otherwise, when the server failed or refused,
   the Person could not be resolved or the bot crashed, which is logged
-  without its arguments, that their interest could not be recorded and to
-  try again.
+  without its arguments, that Janus could not confirm their interest and
+  that clicking Interested again is safe.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
@@ -54,7 +54,7 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
         )
 
       {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
-        edit_reply(interaction, InterestReply.not_recorded(), {:refused, reason})
+        edit_reply(interaction, InterestReply.not_confirmed(), {:refused, reason})
     end
   end
 
@@ -62,10 +62,10 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
   # client and ActingPerson logged why. An unresolved Person is the
   # server's failure, and `:error` a crash of the resolution in the bot.
   def handle(interaction, _button_id, {:unresolved, _member}),
-    do: edit_reply(interaction, InterestReply.not_recorded(), {:refused, :unavailable})
+    do: edit_reply(interaction, InterestReply.not_confirmed(), {:refused, :unavailable})
 
   def handle(interaction, _button_id, :error),
-    do: edit_reply(interaction, InterestReply.not_recorded(), {:refused, :crashed})
+    do: edit_reply(interaction, InterestReply.not_confirmed(), {:refused, :crashed})
 
   # A crash of the declaration still gets the member an answer, and is
   # logged without the arguments its stack frames carry.

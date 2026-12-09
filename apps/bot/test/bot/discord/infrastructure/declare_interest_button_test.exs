@@ -133,7 +133,7 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButtonTest do
       ] do
     test "says privately that it could not record the interest, and ends refused, when #{label}" do
       interaction = button_interaction(@custom_id)
-      expected_edit = %{content: InterestReply.not_recorded()}
+      expected_edit = %{content: InterestReply.not_confirmed()}
       test_pid = self()
 
       arrange(unquote(arrangement))
@@ -154,7 +154,7 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButtonTest do
   # carry, and the member still gets an answer.
   test "says privately that it could not record the interest, logs the crash and ends refused as crashed, when declaring crashes" do
     interaction = button_interaction(@custom_id)
-    expected_edit = %{content: InterestReply.not_recorded()}
+    expected_edit = %{content: InterestReply.not_confirmed()}
 
     expected_line =
       "[error] Declaring interest from the button interaction 1300000000000000002 crashed: "

@@ -31,10 +31,15 @@ defmodule Bot.Discord.Domain.InterestReply do
   def no_longer_takes_interest, do: "This event no longer takes interest."
 
   @doc """
-  What a member is told, privately, when their interest could not be
-  recorded: the server could not be reached, failed or refused, or the bot
-  failed. Nothing was recorded, so clicking again is safe.
+  What a member is told, privately, when Janus could not confirm their
+  interest: the server could not be reached, failed or refused, or the
+  bot failed. The interest may or may not have been recorded: a
+  declaration whose attempts both timed out may have committed after all,
+  and a crash may have come after the call reached the server. Clicking
+  again is safe either way, since the server answers a repeat declaration
+  the same and records nothing more.
   """
-  @spec not_recorded() :: String.t()
-  def not_recorded, do: "Janus could not record your interest. Try again in a moment."
+  @spec not_confirmed() :: String.t()
+  def not_confirmed,
+    do: "Janus could not confirm your interest. Clicking Interested again is safe."
 end
