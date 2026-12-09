@@ -64,8 +64,10 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
     end
   end
 
-  defp defaults(:suggests_a_zone), do: {:ok, %{time_zone: "America/New_York"}}
-  defp defaults(:suggests_none), do: {:ok, %{time_zone: nil}}
+  defp defaults(:suggests_a_zone),
+    do: {:ok, %{time_zone: "America/New_York", forum_channel?: true}}
+
+  defp defaults(:suggests_none), do: {:ok, %{time_zone: nil, forum_channel?: true}}
   defp defaults(:times_out), do: {:error, :timeout}
   defp defaults(:crashes), do: raise(ArgumentError, "bad port")
 end

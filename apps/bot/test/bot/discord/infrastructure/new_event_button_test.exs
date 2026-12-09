@@ -33,7 +33,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
     test_pid = self()
 
     expect(Bot.ServerMock, :new_event_defaults, fn @user_id, @guild_id ->
-      {:ok, %{time_zone: time_zone}}
+      {:ok, %{time_zone: time_zone, forum_channel?: true}}
     end)
 
     expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
@@ -76,7 +76,7 @@ defmodule Bot.Discord.Infrastructure.NewEventButtonTest do
     end
   end
 
-  defp defaults(:suggests_none), do: {:ok, %{time_zone: nil}}
+  defp defaults(:suggests_none), do: {:ok, %{time_zone: nil, forum_channel?: true}}
   defp defaults(:times_out), do: {:error, :timeout}
   defp defaults(:crashes), do: raise(ArgumentError, "bad port")
 

@@ -60,7 +60,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub(Bot.ServerMock, :ping, fn -> {:ok, "pong"} end)
 
     stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id ->
-      {:ok, %{time_zone: nil}}
+      {:ok, %{time_zone: nil, forum_channel?: true}}
     end)
 
     stub(Bot.ServerMock, :draft_again_defaults, fn _user_id, _event_id ->

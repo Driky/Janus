@@ -54,7 +54,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
       ~r/\[info\] Interaction 1300000000000000004 \(command "event new"\) by member 80351110224678912 in Discord server 1100000000000000001 ended in \d+ ms: done\.\n/
 
     stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id ->
-      {:ok, %{time_zone: nil}}
+      {:ok, %{time_zone: nil, forum_channel?: true}}
     end)
 
     log = handle_logging(interaction)
@@ -194,7 +194,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     }
 
     stub(Bot.ServerMock, :new_event_defaults, fn _user_id, _server_id ->
-      {:ok, %{time_zone: nil}}
+      {:ok, %{time_zone: nil, forum_channel?: true}}
     end)
 
     attach_telemetry(telemetry_event)
