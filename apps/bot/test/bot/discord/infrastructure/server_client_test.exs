@@ -5,6 +5,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
 
   import ExUnit.CaptureLog
 
+  require Logger
+
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Infrastructure.ServerClient
 
@@ -50,6 +52,26 @@ defmodule Bot.Discord.Infrastructure.ServerClientTest do
   end
 
   @tag :capture_log
+  # The server logs the request under that ID, so its lines can be matched
+  # with the interaction's.
+  test "names the interaction it is called for in the request's ID", %{bypass: bypass} do
+    expected_request_id = ["discord-interaction-1300000000000000004"]
+    test_process = self()
+
+    Bypass.expect_once(bypass, "GET", "/api/ping", fn conn ->
+      send(test_process, {:request_id, Plug.Conn.get_req_header(conn, "x-request-id")})
+
+      conn
+      |> Plug.Conn.put_resp_content_type("application/json")
+      |> Plug.Conn.resp(200, @ping_body)
+    end)
+
+    Logger.metadata(interaction_id: 1_300_000_000_000_000_004)
+    ServerClient.ping()
+
+    assert_received {:request_id, ^expected_request_id}
+  end
+
   test "reports a ping that fails as an error with the client's reason", %{bypass: bypass} do
     expected_reason = :unreachable
 
