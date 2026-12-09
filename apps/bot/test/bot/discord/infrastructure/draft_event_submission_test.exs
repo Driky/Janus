@@ -90,7 +90,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
   # submission drafts a new event, under its own key, as a New event
   # submission does.
   for {form, custom_id, _try_again_id} <- @forms do
-    test "drafts the event of a #{form} submission for the acting Person, under the submission's key, and edits the reply into its setup card" do
+    test "drafts the event of a #{form} submission for the acting Person, under the submission's key, edits the reply into its setup card and ends done" do
       interaction = modal_submit_interaction(unquote(custom_id), @submitted)
       expected_key = "discord-interaction:#{interaction.id}"
       expected_card = drafted_card_edit()
@@ -106,10 +106,11 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
         {:ok, %{}}
       end)
 
-      capture_interaction_log(fn -> ModalRouter.route(interaction) end)
+      {ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
 
       assert_received {:drafted, @person_id, ^expected_key}
       assert_received {:edited, ^expected_card}
+      assert ended == :done
     end
   end
 
