@@ -70,6 +70,16 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
     end
   end
 
+  # Only the API lets an organizer ask: a draft has no post to click on.
+  test "refuses interest in a draft its organizer sees as not published, recording nothing" do
+    draft = draft!()
+    expected_recorded = []
+
+    result = declare(draft.id.value, @organizer_id)
+
+    assert {result, recorded("InterestDeclared")} == {{:error, :not_published}, expected_recorded}
+  end
+
   defp event_id(:draft), do: draft!().id.value
   defp event_id(:no_event), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   defp event_id(:other_version), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
