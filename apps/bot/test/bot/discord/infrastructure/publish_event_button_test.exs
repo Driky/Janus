@@ -181,7 +181,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
 
   # No event the Person may see: deleted, or a draft they no longer
   # organize, which the server does not tell apart. The card says so.
-  test "redraws the card into a line saying the event is no longer available to the Person" do
+  test "redraws the card into a line saying the event is no longer available to the Person, and ends refused as not found" do
     interaction = button_interaction(@custom_id)
     expected_edit = %{content: SetupCard.no_longer_available(), embeds: [], components: []}
     test_pid = self()
@@ -193,9 +193,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
       {:ok, %{}}
     end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :not_found}
   end
 
   # The card stays as it was, still true; a private message says the
