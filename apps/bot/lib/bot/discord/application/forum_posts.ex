@@ -14,7 +14,7 @@ defmodule Bot.Discord.Application.ForumPosts do
 
   @typedoc """
   A post's first message: the Start here post's text and buttons, or an
-  event post's status card, an embed.
+  event post's status card, an embed with its buttons.
   """
   @type message :: StartHere.message() | %{embed: StatusCard.t()}
 
@@ -76,10 +76,9 @@ defmodule Bot.Discord.Application.ForumPosts do
               :ok | {:error, ForumSetup.refusal()}
 
   @doc """
-  Replaces the text and buttons, or the embed, of the post's first
-  message, or answers
-  `:unknown_message` when a moderator deleted that message and kept the
-  post.
+  Replaces the text and buttons, or the embed and buttons, of the post's
+  first message, or answers `:unknown_message` when a moderator deleted
+  that message and kept the post.
   """
   @callback edit_first_message(post_id :: String.t(), message()) ::
               :ok | {:error, ForumSetup.refusal()}

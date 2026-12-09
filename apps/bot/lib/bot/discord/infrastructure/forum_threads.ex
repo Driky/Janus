@@ -3,8 +3,9 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   The forum posts port (`Bot.Discord.Application.ForumPosts`) over
   Discord's REST API, through `Bot.Discord.Infrastructure.DiscordApi`. A
   forum post is a thread in the forum; this translates Discord's threads
-  into `Bot.Discord.Domain.ForumPost`s, and the Start here message's
-  buttons into Discord's components, so no Discord type crosses inward.
+  into `Bot.Discord.Domain.ForumPost`s, and the buttons of the Start here
+  message and of a status card into Discord's components, so no Discord
+  type crosses inward.
   """
 
   @behaviour Bot.Discord.Application.ForumPosts
@@ -154,8 +155,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   defp written({:ok, _answer}), do: :ok
   defp written({:error, error}), do: {:error, DiscordRefusal.from_error(error)}
 
-  # An embed, such as a status card, with no text and no buttons: an
-  # edit to it clears whatever text and buttons the message had.
+  # An embed, such as a status card, with its buttons and no text: an
+  # edit to it clears whatever text the message had.
   defp discord_message(%{embed: embed}) do
     %{
       content: "",
@@ -167,16 +168,16 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
           footer: %{text: embed.footer}
         }
       ],
-      components: []
+      components: [button_row(embed.controls)]
     }
   end
 
+  defp discord_message(%{content: content, buttons: buttons}),
+    do: %{content: content, components: [button_row(buttons)]}
+
   # The buttons sit in one action row (component type 1), each a primary
   # (style 1) button (component type 2).
-  defp discord_message(%{content: content, buttons: buttons}) do
-    row = %{type: 1, components: Enum.map(buttons, &discord_button/1)}
-    %{content: content, components: [row]}
-  end
+  defp button_row(buttons), do: %{type: 1, components: Enum.map(buttons, &discord_button/1)}
 
   defp discord_button(%{label: label, button_id: button_id}),
     do: %{type: 2, style: 1, label: label, custom_id: ButtonId.encode(button_id)}
