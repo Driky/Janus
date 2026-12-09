@@ -76,7 +76,9 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
     message = %{content: SetupCard.refresh_failure(reason), flags: 64}
 
     # Nostrum answers {:ok} when it does not wait for the created message.
-    case discord_api().create_followup_message(interaction, message) do
+    case DiscordCall.guarded(fn ->
+           discord_api().create_followup_message(interaction, message)
+         end) do
       {:ok} ->
         {:refused, reason}
 
@@ -90,6 +92,15 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
         )
 
         {:answer_failed, {:refused, reason}}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that says the setup card of the button interaction " <>
+            "#{interaction.id} was not refreshed crashed, so whether Discord got it is unknown: " <>
+            crash
+        )
+
+        {:answer_unknown, {:refused, reason}}
     end
   end
 
