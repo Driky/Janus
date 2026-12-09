@@ -1,0 +1,41 @@
+defmodule Bot.Discord.Infrastructure.InteractionOutcome do
+  @moduledoc """
+  How an interaction the bot handles ended, which the consumer logs in one
+  info line per interaction, so that a member's "nothing happened" can be
+  traced.
+
+  A handler's work gives one of:
+
+    * `:done`: the member was answered with the work done;
+    * `{:refused, reason}`: the member was answered that the work was not
+      done, and the reason names why, such as `:start_passed`, a crash the
+      handler caught and answered (`:crashed`) included;
+    * `{:answer_failed, work}`: the work ended as `work` says (`:done` or a
+      refusal), but Discord refused the answer, or its call crashed, so
+      the member may have seen nothing.
+
+  The interaction handling and the routing give the others:
+
+    * `{:not_acknowledged, reason}`: the interaction was never acknowledged,
+      so Discord showed the member that it failed: the call to acknowledge
+      it failed (`:discord_call_failed`), or the bot has no handler for its
+      command (`:no_handler`);
+    * `{:crashed, step}`: the handler crashed in its acknowledgement or in
+      its work, which is logged as an error apart.
+
+  A reason is always an atom the bot chose, never a text from Discord or
+  the member.
+  """
+
+  @typedoc "Why a handler's work answered that it was not done."
+  @type reason :: atom()
+
+  @typedoc "How a handler's work ended, which it returns."
+  @type work :: :done | {:refused, reason()} | {:answer_failed, :done | {:refused, reason()}}
+
+  @typedoc "How an interaction ended."
+  @type t ::
+          work()
+          | {:not_acknowledged, :discord_call_failed | :no_handler}
+          | {:crashed, :acknowledgement | :work}
+end

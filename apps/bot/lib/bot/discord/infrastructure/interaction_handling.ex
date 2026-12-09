@@ -145,9 +145,9 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   defp run(interaction, subject, acknowledgement, handle) do
     with {:ok, response} <- call_handler(subject, acknowledgement),
          :ok <- acknowledge(interaction, subject, response),
-         {:ok, _handled} <-
+         {:ok, outcome} <-
            call_handler(subject, fn -> handle.(ActingPerson.resolve(interaction)) end) do
-      :ok
+      outcome
     else
       _logged -> :ok
     end
