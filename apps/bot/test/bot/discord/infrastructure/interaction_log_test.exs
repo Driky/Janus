@@ -12,6 +12,8 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
   alias Bot.Discord.Infrastructure.InteractionLog
   alias Nostrum.Struct.WSState
 
+  require Logger
+
   setup :set_mox_private
   setup :verify_on_exit!
 
@@ -116,6 +118,23 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
     log = handle_logging(interaction)
 
     assert log =~ expected_line
+  end
+
+  # So that every line logged while the interaction is handled, by the
+  # server client or a handler, can be matched with how it ended.
+  test "names the interaction in the metadata of every line logged while it is handled, and no longer after" do
+    interaction = command_interaction("ping")
+    test_pid = self()
+
+    stub(Bot.ServerMock, :resolve_person, fn _member ->
+      send(test_pid, {:metadata_while_handled, Logger.metadata()[:interaction_id]})
+      {:ok, %{person_id: @person_id, created?: false, roles: []}}
+    end)
+
+    handle_logging(interaction)
+
+    assert_received {:metadata_while_handled, 1_300_000_000_000_000_004}
+    assert Logger.metadata()[:interaction_id] == nil
   end
 
   # How each outcome reads, whichever interaction ended so.
