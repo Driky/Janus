@@ -77,4 +77,28 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButtonTest do
     assert_received {:edited, ^expected_edit}
     assert ended == {:refused, :not_found}
   end
+
+  # A draft is its organizers' alone, and an event that took place, is
+  # settling up, done or cancelled takes no more interest: the member is
+  # told the same either way.
+  for reason <- [:not_published, :no_longer_open] do
+    test "says privately that the event no longer takes interest, and ends refused, when the server answers #{reason}" do
+      interaction = button_interaction(@custom_id)
+      reason = unquote(reason)
+      expected_edit = %{content: InterestReply.no_longer_takes_interest()}
+      test_pid = self()
+
+      stub(Bot.ServerMock, :declare_interest, fn @event_id, @person_id -> {:error, reason} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, reason}
+    end
+  end
 end
