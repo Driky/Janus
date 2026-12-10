@@ -198,6 +198,29 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert log =~ expected_line
   end
 
+  # An exit signal no catch sees, as when the task supervisor the
+  # redraws run under restarts: the edits log it and stay up.
+  test "logs a redraw taken down by an exit signal as an error, by the shape of its reason" do
+    expected_line =
+      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
+        "failed: it exited: :killed. The next change to the event's roster, or the " <>
+        "organizer's Refresh on the setup card, redraws it."
+
+    {edits, _time} = start_edits()
+
+    log =
+      capture_log(fn ->
+        StatusCardEdits.mark(edits, @event_id)
+        assert_receive {:redraw, @event_id, nil, redraw}
+        monitor = Process.monitor(redraw)
+        Process.exit(redraw, :kill)
+        assert_receive {:DOWN, ^monitor, :process, ^redraw, :killed}
+        _state = :sys.get_state(edits)
+      end)
+
+    assert log =~ expected_line
+  end
+
   test "names the telemetry event of a failed redraw" do
     assert StatusCardEdits.failure_telemetry_event() == [:bot, :status_card, :redraw, :failure]
   end
