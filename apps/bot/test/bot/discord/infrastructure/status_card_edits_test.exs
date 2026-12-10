@@ -206,6 +206,32 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert {log =~ expected_line, in_flight(redraws)} == {true, 1}
   end
 
+  # A redraw gives `:ok` or `{:error, failure}`; anything else is a bug
+  # in it, logged by its shape and counted, never a crash of the edits.
+  test "logs a redraw that returned anything else as failed, by the shape of what it returned" do
+    returned = {:drawn, "Picnic by the lake"}
+    telemetry_event = StatusCardEdits.failure_telemetry_event()
+    expected_metadata = %{event_id: @event_id}
+
+    expected_line =
+      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
+        "failed: it returned {:drawn, a binary}. The next change to the event's roster, or " <>
+        "the organizer's Refresh on the setup card, redraws it."
+
+    {edits, _time, _redraws} = start_edits()
+    attach_telemetry(telemetry_event)
+
+    log =
+      capture_log(fn ->
+        mark(edits, @event_id)
+        assert_receive {:redraw, @event_id, redraw}
+        end_redraw(edits, redraw, returned)
+      end)
+
+    assert log =~ expected_line
+    assert_receive {:telemetry, ^telemetry_event, %{count: 1}, ^expected_metadata}
+  end
+
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
   test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
