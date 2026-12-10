@@ -145,13 +145,14 @@ end
 # within each. A redraw reports its event's Discord server, which the
 # edits keep for discord_server_retention after the card last changed,
 # so a card busy again within the hour is placed at once; an event's
-# Discord server is dropped at the first mark or start the edits handle
-# once the hour passed with no change to its card, so an idle bot keeps
-# the last ones until its next activity. A card whose Discord server is
-# not known waits in a lane of its own, which takes one turn.
-# 20 requests a second keep about 40 constantly busy cards at full speed,
-# one redraw every window each; beyond that each card is redrawn about
-# every (busy cards / 20) seconds, always with the latest state.
+# Discord server is dropped the next time the edits handle a mark, a
+# wake they set or the end of a redraw once the hour passed with no
+# change to its card, so an idle bot keeps the last ones until its next
+# activity. A card whose Discord server is not known waits in a lane of
+# its own, which takes one turn. 20 requests a second keep about 40
+# constantly busy cards at full speed, one redraw every window each;
+# beyond that each card is redrawn about every (busy cards / 20) seconds,
+# always with the latest state.
 config :bot, :status_card_edits,
   window: :timer.seconds(2),
   requests_per_second: 20,
