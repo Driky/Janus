@@ -6,7 +6,6 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
-  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Infrastructure.RosterChangedHandler
   alias Bot.Discord.Infrastructure.StatusCardEdits
   alias Janus.Client.RosterChanged
@@ -19,8 +18,6 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   @guild_id "1100000000000000001"
   @forum_id "1578694137836732426"
   @post_id "1578694137836750001"
-  @bot_user_id "1578564390074974320"
-  @tag_id "1578694137836731001"
 
   # The stream handles one stream message after the other, so a handler
   # that waited for the redraw would keep the changes that follow from
@@ -44,8 +41,10 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   end
 
   # The roster changed: the status card edits redraw the status card from
-  # the event as the server counts it now.
-  test "has the status card of the event's post redrawn with the count the server gives" do
+  # the event as the server counts it now, with one Discord request, the
+  # edit. Any other Discord call fails the redraw, since the mocks have no
+  # other expectation, and the card is never edited.
+  test "has the status card of the event's post redrawn with the count the server gives, by its edit alone" do
     expected_field = %{name: "Interested", value: "1"}
     test_pid = self()
     task_supervisor = start_supervised!(Task.Supervisor)
@@ -56,11 +55,6 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
         do: allow(mock, test_pid, edits)
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
-    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
-    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
-    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
-    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
-    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post()} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
       send(test_pid, {:redrawn, message})
@@ -152,36 +146,6 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
       discord_server_id: @guild_id,
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
       interested_count: 1
-    }
-  end
-
-  defp post do
-    %ForumPost{
-      id: @post_id,
-      owner_id: @bot_user_id,
-      name: "Picnic by the lake",
-      applied_tag_ids: [@tag_id],
-      flags: 0,
-      archived?: false,
-      locked?: false
-    }
-  end
-
-  defp forum do
-    %Bot.Discord.Domain.Forum{
-      id: @forum_id,
-      guild_id: @guild_id,
-      permission_overwrites: [],
-      available_tags: [
-        %Bot.Discord.Domain.ForumTag{
-          id: @tag_id,
-          name: "Gauging interest",
-          moderated: true,
-          emoji_id: nil,
-          emoji_name: nil
-        }
-      ],
-      flags: 16
     }
   end
 end
