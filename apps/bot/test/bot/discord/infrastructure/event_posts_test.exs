@@ -214,9 +214,9 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     assert {result, requests} == {:ok, expected_requests}
   end
 
-  # A duplicate whose delete Discord refused stays in the forum: no later
-  # run is due to sweep once the post is recorded, and only the log says so.
-  test "logs a warning naming the event and each duplicate it could not delete" do
+  # A duplicate whose delete Discord refused stays in the forum until the
+  # organizer's Refresh sweeps it again, and only the log says so.
+  test "logs a warning naming the event, each duplicate it could not delete and what sweeps again" do
     duplicate_id = "1578694137836750002"
     bot_user_id = "1578564390074974320"
 
@@ -245,9 +245,9 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     expected_line =
       "[warning] The forum keeps duplicates of the post of event #{@event_id} that Discord " <>
-        "refused to delete: #{duplicate_id} (:missing_permissions). No later run is due to " <>
-        "sweep the forum once the post is recorded, so they stay until a moderator deletes " <>
-        "them."
+        "refused to delete: #{duplicate_id} (:missing_permissions). The organizer's Refresh " <>
+        "of the event's setup card sweeps the forum again; until then, or until a moderator " <>
+        "deletes them, they stay."
 
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
     stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, hd(posts)} end)
