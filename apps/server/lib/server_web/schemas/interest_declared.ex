@@ -9,7 +9,7 @@ defmodule ServerWeb.Schemas.InterestDeclared do
   OpenApiSpex.schema(
     DomainEvent.variant_schema(
       "InterestDeclared",
-      "A Person declared interest in a published event: they are on its roster, Interested, and the bot redraws the event's status card with the new count.",
+      "A Person declared interest in a published event: they are on its roster, Interested. A RosterChanged follows it, in the same transaction.",
       InterestDeclaredData
     ),
     derive?: false

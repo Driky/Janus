@@ -9,7 +9,7 @@ defmodule ServerWeb.Schemas.RosterChanged do
   OpenApiSpex.schema(
     DomainEvent.variant_schema(
       "RosterChanged",
-      "An event's roster changed: someone joined it, or their participation changed.",
+      "An event's roster changed: a Person joined it or left it, or a participant on it went from Interested to Going or back. It follows the domain event of the change, in the same transaction; a consumer reloads the roster it needs.",
       RosterChangedData
     ),
     derive?: false

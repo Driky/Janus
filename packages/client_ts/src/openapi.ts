@@ -634,7 +634,7 @@ export interface components {
     };
     /**
      * InterestDeclared
-     * @description A Person declared interest in a published event: they are on its roster, Interested, and the bot redraws the event's status card with the new count.
+     * @description A Person declared interest in a published event: they are on its roster, Interested. A RosterChanged follows it, in the same transaction.
      */
     InterestDeclared: {
       data: components["schemas"]["InterestDeclaredData"];
@@ -795,7 +795,7 @@ export interface components {
     };
     /**
      * RosterChanged
-     * @description An event's roster changed: someone joined it, or their participation changed.
+     * @description An event's roster changed: a Person joined it or left it, or a participant on it went from Interested to Going or back. It follows the domain event of the change, in the same transaction; a consumer reloads the roster it needs.
      */
     RosterChanged: {
       data: components["schemas"]["RosterChangedData"];
