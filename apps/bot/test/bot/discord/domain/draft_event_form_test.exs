@@ -191,6 +191,37 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.read(submitted) == {:ok, expected_draft}
   end
 
+  # Leaving the start empty chooses a call for interest: what the
+  # duration and time zone hold is ignored, the zone usually being
+  # prefilled. A start of spaces only is empty, and Discord may hand back
+  # an empty field or none.
+  for {label, start} <- [
+        {"an empty start", %{"start" => ""}},
+        {"a start of spaces only", %{"start" => "   "}},
+        {"no start handed back", %{}}
+      ] do
+    test "reads a submitted form with #{label} as a call for interest, with no schedule, whatever its duration and zone" do
+      submitted =
+        Map.merge(
+          %{
+            "title" => "Picnic by the lake",
+            "description" => "Bring something to share.",
+            "duration" => "150",
+            "time_zone" => "Europe/Paris"
+          },
+          unquote(Macro.escape(start))
+        )
+
+      expected_draft = %{
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        schedule: nil
+      }
+
+      assert DraftEventForm.read(submitted) == {:ok, expected_draft}
+    end
+  end
+
   for {label, changes, expected_error} <- [
         {"a start in another order", %{"start" => "14/03/2027 19:30"}, :invalid_start},
         {"a duration without units", %{"duration" => "150"}, :invalid_duration}
