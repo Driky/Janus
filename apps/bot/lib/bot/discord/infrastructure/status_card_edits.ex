@@ -213,6 +213,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   defp report(event_id, {:exited, reason}, _state),
     do: log_failure(event_id, "it exited: #{Crash.shape(reason)}")
 
+  defp report(event_id, {:not_started, reason}, _state),
+    do: log_failure(event_id, "it could not start: #{Crash.shape(reason)}")
+
   defp report(event_id, :timed_out, state),
     do: log_failure(event_id, "it did not finish within #{state.timeout} ms")
 
@@ -280,25 +283,44 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   defp window_passed?(%{started_at: nil}, _now, _window), do: true
   defp window_passed?(%{started_at: started_at}, now, window), do: now - started_at >= window
 
+  # A redraw that cannot start (its task supervisor down for a moment)
+  # fails as any other, and counts for its card's window and the cap.
   defp start_redraw(state, event_id, card, now) do
+    state = %{state | started: state.started ++ [now]}
+
+    case spawn_redraw(state, event_id) do
+      {:ok, %Task{ref: ref, pid: pid}} ->
+        state.send_after.(self(), {:redraw_timeout, ref}, state.timeout)
+        card = %{card | started_at: now, marked_at: nil, redraw: ref}
+
+        %{
+          state
+          | cards: Map.put(state.cards, event_id, card),
+            redraws: Map.put(state.redraws, ref, {event_id, pid})
+        }
+
+      {:not_started, reason} ->
+        report(event_id, {:not_started, reason}, state)
+        card = %{card | started_at: now, marked_at: nil}
+        %{state | cards: Map.put(state.cards, event_id, card)}
+    end
+  end
+
+  defp spawn_redraw(state, event_id) do
     redraw = state.redraw
 
-    %Task{ref: ref, pid: pid} =
-      Task.Supervisor.async_nolink(state.task_supervisor, fn ->
-        run_redraw(redraw, event_id)
-      end)
-
-    state.send_after.(self(), {:redraw_timeout, ref}, state.timeout)
-
-    card = %{card | started_at: now, marked_at: nil, redraw: ref}
-
-    %{
-      state
-      | cards: Map.put(state.cards, event_id, card),
-        redraws: Map.put(state.redraws, ref, {event_id, pid}),
-        started: state.started ++ [now]
-    }
+    {:ok,
+     Task.Supervisor.async_nolink(state.task_supervisor, fn -> run_redraw(redraw, event_id) end)}
+  catch
+    :exit, reason -> {:not_started, exit_reason(reason)}
   end
+
+  # A call's exit carries the call: its own reason is the one to log.
+  defp exit_reason({reason, {module, function, args}})
+       when is_atom(module) and is_atom(function) and is_list(args),
+       do: reason
+
+  defp exit_reason(reason), do: reason
 
   # Sets a wake for the next instant something is due: a waiting card's
   # window passes with a slot free under the cap, or a quiet card's window
