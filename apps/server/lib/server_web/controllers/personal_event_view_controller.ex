@@ -2,6 +2,8 @@ defmodule ServerWeb.PersonalEventViewController do
   use ServerWeb, :controller
   use OpenApiSpex.ControllerSpecs
 
+  require Logger
+
   alias OpenApiSpex.Schema
   alias ServerWeb.EventBody
   alias ServerWeb.Schemas.ErrorResponse
@@ -59,7 +61,7 @@ defmodule ServerWeb.PersonalEventViewController do
       json(conn, %{
         event: EventBody.event(view.event),
         participation_status: participation_status(view.participation),
-        roster: roster(view.roster)
+        roster: roster(event_id, view.roster)
       })
     else
       {:error, :not_found} ->
@@ -83,17 +85,28 @@ defmodule ServerWeb.PersonalEventViewController do
   defp participation_status(nil), do: nil
   defp participation_status(participation), do: Atom.to_string(participation.status)
 
-  # Identity says who the participants are, in the roster's order.
-  defp roster(participations) do
+  # Identity says who the participants are, in the roster's order. A
+  # PersonId no Person has any more (a merge of two Persons will leave one
+  # gone) is left out here, logged, so the view is still answered.
+  defp roster(event_id, participations) do
     status_by_person_id = Map.new(participations, &{&1.person_id.value, &1.status})
+    person_ids = Enum.map(participations, & &1.person_id.value)
+    persons = Server.Identity.persons(person_ids)
+    warn_of_gone_participants(event_id, person_ids -- Enum.map(persons, & &1.id.value))
 
-    participations
-    |> Enum.map(& &1.person_id.value)
-    |> Server.Identity.persons()
-    |> Enum.map(fn person ->
+    Enum.map(persons, fn person ->
       person
       |> EventBody.person()
       |> Map.put(:status, Atom.to_string(Map.fetch!(status_by_person_id, person.id.value)))
     end)
+  end
+
+  defp warn_of_gone_participants(_event_id, []), do: :ok
+
+  defp warn_of_gone_participants(event_id, gone) do
+    Logger.warning(
+      "Event #{event_id} has participants on its roster no Person has any more, left out " <>
+        "of its personal event view: " <> Enum.join(gone, ", ")
+    )
   end
 end
