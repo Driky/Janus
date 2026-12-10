@@ -130,15 +130,18 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     marked_at = 500
     {edits, time, redraws} = start_edits()
 
-    mark(edits, @event_id)
-    assert_receive {:redraw, @event_id, first}
-    end_redraw(edits, first, :ok)
-    advance(time, edits, marked_at)
-    mark(edits, @event_id)
-    send(edits, {:wake, make_ref()})
-    _state = :sys.get_state(edits)
+    log =
+      capture_log(fn ->
+        mark(edits, @event_id)
+        assert_receive {:redraw, @event_id, first}
+        end_redraw(edits, first, :ok)
+        advance(time, edits, marked_at)
+        mark(edits, @event_id)
+        send(edits, {:wake, make_ref()})
+        _state = :sys.get_state(edits)
+      end)
 
-    assert in_flight(redraws) == 0
+    assert {log =~ @edits_lines, in_flight(redraws)} == {false, 0}
   end
 
   # The timeout set when a redraw started is not cancelled when it ends
