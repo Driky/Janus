@@ -2,7 +2,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   @moduledoc """
   The status card edits: they batch the redraws of status cards, so busy
   events stay within Discord's rate limits (see the rate-limit spike,
-  `docs/spikes/status-card-edit-rate.md`). One process for the whole bot,
+  `docs/spikes/status-card-edit-rate.md`), and share a budget of Discord
+  requests fairly across Discord servers. One process for the whole bot,
   keeping each card by its event's ID.
 
   A change to an event only marks its card as changed (`mark/2`), and the
@@ -14,45 +15,62 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   redraw updates the event's status card from the event as the server
   gives it when it runs
   (`Bot.Discord.Infrastructure.EventPosts.update_status_card/1`), so every
-  change marked before it started is in it. It is one Discord request, the
-  card's edit, and two more when Discord closed the post for quiet (the
-  refused edit has the post reopened, then the card edited again); an
-  event with no post recorded has its whole post drawn instead. A change
-  to the roster never changes the post's title or tag, and creates no
-  post, so a redraw neither retitles nor retags the post nor sweeps the
-  forum for duplicates. A card has at most one redraw in flight: a change
-  marked meanwhile is picked up by the next, due one window after the one
-  in flight started, or at once when it ends if that is later.
+  change marked before it started is in it, however late it starts. It is
+  one Discord request, the card's edit, and two more when Discord closed
+  the post for quiet (the refused edit has the post reopened, then the
+  card edited again); an event with no post recorded has its whole post
+  drawn instead, six requests when it creates the post. A change to the
+  roster never changes the post's title or tag, and creates no post, so a
+  redraw neither retitles nor retags the post nor sweeps the forum for
+  duplicates. A card has at most one redraw in flight: a change marked
+  meanwhile is picked up by the next, due one window after the one in
+  flight started, or at once when it ends if that is later. A mark stays
+  until a redraw of its card starts, so no change is lost while the card
+  waits.
 
-  The whole bot starts at most `:requests_per_second` redraws in any second,
-  and keeps at most `:max_in_flight` in flight, whichever cards they are
-  for. A redraw is one request, the card's edit, so the cap keeps card
-  edits within a fifth of Discord's 50 requests per second for the whole
-  bot; a closed post adds two requests to its redraw, and an event with no
-  post recorded the whole post's drawing. The bound in flight keeps
-  redraws that wait on a route Nostrum slows (a route Discord limits, or
-  the pause of every request of the bot after a 429) from piling up
-  requests in Nostrum's queue, and bounds the drawings of whole posts,
-  which read the forum and the guild. The cards waiting for a slot go out
-  oldest change first, by the time each was first marked since its last
-  redraw started. Every redraw started counts, for its card's window and
-  the cap.
+  The redraws share a budget of `:requests_per_second` Discord requests in
+  any second, counted over the last second as it slides. A redraw starts
+  only when the budget has room for one request, which it is charged as
+  it starts, and reports the requests it made, counted at the ports it
+  ran through (see `Bot.Discord.Infrastructure.RedrawTally`); those beyond
+  the first are charged as it ends, so later starts wait for them. A
+  second may so briefly exceed the budget by the extra requests of the
+  redraws in flight, which only a closed post or an event with no post
+  recorded makes. A redraw that reports nothing (it crashed, exited, was
+  killed for its timeout, could not start or returned outside its
+  contract) is charged its first request alone. The server's calls are no
+  Discord requests and are not charged.
 
-  The bound lets through `:max_in_flight` redraws per redraw's duration. A
-  redraw of one request takes a fraction of the 0.5 to 1.5 seconds drawing
-  the whole post does, roughly 0.1 to 0.5 seconds, neither duration
-  measured: 3 in flight let through 30 a second at 0.1 seconds and 6 at
-  0.5. So the cap of 10 a second limits the bot while a redraw takes under
-  0.3 seconds, and the bound above that. Once the busy cards across the
-  bot outnumber what that rate redraws in a window (20 while the cap
-  limits, 12 at 0.5 seconds a redraw), each card is redrawn less often
-  than every window: about every (busy cards / 10) seconds while the cap
-  limits, and every (busy cards / 3) times a redraw's duration while the
-  bound does. One guild whose routes Nostrum slows can hold the slots and
-  delay every other guild's cards. 3 is a conservative choice, not a
-  measured number. The bound counts redraws, not requests: a redraw killed
-  for its timeout may leave requests queued in Nostrum, which still go out
-  after it.
+  When the budget is short, the cards due take turns: round robin over
+  the Discord servers that have a card due, and within one Discord server
+  the oldest change first, by the time each card was first marked since
+  its last redraw started. The edits learn an event's Discord server from
+  its redraw, which reports the Discord server of the event it read, and
+  keep it for `:discord_server_retention` after the card last changed, so
+  a card that goes quiet and busy again within it takes its Discord
+  server's turns at once. A card whose Discord server they do not know
+  (its first redraw since the bot started, or since they forgot it) waits
+  in a lane of its own, which takes its turn as one Discord server does:
+  a burst of cards new to the bot shares that lane for their first
+  redraw. Each redraw started emits the `:telemetry` event
+  `start_telemetry_event/0`, with how long its change waited.
+
+  At one request a redraw, a budget of 20 keeps about 40 constantly busy
+  cards at full speed, one redraw every window each. Beyond that each card
+  is redrawn less often, about every (busy cards / 20) seconds, always
+  with the latest state, the Discord servers taking turns, so one Discord
+  server's burst delays another's cards by no more than its fair share.
+
+  Nothing bounds the redraws in flight but the budget's starts times how
+  long a redraw runs, at most `:timeout`: 20 starts a second at 0.5
+  seconds a redraw keep about 10 in flight. A card never has two, so a
+  Discord server whose routes Nostrum slows holds only its own redraws,
+  never a slot another Discord server's cards need. Nostrum queues the
+  requests of each route apart, a forum post's edits on a key of their
+  own, so a slow route delays only the requests queued behind it; a 429,
+  though, pauses every request of the bot until it passes, whichever
+  Discord server it came from. A redraw killed for its timeout may leave
+  requests queued in Nostrum, which still go out after it, uncharged.
 
   A redraw always edits the card: the edits cannot know what it shows
   without reading it through Nostrum, which would share the edits' rate
@@ -60,7 +78,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   on publishing, and on the setup card's Refresh and Publish while no post
   is recorded; a second bot during a deploy). A card is forgotten once it
   is quiet: no change waiting, no redraw in flight and its window passed.
-  So the edits hold only the busy cards.
+  So the edits hold only the busy cards, and the Discord servers of the
+  events changed within the retention.
 
   Each redraw runs in a task of its own under `:task_supervisor`, unlinked
   from the edits, and is killed when it runs past `:timeout`, the stream's
@@ -111,7 +130,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   - `:timeout`: how long a redraw may run, in milliseconds.
   - `:discord_server_retention`: how long the edits keep an event's
     Discord server after its card last changed, in milliseconds.
-  - `:redraw`: redraws the status card of an event;
+  - `:redraw`: redraws the status card of an event, and gives its result
+    with the Discord requests it made and the Discord server of the event
+    it read (`Bot.Discord.Infrastructure.RedrawTally.t/0`);
     `Bot.Discord.Infrastructure.EventPosts.update_status_card/1` by
     default.
   - `:clock`: the time now, in milliseconds, monotonic;

@@ -132,7 +132,8 @@ end
 # request, the card's edit, two more when Discord closed the post for
 # quiet (reopened on the refused edit, then edited again), and the whole
 # post drawn for an event with no post recorded, six requests when it
-# creates the post (lists the forum twice, reads it, creates). The redraws
+# creates it (the forum listed twice, two requests each, the forum read
+# and the post created). The redraws
 # share a budget of requests_per_second Discord requests in any second,
 # 40 percent of Discord's global 50: interaction replies are not bound to
 # the global limit, so the other 30 serve mentions, digests and the bot's
