@@ -106,6 +106,63 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert Enum.slice(card.fields, 3, 2) == expected_groups
   end
 
+  # A web-only Person has no Discord account to mention.
+  test "names a participant with no Discord account by their display name" do
+    roster = [
+      %RosterParticipant{
+        person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
+        display_name: "Bea",
+        discord_user_id: nil,
+        status: "interested"
+      }
+    ]
+
+    expected_interested_field = %{name: "Interested (1)", value: "Bea"}
+
+    card = OverviewTab.card(view(%{roster: roster}))
+
+    assert Enum.at(card.fields, 3) == expected_interested_field
+  end
+
+  # Discord takes 1024 characters in a field's value, and a mention cut in
+  # the middle would show as broken markup: 22 characters each with their
+  # separator, so 46 fit with what says how many more there are.
+  test "lists the participants that fit whole in the 1024 characters Discord takes in a field, then how many more" do
+    total = 60
+    shown = 46
+
+    roster =
+      for n <- 1..total do
+        participant(
+          "01937f2c-6a1b-7c3d-8e4f-#{String.pad_leading("#{n}", 12, "0")}",
+          "#{80_351_110_224_678_900 + n}",
+          "interested"
+        )
+      end
+
+    expected_value =
+      roster
+      |> Enum.take(shown)
+      |> Enum.map_join(", ", &"<@#{&1.discord_user_id}>")
+      |> Kernel.<>(" and #{total - shown} more")
+
+    card = OverviewTab.card(view(%{roster: roster}))
+
+    assert Enum.at(card.fields, 3) == %{name: "Interested (#{total})", value: expected_value}
+  end
+
+  # Nothing bounds a place yet, and Discord takes 1024 characters in a
+  # field's value.
+  test "cuts a place longer than Discord takes in a field to 1024 characters" do
+    place = String.duplicate("a", 2000)
+    expected_length = 1024
+
+    card = OverviewTab.card(view(%{event: %{event() | place: place}}))
+
+    place_field = Enum.find(card.fields, &(&1.name == "Place"))
+    assert String.length(place_field.value) == expected_length
+  end
+
   defp participant(person_id, discord_user_id, status) do
     %RosterParticipant{
       person_id: person_id,
