@@ -22,6 +22,7 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
   end
 
   @operation_id "getPersonalEventView"
+  @not_found_body %{"errors" => %{"detail" => "Not Found"}}
 
   # The bot writes the roster with a mention for a Person with a Discord
   # account, their display name otherwise, so each participant comes with
@@ -64,6 +65,93 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
 
     assert json_response(conn, 200) == expected_body
     assert_operation_response(conn, @operation_id)
+  end
+
+  # Interested is on the status card, so a Person may open the view first.
+  test "GET /api/events/:event_id/personal-view gives a Person with no participation a null status, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
+    viewer = register_person!(unique_snowflake(), "Ada")
+    expected_view = {nil, []}
+
+    conn =
+      get(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/personal-view?#{[acting_person_id: viewer]}"
+      )
+
+    body = json_response(conn, 200)
+    assert {body["participation_status"], body["roster"]} == expected_view
+    assert_operation_response(conn, @operation_id)
+  end
+
+  # A draft is private to its organizers, and telling it apart from a
+  # missing event would reveal it.
+  test "GET /api/events/:event_id/personal-view answers the 404 the API spec describes to a Person who does not organize the draft",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted =
+      conn
+      |> post_json(
+        ~p"/api/events",
+        draft_request(register_person!(unique_snowflake(), "Cy"), discord_server_id)
+      )
+      |> json_response(201)
+
+    viewer = register_person!(unique_snowflake(), "Ada")
+
+    conn =
+      get(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/personal-view?#{[acting_person_id: viewer]}"
+      )
+
+    assert json_response(conn, 404) == @not_found_body
+    assert_operation_response(conn, @operation_id)
+  end
+
+  # Unlike getEvent, the view is always some Person's.
+  for {label, query} <- [
+        {"no Person has", [acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"]},
+        {"is not a UUID", [acting_person_id: "80351110224678912"]},
+        {"is missing", []}
+      ] do
+    test "GET /api/events/:event_id/personal-view answers the 422 the API spec describes, naming the acting Person ID, to one that #{label}",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      expected_pointers = ["/acting_person_id"]
+
+      conn =
+        get(conn, ~p"/api/events/#{published["event_id"]}/personal-view?#{unquote(query)}")
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
+  # The clients are built against this contract, so every answer they must
+  # handle is in it, beside the 401 and 406 ServerWeb.ApiSpec adds.
+  test "the API spec gives getPersonalEventView every answer its clients must handle, each with its schema" do
+    expected_responses = [
+      {200, "PersonalEventView"},
+      {404, "ErrorResponse"},
+      {422, "ValidationErrorResponse"}
+    ]
+
+    pipeline_statuses = [401, 406, 413]
+
+    operation = ServerWeb.ApiSpec.spec().paths["/api/events/{event_id}/personal-view"].get
+
+    actual_responses =
+      for {status, response} <- Enum.sort(operation.responses),
+          status not in pipeline_statuses do
+        %OpenApiSpex.Reference{"$ref": "#/components/schemas/" <> schema_title} =
+          response.content["application/json"].schema
+
+        {status, schema_title}
+      end
+
+    assert {operation.operationId, actual_responses} == {@operation_id, expected_responses}
   end
 
   defp declare_interest!(conn, event_id, person_id) do
