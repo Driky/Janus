@@ -15,7 +15,10 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.OverviewTabMessage
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id),
@@ -23,9 +26,9 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case ReadPersonalEventView.run(server(), ButtonId.event_id(button_id), person) do
-      {:ok, view} ->
-        edit_reply(interaction, view |> OverviewTab.card() |> OverviewTabMessage.edit(), :done)
+    case shown(interaction, ButtonId.event_id(button_id), person) do
+      {:ok, edit} ->
+        edit_reply(interaction, edit, :done)
 
       {:error, :not_found} ->
         edit_reply(
@@ -34,7 +37,7 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
           {:refused, :not_found}
         )
 
-      {:error, reason} when reason in [:unavailable, :rejected] ->
+      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
         say_not_shown(interaction, reason)
     end
   end
@@ -46,6 +49,24 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
     do: say_not_shown(interaction, :unavailable)
 
   def handle(interaction, _button_id, :error), do: say_not_shown(interaction, :crashed)
+
+  # Reading the view and drawing its tab are the risky steps: a crash of
+  # either still gets the member an answer, and is logged without the
+  # arguments its stack frames carry.
+  defp shown(interaction, event_id, person) do
+    with {:ok, view} <- ReadPersonalEventView.run(server(), event_id, person),
+         do: {:ok, view |> OverviewTab.card() |> OverviewTabMessage.edit()}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Showing the personal event view of the button interaction #{interaction.id} " <>
+          "crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
 
   defp say_not_shown(interaction, reason),
     do: edit_reply(interaction, %{content: OverviewTab.not_shown(reason)}, {:refused, reason})
