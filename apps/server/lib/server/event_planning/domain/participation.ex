@@ -34,6 +34,14 @@ defmodule Server.EventPlanning.Domain.Participation do
 
   @type t :: %__MODULE__{event_id: EventId.t(), person_id: PersonId.t(), status: status()}
 
+  # The statuses that put a participant on the roster: Interested and
+  # Going, so far Interested only.
+  @roster_statuses [:interested]
+
+  @doc "Whether `participation` puts its participant on the roster."
+  @spec on_roster?(t()) :: boolean()
+  def on_roster?(%__MODULE__{status: status}), do: status in @roster_statuses
+
   @doc """
   Declares the interest of `person_id` in `event`, given the Person's
   participation in it, nil while they have none: the participation it

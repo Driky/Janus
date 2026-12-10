@@ -5,8 +5,9 @@ defmodule Server.EventPlanning.Application.GetPersonalEventView do
   and its roster, the participations of the participants on it, in the
   order they joined the event (see
   `c:Server.EventPlanning.Domain.ParticipationRepository.roster/1`).
-  A Person on the roster gets their participation from it, so the two
-  always agree; only a Person off it has theirs read apart.
+  The roster decides the Person's participation, so the two always
+  agree: a Person on it gets theirs from it, and one off it only one
+  read apart that keeps them off it.
 
   The event is found as `Server.EventPlanning.Application.GetEvent`
   finds it, for a Person: a draft only its organizers see, anyone else
@@ -57,19 +58,25 @@ defmodule Server.EventPlanning.Application.GetPersonalEventView do
 
   # The two reads share no transaction, so a participation stored between
   # them would show the Person on the roster yet with none, or the other
-  # way. The roster decides for a Person on it; only one off it is read
-  # apart (so far none is, a Person with no participation aside).
+  # way. The roster decides: a Person on it gets their participation from
+  # it, and one off it only a participation that keeps them off it (so
+  # far none does, so they get none). One read apart that would put them
+  # on it was stored after the roster was read, and the next view shows
+  # it.
   defp participation(participations, event, roster, person_id) do
     case Enum.find(roster, &(&1.person_id == person_id)) do
       %Participation{} = participation -> participation
-      nil -> fetched_participation(participations, event, person_id)
+      nil -> participation_off_roster(participations, event, person_id)
     end
   end
 
-  defp fetched_participation(participations, event, person_id) do
+  defp participation_off_roster(participations, event, person_id) do
     case participations.fetch(event.id, person_id) do
-      {:ok, participation} -> participation
-      {:error, :not_found} -> nil
+      {:ok, participation} ->
+        if Participation.on_roster?(participation), do: nil, else: participation
+
+      {:error, :not_found} ->
+        nil
     end
   end
 end
