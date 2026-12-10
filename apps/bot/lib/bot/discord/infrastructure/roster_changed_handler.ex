@@ -20,9 +20,8 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   before it started. A redraw that fails is logged by the status card
   edits, with what fixes it, never here: this handler has returned by
   then. A change marked but not redrawn when the bot stops is not
-  redrawn until the next change to the event's roster or the organizer's
-  Refresh on the setup card, since the stream's checkpoint has moved past
-  it.
+  redrawn until the next change to the event's roster, since the
+  stream's checkpoint has moved past it.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

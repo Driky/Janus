@@ -72,14 +72,15 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   runs once more after a failure that may pass, and retrying a lasting one
   (a permission the bot lacks) would only fail again every window. The
   changes the failed redraw was for stay unshown until the next change to
-  the event's roster, or the organizer's Refresh on the setup card,
-  redraws the card; a change marked while it was in flight is still
-  redrawn after it.
+  the event's roster redraws the card: the organizer's Refresh on the
+  setup card draws the post only while none is recorded, so it never
+  redraws the card of a recorded post. A change marked while the failed
+  redraw was in flight is still redrawn after it.
 
   The edits hold their marks in memory only. A change marked but not yet
   redrawn when the bot stops (a deploy, a crash) is not redrawn until the
-  next change to the event's roster or the organizer's Refresh, since the
-  stream's checkpoint has moved past the domain event that marked it.
+  next change to the event's roster, since the stream's checkpoint has
+  moved past the domain event that marked it.
   `Bot.Discord.Infrastructure.StatusCardEditsSupervisor` starts them,
   under this module's name, with the task supervisor of their redraws;
   `Bot.Application` starts it before the domain event stream.
@@ -156,7 +157,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
       Logger.warning(
         "The status card edits are not running, so the status card of event #{event_id} " <>
           "is not redrawn after this change to its roster: the next change to the event's " <>
-          "roster, or the organizer's Refresh on the setup card, redraws it."
+          "roster redraws it."
       )
     end
   end
@@ -277,9 +278,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   defp log_failure(event_id, why, details \\ "") do
     Logger.error(
-      "Redrawing the forum post of event #{event_id} after a change to its roster failed: " <>
-        "#{why}. The next change to the event's roster, or the organizer's Refresh on the " <>
-        "setup card, redraws it." <> details
+      "Redrawing the status card of event #{event_id} after a change to its roster failed: " <>
+        "#{why}. The next change to the event's roster redraws it." <> details
     )
 
     :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{event_id: event_id})
