@@ -361,6 +361,36 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id, nil) == expected
   end
 
+  # An edit that failed may still have reached Discord, so the card the
+  # post shows is no longer known: the retry edits it, even back to the
+  # card sent before.
+  test "edits on its retry a status card equal to the one last sent when its first edit failed" do
+    recorded = %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    sent_event = event(%{forum_post: recorded})
+    changed_event = event(%{forum_post: recorded, interested_count: 1})
+    sent_card = {@post_id, StatusCard.card(sent_event)}
+
+    stub_no_other_posts()
+
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil ->
+      if Process.put(:read_once?, true), do: {:ok, sent_event}, else: {:ok, changed_event}
+    end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, sent_event.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, 2, fn @post_id, _message ->
+      if Process.put(:edited_once?, true),
+        do: :ok,
+        else: {:error, {:discord_unavailable, :timeout}}
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id, sent_card) == {:ok, :drawn, sent_card}
+  end
+
   test "gives back the status card it created the post with, under the post's ID" do
     published = event()
     expected = {:ok, :drawn, {@post_id, StatusCard.card(published)}}
