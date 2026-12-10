@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Domain.Event
@@ -41,6 +42,29 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
     assert RosterChangedHandler.handle_event(roster_changed()) == :ok
     assert_received {:redrawn, %{embed: %{fields: fields}}}
     assert expected_field in fields
+  end
+
+  # The dispatcher logs only the shape of what a handler returns, so the
+  # handler logs why, with what fixes it, as an error.
+  test "logs why it could not redraw the post, saying the next change to the roster or the organizer's Refresh redraws it, and returns the failure" do
+    untagged_forum = %{forum() | available_tags: []}
+
+    expected_line =
+      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
+        "failed: the forum has no Gauging interest tag (someone renamed or deleted it): run " <>
+        "/setup again, which puts the tags back. The next change to the event's roster, or " <>
+        "the organizer's Refresh on the setup card, redraws it."
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post()} end)
+
+    {result, log} = with_log(fn -> RosterChangedHandler.handle_event(roster_changed()) end)
+
+    assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Gauging interest"}}, true}
   end
 
   defp roster_changed do
