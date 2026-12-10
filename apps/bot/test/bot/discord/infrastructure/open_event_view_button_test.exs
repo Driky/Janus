@@ -141,6 +141,28 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButtonTest do
     assert ended == {:refused, :crashed}
   end
 
+  # For example once the interaction's token has expired, 15 minutes after
+  # the click.
+  test "logs a reply Discord refuses and ends done with its answer failed" do
+    interaction = button_interaction(@custom_id)
+    view = view()
+
+    expected_line =
+      "[error] Could not edit the private reply of the button interaction 1300000000000000002 " <>
+        "with the personal event view: "
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id -> {:ok, view} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      {:error, %Nostrum.Error.ApiError{status_code: 401, response: %{code: 50_027}}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    assert ended == {:answer_failed, :done}
+  end
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
