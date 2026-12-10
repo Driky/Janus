@@ -10,6 +10,9 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   and duplicates of the post arise only where one is created, which only
   the drawing of the whole post (`Bot.Discord.Application.DrawEventPost`)
   does. So it neither reads the post nor the forum, nor sweeps it.
+
+  A step the server or Discord refuses ends the update with the step it
+  stopped at, and why.
   """
 
   alias Bot.Discord.Application.DrawEventPost
@@ -27,7 +30,9 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   end
 
   defp edit(%{posts: posts}, %Event{forum_post: %{post_id: post_id}} = event) do
-    :ok = posts.edit_first_message(post_id, %{embed: StatusCard.card(event)})
-    {:ok, :drawn}
+    case posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
+      :ok -> {:ok, :drawn}
+      {:error, reason} -> {:error, {:edit_status_card, reason}}
+    end
   end
 end
