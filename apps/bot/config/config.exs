@@ -127,24 +127,27 @@ end
 # pausing every request of the bot, interaction replies included, for up
 # to 5 seconds. So a card is redrawn at once after a quiet spell, then at
 # most once every window (milliseconds), half the refill rate, which
-# leaves room for a second bot process during a deploy. A redraw draws
-# the whole event post: about 5 Discord requests (the post, the forum, the
-# card's edit, and the sweep's listing of the guild's active threads and
-# of the forum's closed posts), on routes every event of the forum or
-# guild shares. So the whole bot starts at most
-# max_per_second redraws in any second, which keeps card edits, one per
-# redraw, within a fifth of Discord's 50 requests per second, and keeps
-# at most max_in_flight redraws in flight, which keeps the forum and
-# guild reads each redraw also makes from piling up. The cards waiting
-# for a slot go out oldest change first. The bound of 3 sets the bot's
-# throughput: about 3 redraws per redraw's duration, roughly 0.5 to 1.5
-# seconds each, so about 2 to 6 a second. Beyond a handful of busy cards
-# across the bot, each card is redrawn less often than every window, about
-# every (busy cards / 3) times a redraw's duration, and one guild whose
-# routes Nostrum slows can hold the slots and delay every other guild's
-# cards. 3 is a conservative choice, not a measured number. The bound
-# counts redraws, not requests: a redraw killed for its timeout may leave
-# requests queued in Nostrum, which still go out after it.
+# leaves room for a second bot process during a deploy. A redraw updates
+# the card alone (Bot.Discord.Application.UpdateStatusCard): one Discord
+# request, the card's edit, two more when Discord closed the post for
+# quiet (reopened on the refused edit, then edited again), and the whole
+# post drawn for an event with no post recorded. So the whole bot starts
+# at most max_per_second redraws in any second, which keeps card edits,
+# one per redraw, within a fifth of Discord's 50 requests per second, and
+# keeps at most max_in_flight redraws in flight, which keeps redraws that
+# wait on a route Nostrum slows from piling up requests in its queue, and
+# bounds the drawings of whole posts, which read the forum and the guild.
+# The cards waiting for a slot go out oldest change first. A redraw of
+# one request takes roughly 0.1 to 0.5 seconds, against 0.5 to 1.5 for
+# drawing the whole post, so 3 in flight let through about 6 to 30 a
+# second and the cap of 10 normally limits the bot first; neither
+# duration is measured. Beyond 20 busy cards across the bot, each card is
+# redrawn less often than every window, about every (busy cards / 10)
+# seconds, and one guild whose routes Nostrum slows can hold the slots and
+# delay every other guild's cards. 3 is a conservative choice, not a
+# measured number. The bound counts redraws, not requests: a redraw
+# killed for its timeout may leave requests queued in Nostrum, which
+# still go out after it.
 config :bot, :status_card_edits,
   window: :timer.seconds(2),
   max_per_second: 10,
@@ -154,12 +157,14 @@ config :bot, :status_card_edits,
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
 # forum post, and a RosterChanged marks its status card changed in the
-# status card edits (see :status_card_edits above), which redraw the post
+# status card edits (see :status_card_edits above), which redraw the card
 # with the counts the server gives then, collapsing the changes of a
 # window into one edit. InterestDeclared has none: the RosterChanged
-# recorded after it has the post redrawn, so a click costs at most one
+# recorded after it has the card redrawn, so a click costs at most one
 # redraw. Every draw of an event's post draws it again
-# (Bot.Discord.Application.DrawEventPost), so they converge.
+# (Bot.Discord.Application.DrawEventPost), and every redraw of its card
+# edits it again (Bot.Discord.Application.UpdateStatusCard), so they
+# converge.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,

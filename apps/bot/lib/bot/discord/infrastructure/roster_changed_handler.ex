@@ -14,7 +14,7 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   No handler of the bot acts on `InterestDeclared`, which every handler
   leaves alone: the server records a `RosterChanged` after it, in the
   same transaction, and this handler has the card redrawn on that one,
-  so a click on Interested costs at most one redraw of the post, not two.
+  so a click on Interested costs at most one redraw of the card, not two.
 
   Marking a card is idempotent, and a redraw counts every change marked
   before it started. A redraw that fails is logged by the status card

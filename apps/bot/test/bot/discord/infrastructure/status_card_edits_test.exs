@@ -100,9 +100,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_receive {:redraw, ^later_event_id, _redraw}
   end
 
-  # A redraw also reads the forum and the guild, on routes every event of
-  # the forum shares: the bound keeps those reads from piling up. A card
-  # waiting only for a redraw to end goes out oldest change first.
+  # A redraw may wait on a route Nostrum slows: the bound keeps such
+  # redraws from piling up requests in its queue. A card waiting only for
+  # a redraw to end goes out oldest change first.
   for ending <- [:returned_ok, :returned_error, :raised, :timed_out, :killed] do
     test "keeps at most the bound of redraws in flight across cards, the oldest change first when one ends: #{ending}" do
       bound = 1
