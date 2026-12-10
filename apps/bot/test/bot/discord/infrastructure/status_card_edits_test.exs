@@ -428,7 +428,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
         "roster failed: the forum has no Gauging interest tag (someone renamed or deleted " <>
         "it): run /setup again, which puts the tags back. The next change to the event's " <>
-        "roster, or the organizer's Refresh of its setup card, redraws it."
+        "roster, or the organizer's Refresh of its setup card while they still have it, " <>
+        "redraws it."
 
     {edits, _time} = start_edits()
 
