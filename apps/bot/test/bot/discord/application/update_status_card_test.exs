@@ -46,6 +46,19 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :not_published}
   end
 
+  # A refusal that will not pass, such as a permission the bot lacks, is
+  # not tried again: the caller logs it with what fixes it.
+  test "fails at once, with the step and why, when Discord refuses the edit for good" do
+    refusal = :missing_permissions
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> {:error, refusal} end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) ==
+             {:error, {:edit_status_card, refusal}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
