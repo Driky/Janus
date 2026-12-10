@@ -38,6 +38,10 @@ defmodule Server.EventPlanning.Domain.Participation do
   # Going, so far Interested only.
   @roster_statuses [:interested]
 
+  @doc "The statuses that put a participant on the roster, so far Interested only."
+  @spec roster_statuses() :: [status(), ...]
+  def roster_statuses, do: @roster_statuses
+
   @doc "Whether `participation` puts its participant on the roster."
   @spec on_roster?(t()) :: boolean()
   def on_roster?(%__MODULE__{status: status}), do: status in @roster_statuses

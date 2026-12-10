@@ -35,7 +35,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   def roster(%EventId{value: event_id}) do
     Repo.all(
       from participation in ParticipationRecord,
-        where: participation.event_id == ^event_id and participation.status in [:interested],
+        where:
+          participation.event_id == ^event_id and
+            participation.status in ^Participation.roster_statuses(),
         order_by: [participation.inserted_at, participation.person_id]
     )
     |> Enum.map(&to_domain/1)
