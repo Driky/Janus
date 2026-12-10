@@ -122,7 +122,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   end
 
   defp ended(card, {:ok, sent_card}), do: %{card | redraw: nil, sent: sent_card}
-  defp ended(card, _failed), do: %{card | redraw: nil}
+  defp ended(card, _failed), do: %{card | redraw: nil, sent: nil}
 
   # The span the bot-wide cap counts redraws over, in milliseconds.
   @cap_span 1_000
