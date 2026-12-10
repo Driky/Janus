@@ -103,25 +103,29 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # A redraw also reads the forum and the guild, on routes every event of
   # the forum shares: the bound keeps those reads from piling up. A card
   # waiting only for a redraw to end goes out oldest change first.
-  test "keeps at most the bound of redraws in flight across cards, the oldest change first when one ends" do
-    bound = 1
-    older_marked_at = 10
-    later_marked_at = 20
-    later_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
-    older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
-    {edits, time, redraws} = start_edits(max_in_flight: bound)
+  for ending <- [:returned_ok, :returned_error, :raised, :timed_out, :killed] do
+    test "keeps at most the bound of redraws in flight across cards, the oldest change first when one ends: #{ending}" do
+      bound = 1
+      older_marked_at = 10
+      later_marked_at = 20
+      later_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
+      older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
+      {edits, time, redraws} = start_edits(max_in_flight: bound)
 
-    mark(edits, @event_id)
-    assert_receive {:redraw, @event_id, first}
-    advance(time, edits, older_marked_at)
-    mark(edits, older_event_id)
-    advance(time, edits, later_marked_at)
-    mark(edits, later_event_id)
-    assert in_flight(redraws) == bound
-    end_redraw(edits, first, :ok)
+      capture_log(fn ->
+        mark(edits, @event_id)
+        assert_receive {:redraw, @event_id, first}
+        advance(time, edits, older_marked_at)
+        mark(edits, older_event_id)
+        advance(time, edits, later_marked_at)
+        mark(edits, later_event_id)
+        assert in_flight(redraws) == bound
+        end_by(unquote(ending), edits, time, first)
+      end)
 
-    assert_receive {:redraw, ^older_event_id, _redraw}
-    assert in_flight(redraws) == bound
+      assert_receive {:redraw, ^older_event_id, _redraw}
+      assert in_flight(redraws) == bound
+    end
   end
 
   # A wake set for later is replaced when something falls due sooner, and
@@ -463,6 +467,29 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # handle it, so the clock the test moves on next is not the mark's.
   defp mark(edits, event_id) do
     StatusCardEdits.mark(edits, event_id)
+    _state = :sys.get_state(edits)
+  end
+
+  # Ends the redraw `redraw` in one of the ways a redraw ends, and waits
+  # for `edits` to handle its end.
+  defp end_by(:returned_ok, edits, _time, redraw), do: end_redraw(edits, redraw, :ok)
+
+  defp end_by(:returned_error, edits, _time, redraw),
+    do: end_redraw(edits, redraw, {:error, {:tag_missing, "Gauging interest"}})
+
+  defp end_by(:raised, edits, _time, redraw),
+    do: finish_redraw(edits, redraw, fn -> raise ArgumentError end)
+
+  defp end_by(:timed_out, edits, time, redraw) do
+    monitor = Process.monitor(redraw)
+    advance(time, edits, @timeout)
+    assert_receive {:DOWN, ^monitor, :process, ^redraw, :killed}
+  end
+
+  defp end_by(:killed, edits, _time, redraw) do
+    monitor = Process.monitor(redraw)
+    Process.exit(redraw, :kill)
+    assert_receive {:DOWN, ^monitor, :process, ^redraw, :killed}
     _state = :sys.get_state(edits)
   end
 
