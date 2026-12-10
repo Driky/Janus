@@ -199,10 +199,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     start_due(%{state | cards: cards, redraws: redraws})
   end
 
-  defp report(_event_id, :ok, _state), do: :ok
+  defp report(_event_id, {:returned, :ok}, _state), do: :ok
 
-  defp report(event_id, {:error, failure}, _state),
+  defp report(event_id, {:returned, {:error, failure}}, _state),
     do: log_failure(event_id, EventPosts.describe(failure))
+
+  defp report(event_id, {:returned, returned}, _state),
+    do: log_failure(event_id, "it returned #{Crash.shape(returned)}")
 
   defp report(event_id, {:crashed, crash}, _state),
     do: log_failure(event_id, "it crashed", "\n" <> crash)
@@ -342,7 +345,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   # it is logged once, here, rather than as a task crash report too,
   # formatted without the arguments of its stack frames.
   defp run_redraw(redraw, event_id) do
-    redraw.(event_id)
+    {:returned, redraw.(event_id)}
   catch
     kind, reason -> {:crashed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
