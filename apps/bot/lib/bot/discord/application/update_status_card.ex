@@ -2,7 +2,8 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   @moduledoc """
   Updates the status card of an event's post after a change to its
   roster, with one Discord request: it reads the event as a reader acting
-  for no Person and edits the card of the post recorded in place.
+  for no Person and edits the card of the post recorded in place. An
+  event it does not see (a draft, or gone) has no card: nothing to do.
 
   A change to the roster changes only the counts the card shows: the
   post's title follows the event's title and its tag the event's status,
@@ -18,8 +19,14 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   @doc "Updates the status card of the event `event_id` with `ports`."
   @spec run(DrawEventPost.ports(), String.t()) ::
           {:ok, DrawEventPost.outcome()} | {:error, DrawEventPost.failure()}
-  def run(%{server: server, posts: posts}, event_id) do
-    {:ok, %Event{forum_post: %{post_id: post_id}} = event} = server.get_event(event_id, nil)
+  def run(%{server: server} = ports, event_id) do
+    case server.get_event(event_id, nil) do
+      {:ok, %Event{} = event} -> edit(ports, event)
+      {:error, :not_found} -> {:ok, :not_published}
+    end
+  end
+
+  defp edit(%{posts: posts}, %Event{forum_post: %{post_id: post_id}} = event) do
     :ok = posts.edit_first_message(post_id, %{embed: StatusCard.card(event)})
     {:ok, :drawn}
   end
