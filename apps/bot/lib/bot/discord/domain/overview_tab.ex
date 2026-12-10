@@ -23,6 +23,16 @@ defmodule Bot.Discord.Domain.OverviewTab do
   @typedoc "The tab as an embed's parts: title, fields and footer."
   @type t :: %{title: String.t(), fields: [EventCard.field()], footer: String.t()}
 
+  # Discord refuses an embed whose title, field names, field values and
+  # footer add up to more than 6000 characters, and nothing here checks
+  # the total: each part is bounded instead. Worst cases today: the title
+  # 256 (cut), When about 150 (a span over two days in a long zone name,
+  # then the viewer's timestamps), Duration about 40, Place 1024 (cut),
+  # the Interested group 1024 (cut on a whole entry), Your status 30, the
+  # field names about 60 and the footer 8: about 2,600 in all, and 5,500
+  # even were every field value at its 1024. The story that adds Going
+  # adds a group of up to 1024 more, which passes 6000 on that last count,
+  # so it must check this budget again.
   @doc "The Overview tab of `view`, as the server gives it."
   @spec card(PersonalEventView.t()) :: t()
   def card(%PersonalEventView{event: event} = view) do
