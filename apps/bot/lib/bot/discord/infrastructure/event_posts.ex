@@ -26,7 +26,14 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   """
   @spec draw(String.t()) :: :ok | {:error, DrawEventPost.failure()}
   def draw(event_id) do
-    with {:ok, _sent_card} <- draw(event_id, nil), do: :ok
+    case DrawEventPost.run(ports(), event_id) do
+      {:ok, outcome} ->
+        log_outcome(event_id, outcome)
+        :ok
+
+      {:error, _failure} = failed ->
+        failed
+    end
   end
 
   @doc """

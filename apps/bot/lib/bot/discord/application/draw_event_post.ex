@@ -11,10 +11,12 @@ defmodule Bot.Discord.Application.DrawEventPost do
      closed it (its lock, a moderator's, stays; no status wants its post
      closed yet, and Done and Cancelled will change this), the status
      card edited in place, the title and tag changed only when they
-     differ (Discord allows two renames in 10 minutes). A post or status
-     card a moderator deleted is left as it is and reported: the
-     reference is first writer wins, so no other post can be recorded
-     (replacing a deleted event post is a later decision).
+     differ (Discord allows two renames in 10 minutes). The card is not
+     edited when it equals the one the caller says it last sent to the
+     post (see `run/3`). A post or status card a moderator deleted is
+     left as it is and reported: the reference is first writer wins, so
+     no other post can be recorded (replacing a deleted event post is a
+     later decision).
   3. With none recorded, it looks in Discord first: the bot's posts titled
      as the event and created since the event was, open or among the most
      recently closed (one page, newest first; a post closed long ago is
