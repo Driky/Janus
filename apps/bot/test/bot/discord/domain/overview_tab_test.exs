@@ -1,0 +1,76 @@
+defmodule Bot.Discord.Domain.OverviewTabTest do
+  use ExUnit.Case, async: true
+
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.OverviewTab
+  alias Bot.Discord.Domain.PersonalEventView
+  alias Bot.Discord.Domain.RosterParticipant
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @viewer_person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @viewer_discord_user_id "80351110224678912"
+
+  # Paris is on UTC+1 in December. The roster lists the viewer too, in
+  # the order its participants joined.
+  test "shows the event's title, when, duration, place, who is Interested and the viewer's status" do
+    roster = [
+      participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "80351110224678913", "interested"),
+      participant(@viewer_person_id, @viewer_discord_user_id, "interested")
+    ]
+
+    expected_card = %{
+      title: "Picnic by the lake",
+      fields: [
+        %{
+          name: "When",
+          value:
+            "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
+              "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
+        },
+        %{name: "Duration", value: "3 hours"},
+        %{name: "Place", value: "The boathouse, north shore"},
+        %{name: "Interested (2)", value: "<@80351110224678913>, <@80351110224678912>"},
+        %{name: "Your status", value: "Interested"}
+      ],
+      footer: "Overview"
+    }
+
+    card = OverviewTab.card(view(%{roster: roster}))
+
+    assert card == expected_card
+  end
+
+  defp participant(person_id, discord_user_id, status) do
+    %RosterParticipant{
+      person_id: person_id,
+      display_name: "Ada",
+      discord_user_id: discord_user_id,
+      status: status
+    }
+  end
+
+  defp view(changes) do
+    struct!(
+      %PersonalEventView{
+        event: %Event{
+          event_id: @event_id,
+          title: "Picnic by the lake",
+          description: "Bring something to share.",
+          status: "scheduled",
+          schedule: %EventSchedule{
+            starts_at: ~U[2026-12-12 18:00:00Z],
+            ends_at: ~U[2026-12-12 21:00:00Z],
+            time_zone: "Europe/Paris",
+            duration_minutes: 180
+          },
+          place: "The boathouse, north shore",
+          discord_server_id: "1100000000000000001"
+        },
+        participation_status: "interested",
+        roster: [participant(@viewer_person_id, @viewer_discord_user_id, "interested")]
+      },
+      changes
+    )
+  end
+end
