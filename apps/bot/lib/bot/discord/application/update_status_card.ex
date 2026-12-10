@@ -11,6 +11,13 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   the drawing of the whole post (`Bot.Discord.Application.DrawEventPost`)
   does. So it neither reads the post nor the forum, nor sweeps it.
 
+  A post Discord closed for quiet is not read first to find it closed:
+  Discord refuses the edit of a message in a closed post (`:post_closed`),
+  and on that refusal the post is reopened, its lock left as a moderator
+  set it, and the card edited once more, two more requests. No status
+  wants its post closed yet; Done and Cancelled, which close it, will
+  change this.
+
   A post or status card a moderator deleted is left as it is and
   reported: the reference is first writer wins, so no other post can be
   recorded (replacing a deleted event post is a later decision). Any
@@ -34,17 +41,30 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   end
 
   defp edit(%{posts: posts}, %Event{forum_post: %{post_id: post_id}} = event) do
-    case posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
-      :ok ->
-        {:ok, :drawn}
+    message = %{embed: StatusCard.card(event)}
 
-      # A moderator deleted the post, or its status card, which can never
-      # be edited again: the post is left as it is.
-      {:error, refusal} when refusal in [:unknown_channel, :unknown_message] ->
-        {:ok, {:post_gone, post_id}}
+    case posts.edit_first_message(post_id, message) do
+      # Discord closes a post that goes quiet, and refuses to edit a
+      # message in it: reopened, its lock left as a moderator set it, then
+      # edited once more. No status wants its post closed yet; Done and
+      # Cancelled will, and change this.
+      {:error, :post_closed} ->
+        case posts.reopen_closed_post(post_id) do
+          :ok -> edited(post_id, posts.edit_first_message(post_id, message))
+          {:error, reason} -> {:error, {:reopen_post, reason}}
+        end
 
-      {:error, reason} ->
-        {:error, {:edit_status_card, reason}}
+      answer ->
+        edited(post_id, answer)
     end
   end
+
+  defp edited(_post_id, :ok), do: {:ok, :drawn}
+
+  # A moderator deleted the post, or its status card, which can never be
+  # edited again: the post is left as it is.
+  defp edited(post_id, {:error, refusal}) when refusal in [:unknown_channel, :unknown_message],
+    do: {:ok, {:post_gone, post_id}}
+
+  defp edited(_post_id, {:error, reason}), do: {:error, {:edit_status_card, reason}}
 end
