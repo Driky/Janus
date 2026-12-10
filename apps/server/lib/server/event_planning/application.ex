@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Application do
       DraftEvent,
       GetDraftToDraftAgain,
       GetEvent,
+      GetPersonalEventView,
       LatestTimeZone,
       PublishEvent,
       RecordForumPost

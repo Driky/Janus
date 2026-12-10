@@ -15,6 +15,14 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   @callback fetch(EventId.t(), PersonId.t()) :: {:ok, Participation.t()} | {:error, :not_found}
 
   @doc """
+  The participations of the event on its roster (so far the Interested
+  ones), in the order their participants joined the event: the order the
+  participations were stored in, those stored at the same instant by
+  PersonId.
+  """
+  @callback roster(EventId.t()) :: [Participation.t()]
+
+  @doc """
   How many participations the event has in each status, a status none
   has left out.
   """

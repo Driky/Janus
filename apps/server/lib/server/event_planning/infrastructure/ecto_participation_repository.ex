@@ -27,6 +27,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
     end
   end
 
+  # The primary key, which starts with the event, serves it. A
+  # participation keeps the instant it was stored, which is when its
+  # participant joined the event.
+  @impl true
+  @spec roster(EventId.t()) :: [Participation.t()]
+  def roster(%EventId{value: event_id}) do
+    Repo.all(
+      from participation in ParticipationRecord,
+        where: participation.event_id == ^event_id and participation.status in [:interested],
+        order_by: [participation.inserted_at, participation.person_id]
+    )
+    |> Enum.map(&to_domain/1)
+  end
+
   # The primary key, which starts with the event, serves it.
   @impl true
   @spec count_by_status(EventId.t()) :: %{Participation.status() => pos_integer()}
