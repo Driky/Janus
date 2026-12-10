@@ -27,7 +27,11 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsSupervisorTest do
 
     start_supervised!(
       {StatusCardEditsSupervisor,
-       window: 2_000, requests_per_second: 10, timeout: 15_000, redraw: redraw}
+       window: 2_000,
+       requests_per_second: 10,
+       timeout: 15_000,
+       discord_server_retention: 3_600_000,
+       redraw: redraw}
     )
 
     StatusCardEdits.mark(@event_id)

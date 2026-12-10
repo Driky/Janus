@@ -39,7 +39,7 @@ defmodule Bot.ConfigTest do
   # bot; the bound of 3 redraws in flight keeps redraws that wait on a
   # route Nostrum slows from piling up requests in its queue.
   test "redraws a status card at most every 2 seconds, starts at most 10 redraws a second and keeps at most 3 in flight" do
-    expected = [window: 2_000, requests_per_second: 10]
+    expected = [window: 2_000, requests_per_second: 10, discord_server_retention: 3_600_000]
 
     assert Application.fetch_env!(:bot, :status_card_edits) == expected
   end

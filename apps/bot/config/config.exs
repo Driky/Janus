@@ -153,7 +153,8 @@ end
 # queued in Nostrum, which still go out after it.
 config :bot, :status_card_edits,
   window: :timer.seconds(2),
-  requests_per_second: 10
+  requests_per_second: 10,
+  discord_server_retention: :timer.hours(1)
 
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the

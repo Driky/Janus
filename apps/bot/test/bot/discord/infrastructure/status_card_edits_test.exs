@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @window 2_000
   @timeout 15_000
+  @discord_server_retention 3_600_000
 
   # What a redraw of one request, the card's edit, reports, for an event
   # whose Discord server it did not learn.
@@ -516,13 +517,20 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   end
 
   # A missing setting fails the bot's start, not the first redraw.
-  for required <- [:task_supervisor, :window, :requests_per_second, :timeout] do
+  for required <- [
+        :task_supervisor,
+        :window,
+        :requests_per_second,
+        :timeout,
+        :discord_server_retention
+      ] do
     test "refuses to start without #{inspect(required)}" do
       options = [
         task_supervisor: start_supervised!(Task.Supervisor),
         window: @window,
         requests_per_second: 10,
-        timeout: @timeout
+        timeout: @timeout,
+        discord_server_retention: @discord_server_retention
       ]
 
       assert {:error, _reason} =
@@ -584,6 +592,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       window: @window,
       requests_per_second: 10,
       timeout: @timeout,
+      discord_server_retention: @discord_server_retention,
       redraw: fn event_id ->
         send(test_pid, {:redraw, event_id, self()})
 

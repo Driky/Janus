@@ -99,7 +99,8 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
         task_supervisor: task_supervisor,
         window: 2_000,
         requests_per_second: 10,
-        timeout: 15_000
+        timeout: 15_000,
+        discord_server_retention: 3_600_000
       ],
       changes
     )

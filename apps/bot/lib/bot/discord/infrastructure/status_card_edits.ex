@@ -109,6 +109,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     redraws may make in any second; each redraw is charged one as it
     starts.
   - `:timeout`: how long a redraw may run, in milliseconds.
+  - `:discord_server_retention`: how long the edits keep an event's
+    Discord server after its card last changed, in milliseconds.
   - `:redraw`: redraws the status card of an event;
     `Bot.Discord.Infrastructure.EventPosts.update_status_card/1` by
     default.
@@ -123,6 +125,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
           | {:window, pos_integer()}
           | {:requests_per_second, pos_integer()}
           | {:timeout, pos_integer()}
+          | {:discord_server_retention, pos_integer()}
           | {:redraw, (String.t() -> {:ok | {:error, DrawEventPost.failure()}, RedrawTally.t()})}
           | {:clock, (-> integer())}
           | {:send_after, (pid(), term(), non_neg_integer() -> reference())}
@@ -177,11 +180,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   end
 
   # Each card: when its last redraw started; when it was first marked
-  # since, while a change waits; and the reference of its redraw in
-  # flight. Each redraw in flight, by its task's reference: its card's
+  # since, while a change waits; when it was last marked; and the
+  # reference of its redraw in flight. Each redraw in flight, by its task's reference: its card's
   # event ID and its task's pid. The requests charged to the budget in the
   # last second, each as the instant it was charged and how many, oldest
-  # first. The Discord server of each event a redraw reported one for.
+  # first. The Discord server of each event a redraw reported one for,
+  # with when its card last changed, until the retention passes.
   # The lane served last in the turns, `{:lane, lane}`, nil before any.
   # The one wake set, if any: its token and when it is due.
   @impl GenServer
@@ -192,6 +196,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
        window: Keyword.fetch!(options, :window),
        requests_per_second: Keyword.fetch!(options, :requests_per_second),
        timeout: Keyword.fetch!(options, :timeout),
+       discord_server_retention: Keyword.fetch!(options, :discord_server_retention),
        redraw: Keyword.get(options, :redraw, &EventPosts.update_status_card/1),
        clock: Keyword.get(options, :clock, fn -> System.monotonic_time(:millisecond) end),
        send_after: Keyword.get(options, :send_after, &Process.send_after/3),
@@ -207,12 +212,33 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   @impl GenServer
   def handle_cast({:mark, event_id}, state) do
     now = state.clock.()
+    state = forget_stale_discord_servers(state, now)
 
     card =
-      Map.get(state.cards, event_id, %{started_at: nil, marked_at: nil, redraw: nil})
+      Map.get(state.cards, event_id, %{
+        started_at: nil,
+        marked_at: nil,
+        changed_at: nil,
+        redraw: nil
+      })
 
-    card = %{card | marked_at: card.marked_at || now}
-    {:noreply, start_due(%{state | cards: Map.put(state.cards, event_id, card)})}
+    card = %{card | marked_at: card.marked_at || now, changed_at: now}
+
+    discord_servers =
+      case Map.fetch(state.discord_servers, event_id) do
+        {:ok, {discord_server_id, _changed_at}} ->
+          Map.put(state.discord_servers, event_id, {discord_server_id, now})
+
+        :error ->
+          state.discord_servers
+      end
+
+    {:noreply,
+     start_due(%{
+       state
+       | cards: Map.put(state.cards, event_id, card),
+         discord_servers: discord_servers
+     })}
   end
 
   @impl GenServer
@@ -271,14 +297,20 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   end
 
   # The Discord server of the event the redraw read, which places its card
-  # in the turns from now on.
+  # in the turns from now on, kept from the card's last change.
   defp learn_discord_server(
          state,
          event_id,
          {:returned, {_result, %{discord_server_id: discord_server_id}}}
        )
-       when is_binary(discord_server_id),
-       do: %{state | discord_servers: Map.put(state.discord_servers, event_id, discord_server_id)}
+       when is_binary(discord_server_id) do
+    changed_at = Map.fetch!(state.cards, event_id).changed_at
+
+    %{
+      state
+      | discord_servers: Map.put(state.discord_servers, event_id, {discord_server_id, changed_at})
+    }
+  end
 
   defp learn_discord_server(state, _event_id, _result), do: state
 
@@ -342,14 +374,14 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   defp start_due(state) do
     now = state.clock.()
     charges = Enum.filter(state.charges, fn {at, _requests} -> now - at < @budget_span end)
-    state = %{state | charges: charges}
+    state = forget_stale_discord_servers(%{state | charges: charges}, now)
 
     lanes =
       state.cards
       |> Enum.filter(fn {_event_id, card} ->
         waiting?(card) and window_passed?(card, now, state.window)
       end)
-      |> Enum.group_by(fn {event_id, _card} -> Map.get(state.discord_servers, event_id) end)
+      |> Enum.group_by(fn {event_id, _card} -> discord_server(state, event_id) end)
       |> Map.new(fn {lane, cards} ->
         {lane, Enum.sort_by(cards, fn {event_id, card} -> {card.marked_at, event_id} end)}
       end)
@@ -358,6 +390,25 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     |> take_turns(lanes, budget_room(charges, state), now)
     |> forget_quiet(now)
     |> set_wake(now)
+  end
+
+  # The Discord server of the event `event_id`, nil while unknown.
+  defp discord_server(state, event_id) do
+    case Map.fetch(state.discord_servers, event_id) do
+      {:ok, {discord_server_id, _changed_at}} -> discord_server_id
+      :error -> nil
+    end
+  end
+
+  # Forgets the Discord server of every event whose card has not changed
+  # within the retention.
+  defp forget_stale_discord_servers(state, now) do
+    discord_servers =
+      Map.reject(state.discord_servers, fn {_event_id, {_discord_server_id, changed_at}} ->
+        now - changed_at >= state.discord_server_retention
+      end)
+
+    %{state | discord_servers: discord_servers}
   end
 
   # Starts the oldest card of the next lane in turn, a Discord server or
