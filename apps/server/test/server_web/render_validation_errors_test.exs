@@ -41,4 +41,27 @@ defmodule ServerWeb.RenderValidationErrorsTest do
 
     assert pointers([@no_member_validates, elsewhere]) == expected_pointers
   end
+
+  # A oneOf can fail because more than one member validates, while another
+  # member's errors lie under it: those are not why it failed, so the
+  # oneOf, which says why, is kept.
+  test "keeps a oneOf that more than one member validates, whatever lies under it" do
+    more_than_one = %Error{
+      reason: :one_of,
+      path: [:schedule],
+      meta: %{
+        message: "more than one schemas validate",
+        failed_schemas: [~s{Schema(title: "ThirdSchedule", type: :object)}],
+        valid_schemas: [
+          ~s{Schema(title: "FirstSchedule", type: :object)},
+          ~s{Schema(title: "SecondSchedule", type: :object)}
+        ]
+      }
+    }
+
+    nested = %Error{reason: :missing_field, name: :time_zone, path: [:schedule, :time_zone]}
+    expected_pointers = ["/schedule", "/schedule/time_zone"]
+
+    assert pointers([more_than_one, nested]) == expected_pointers
+  end
 end
