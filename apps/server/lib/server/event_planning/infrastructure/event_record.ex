@@ -21,6 +21,7 @@ defmodule Server.EventPlanning.Infrastructure.EventRecord do
     field :starts_at, :utc_datetime
     field :time_zone, :string
     field :duration_minutes, :integer
+    field :place, :string
     field :organizer_ids, {:array, :binary_id}
     field :forum_channel_id, :string
     field :forum_post_id, :string

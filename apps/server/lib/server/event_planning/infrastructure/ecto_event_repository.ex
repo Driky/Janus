@@ -158,6 +158,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       title: Title.new!(record.title),
       description: Description.new!(record.description),
       schedule: schedule(record),
+      place: record.place,
       organizer_ids: Enum.map(record.organizer_ids, &PersonId.new!/1),
       forum_post: forum_post(record)
     }
@@ -206,6 +207,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
         status: event.status,
         title: event.title.value,
         description: event.description.value,
+        place: event.place,
         organizer_ids: Enum.map(event.organizer_ids, & &1.value)
       },
       schedule_columns(event.schedule)

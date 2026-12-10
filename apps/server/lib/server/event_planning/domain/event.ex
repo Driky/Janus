@@ -10,9 +10,12 @@ defmodule Server.EventPlanning.Domain.Event do
   date poll will have none either, until its date is chosen). Publishing
   it (`publish/3`) makes it visible to every reader and fixes the forum
   channel it is posted in, its forum post reference
-  (`Server.EventPlanning.Domain.ForumPostReference`). The place,
-  commitment deadline, settings and invite links join it with the stories
-  that use them.
+  (`Server.EventPlanning.Domain.ForumPostReference`).
+
+  Its place, where it takes place as its organizers write it, is nil while
+  none is set, and nothing sets one yet: the story that lets the
+  organizers set it gives it its rules. The commitment deadline, settings
+  and invite links join it with the stories that use them.
   """
 
   alias Server.EventPlanning.Domain.ChannelId
@@ -36,7 +39,7 @@ defmodule Server.EventPlanning.Domain.Event do
     :schedule,
     :organizer_ids
   ]
-  defstruct @enforce_keys ++ [forum_post: nil]
+  defstruct @enforce_keys ++ [place: nil, forum_post: nil]
 
   @type t :: %__MODULE__{
           id: EventId.t(),
@@ -45,6 +48,7 @@ defmodule Server.EventPlanning.Domain.Event do
           title: Title.t(),
           description: Description.t(),
           schedule: Schedule.t() | nil,
+          place: String.t() | nil,
           organizer_ids: [PersonId.t(), ...],
           forum_post: ForumPostReference.t() | nil
         }
