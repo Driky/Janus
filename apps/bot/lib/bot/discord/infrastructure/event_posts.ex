@@ -26,44 +26,56 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   """
   @spec draw(String.t()) :: :ok | {:error, DrawEventPost.failure()}
   def draw(event_id) do
-    case DrawEventPost.run(ports(), event_id) do
-      {:ok, {:post_gone, post_id}} ->
-        Logger.warning(
-          "The forum post #{post_id} of event #{event_id} is gone from Discord (a moderator " <>
-            "deleted it or its status card), so the bot leaves it be: the server keeps the " <>
-            "first post recorded, and replacing a deleted event post is not built yet."
-        )
+    with {:ok, _sent_card} <- draw(event_id, nil), do: :ok
+  end
 
-        :ok
-
-      {:ok, {:duplicates_left, left}} ->
-        duplicates =
-          Enum.map_join(left, ", ", fn {post_id, reason} -> "#{post_id} (#{inspect(reason)})" end)
-
-        Logger.warning(
-          "The forum keeps duplicates of the post of event #{event_id} that Discord refused " <>
-            "to delete: #{duplicates}. The next run for the event deletes them."
-        )
-
-        :ok
-
-      {:ok, {:sweep_stopped, failure}} ->
-        why = describe_stopped_sweep(failure)
-
-        Logger.warning(
-          "The sweep for duplicates of the post of event #{event_id} stopped: #{why}. " <>
-            "The next run for the event sweeps again."
-        )
-
-        :ok
-
-      {:ok, _outcome} ->
-        :ok
+  @doc """
+  Draws the post of the event `event_id` as `draw/1` does, leaving the
+  status card unedited when it equals `sent_card`, the card last sent to
+  the post, and gives back the card the post shows as far as the run
+  knows (`nil` when it does not), or why the run failed.
+  """
+  @spec draw(String.t(), DrawEventPost.sent_card()) ::
+          {:ok, DrawEventPost.sent_card()} | {:error, DrawEventPost.failure()}
+  def draw(event_id, sent_card) do
+    case DrawEventPost.run(ports(), event_id, sent_card) do
+      {:ok, outcome, sent_card} ->
+        log_outcome(event_id, outcome)
+        {:ok, sent_card}
 
       {:error, _failure} = failed ->
         failed
     end
   end
+
+  defp log_outcome(event_id, {:post_gone, post_id}) do
+    Logger.warning(
+      "The forum post #{post_id} of event #{event_id} is gone from Discord (a moderator " <>
+        "deleted it or its status card), so the bot leaves it be: the server keeps the " <>
+        "first post recorded, and replacing a deleted event post is not built yet."
+    )
+  end
+
+  defp log_outcome(event_id, {:duplicates_left, left}) do
+    duplicates =
+      Enum.map_join(left, ", ", fn {post_id, reason} -> "#{post_id} (#{inspect(reason)})" end)
+
+    Logger.warning(
+      "The forum keeps duplicates of the post of event #{event_id} that Discord refused " <>
+        "to delete: #{duplicates}. The next run for the event deletes them."
+    )
+  end
+
+  defp log_outcome(event_id, {:sweep_stopped, failure}) do
+    why = describe_stopped_sweep(failure)
+
+    Logger.warning(
+      "The sweep for duplicates of the post of event #{event_id} stopped: #{why}. " <>
+        "The next run for the event sweeps again."
+    )
+  end
+
+  defp log_outcome(_event_id, _outcome), do: :ok
 
   @doc "Why a run failed, in words for the log, saying what fixes it where something does."
   @spec describe(DrawEventPost.failure()) :: String.t()
