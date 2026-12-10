@@ -72,8 +72,18 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
     do: edit_reply(interaction, %{content: OverviewTab.not_shown(reason)}, {:refused, reason})
 
   defp edit_reply(interaction, edit, answer) do
-    {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-    answer
+    case discord_api().edit_interaction_response(interaction, edit) do
+      {:ok, _message} ->
+        answer
+
+      {:error, why} ->
+        Logger.error(
+          "Could not edit the private reply of the button interaction #{interaction.id} " <>
+            "with the personal event view: #{inspect(why)}"
+        )
+
+        {:answer_failed, answer}
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
