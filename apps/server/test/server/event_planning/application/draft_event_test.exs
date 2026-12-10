@@ -59,6 +59,24 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     assert EctoEventRepository.fetch(event.id) == {:ok, event}
   end
 
+  # A call for interest: the organizer gauges interest before fixing a
+  # date, so the request states no schedule, and the draft has none.
+  test "drafts a call for interest, with no schedule, for a request that states none",
+       %{idempotency_key: idempotency_key} do
+    expected = %{status: :draft, schedule: nil}
+
+    {:ok, event, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{schedule: nil}),
+        @now
+      )
+
+    assert %{status: event.status, schedule: event.schedule} == expected
+    assert EctoEventRepository.fetch(event.id) == {:ok, event}
+  end
+
   # A client that got no answer, as after a timeout once the first request
   # committed, sends the same request again with the same key.
   test "answers a retried request with the event the first one drafted, drafting nothing more", %{
@@ -303,7 +321,8 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     assert {:error, {:invalid, ^expected_field_path, _message}} = result
   end
 
-  # A draft as the web layer passes it on, with `changes` over it.
+  # A draft as the web layer passes it on, with `changes` over it; a
+  # schedule of nil states none, as a call for interest does.
   defp request(idempotency_key, changes \\ %{}) do
     {schedule_changes, changes} = Map.pop(changes, :schedule, %{})
 
@@ -322,6 +341,9 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       },
       changes
     )
-    |> Map.update!(:schedule, &Map.merge(&1, schedule_changes))
+    |> Map.update!(:schedule, &schedule(&1, schedule_changes))
   end
+
+  defp schedule(_schedule, nil = _no_schedule), do: nil
+  defp schedule(schedule, schedule_changes), do: Map.merge(schedule, schedule_changes)
 end
