@@ -1,6 +1,7 @@
 defmodule ServerWeb.PersonalEventViewControllerTest do
   use ServerWeb.ConnCase, async: true
 
+  import ExUnit.CaptureLog
   import OpenApiSpex.TestAssertions
   import Server.SnowflakeFixture
 
@@ -64,6 +65,33 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
       )
 
     assert json_response(conn, 200) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
+  # Event Planning keeps a participant's PersonId whatever becomes of the
+  # Person: a merge of two Persons (PersonsMerged) will leave one gone
+  # while participations still name it. The view is still answered, the
+  # gone Person left out of the roster, and logged.
+  test "GET /api/events/:event_id/personal-view leaves out of the roster a participant no Person has any more, and logs it",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
+    gone = register_person!(unique_snowflake(), "Bea")
+    viewer = register_person!(unique_snowflake(), "Ada")
+    declare_interest!(conn, published["event_id"], gone)
+    remove_person!(gone)
+    expected_roster = []
+
+    {conn, log} =
+      with_log(fn ->
+        get(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/personal-view?#{[acting_person_id: viewer]}"
+        )
+      end)
+
+    assert json_response(conn, 200)["roster"] == expected_roster
+    assert log =~ "[warning]"
+    assert log =~ gone
     assert_operation_response(conn, @operation_id)
   end
 
@@ -199,6 +227,21 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
       },
       "idempotency_key" => "discord-interaction:" <> unique_snowflake()
     }
+  end
+
+  # A Person gone from Identity, as a merge into another will leave one,
+  # their Discord accounts with them.
+  defp remove_person!(person_id) do
+    import Ecto.Query
+
+    Server.Repo.delete_all(
+      from account in Server.Identity.Infrastructure.DiscordAccountRecord,
+        where: account.person_id == ^person_id
+    )
+
+    Server.Repo.delete_all(
+      from person in Server.Identity.Infrastructure.PersonRecord, where: person.id == ^person_id
+    )
   end
 
   # A Person, as the bot's first interaction for a member registers them,
