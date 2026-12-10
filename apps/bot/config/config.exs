@@ -127,13 +127,19 @@ end
 # pausing every request of the bot, interaction replies included, for up
 # to 5 seconds. So a card is redrawn at once after a quiet spell, then at
 # most once every window (milliseconds), half the refill rate, which
-# leaves room for a second bot process during a deploy; and the whole bot
-# starts at most max_per_second redraws in any second, a fifth of
-# Discord's 50 requests per second, the cards waiting for a slot going
-# out oldest change first.
+# leaves room for a second bot process during a deploy. A redraw draws
+# the whole event post: about 5 Discord requests (the post, the forum, the
+# card's edit and the sweep's two listings of the forum), on routes every
+# event of the forum or guild shares. So the whole bot starts at most
+# max_per_second redraws in any second, which keeps card edits, one per
+# redraw, within a fifth of Discord's 50 requests per second, and keeps
+# at most max_in_flight redraws in flight, which keeps the forum and
+# guild reads each redraw also makes from piling up. The cards waiting
+# for a slot go out oldest change first.
 config :bot, :status_card_edits,
   window: :timer.seconds(2),
-  max_per_second: 10
+  max_per_second: 10,
+  max_in_flight: 3
 
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the

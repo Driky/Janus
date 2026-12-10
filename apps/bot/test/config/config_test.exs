@@ -34,10 +34,12 @@ defmodule Bot.ConfigTest do
 
   # The rate-limit spike's finding: a forum post takes 1 edit per second
   # once its burst of 5 is spent, so a card is edited every 2 seconds at
-  # most, and the whole bot edits at most 10 cards a second, a fifth of
-  # Discord's 50 requests per second.
-  test "redraws a status card at most every 2 seconds, and at most 10 cards a second" do
-    expected = [window: 2_000, max_per_second: 10]
+  # most. The cap of 10 redraws started a second keeps card edits, one per
+  # redraw, within a fifth of Discord's 50 requests per second for the
+  # bot; the bound of 3 redraws in flight keeps the forum and guild reads
+  # each redraw also makes from piling up.
+  test "redraws a status card at most every 2 seconds, starts at most 10 redraws a second and keeps at most 3 in flight" do
+    expected = [window: 2_000, max_per_second: 10, max_in_flight: 3]
 
     assert Application.fetch_env!(:bot, :status_card_edits) == expected
   end

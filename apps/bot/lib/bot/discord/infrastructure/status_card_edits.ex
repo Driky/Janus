@@ -19,9 +19,11 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   is later.
 
   The whole bot starts at most `:max_per_second` redraws in any second,
-  whichever cards they are for; the cards waiting for a slot go out oldest
-  change first, by the time each was first marked since its last redraw
-  started. Every redraw started counts, for its card's window and the cap.
+  and keeps at most `:max_in_flight` in flight, whichever cards they are
+  for: a redraw draws the whole post, about 5 Discord requests, the
+  card's edit and reads of the forum and guild that every event of the
+  forum shares. The cards waiting for a slot go out oldest change first,
+  by the time each was first marked since its last redraw started. Every redraw started counts, for its card's window and the cap.
 
   A redraw always edits the card: the edits cannot know what it shows
   without reading it through Nostrum, which would share the edits' rate
@@ -72,6 +74,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     start, in milliseconds.
   - `:max_per_second`: how many redraws the bot starts in any second at
     most.
+  - `:max_in_flight`: how many redraws the bot has in flight at most.
   - `:timeout`: how long a redraw may run, in milliseconds.
   - `:redraw`: draws the post of an event;
     `Bot.Discord.Infrastructure.EventPosts.draw/1` by default.
@@ -85,6 +88,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
           | {:task_supervisor, Supervisor.supervisor()}
           | {:window, pos_integer()}
           | {:max_per_second, pos_integer()}
+          | {:max_in_flight, pos_integer()}
           | {:timeout, pos_integer()}
           | {:redraw, (String.t() -> :ok | {:error, DrawEventPost.failure()})}
           | {:clock, (-> integer())}
@@ -212,8 +216,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   @cap_span 1_000
 
   # Starts the redraw of every marked card whose window has passed, as
-  # many as the cap leaves room for, the oldest change first, then sets a
-  # wake for the next one due.
+  # many as the cap and the bound on redraws in flight leave room for, the
+  # oldest change first, then sets a wake for the next one due.
   defp start_due(state) do
     now = state.clock.()
     started = Enum.filter(state.started, &(now - &1 < @cap_span))
@@ -223,7 +227,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
       waiting?(card) and window_passed?(card, now, state.window)
     end)
     |> Enum.sort_by(fn {_event_id, card} -> card.marked_at end)
-    |> Enum.take(max(state.max_per_second - length(started), 0))
+    |> Enum.take(max(min(cap_room(started, state), flight_room(state)), 0))
     |> Enum.reduce(%{state | started: started}, fn {event_id, card}, state ->
       start_redraw(state, event_id, card, now)
     end)
@@ -247,6 +251,11 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   defp window_end(%{started_at: nil}, now, _window), do: now
   defp window_end(%{started_at: started_at}, _now, window), do: started_at + window
+
+  # How many more redraws the cap lets start now, given those `started`
+  # within its span, and how many more the bound lets be in flight.
+  defp cap_room(started, state), do: state.max_per_second - length(started)
+  defp flight_room(state), do: state.max_in_flight - map_size(state.redraws)
 
   # When the cap next leaves room for a redraw: now, or when the oldest
   # redraw started within the span leaves it.
@@ -289,10 +298,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
       |> Enum.filter(&(&1.redraw == nil))
       |> Enum.split_with(&waiting?/1)
 
+    # With every redraw slot in flight taken, the next one to end starts
+    # the next card, with no wake.
     next_start =
-      case Enum.map(waiting, &window_end(&1, now, state.window)) do
-        [] -> []
-        window_ends -> [max(Enum.min(window_ends), slot_free_at(state, now))]
+      case {flight_room(state), Enum.map(waiting, &window_end(&1, now, state.window))} do
+        {0, _window_ends} -> []
+        {_room, []} -> []
+        {_room, window_ends} -> [max(Enum.min(window_ends), slot_free_at(state, now))]
       end
 
     next =

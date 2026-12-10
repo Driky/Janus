@@ -12,7 +12,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   test "redraws a card at once when it is marked after a quiet spell" do
     {edits, _time, _redraws} = start_edits()
 
-    StatusCardEdits.mark(edits, @event_id)
+    mark(edits, @event_id)
 
     assert_receive {:redraw, @event_id, _redraw}
   end
@@ -24,12 +24,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     just_before_window = @window - 1
     {edits, time, redraws} = start_edits()
 
-    StatusCardEdits.mark(edits, @event_id)
+    mark(edits, @event_id)
     assert_receive {:redraw, @event_id, first}
     end_redraw(edits, first, :ok)
     advance(time, edits, marked_at)
-    StatusCardEdits.mark(edits, @event_id)
-    StatusCardEdits.mark(edits, @event_id)
+    mark(edits, @event_id)
+    mark(edits, @event_id)
     advance(time, edits, just_before_window)
     assert in_flight(redraws) == 0
     advance(time, edits, @window)
@@ -43,10 +43,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     past_window = @window + 1_000
     {edits, time, redraws} = start_edits()
 
-    StatusCardEdits.mark(edits, @event_id)
+    mark(edits, @event_id)
     assert_receive {:redraw, @event_id, in_flight}
     advance(time, edits, past_window)
-    StatusCardEdits.mark(edits, @event_id)
+    mark(edits, @event_id)
     _state = :sys.get_state(edits)
     assert in_flight(redraws) == 1
     end_redraw(edits, in_flight, :ok)
@@ -59,7 +59,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   test "forgets a card once its window passed with no change waiting" do
     {edits, time, _redraws} = start_edits()
 
-    StatusCardEdits.mark(edits, @event_id)
+    mark(edits, @event_id)
     assert_receive {:redraw, @event_id, first}
     end_redraw(edits, first, :ok)
     advance(time, edits, @window)
@@ -79,12 +79,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
     {edits, time, redraws} = start_edits(max_per_second: cap)
 
-    StatusCardEdits.mark(edits, @event_id)
+    mark(edits, @event_id)
     assert_receive {:redraw, @event_id, _redraw}
     advance(time, edits, older_marked_at)
-    StatusCardEdits.mark(edits, older_event_id)
+    mark(edits, older_event_id)
     advance(time, edits, later_marked_at)
-    StatusCardEdits.mark(edits, later_event_id)
+    mark(edits, later_event_id)
     advance(time, edits, second - 1)
     assert in_flight(redraws) == 1
     advance(time, edits, second)
@@ -106,12 +106,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
     {edits, time, redraws} = start_edits(max_in_flight: bound)
 
-    StatusCardEdits.mark(edits, @event_id)
+    mark(edits, @event_id)
     assert_receive {:redraw, @event_id, first}
     advance(time, edits, older_marked_at)
-    StatusCardEdits.mark(edits, older_event_id)
+    mark(edits, older_event_id)
     advance(time, edits, later_marked_at)
-    StatusCardEdits.mark(edits, later_event_id)
+    mark(edits, later_event_id)
     assert in_flight(redraws) == bound
     end_redraw(edits, first, :ok)
 
@@ -134,7 +134,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
     log =
       capture_log(fn ->
-        StatusCardEdits.mark(edits, @event_id)
+        mark(edits, @event_id)
         assert_receive {:redraw, @event_id, redraw}
         end_redraw(edits, redraw, {:error, failure})
       end)
@@ -150,7 +150,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     attach_telemetry(telemetry_event)
 
     capture_log(fn ->
-      StatusCardEdits.mark(edits, event_id)
+      mark(edits, event_id)
       assert_receive {:redraw, ^event_id, redraw}
       end_redraw(edits, redraw, {:error, {:tag_missing, "Gauging interest"}})
     end)
@@ -172,7 +172,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
     log =
       capture_log(fn ->
-        StatusCardEdits.mark(edits, @event_id)
+        mark(edits, @event_id)
         assert_receive {:redraw, @event_id, redraw}
         finish_redraw(edits, redraw, fn -> raise ArgumentError, secret end)
       end)
@@ -192,7 +192,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
     log =
       capture_log(fn ->
-        StatusCardEdits.mark(edits, @event_id)
+        mark(edits, @event_id)
         assert_receive {:redraw, @event_id, redraw}
         monitor = Process.monitor(redraw)
         advance(time, edits, @timeout)
@@ -214,7 +214,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
     log =
       capture_log(fn ->
-        StatusCardEdits.mark(edits, @event_id)
+        mark(edits, @event_id)
         assert_receive {:redraw, @event_id, redraw}
         monitor = Process.monitor(redraw)
         Process.exit(redraw, :kill)
@@ -268,6 +268,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
     {start_supervised!({StatusCardEdits, Keyword.merge(defaults, options)}), time,
      task_supervisor}
+  end
+
+  # Marks the card of `event_id` changed in `edits`, and waits for them to
+  # handle it, so the clock the test moves on next is not the mark's.
+  defp mark(edits, event_id) do
+    StatusCardEdits.mark(edits, event_id)
+    _state = :sys.get_state(edits)
   end
 
   # How many redraws run under `redraws`, the task supervisor.
