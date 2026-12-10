@@ -161,6 +161,20 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     assert UpdateStatusCard.run(ports(), @event_id) == {:error, {:reopen_post, refusal}}
   end
 
+  # As a drawing of the post does: a failure that may pass runs the update
+  # again once, whole, the event read again.
+  test "runs again once when Discord failed for a moment" do
+    unavailable = {:discord_unavailable, :timeout}
+
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, 2, fn @post_id, _message ->
+      if Process.put(:failed_once?, true), do: :ok, else: {:error, unavailable}
+    end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+  end
+
   test "fails at once, with the step and why, when the server refuses to read the event" do
     reason = :rejected
 
