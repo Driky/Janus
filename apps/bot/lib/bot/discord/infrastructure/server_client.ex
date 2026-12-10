@@ -53,13 +53,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
-  alias Janus.Client.RosterParticipant
   alias Janus.Client.PublishEventConflict
   alias Janus.Client.PublishEventRequest
   alias Janus.Client.RecordEventForumPostRequest
   alias Janus.Client.ReportParkedStreamMessageReplayRequest
   alias Janus.Client.ReportStreamCrashRequest
   alias Janus.Client.ResolveDiscordPersonRequest
+  alias Janus.Client.RosterParticipant
   alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
   alias Janus.Client.StreamCrashResponse
