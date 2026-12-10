@@ -42,6 +42,33 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # A status card update after a change to the roster meets a deleted
+  # post as the drawing of the post does, and the log says the same.
+  test "logs a warning naming the event and the post when the status card it updates is gone from Discord" do
+    published = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "scheduled",
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    expected_line =
+      "[warning] The forum post #{@post_id} of event #{@event_id} is gone from Discord"
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, :unknown_channel}
+    end)
+
+    {result, log} = with_log(fn -> EventPosts.update_status_card(@event_id) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   # A duplicate whose delete Discord refused stays in the forum until the
   # next run for the event; only the log says so meanwhile.
   test "logs a warning naming the event and each duplicate it could not delete" do
