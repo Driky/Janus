@@ -5,7 +5,10 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   Draft again button too, prefilled from the draft, under the custom ID
   `draft_again:<event_id>`, tied to that draft: its fields, and how the
   bot reads what was typed in them. Discord hands a form's fields back as
-  strings.
+  strings. The start chooses the mode: left empty with the duration, a
+  call for interest; filled, a fixed date. The Draft again form prefills
+  the duration, so a member drafting a call for interest from it empties
+  that too.
   """
 
   alias Bot.Discord.Domain.ButtonId

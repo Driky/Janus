@@ -6,7 +6,9 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
   such a draft: it opens the New event form
   (`Bot.Discord.Infrastructure.DraftEventModal`) prefilled from the draft,
   its title, description, duration and time zone, its start left empty
-  for the member to type, under the Draft again form's own custom ID,
+  for the member to type (a member who empties the start for a call for
+  interest empties the prefilled duration too, or the submission is
+  refused as a duration with no start), under the Draft again form's own custom ID,
   `draft_again:<event_id>`, tied to the draft
   (`Bot.Discord.Domain.DraftEventForm.draft_again_form/2`). Its submission
   is drafted as a New event submission is
