@@ -131,29 +131,27 @@ end
 # the card alone (Bot.Discord.Application.UpdateStatusCard): one Discord
 # request, the card's edit, two more when Discord closed the post for
 # quiet (reopened on the refused edit, then edited again), and the whole
-# post drawn for an event with no post recorded. So the whole bot starts
-# at most requests_per_second redraws in any second, which keeps card edits,
-# one per redraw, within a fifth of Discord's 50 requests per second, and
-# keeps at most max_in_flight redraws in flight, which keeps redraws that
-# wait on a route Nostrum slows from piling up requests in its queue, and
-# bounds the drawings of whole posts, which read the forum and the guild.
-# The cards waiting for a slot go out oldest change first. A redraw of
-# one request takes roughly 0.1 to 0.5 seconds, against 0.5 to 1.5 for
-# drawing the whole post, neither measured: 3 in flight let through 30 a
-# second at 0.1 seconds and 6 at 0.5, so the cap of 10 limits the bot
-# while a redraw takes under 0.3 seconds, and the bound above that. Once
-# the busy cards across the bot outnumber what that rate redraws in a
-# window (20 while the cap limits, 12 at 0.5 seconds a redraw), each
-# card is redrawn less often than every window: about every (busy cards
-# / 10) seconds while the cap limits, and every (busy cards / 3) times a
-# redraw's duration while the bound does. One guild whose routes Nostrum
-# slows can hold the slots and delay every other guild's cards. 3 is a
-# conservative choice, not a measured number. The bound counts redraws,
-# not requests: a redraw killed for its timeout may leave requests
-# queued in Nostrum, which still go out after it.
+# post drawn for an event with no post recorded, six requests when it
+# creates the post (lists the forum twice, reads it, creates). The redraws
+# share a budget of requests_per_second Discord requests in any second,
+# 40 percent of Discord's global 50: interaction replies are not bound to
+# the global limit, so the other 30 serve mentions, digests and the bot's
+# other writes. A redraw starts only with room for one request, which it
+# is charged as it starts, and the requests it made beyond it are charged
+# as it ends, so a second may briefly exceed the budget by the extra
+# requests of the redraws in flight. When the budget is short, the
+# Discord servers with a card due take turns, the oldest change first
+# within each. A redraw reports its event's Discord server, which the
+# edits keep for discord_server_retention after the card last changed,
+# so a card busy again within the hour is placed at once, and the edits
+# hold only the events changed in the last hour; a card whose Discord
+# server is not known waits in a lane of its own, which takes one turn.
+# 20 requests a second keep about 40 constantly busy cards at full speed,
+# one redraw every window each; beyond that each card is redrawn about
+# every (busy cards / 20) seconds, always with the latest state.
 config :bot, :status_card_edits,
   window: :timer.seconds(2),
-  requests_per_second: 10,
+  requests_per_second: 20,
   discord_server_retention: :timer.hours(1)
 
 # The handlers each domain event the server streams goes to, each a
