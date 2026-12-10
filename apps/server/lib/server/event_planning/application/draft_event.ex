@@ -1,13 +1,16 @@
 defmodule Server.EventPlanning.Application.DraftEvent do
   @moduledoc """
-  Drafts an event with a fixed schedule: a draft, private to its
-  organizers until it is published, whose first organizer is the acting
-  Person, in the Discord server whose forum it will be posted in. It
-  records `EventDrafted` in the same transaction.
+  Drafts an event: a draft, private to its organizers until it is
+  published, whose first organizer is the acting Person, in the Discord
+  server whose forum it will be posted in. It records `EventDrafted` in
+  the same transaction.
 
-  The organizer states the start on the wall clock of an IANA time zone;
-  the event keeps it as a UTC instant, converted with the zone's rules
-  (see `Server.EventPlanning.Domain.Schedule`).
+  The request states the event's mode by its schedule: a fixed date, or
+  none for a call for interest, a draft with no start, which publishing
+  makes gauge interest. For a fixed date, the organizer states the start
+  on the wall clock of an IANA time zone; the event keeps it as a UTC
+  instant, converted with the zone's rules (see
+  `Server.EventPlanning.Domain.Schedule`).
 
   An event is posted in its Discord server's forum channel, so none is
   drafted in a Discord server with no forum channel yet
@@ -45,13 +48,16 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           duration_minutes: integer()
         }
 
+  @typedoc """
+  The draft request, its schedule nil for a call for interest.
+  """
   @type input :: %{
           acting_person_id: String.t(),
           idempotency_key: String.t(),
           discord_server_id: String.t(),
           title: String.t(),
           description: String.t(),
-          schedule: schedule()
+          schedule: schedule() | nil
         }
 
   @typedoc """
@@ -172,6 +178,9 @@ defmodule Server.EventPlanning.Application.DraftEvent do
     end
   end
 
+  # A call for interest states no schedule, and has none.
+  defp schedule(nil, _now), do: {:ok, nil}
+
   defp schedule(schedule, now) do
     with {:ok, starts_at_local} <- starts_at_local(schedule.starts_at_local),
          {:ok, time_zone} <- valid([:schedule, :time_zone], TimeZone.new(schedule.time_zone)),
@@ -211,9 +220,9 @@ defmodule Server.EventPlanning.Application.DraftEvent do
       discord_server_id: input.discord_server_id,
       title: input.title,
       description: input.description,
-      starts_at: event.schedule.starts_at,
-      time_zone: input.schedule.time_zone,
-      duration_minutes: input.schedule.duration_minutes
+      starts_at: event.schedule && event.schedule.starts_at,
+      time_zone: input.schedule && input.schedule.time_zone,
+      duration_minutes: input.schedule && input.schedule.duration_minutes
     }
 
     case events.add_draft(event, request, [event_drafted]) do

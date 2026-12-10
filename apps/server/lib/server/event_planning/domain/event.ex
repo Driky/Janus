@@ -5,9 +5,9 @@ defmodule Server.EventPlanning.Domain.Event do
   Person who drafted it first, and its status follows the lifecycle of
   `Server.EventPlanning.Domain.EventStatus`.
 
-  An event starts as a draft with a fixed start and duration (`draft/6`);
-  its schedule is nil only for the kinds of event that have no start yet
-  (a call for interest, a date poll), which later stories add. Publishing
+  An event starts as a draft (`draft/6`), with a fixed start and duration,
+  or with no schedule for a call for interest, which has no start yet (a
+  date poll will have none either, until its date is chosen). Publishing
   it (`publish/3`) makes it visible to every reader and fixes the forum
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`). The place,
@@ -50,9 +50,9 @@ defmodule Server.EventPlanning.Domain.Event do
         }
 
   @doc """
-  Drafts an event with a fixed schedule: a draft, private to its organizers
-  until it is published, whose one organizer is `drafter`, and the
-  `EventDrafted` it records.
+  Drafts an event with `schedule`, a fixed date, or nil for a call for
+  interest: a draft, private to its organizers until it is published,
+  whose one organizer is `drafter`, and the `EventDrafted` it records.
   """
   @spec draft(
           EventId.t(),
@@ -60,7 +60,7 @@ defmodule Server.EventPlanning.Domain.Event do
           PersonId.t(),
           Title.t(),
           Description.t(),
-          Schedule.t()
+          Schedule.t() | nil
         ) ::
           {t(), EventDrafted.t()}
   def draft(
@@ -69,8 +69,9 @@ defmodule Server.EventPlanning.Domain.Event do
         %PersonId{} = drafter,
         %Title{} = title,
         %Description{} = description,
-        %Schedule{} = schedule
-      ) do
+        schedule
+      )
+      when is_struct(schedule, Schedule) or is_nil(schedule) do
     event = %__MODULE__{
       id: id,
       discord_server_id: discord_server_id,

@@ -7,8 +7,9 @@ defmodule Server.EventPlanning.Domain.DraftRequest do
   It keeps what was asked, as asked: the Discord server, the title and
   description as sent, and the schedule as the start's UTC instant, the
   zone's name and the duration, so the same local start in the same zone
-  compares equal however the event changes later. Keys are kept for good,
-  one per draft.
+  compares equal however the event changes later. A call for interest
+  states no schedule, and keeps all three nil. Keys are kept for good, one
+  per draft.
   """
 
   alias Server.EventPlanning.Domain.EventId
@@ -35,9 +36,9 @@ defmodule Server.EventPlanning.Domain.DraftRequest do
           discord_server_id: String.t(),
           title: String.t(),
           description: String.t(),
-          starts_at: DateTime.t(),
-          time_zone: String.t(),
-          duration_minutes: integer()
+          starts_at: DateTime.t() | nil,
+          time_zone: String.t() | nil,
+          duration_minutes: integer() | nil
         }
 
   @doc """
