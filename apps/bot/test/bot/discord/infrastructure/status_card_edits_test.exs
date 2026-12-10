@@ -95,6 +95,30 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_receive {:redraw, ^later_event_id, _redraw}
   end
 
+  # A redraw also reads the forum and the guild, on routes every event of
+  # the forum shares: the bound keeps those reads from piling up. A card
+  # waiting only for a redraw to end goes out oldest change first.
+  test "keeps at most the bound of redraws in flight across cards, the oldest change first when one ends" do
+    bound = 1
+    older_marked_at = 10
+    later_marked_at = 20
+    later_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
+    older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
+    {edits, time, redraws} = start_edits(max_in_flight: bound)
+
+    StatusCardEdits.mark(edits, @event_id)
+    assert_receive {:redraw, @event_id, first}
+    advance(time, edits, older_marked_at)
+    StatusCardEdits.mark(edits, older_event_id)
+    advance(time, edits, later_marked_at)
+    StatusCardEdits.mark(edits, later_event_id)
+    assert in_flight(redraws) == bound
+    end_redraw(edits, first, :ok)
+
+    assert_receive {:redraw, ^older_event_id, _redraw}
+    assert in_flight(redraws) == bound
+  end
+
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
   test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
@@ -223,6 +247,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       task_supervisor: task_supervisor,
       window: @window,
       max_per_second: 10,
+      max_in_flight: 10,
       timeout: @timeout,
       redraw: fn event_id ->
         send(test_pid, {:redraw, event_id, self()})
