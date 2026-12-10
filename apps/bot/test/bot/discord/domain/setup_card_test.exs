@@ -166,6 +166,16 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert controls == expected_controls
   end
 
+  # Once a call for interest is published, the card still on screen says
+  # its status in words.
+  test "says a published call for interest is gauging interest" do
+    expected_footer = "Status: gauging interest."
+
+    card = SetupCard.card(event(%{status: "gauging_interest", schedule: nil}), @drawn_at)
+
+    assert card.footer == expected_footer
+  end
+
   # Once published (or cancelled), there is nothing to publish.
   test "has only Refresh once the event is past the draft" do
     expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
