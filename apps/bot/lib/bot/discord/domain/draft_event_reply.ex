@@ -26,6 +26,8 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   Why an event was not drafted:
 
     * `:person_unresolved`: the server did not resolve who acts;
+    * `:missing_start`: a duration was typed with no start, which a call
+      for interest leaves empty too, and the bot asked the server nothing;
     * `:invalid_start`, `:invalid_duration`: the bot could not read the
       start or the duration, and asked the server nothing;
     * `:missing_duration`, `:missing_time_zone`,
@@ -48,6 +50,7 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   """
   @type failure ::
           :person_unresolved
+          | :missing_start
           | :invalid_start
           | :invalid_duration
           | :missing_duration
@@ -79,6 +82,12 @@ defmodule Bot.Discord.Domain.DraftEventReply do
       @prefix <>
         "the bot could not find out who you are, as the server did not answer. " <>
         "Try again in a moment."
+
+  def failure(:missing_start),
+    do:
+      @prefix <>
+        "a duration needs a start, such as 2027-03-14 19:30. Leave both the start and the " <>
+        "duration empty for a call for interest, with no date yet. Try again."
 
   def failure(:invalid_start),
     do:
