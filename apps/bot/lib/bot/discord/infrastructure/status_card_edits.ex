@@ -114,10 +114,24 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   @doc """
   Marks the status card of the event `event_id` as changed, for the
   status card edits `server`, those running under this module's name by
-  default.
+  default. When they are not running, as between a crash and their
+  restart, the change is logged as a warning, and not redrawn.
   """
   @spec mark(GenServer.server(), String.t()) :: :ok
-  def mark(server \\ __MODULE__, event_id), do: GenServer.cast(server, {:mark, event_id})
+  def mark(server \\ __MODULE__, event_id) do
+    # A cast to a name no process holds is dropped silently. The edits may
+    # still stop between this check and the cast, a window too narrow to
+    # guard.
+    if GenServer.whereis(server) do
+      GenServer.cast(server, {:mark, event_id})
+    else
+      Logger.warning(
+        "The status card edits are not running, so the status card of event #{event_id} " <>
+          "is not redrawn after this change to its roster: the next change to the event's " <>
+          "roster, or the organizer's Refresh on the setup card, redraws it."
+      )
+    end
+  end
 
   # Each card: when its last redraw started; when it was first marked
   # since, while a change waits; and the reference of its redraw in
