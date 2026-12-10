@@ -5,8 +5,6 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
   import Server.SnowflakeFixture
 
   alias Server.EventPlanning.ForumChannelsStubs
-  alias Server.EventPlanning.Infrastructure.EventRecord
-  alias Server.Repo
 
   # The member who asks, fresh, so no other test writes their Discord
   # account.
@@ -58,31 +56,22 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
-  # Event Planning stores a draft with no start yet, the kind a call for
-  # interest will be, though nothing drafts one yet: its record is written
-  # here directly. It has no duration or zone to prefill.
+  # A call for interest is a draft with no start yet, never offered Draft
+  # again on its setup card: should a stale or forged click read it, it has
+  # no duration or zone to prefill.
   test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers no duration or zone for a draft with no start yet",
        %{conn: conn, discord_user_id: discord_user_id} do
     organizer_id = register_person!(discord_user_id)
-    event_id = Uniq.UUID.uuid7()
-
-    Repo.insert!(%EventRecord{
-      id: event_id,
-      discord_server_id: "1100000000000000001",
-      status: :draft,
-      title: "Picnic by the lake",
-      description: "",
-      organizer_ids: [organizer_id]
-    })
+    call_for_interest = draft!(organizer_id, nil)
 
     expected_body = %{
       "title" => "Picnic by the lake",
-      "description" => "",
+      "description" => "Bring something to share.",
       "duration_minutes" => nil,
       "time_zone" => nil
     }
 
-    conn = get(conn, defaults_path(discord_user_id, event_id))
+    conn = get(conn, defaults_path(discord_user_id, call_for_interest.id.value))
 
     assert json_response(conn, 200) == expected_body
     assert_operation_response(conn, @operation_id)
@@ -174,6 +163,8 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     defaults_path(discord_user_id, draft.id.value)
   end
 
+  # A draft of `organizer_id`'s starting at `starts_at_local` in Tokyo, or
+  # with no schedule, a call for interest, for a start of nil.
   defp draft!(
          organizer_id,
          starts_at_local \\ "2999-06-12T18:00",
@@ -187,11 +178,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
           discord_server_id: "1100000000000000001",
           title: "Picnic by the lake",
           description: "Bring something to share.",
-          schedule: %{
-            starts_at_local: starts_at_local,
-            time_zone: "Asia/Tokyo",
-            duration_minutes: 150
-          }
+          schedule: schedule(starts_at_local)
         },
         Server.EventPlanning.ForumChannelsStubs.WithForum,
         drafted_at
@@ -199,6 +186,11 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
 
     event
   end
+
+  defp schedule(nil = _call_for_interest), do: nil
+
+  defp schedule(starts_at_local),
+    do: %{starts_at_local: starts_at_local, time_zone: "Asia/Tokyo", duration_minutes: 150}
 
   defp defaults_path(discord_user_id, event_id),
     do: ~p"/api/persons/discord/#{discord_user_id}/events/#{event_id}/draft-again-defaults"

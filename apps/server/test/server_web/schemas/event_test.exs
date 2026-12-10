@@ -22,8 +22,8 @@ defmodule ServerWeb.Schemas.EventTest do
     assert event.properties.status.enum == expected_statuses
   end
 
-  # A call for interest, or an event whose date poll is open, has no start
-  # yet; later stories build both.
+  # A call for interest, or an event whose date poll is open (a later
+  # story), has no start yet.
   test "an Event with no start yet matches the Event schema, its schedule null" do
     event_without_start = %{
       "event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
