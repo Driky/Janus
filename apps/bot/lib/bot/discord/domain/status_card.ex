@@ -99,46 +99,13 @@ defmodule Bot.Discord.Domain.StatusCard do
   # none, and Discord refuses a field with an empty value.
   defp organizers([]), do: "None known."
 
-  # A mention inside an embed shows the member and notifies nobody. Cut in
-  # the middle, a mention would show as broken markup, so when they do not
-  # all fit in a field, those that fit whole are listed, then how many
-  # more there are.
   defp organizers(organizers) do
-    names = Enum.map(organizers, &organizer/1)
-    all = Enum.join(names, ", ")
-
-    if EventCard.fits_in_field?(all),
-      do: all,
-      else: first_that_fit(names, length(names))
-  end
-
-  # The longest start of `names` that fits in a field with how many more
-  # there are after it.
-  defp first_that_fit(names, total) do
-    names
-    |> Enum.reduce_while([], fn name, shown ->
-      more = [name | shown]
-
-      if EventCard.fits_in_field?(listed(Enum.reverse(more), total)),
-        do: {:cont, more},
-        else: {:halt, shown}
+    organizers
+    |> Enum.map(fn %EventOrganizer{} = organizer ->
+      EventCard.person(organizer.discord_user_id, organizer.display_name)
     end)
-    |> Enum.reverse()
-    |> listed(total)
+    |> EventCard.names_that_fit()
   end
-
-  # `shown` of `total` names, then how many more there are.
-  defp listed(shown, total) do
-    more = total - length(shown)
-    Enum.join(shown, ", ") <> " and #{more} more"
-  end
-
-  # A Person with no Discord account (a web-only Person) has nothing to
-  # mention: their display name stands for them.
-  defp organizer(%EventOrganizer{discord_user_id: nil, display_name: display_name}),
-    do: display_name
-
-  defp organizer(%EventOrganizer{discord_user_id: discord_user_id}), do: "<@#{discord_user_id}>"
 
   @doc """
   The title of the event's post: the event's title, cut to the 100

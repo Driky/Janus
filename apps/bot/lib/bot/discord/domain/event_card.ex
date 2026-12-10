@@ -3,7 +3,8 @@ defmodule Bot.Discord.Domain.EventCard do
   What the setup card and the status card both write of an event, written
   once so the two cannot drift: its description, or a line saying it has
   none, and when it takes place, in its own time zone and in each
-  viewer's (Discord timestamp markup), and how long it lasts.
+  viewer's (Discord timestamp markup), and how long it lasts; and how a
+  field lists people, so that it stays within Discord's limits.
   """
 
   alias Bot.Discord.Domain.DiscordText
@@ -43,6 +44,53 @@ defmodule Bot.Discord.Domain.EventCard do
   @doc "Whether `value` fits whole in a field: Discord takes 1024 characters."
   @spec fits_in_field?(String.t()) :: boolean()
   def fits_in_field?(value), do: DiscordText.character_count(value) <= @max_field_value
+
+  @doc """
+  How a card names a Person: a mention of their Discord account, which
+  shows the member and, inside an embed, notifies nobody; or, for a
+  Person with no Discord account (a web-only Person), who has nothing to
+  mention, their display name.
+  """
+  @spec person(String.t() | nil, String.t()) :: String.t()
+  def person(nil = _discord_user_id, display_name), do: display_name
+  def person(discord_user_id, _display_name), do: "<@#{discord_user_id}>"
+
+  @doc """
+  The value of a field listing `names` (mentions or display names), comma
+  separated: all of them when they fit whole in a field, else those that
+  fit whole, then how many more there are. Cut in the middle, a mention
+  would show as broken markup, so a name is never cut. `names` is not
+  empty: Discord refuses a field with an empty value.
+  """
+  @spec names_that_fit([String.t(), ...]) :: String.t()
+  def names_that_fit([_name | _more] = names) do
+    all = Enum.join(names, ", ")
+
+    if fits_in_field?(all),
+      do: all,
+      else: first_that_fit(names, length(names))
+  end
+
+  # The longest start of `names` that fits in a field with how many more
+  # there are after it.
+  defp first_that_fit(names, total) do
+    names
+    |> Enum.reduce_while([], fn name, shown ->
+      more = [name | shown]
+
+      if fits_in_field?(listed(Enum.reverse(more), total)),
+        do: {:cont, more},
+        else: {:halt, shown}
+    end)
+    |> Enum.reverse()
+    |> listed(total)
+  end
+
+  # `shown` of `total` names, then how many more there are.
+  defp listed(shown, total) do
+    more = total - length(shown)
+    Enum.join(shown, ", ") <> " and #{more} more"
+  end
 
   @doc """
   A field of a card named `name`, its value cut to the 1024 characters
