@@ -82,18 +82,18 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert :sys.get_state(edits).cards == %{}
   end
 
-  # Many busy cards keep their edits, one per redraw, within a fifth of
-  # Discord's 50 requests per second for the whole bot: the cards waiting
-  # for a slot go out oldest change first, each when the oldest redraw of
-  # the last second is a second old.
-  test "starts at most the cap of redraws in a second across cards, the oldest change first" do
-    cap = 1
+  # Many busy cards keep their edits, one request per redraw, within the
+  # budget for the whole bot: the cards of one Discord server (here all
+  # unknown) waiting for room go out oldest change first, each when the
+  # oldest request charged in the last second is a second old.
+  test "starts at most the budget of one-request redraws in a second across cards, the oldest change first" do
+    budget = 1
     second = 1_000
     older_marked_at = 10
     later_marked_at = 20
     later_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
     older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
-    {edits, time} = start_edits(requests_per_second: cap)
+    {edits, time} = start_edits(requests_per_second: budget)
 
     mark(edits, @event_id)
     advance(time, edits, older_marked_at)
@@ -304,21 +304,23 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     refute log =~ @edits_lines
   end
 
-  # The cap counts redraws started across cards, however many it allows.
-  test "starts exactly the cap of redraws in a second, the next card waiting for the second to pass" do
-    cap = 3
+  # The budget counts the requests charged across cards, however many it
+  # allows.
+  test "starts exactly the budget of one-request redraws in a second, the next card waiting for the second to pass" do
+    budget = 3
     second = 1_000
 
     event_ids =
-      for n <- 1..(cap + 1), do: "0193f1a2-7b3c-7def-8123-00000000000#{n}"
+      for n <- 1..(budget + 1), do: "0193f1a2-7b3c-7def-8123-00000000000#{n}"
 
-    {edits, time} = start_edits(requests_per_second: cap)
+    {edits, time} = start_edits(requests_per_second: budget)
 
     for event_id <- event_ids, do: mark(edits, event_id)
     within_the_second = started()
     advance(time, edits, second)
 
-    assert {within_the_second, started()} == {Enum.take(event_ids, cap), [List.last(event_ids)]}
+    assert {within_the_second, started()} ==
+             {Enum.take(event_ids, budget), [List.last(event_ids)]}
   end
 
   # A message from no part of the edits must not take them down, with
