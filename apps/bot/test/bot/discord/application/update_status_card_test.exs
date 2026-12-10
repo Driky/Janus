@@ -59,6 +59,24 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
              {:error, {:edit_status_card, refusal}}
   end
 
+  # A moderator deleted the post, or its status card, which can never be
+  # edited again. The reference is first writer wins, so no other post
+  # can be recorded: the caller logs it, as the drawing of the post does.
+  for {label, refusal} <- [
+        {"the post", :unknown_channel},
+        {"the status card", :unknown_message}
+      ] do
+    test "reports the post gone when Discord no longer has #{label}, creating none" do
+      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+      expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+        {:error, unquote(refusal)}
+      end)
+
+      assert UpdateStatusCard.run(ports(), @event_id) == {:ok, {:post_gone, @post_id}}
+    end
+  end
+
   test "fails at once, with the step and why, when the server refuses to read the event" do
     reason = :rejected
 
