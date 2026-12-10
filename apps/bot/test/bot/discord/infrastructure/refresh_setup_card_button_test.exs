@@ -4,12 +4,15 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Domain.StatusCard
   alias Bot.Discord.Infrastructure.ButtonRouter
 
   setup :set_mox_private
@@ -179,6 +182,116 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
     assert_received {:edited, %{embeds: [%{fields: fields}]}}
     assert List.last(fields) == expected_field
+  end
+
+  # A post left wrong once recorded (closed for quiet, a title and tag a
+  # status change no handler saw left behind, a duplicate a sweep could
+  # not delete) is repaired by the organizer's Refresh: it draws the
+  # whole post, then redraws the card.
+  test "draws the whole forum post of a published event whose post is recorded, then redraws the card" do
+    interaction = button_interaction(@custom_id)
+    forum_id = "1578694137836732426"
+    post_id = "1578694137836750001"
+    duplicate_id = "1578694137836750007"
+    bot_user_id = "1578564390074974320"
+    scheduled_tag_id = "1578694137836731003"
+
+    recorded = %{
+      event()
+      | status: "scheduled",
+        discord_server_id: "1100000000000000001",
+        forum_post: %EventForumPost{forum_channel_id: forum_id, post_id: post_id}
+    }
+
+    title = StatusCard.post_title(recorded)
+
+    closed_and_untagged = %ForumPost{
+      id: post_id,
+      owner_id: bot_user_id,
+      name: "Picnic",
+      applied_tag_ids: [],
+      flags: 0,
+      archived?: true,
+      locked?: false
+    }
+
+    duplicate = %ForumPost{
+      closed_and_untagged
+      | id: duplicate_id,
+        name: title,
+        applied_tag_ids: [scheduled_tag_id],
+        archived?: false
+    }
+
+    expected_calls = [
+      :reopened,
+      :status_card_edited,
+      {:retitled, title, [scheduled_tag_id]},
+      {:deleted, duplicate_id},
+      :setup_card_edited
+    ]
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, _person_id -> {:ok, recorded} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, bot_user_id} end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn ^forum_id ->
+      {:ok,
+       %Bot.Discord.Domain.Forum{
+         id: forum_id,
+         guild_id: "1100000000000000001",
+         permission_overwrites: [],
+         available_tags: [
+           %Bot.Discord.Domain.ForumTag{
+             id: scheduled_tag_id,
+             name: "Scheduled",
+             moderated: true,
+             emoji_id: nil,
+             emoji_name: nil
+           }
+         ],
+         flags: 16
+       }}
+    end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn ^post_id -> {:ok, closed_and_untagged} end)
+
+    stub(Bot.ForumPostsMock, :reopen_closed_post, fn ^post_id ->
+      send(test_pid, :reopened)
+      :ok
+    end)
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn ^post_id, _message ->
+      send(test_pid, :status_card_edited)
+      :ok
+    end)
+
+    stub(Bot.ForumPostsMock, :edit_post, fn ^post_id, title, tag_ids ->
+      send(test_pid, {:retitled, title, tag_ids})
+      :ok
+    end)
+
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, ^forum_id -> {:ok, [duplicate]} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn ^forum_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :fetch_first_message, fn ^duplicate_id ->
+      {:ok, %{footer: StatusCard.post_marker(@event_id)}}
+    end)
+
+    stub(Bot.ForumPostsMock, :delete_post, fn duplicate_id ->
+      send(test_pid, {:deleted, duplicate_id})
+      :ok
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      send(test_pid, :setup_card_edited)
+      {:ok, %{}}
+    end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert received_in_order(length(expected_calls)) == expected_calls
   end
 
   # Drawing the post is a repair: when it fails, the card still redraws,
