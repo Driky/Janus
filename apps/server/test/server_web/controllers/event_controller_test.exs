@@ -524,6 +524,20 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # Nothing sets a place yet, so the test writes it past the API, as the
+  # story that lets organizers set one will through it.
+  test "GET /api/events/:event_id gives the event's place, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    place = "The boathouse, north shore"
+    published = publish!(conn, discord_server_id)
+    set_place!(published["event_id"], place)
+
+    conn = get(conn, ~p"/api/events/#{published["event_id"]}")
+
+    assert json_response(conn, 200)["place"] == place
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   # A draft has no forum post yet: its forum channel is fixed when it is
   # published.
   test "GET /api/events/:event_id gives a draft no forum post", %{
@@ -1441,6 +1455,19 @@ defmodule ServerWeb.EventControllerTest do
           where: event.id == ^event_id
         ),
         set: [status: :took_place]
+      )
+  end
+
+  # The stored event, with `place` as its place.
+  defp set_place!(event_id, place) do
+    import Ecto.Query
+
+    {1, nil} =
+      Server.Repo.update_all(
+        from(event in Server.EventPlanning.Infrastructure.EventRecord,
+          where: event.id == ^event_id
+        ),
+        set: [place: place]
       )
   end
 
