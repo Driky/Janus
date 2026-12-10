@@ -23,8 +23,8 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
      card edited once more, two more requests; a second refusal fails
      the update rather than reopen the post again. No status wants its
      post closed yet; Done and Cancelled, which close it, will change
-     this. A post or status card a moderator deleted is left as it is
-     and reported: the reference is first writer wins, so no other post
+     this. A post or status card a moderator deleted, found by the edit
+     or by the reopen, is left as it is and reported: the reference is first writer wins, so no other post
      can be recorded (replacing a deleted event post is a later
      decision).
 
@@ -74,6 +74,8 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
       {:error, :post_closed} ->
         case posts.reopen_closed_post(post_id) do
           :ok -> edited(post_id, posts.edit_first_message(post_id, message))
+          # A moderator deleted it since the refused edit.
+          {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
           {:error, reason} -> {:error, {:reopen_post, reason}}
         end
 
