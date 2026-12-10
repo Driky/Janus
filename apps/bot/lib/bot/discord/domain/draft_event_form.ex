@@ -141,29 +141,47 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   @typedoc """
   The draft a submitted form asks for: the title and description as typed
   (the server trims the title and refuses one that is only whitespace),
-  and its schedule.
+  and its schedule, nil for a call for interest.
   """
-  @type draft :: %{title: String.t(), description: String.t(), schedule: schedule()}
+  @type draft :: %{title: String.t(), description: String.t(), schedule: schedule() | nil}
 
   @doc """
   Reads the submitted fields, by their IDs, into the draft they ask for,
   or says which the bot cannot read: the start, then the duration. A field
   left empty may come back empty or not at all.
+
+  The start chooses the mode: left empty (or only spaces), the draft is a
+  call for interest, with no schedule, whatever the duration and time zone
+  hold; filled, it is a fixed date.
   """
   @spec read(%{String.t() => String.t()}) ::
           {:ok, draft()} | {:error, :invalid_start | :invalid_duration}
   def read(submitted) do
-    with {:ok, starts_at_local} <- parse_start(Map.get(submitted, "start", "")),
-         {:ok, duration_minutes} <- parse_duration(Map.get(submitted, "duration", "")) do
+    with {:ok, schedule} <- read_schedule(submitted) do
       {:ok,
        %{
          title: Map.get(submitted, "title", ""),
          description: Map.get(submitted, "description", ""),
-         schedule: %{
-           starts_at_local: starts_at_local,
-           duration_minutes: duration_minutes,
-           time_zone: submitted |> Map.get("time_zone", "") |> String.trim()
-         }
+         schedule: schedule
+       }}
+    end
+  end
+
+  defp read_schedule(submitted) do
+    case submitted |> Map.get("start", "") |> String.trim() do
+      "" -> {:ok, nil}
+      start -> read_fixed_date(start, submitted)
+    end
+  end
+
+  defp read_fixed_date(start, submitted) do
+    with {:ok, starts_at_local} <- parse_start(start),
+         {:ok, duration_minutes} <- parse_duration(Map.get(submitted, "duration", "")) do
+      {:ok,
+       %{
+         starts_at_local: starts_at_local,
+         duration_minutes: duration_minutes,
+         time_zone: submitted |> Map.get("time_zone", "") |> String.trim()
        }}
     end
   end
