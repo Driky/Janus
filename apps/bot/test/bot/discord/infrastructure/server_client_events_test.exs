@@ -102,6 +102,23 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     end
   end
 
+  # A call for interest states its mode with a null schedule: the key is
+  # required, so it is sent, not left out.
+  test "draft_event posts a call for interest with a null schedule", %{bypass: bypass} do
+    request = put_in(draft_request(), [:draft, :schedule], nil)
+    test_process = self()
+
+    Bypass.expect_once(bypass, "POST", "/api/events", fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_process, {:sent, JSON.decode!(body)})
+      respond(conn, 201, @event_body)
+    end)
+
+    _result = ServerClient.draft_event(request)
+
+    assert_received {:sent, %{"schedule" => nil}}
+  end
+
   # The reply tells the member what to do from the reason, so a refusal of
   # each rule the member can put right has its own; the server's words on
   # a refused start say whether it is past or skipped by the zone's clocks.
