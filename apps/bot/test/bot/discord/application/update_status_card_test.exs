@@ -59,6 +59,14 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
              {:error, {:edit_status_card, refusal}}
   end
 
+  test "fails at once, with the step and why, when the server refuses to read the event" do
+    reason = :rejected
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, reason} end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:error, {:read_event, reason}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
