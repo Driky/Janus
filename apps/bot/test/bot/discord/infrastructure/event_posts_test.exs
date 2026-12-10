@@ -158,6 +158,53 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # The status card edits keep it, so the next redraw of the card skips
+  # an edit that would change nothing.
+  test "gives back the status card it sent to the post, when given the one sent before" do
+    published = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "took_place",
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    recorded = %ForumPost{
+      id: @post_id,
+      owner_id: "1578564390074974320",
+      name: published.title,
+      applied_tag_ids: [],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+
+    expected = {:ok, {@post_id, StatusCard.card(published)}}
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, recorded} end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id ->
+      {:ok,
+       %Forum{
+         id: @forum_id,
+         guild_id: "1100000000000000001",
+         permission_overwrites: [],
+         available_tags: [],
+         flags: 16
+       }}
+    end)
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, recorded.owner_id} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, [recorded]} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    assert EventPosts.draw(@event_id, nil) == expected
+  end
+
   test "gives why the run failed" do
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:error, :unavailable} end)
 
