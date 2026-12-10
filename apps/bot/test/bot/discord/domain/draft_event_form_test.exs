@@ -199,11 +199,12 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
 
   # Leaving the start and duration empty chooses a call for interest:
   # what the time zone holds is ignored, the zone usually being
-  # prefilled. A start of spaces only is empty, and Discord may hand back
-  # an empty field or none.
+  # prefilled. A start of spaces only is empty (Discord hands back one of
+  # 16 at least, the field's min_length), and Discord may hand back an
+  # empty field or none.
   for {label, start} <- [
         {"an empty start", %{"start" => ""}},
-        {"a start of spaces only", %{"start" => "   "}},
+        {"a start of spaces only", %{"start" => String.duplicate(" ", 16)}},
         {"no start handed back", %{}}
       ] do
     test "reads a submitted form with #{label} and no duration as a call for interest, with no schedule, whatever its zone" do
