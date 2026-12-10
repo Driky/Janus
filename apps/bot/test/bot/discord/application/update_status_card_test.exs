@@ -100,6 +100,22 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     assert_received :reopened
   end
 
+  # A post closed again between the reopen and the edit, by a moderator
+  # or another writer: the update fails rather than reopen it in a loop,
+  # and the next change to the roster tries again.
+  test "fails with the edit's step when Discord refuses the edit again once the post is reopened" do
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, 2, fn @post_id, _message ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) ==
+             {:error, {:edit_status_card, :post_closed}}
+  end
+
   test "fails at once, with the step and why, when the server refuses to read the event" do
     reason = :rejected
 
