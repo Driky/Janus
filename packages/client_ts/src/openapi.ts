@@ -410,14 +410,15 @@ export interface components {
       description: string;
       /** @description An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description or schedule is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction. */
       idempotency_key: string;
-      schedule: components["schemas"]["DraftEventSchedule"];
+      /** @description When the event takes place, a fixed date; or null for a call for interest, an event drafted with no date yet, to see who would come, which publishing makes gauge interest. */
+      schedule: components["schemas"]["DraftEventSchedule"] | null;
       server: components["schemas"]["DiscordServerContext"];
       /** @description The event's title, which becomes the title of its forum post, so at most 100 characters, Discord's limit on a thread's name. The length bounds here count characters as people see them (graphemes), as the server counts them, over the whole string, whitespace around it included, while Discord counts its own way, so a title within these bounds can still be longer than Discord takes. The server may refuse with a 422 a title that is only whitespace. */
       title: string;
     };
     /**
      * DraftEventSchedule
-     * @description When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts; or null for a call for interest, an event drafted with no date yet, to see who would come, which publishing makes gauge interest. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.
+     * @description When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.
      */
     DraftEventSchedule: {
       /** @description How long the event lasts, in minutes: at least 1, at most 30 days. */
@@ -426,7 +427,7 @@ export interface components {
       starts_at_local: string;
       /** @description The IANA time zone the start is stated in, such as Europe/Paris, spelled as the IANA database spells it, letter case included. A name the server's time zone database does not know is refused with a 422 naming /schedule/time_zone. */
       time_zone: string;
-    } | null;
+    };
     /**
      * ErrorResponse
      * @description Why the server refused or failed a request.

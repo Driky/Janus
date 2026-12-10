@@ -35,7 +35,12 @@ defmodule ServerWeb.Schemas.DraftEventRequest do
           description:
             "What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. The length bounds here count characters as people see them (graphemes), as the server counts them, while Discord counts its own way. May be empty."
         },
-        schedule: DraftEventSchedule,
+        schedule: %Schema{
+          oneOf: [DraftEventSchedule],
+          nullable: true,
+          description:
+            "When the event takes place, a fixed date; or null for a call for interest, an event drafted with no date yet, to see who would come, which publishing makes gauge interest."
+        },
         idempotency_key: %Schema{
           type: :string,
           minLength: 1,

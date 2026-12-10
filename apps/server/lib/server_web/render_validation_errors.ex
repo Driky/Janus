@@ -34,7 +34,7 @@ defmodule ServerWeb.RenderValidationErrors do
 
   @impl Plug
   def call(conn, errors) when is_list(errors) do
-    fields = Enum.map(errors, &field_error/1)
+    fields = errors |> Enum.reject(&summary?(&1, errors)) |> Enum.map(&field_error/1)
 
     conn
     |> put_status(:unprocessable_entity)
@@ -42,6 +42,22 @@ defmodule ServerWeb.RenderValidationErrors do
       errors: %{detail: Status.reason_phrase(422), fields: fields}
     })
   end
+
+  # A field whose schema is a `oneOf`, as a nullable schedule's is, is
+  # refused twice: once for the `oneOf`, then once more for each field of
+  # its schema that was refused, which name the field the client must
+  # change. The first only sums those up, so it is left out when they are
+  # there.
+  defp summary?(%OpenApiSpex.Cast.Error{reason: :one_of, path: path}, errors),
+    do: Enum.any?(errors, &within?(&1, path))
+
+  defp summary?(_error, _errors), do: false
+
+  defp within?(%OpenApiSpex.Cast.Error{reason: reason, path: path}, summary_path)
+       when reason != :one_of,
+       do: List.starts_with?(path, summary_path)
+
+  defp within?(_error, _summary_path), do: false
 
   # OpenApiSpex's message for a broken pattern quotes the regular
   # expression, which for a Discord ID is twenty generated alternatives:

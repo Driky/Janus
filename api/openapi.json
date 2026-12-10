@@ -272,7 +272,13 @@
             "type": "string"
           },
           "schedule": {
-            "$ref": "#/components/schemas/DraftEventSchedule"
+            "description": "When the event takes place, a fixed date; or null for a call for interest, an event drafted with no date yet, to see who would come, which publishing makes gauge interest.",
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftEventSchedule"
+              }
+            ]
           },
           "server": {
             "$ref": "#/components/schemas/DiscordServerContext"
@@ -297,8 +303,7 @@
       },
       "DraftEventSchedule": {
         "additionalProperties": false,
-        "description": "When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts; or null for a call for interest, an event drafted with no date yet, to see who would come, which publishing makes gauge interest. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.",
-        "nullable": true,
+        "description": "When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.",
         "properties": {
           "duration_minutes": {
             "description": "How long the event lasts, in minutes: at least 1, at most 30 days.",
