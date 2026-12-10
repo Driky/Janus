@@ -12,7 +12,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsSupervisor do
   may still reach Discord after it; a crash of the task supervisor
   restarts the edits too. The changes the edits waited to redraw are lost
   with them, until the next change to each event's roster or the
-  organizer's Refresh, as when the bot stops.
+  organizer's Refresh, as when the bot stops, and so are the Discord
+  servers they knew, which each card's next redraw reports again.
 
   Its restart intensity is explicit: 3 restarts in 5 seconds. Edits that
   keep crashing are restarted here first; past that, this supervisor
