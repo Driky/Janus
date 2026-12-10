@@ -370,6 +370,19 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     end
   end
 
+  # Between a crash of the edits and their restart, a change has nowhere
+  # to go: the log says so rather than drop it silently.
+  test "logs a warning naming the event when a change is marked while the edits are not running" do
+    expected_line =
+      "[warning] The status card edits are not running, so the status card of event " <>
+        "#{@event_id} is not redrawn after this change to its roster: the next change to " <>
+        "the event's roster, or the organizer's Refresh on the setup card, redraws it."
+
+    log = capture_log(fn -> StatusCardEdits.mark(:no_status_card_edits_here, @event_id) end)
+
+    assert log =~ expected_line
+  end
+
   test "names the telemetry event of a failed redraw" do
     assert StatusCardEdits.failure_telemetry_event() == [:bot, :status_card, :redraw, :failure]
   end
