@@ -233,6 +233,33 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_receive {:telemetry, ^telemetry_event, %{count: 1}, ^expected_metadata}
   end
 
+  # Drawing a post fails only with the failures it describes; another
+  # one is a bug in it, logged by its shape and counted, never a crash of
+  # the edits.
+  test "logs a redraw that failed with a failure it cannot describe, by the shape of what it returned" do
+    returned = {:error, "Picnic by the lake"}
+    telemetry_event = StatusCardEdits.failure_telemetry_event()
+    expected_metadata = %{event_id: @event_id}
+
+    expected_line =
+      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
+        "failed: it returned {:error, a binary}. The next change to the event's roster, or " <>
+        "the organizer's Refresh on the setup card, redraws it."
+
+    {edits, _time, _redraws} = start_edits()
+    attach_telemetry(telemetry_event)
+
+    log =
+      capture_log(fn ->
+        mark(edits, @event_id)
+        assert_receive {:redraw, @event_id, redraw}
+        end_redraw(edits, redraw, returned)
+      end)
+
+    assert log =~ expected_line
+    assert_receive {:telemetry, ^telemetry_event, %{count: 1}, ^expected_metadata}
+  end
+
   # The task supervisor the redraws run under may be down for a moment
   # (restarting): the redraw cannot start, which is a failed redraw, not a
   # crash of the edits.
