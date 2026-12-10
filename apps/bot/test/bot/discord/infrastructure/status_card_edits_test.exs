@@ -221,6 +221,38 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
              {[new_event_id], [known_event_id], [other_new_event_id]}
   end
 
+  # The edits keep an event's Discord server only while its card changes
+  # now and then: past the retention with no change it is forgotten, and
+  # the card waits with those of unknown Discord servers until its next
+  # redraw reports it again.
+  test "forgets an event's Discord server once the retention passed with no change to its card" do
+    budget = 1
+    second = 1_000
+    retention = 5_000
+    marked_again_at = 5_500
+    known_server = "1100000000000000001"
+    stale_event_id = "0193f1a2-7b3c-7def-8123-00000000000a"
+    kept_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
+    new_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
+
+    {edits, time} =
+      start_edits(requests_per_second: budget, discord_server_retention: retention)
+
+    redraw_once(edits, stale_event_id, known_server)
+    advance(time, edits, second)
+    redraw_once(edits, kept_event_id, known_server)
+    advance(time, edits, marked_again_at)
+    _earlier = started()
+    mark(edits, new_event_id)
+    advance(time, edits, marked_again_at + 1)
+    mark(edits, stale_event_id)
+    advance(time, edits, marked_again_at + 2)
+    mark(edits, kept_event_id)
+    advance(time, edits, marked_again_at + second)
+
+    assert started() == [new_event_id, kept_event_id]
+  end
+
   # A wake set for later is replaced when something falls due sooner, and
   # its message still comes: it starts nothing before its card's window.
   test "ignores a wake it no longer waits for" do
