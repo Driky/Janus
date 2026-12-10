@@ -5,6 +5,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   use GenServer
 
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.EventPosts
 
   require Logger
@@ -75,11 +76,16 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   defp report(_event_id, {:ok, _sent_card}), do: :ok
 
-  defp report(event_id, {:error, failure}) do
+  defp report(event_id, {:error, failure}),
+    do: log_failure(event_id, EventPosts.describe(failure))
+
+  defp report(event_id, {:crashed, crash}), do: log_failure(event_id, "it crashed", "\n" <> crash)
+
+  defp log_failure(event_id, why, details \\ "") do
     Logger.error(
       "Redrawing the forum post of event #{event_id} after a change to its roster failed: " <>
-        "#{EventPosts.describe(failure)}. The next change to the event's roster, or the " <>
-        "organizer's Refresh on the setup card, redraws it."
+        "#{why}. The next change to the event's roster, or the organizer's Refresh on the " <>
+        "setup card, redraws it." <> details
     )
 
     :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{event_id: event_id})
@@ -142,7 +148,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     sent_card = card.sent
 
     %Task{ref: ref} =
-      Task.Supervisor.async_nolink(state.task_supervisor, fn -> redraw.(event_id, sent_card) end)
+      Task.Supervisor.async_nolink(state.task_supervisor, fn ->
+        run_redraw(redraw, event_id, sent_card)
+      end)
 
     card = %{card | started_at: now, marked_at: nil, redraw: ref}
 
@@ -188,5 +196,14 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
         state.send_after.(self(), {:wake, token}, max(next - now, 0))
         %{state | wake: {token, next}}
     end
+  end
+
+  # Inside the redraw's task: a raise, throw or exit becomes a result, so
+  # it is logged once, here, rather than as a task crash report too,
+  # formatted without the arguments of its stack frames.
+  defp run_redraw(redraw, event_id, sent_card) do
+    redraw.(event_id, sent_card)
+  catch
+    kind, reason -> {:crashed, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
   end
 end
