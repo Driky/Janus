@@ -32,7 +32,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
         schedule_fields(event.schedule) ++
           [EventCard.field("Place", place(event.place))] ++
           roster_fields(view.roster) ++
-          [EventCard.field("Your status", in_words(view.participation_status))],
+          [EventCard.field("Your status", your_status(view.participation_status))],
       footer: "Overview"
     }
   end
@@ -67,6 +67,10 @@ defmodule Bot.Discord.Domain.OverviewTab do
     end)
     |> EventCard.names_that_fit()
   end
+
+  # Interested is on the status card, so the tab offers no button for it.
+  defp your_status(nil), do: "You are not on the roster yet."
+  defp your_status(status), do: in_words(status)
 
   # A status as the server names it, in words: `interested` is
   # "Interested".
