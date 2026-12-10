@@ -5,6 +5,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   use GenServer
 
+  alias Bot.Discord.Infrastructure.EventPosts
+
+  require Logger
+
   @typedoc "The options it starts with."
   @type option ::
           {:name, GenServer.name()}
@@ -55,8 +59,19 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
       when is_map_key(redraws, ref) do
     Process.demonitor(ref, [:flush])
     {event_id, redraws} = Map.pop!(redraws, ref)
+    report(event_id, result)
     cards = Map.update!(state.cards, event_id, &ended(&1, result))
     {:noreply, start_due(%{state | cards: cards, redraws: redraws})}
+  end
+
+  defp report(_event_id, {:ok, _sent_card}), do: :ok
+
+  defp report(event_id, {:error, failure}) do
+    Logger.error(
+      "Redrawing the forum post of event #{event_id} after a change to its roster failed: " <>
+        "#{EventPosts.describe(failure)}. The next change to the event's roster, or the " <>
+        "organizer's Refresh on the setup card, redraws it."
+    )
   end
 
   defp ended(card, {:ok, sent_card}), do: %{card | redraw: nil, sent: sent_card}
