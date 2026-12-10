@@ -183,6 +183,47 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert started() == [first_event_id, other_event_id]
   end
 
+  # A card whose Discord server the edits do not know yet (its first
+  # redraw since the bot started) waits in a lane of its own, which takes
+  # its turn as one Discord server does: a burst of cards new to the bot
+  # shares it for their first redraw.
+  test "gives the cards of unknown Discord servers one turn among the Discord servers" do
+    budget = 1
+    second = 1_000
+    marked_again_at = 3_000
+    known_server = "1100000000000000001"
+    known_event_id = "0193f1a2-7b3c-7def-8123-00000000000a"
+    other_known_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
+    new_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
+    other_new_event_id = "0193f1a2-7b3c-7def-8123-00000000000d"
+    {edits, time} = start_edits(requests_per_second: budget)
+
+    redraw_once(edits, known_event_id, known_server)
+    advance(time, edits, second)
+    redraw_once(edits, other_known_event_id, known_server)
+    advance(time, edits, marked_again_at)
+    _earlier = started()
+
+    for {event_id, offset} <-
+          Enum.with_index([
+            new_event_id,
+            other_new_event_id,
+            known_event_id,
+            other_known_event_id
+          ]) do
+      advance(time, edits, marked_again_at + offset)
+      mark(edits, event_id)
+    end
+
+    first_turn = started()
+    advance(time, edits, marked_again_at + second)
+    second_turn = started()
+    advance(time, edits, marked_again_at + 2 * second)
+
+    assert {first_turn, second_turn, started()} ==
+             {[new_event_id], [known_event_id], [other_new_event_id]}
+  end
+
   # A wake set for later is replaced when something falls due sooner, and
   # its message still comes: it starts nothing before its card's window.
   test "ignores a wake it no longer waits for" do
