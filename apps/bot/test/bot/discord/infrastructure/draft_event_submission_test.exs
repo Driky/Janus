@@ -48,6 +48,10 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     {"resolving the Person crashed", :resolution_crashed, :crashed, :crashed},
     {"the start cannot be read", :unreadable_start, :invalid_start, :invalid_start},
     {"the duration cannot be read", :unreadable_duration, :invalid_duration, :invalid_duration},
+    {"a start comes with no duration", :no_duration, :missing_duration, :missing_duration},
+    {"a start comes with no time zone", :no_time_zone, :missing_time_zone, :missing_time_zone},
+    {"a start comes with neither a duration nor a time zone", :no_duration_nor_time_zone,
+     :missing_duration_and_time_zone, :missing_duration_and_time_zone},
     {"the server is unavailable", :server_unavailable, :unavailable, :unavailable},
     {"the Discord server has no forum channel", :no_forum_channel, :no_forum_channel,
      :no_forum_channel},
@@ -312,6 +316,11 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
 
   defp arrange(:unreadable_start), do: %{@submitted | "start" => "12/12/2026 19:00"}
   defp arrange(:unreadable_duration), do: %{@submitted | "duration" => "three hours"}
+  defp arrange(:no_duration), do: %{@submitted | "duration" => ""}
+  defp arrange(:no_time_zone), do: %{@submitted | "time_zone" => ""}
+
+  defp arrange(:no_duration_nor_time_zone),
+    do: %{@submitted | "duration" => "", "time_zone" => ""}
 
   defp arrange(server_failure) do
     reason =
