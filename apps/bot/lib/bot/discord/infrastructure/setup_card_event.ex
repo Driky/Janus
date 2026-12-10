@@ -52,9 +52,20 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
     end
   end
 
-  defp redraw(%Event{event_id: event_id} = event) do
-    _drawn = EventPosts.draw(event_id)
-    {:ok, event}
+  defp redraw(%Event{event_id: event_id, forum_post: %EventForumPost{post_id: post_id}} = event) do
+    case EventPosts.draw(event_id) do
+      :ok ->
+        {:ok, event}
+
+      {:error, failure} ->
+        Logger.warning(
+          "Redrawing the forum post #{post_id} of event #{event_id} from a setup card failed: " <>
+            "#{EventPosts.describe(failure)}. The card shows the event as read; another " <>
+            "Refresh of the card draws the post again."
+        )
+
+        {:ok, event}
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
