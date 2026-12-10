@@ -29,7 +29,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   @impl GenServer
   def init(options),
-    do: {:ok, options |> Map.new() |> Map.merge(%{cards: %{}, redraws: %{}, wake: nil})}
+    do:
+      {:ok,
+       options |> Map.new() |> Map.merge(%{cards: %{}, redraws: %{}, started: [], wake: nil})}
 
   @impl GenServer
   def handle_cast({:mark, event_id}, state) do
@@ -60,16 +62,23 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   defp ended(card, {:ok, sent_card}), do: %{card | redraw: nil, sent: sent_card}
   defp ended(card, _failed), do: %{card | redraw: nil}
 
-  # Starts the redraw of every marked card whose window has passed, then
-  # sets a wake for the next one due.
+  # The span the bot-wide cap counts redraws over, in milliseconds.
+  @cap_span 1_000
+
+  # Starts the redraw of every marked card whose window has passed, as
+  # many as the cap leaves room for, the oldest change first, then sets a
+  # wake for the next one due.
   defp start_due(state) do
     now = state.clock.()
+    started = Enum.filter(state.started, &(now - &1 < @cap_span))
 
     state.cards
     |> Enum.filter(fn {_event_id, card} ->
       waiting?(card) and window_passed?(card, now, state.window)
     end)
-    |> Enum.reduce(state, fn {event_id, card}, state ->
+    |> Enum.sort_by(fn {_event_id, card} -> card.marked_at end)
+    |> Enum.take(max(state.max_per_second - length(started), 0))
+    |> Enum.reduce(%{state | started: started}, fn {event_id, card}, state ->
       start_redraw(state, event_id, card, now)
     end)
     |> forget_quiet(now)
@@ -90,6 +99,15 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   # Marked as changed, with no redraw in flight.
   defp waiting?(card), do: card.marked_at != nil and card.redraw == nil
 
+  defp window_end(%{started_at: nil}, now, _window), do: now
+  defp window_end(%{started_at: started_at}, _now, window), do: started_at + window
+
+  # When the cap next leaves room for a redraw: now, or when the oldest
+  # redraw started within the span leaves it.
+  defp slot_free_at(%{started: started, max_per_second: cap}, now) do
+    if length(started) < cap, do: now, else: hd(started) + @cap_span
+  end
+
   defp window_passed?(%{started_at: nil}, _now, _window), do: true
   defp window_passed?(%{started_at: started_at}, now, window), do: now - started_at >= window
 
@@ -105,16 +123,31 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     %{
       state
       | cards: Map.put(state.cards, event_id, card),
-        redraws: Map.put(state.redraws, ref, event_id)
+        redraws: Map.put(state.redraws, ref, event_id),
+        started: state.started ++ [now]
     }
   end
 
+  # The next instant something is due: a waiting card's window passes
+  # with a slot free under the cap, or a quiet card's window passes, which
+  # forgets it.
   defp set_wake(state, now) do
-    next =
+    {waiting, quiet} =
       state.cards
       |> Map.values()
       |> Enum.filter(&(&1.redraw == nil))
-      |> Enum.map(&(&1.started_at + state.window))
+      |> Enum.split_with(&waiting?/1)
+
+    next_start =
+      case Enum.map(waiting, &window_end(&1, now, state.window)) do
+        [] -> []
+        window_ends -> [max(Enum.min(window_ends), slot_free_at(state, now))]
+      end
+
+    next =
+      quiet
+      |> Enum.map(&window_end(&1, now, state.window))
+      |> Enum.concat(next_start)
       |> Enum.min(fn -> nil end)
 
     case {next, state.wake} do
