@@ -76,6 +76,26 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert {record.starts_at, record.time_zone, record.duration_minutes} == expected_columns
   end
 
+  # Nothing sets a place yet, so the test writes it past the repository,
+  # as the story that lets organizers set one will through it.
+  test "fetches the place stored for an event" do
+    place = "The boathouse, north shore"
+    {drafted, event_drafted} = draft(Uniq.UUID.uuid7())
+    :ok = EctoEventRepository.add_draft(drafted, request(drafted), [event_drafted])
+    expected_event = %{drafted | place: place}
+
+    {1, nil} =
+      Repo.update_all(
+        from(event in "events",
+          prefix: "event_planning",
+          where: event.id == type(^drafted.id.value, :binary_id)
+        ),
+        set: [place: place]
+      )
+
+    assert EctoEventRepository.fetch(drafted.id) == {:ok, expected_event}
+  end
+
   test "finds no event under an ID no event has" do
     event_id = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
 
