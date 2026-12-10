@@ -33,8 +33,22 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
           %{content: OverviewTab.no_longer_available()},
           {:refused, :not_found}
         )
+
+      {:error, reason} when reason in [:unavailable, :rejected] ->
+        say_not_shown(interaction, reason)
     end
   end
+
+  # Without the Person, there is no view to read for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: say_not_shown(interaction, :unavailable)
+
+  def handle(interaction, _button_id, :error), do: say_not_shown(interaction, :crashed)
+
+  defp say_not_shown(interaction, reason),
+    do: edit_reply(interaction, %{content: OverviewTab.not_shown(reason)}, {:refused, reason})
 
   defp edit_reply(interaction, edit, answer) do
     {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)

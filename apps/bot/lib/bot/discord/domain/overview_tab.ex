@@ -45,6 +45,28 @@ defmodule Bot.Discord.Domain.OverviewTab do
   @spec no_longer_available() :: String.t()
   def no_longer_available, do: "This event is no longer available."
 
+  @doc """
+  What the member is told, privately, when their view could not be shown:
+  the server could not be reached or failed, or could not say who acts
+  (`:unavailable`), refused (`:rejected`), or the bot failed
+  (`:crashed`). Clicking Details again is safe, since it only reads.
+  """
+  @spec not_shown(:unavailable | :rejected | :crashed) :: String.t()
+  def not_shown(:unavailable),
+    do:
+      "Could not show this event: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def not_shown(:rejected),
+    do:
+      "Could not show this event: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def not_shown(:crashed),
+    do:
+      "Could not show this event: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
   # An event with no start yet, such as a call for interest, has nothing
   # to show in either zone, nor a duration. The date poll, which will have
   # no start either until its date is chosen, must revisit this.
