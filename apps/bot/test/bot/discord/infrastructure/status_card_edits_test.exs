@@ -176,6 +176,28 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert {log =~ expected_start, log =~ secret} == {true, false}
   end
 
+  # The run's deadline is the handler timeout from its start: one that
+  # runs past it is stopped, as the stream stops a handler.
+  test "stops a redraw that runs past the timeout, logging that it did not finish in time" do
+    expected_line =
+      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
+        "failed: it did not finish within #{@timeout} ms. The next change to the event's " <>
+        "roster, or the organizer's Refresh on the setup card, redraws it."
+
+    {edits, time} = start_edits()
+
+    log =
+      capture_log(fn ->
+        StatusCardEdits.mark(edits, @event_id)
+        assert_receive {:redraw, @event_id, nil, redraw}
+        monitor = Process.monitor(redraw)
+        advance(time, edits, @timeout)
+        assert_receive {:DOWN, ^monitor, :process, ^redraw, :killed}
+      end)
+
+    assert log =~ expected_line
+  end
+
   test "names the telemetry event of a failed redraw" do
     assert StatusCardEdits.failure_telemetry_event() == [:bot, :status_card, :redraw, :failure]
   end
