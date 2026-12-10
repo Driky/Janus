@@ -67,9 +67,9 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   @prefix "Your event was not drafted: "
 
   # A start makes a fixed date; the member may have meant a call for
-  # interest, which leaves it empty.
-  @call_for_interest_hint "Leave the start empty for a call for interest, with no date yet. " <>
-                            "Try again."
+  # interest, which leaves it empty, and the duration too.
+  @call_for_interest_hint "Leave both the start and the duration empty for a call for " <>
+                            "interest, with no date yet. Try again."
 
   # The actions of the forms whose submission is drafted.
   @new_event_form DraftEventForm.action()
@@ -86,8 +86,7 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   def failure(:missing_start),
     do:
       @prefix <>
-        "a duration needs a start, such as 2027-03-14 19:30. Leave both the start and the " <>
-        "duration empty for a call for interest, with no date yet. Try again."
+        "a duration needs a start, such as 2027-03-14 19:30. " <> @call_for_interest_hint
 
   def failure(:invalid_start),
     do:
