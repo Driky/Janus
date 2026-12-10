@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   alias Server.EventPlanning.Domain.InterestDeclared
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.RosterChanged
 
   @doc "The participation of the Person in the event, if they have one."
   @callback fetch(EventId.t(), PersonId.t()) :: {:ok, Participation.t()} | {:error, :not_found}
@@ -25,6 +26,6 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   the event, which happens when two declarations race: nothing is stored
   then, and the caller reads the one stored first.
   """
-  @callback add(Participation.t(), [InterestDeclared.t()]) ::
+  @callback add(Participation.t(), [InterestDeclared.t() | RosterChanged.t()]) ::
               :ok | {:error, :participation_exists}
 end

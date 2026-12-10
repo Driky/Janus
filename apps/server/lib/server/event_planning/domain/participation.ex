@@ -15,6 +15,7 @@ defmodule Server.EventPlanning.Domain.Participation do
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.InterestDeclared
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.RosterChanged
 
   @typedoc "Where the participant stands: so far Interested, on the roster."
   @type status :: :interested
@@ -34,7 +35,8 @@ defmodule Server.EventPlanning.Domain.Participation do
   refused, and nothing is recorded.
   """
   @spec declare_interest(Event.t(), PersonId.t(), t() | nil) ::
-          {:ok, t(), [InterestDeclared.t()]} | {:error, :not_published | :no_longer_open}
+          {:ok, t(), [InterestDeclared.t() | RosterChanged.t()]}
+          | {:error, :not_published | :no_longer_open}
   def declare_interest(%Event{} = event, %PersonId{} = person_id, participation) do
     with :ok <- Event.takes_interest(event),
          do: interested(event.id, person_id, participation)
@@ -42,7 +44,13 @@ defmodule Server.EventPlanning.Domain.Participation do
 
   defp interested(event_id, person_id, nil) do
     participation = %__MODULE__{event_id: event_id, person_id: person_id, status: :interested}
-    {:ok, participation, [%InterestDeclared{event_id: event_id, person_id: person_id}]}
+
+    recorded = [
+      %InterestDeclared{event_id: event_id, person_id: person_id},
+      %RosterChanged{event_id: event_id}
+    ]
+
+    {:ok, participation, recorded}
   end
 
   defp interested(
