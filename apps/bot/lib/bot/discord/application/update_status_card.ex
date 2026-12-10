@@ -4,6 +4,10 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   roster, with one Discord request: it reads the event as a reader acting
   for no Person and edits the card of the post recorded in place. An
   event it does not see (a draft, or gone) has no card: nothing to do.
+  An event with no post recorded (the run that should have drawn it
+  failed, or was killed before recording it) has its whole post drawn by
+  `Bot.Discord.Application.DrawEventPost`, which finds the post or
+  creates it, as it would be without this update.
 
   A change to the roster changes only the counts the card shows: the
   post's title follows the event's title and its tag the event's status,
@@ -27,6 +31,7 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
 
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.StatusCard
 
   @doc "Updates the status card of the event `event_id` with `ports`."
@@ -34,9 +39,17 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
           {:ok, DrawEventPost.outcome()} | {:error, DrawEventPost.failure()}
   def run(%{server: server} = ports, event_id) do
     case server.get_event(event_id, nil) do
-      {:ok, %Event{} = event} -> edit(ports, event)
-      {:error, :not_found} -> {:ok, :not_published}
-      {:error, reason} -> {:error, {:read_event, reason}}
+      {:ok, %Event{forum_post: %EventForumPost{post_id: nil}}} ->
+        DrawEventPost.run(ports, event_id)
+
+      {:ok, %Event{} = event} ->
+        edit(ports, event)
+
+      {:error, :not_found} ->
+        {:ok, :not_published}
+
+      {:error, reason} ->
+        {:error, {:read_event, reason}}
     end
   end
 
