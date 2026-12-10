@@ -72,7 +72,19 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     |> Enum.reduce(state, fn {event_id, card}, state ->
       start_redraw(state, event_id, card, now)
     end)
+    |> forget_quiet(now)
     |> set_wake(now)
+  end
+
+  # A card with no change waiting, no redraw in flight and its window
+  # passed is forgotten, the status card it sent included.
+  defp forget_quiet(state, now) do
+    cards =
+      Map.reject(state.cards, fn {_event_id, card} ->
+        card.marked_at == nil and card.redraw == nil and window_passed?(card, now, state.window)
+      end)
+
+    %{state | cards: cards}
   end
 
   # Marked as changed, with no redraw in flight.
@@ -101,7 +113,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     next =
       state.cards
       |> Map.values()
-      |> Enum.filter(&waiting?/1)
+      |> Enum.filter(&(&1.redraw == nil))
       |> Enum.map(&(&1.started_at + state.window))
       |> Enum.min(fn -> nil end)
 
