@@ -43,12 +43,14 @@ defmodule Bot.Discord.Application.DrawEventPost do
      deleted. Neither a delete Discord refuses nor a sweep that stops
      (Discord refusing to list or read, or the run out of time) undoes the
      redraw: the run says what it left and why. What it left stays until
-     a later run sweeps again: a run at the same time that reaches the
-     recorded post, the organizer's Refresh of the setup card (or Publish
-     clicked again), which draws the whole post of a recorded post, or
-     publishing's handler run again (a second bot during a deploy, a
-     replayed stream message). A change to the roster, which only edits
-     the status card, never sweeps.
+     a sweep deletes it, or a moderator does. A later run sweeps again: a
+     run at the same time that reaches the recorded post, the organizer's
+     Refresh of the setup card (or Publish clicked again), which draws
+     the whole post of a recorded post, or publishing's handler run again
+     (a second bot during a deploy, a replayed stream message); a refusal
+     for a lasting reason, such as a missing permission, repeats until
+     `/setup` run again gives it back. A change to the roster, which only
+     edits the status card, never sweeps.
 
   A run lists the forum at most twice, once to look for an unrecorded
   post and once to sweep, and reads the first message of a post at most
@@ -102,13 +104,13 @@ defmodule Bot.Discord.Application.DrawEventPost do
   @typedoc """
   How a run ended: the post drawn; the post drawn, but duplicates of it
   left in the forum whose delete Discord refused, with why, which the
-  caller logs, and which stay until a later run sweeps again; nothing to
-  draw, since a reader acting for no Person does not see the event (a
-  draft, or gone); or the post recorded is gone from Discord (a moderator
-  deleted it, or its first message), which the caller logs, since no
-  other post can be recorded; or the post drawn, but the sweep stopped,
+  caller logs, and which stay until a sweep deletes them, or a moderator
+  does; nothing to draw, since a reader acting for no Person does not see
+  the event (a draft, or gone); or the post recorded is gone from Discord
+  (a moderator deleted it, or its first message), which the caller logs,
+  since no other post can be recorded; or the post drawn, but the sweep stopped,
   out of time or refused by Discord, with why, which the caller logs,
-  and what it left stays until a later run sweeps again.
+  and what it left stays until a sweep deletes it, or a moderator does.
   """
   @type outcome ::
           :drawn
@@ -260,8 +262,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # the bot does not own: so whichever of the runs at the same time
   # reaches the recorded post cleans up what any of them left. A delete
   # Discord refuses does not undo the redraw: the run says which
-  # duplicates it left, which stay until a later run sweeps again (see
-  # the moduledoc's step 5).
+  # duplicates it left, which stay until a sweep deletes them, or a
+  # moderator does (see the moduledoc's step 5).
   defp sweep(ports, %Event{forum_post: %EventForumPost{post_id: recorded_id}} = event, scan) do
     case marked_posts(ports, event, recorded_id, scan) do
       {{:ok, marked}, scan} ->
@@ -278,8 +280,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
         end
 
       # The post is drawn whatever stopped the sweep (out of time, Discord
-      # refusing to list or read): the run says why, and a later run sweeps
-      # again (see the moduledoc's step 5).
+      # refusing to list or read): the run says why, and what it left stays
+      # until a sweep deletes it, or a moderator does (see the moduledoc's
+      # step 5).
       {{:error, failure}, scan} ->
         {{:ok, {:sweep_stopped, failure}}, scan}
     end
