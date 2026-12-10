@@ -64,4 +64,15 @@ defmodule ServerWeb.RenderValidationErrorsTest do
 
     assert pointers([more_than_one, nested]) == expected_pointers
   end
+
+  # Every path lies under the body's root, a path parameter's included, so
+  # an error there cannot be told to come from the oneOf's members: a
+  # oneOf at the root is kept.
+  test "keeps a oneOf at the body's root that no member validates, beside an error elsewhere" do
+    at_root = %Error{@no_member_validates | path: []}
+    elsewhere = %Error{reason: :invalid_format, format: ~r/^\d+$/, path: [:discord_server_id]}
+    expected_pointers = ["/", "/discord_server_id"]
+
+    assert pointers([at_root, elsewhere]) == expected_pointers
+  end
 end
