@@ -2,7 +2,8 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   @moduledoc """
   The handler of `RosterChanged`: an event's roster changed, so the bot
   draws the event's forum post again (`Bot.Discord.Infrastructure.EventPosts`),
-  whose status card shows the counts the server gives now.
+  whose status card shows the counts the server gives now. Every other
+  domain event is left alone.
 
   A failure is logged here, with what fixes it, and returned, so the
   dispatcher logs and counts it and the stream moves on (see the design's
@@ -28,4 +29,6 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
       failed
     end
   end
+
+  def handle_event(_domain_event), do: :ok
 end
