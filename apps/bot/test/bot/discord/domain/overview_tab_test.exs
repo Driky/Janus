@@ -146,14 +146,13 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
   # Nothing bounds a place yet, and Discord takes 1024 characters in a
   # field's value.
-  test "cuts a place longer than Discord takes in a field to 1024 characters" do
+  test "cuts a place longer than Discord takes in a field to its start and an ellipsis, 1024 characters" do
     place = String.duplicate("a", 2000)
-    expected_length = 1024
+    expected_place_field = %{name: "Place", value: String.duplicate("a", 1023) <> "…"}
 
     card = OverviewTab.card(view(%{event: %{event() | place: place}}))
 
-    place_field = Enum.find(card.fields, &(&1.name == "Place"))
-    assert String.length(place_field.value) == expected_length
+    assert Enum.find(card.fields, &(&1.name == "Place")) == expected_place_field
   end
 
   defp participant(person_id, discord_user_id, status) do
