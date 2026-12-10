@@ -1,6 +1,8 @@
 defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   use ExUnit.Case, async: true
 
+  import ExUnit.CaptureLog
+
   alias Bot.Discord.Infrastructure.StatusCardEdits
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -111,6 +113,29 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     advance(time, edits, 2 * second)
 
     assert_receive {:redraw, ^later_event_id, nil, _redraw}
+  end
+
+  # Nothing waits on a redraw's result: the log is where a failed one
+  # shows, with what fixes it.
+  test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
+    failure = {:tag_missing, "Gauging interest"}
+
+    expected_line =
+      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
+        "failed: the forum has no Gauging interest tag (someone renamed or deleted it): run " <>
+        "/setup again, which puts the tags back. The next change to the event's roster, or " <>
+        "the organizer's Refresh on the setup card, redraws it."
+
+    {edits, _time} = start_edits()
+
+    log =
+      capture_log(fn ->
+        StatusCardEdits.mark(edits, @event_id)
+        assert_receive {:redraw, @event_id, nil, redraw}
+        end_redraw(edits, redraw, {:error, failure})
+      end)
+
+    assert log =~ expected_line
   end
 
   # Starts the status card edits with a time the test moves on itself (see
