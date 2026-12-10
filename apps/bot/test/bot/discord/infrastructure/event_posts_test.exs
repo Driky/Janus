@@ -100,6 +100,46 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     assert {result, requests} == {:ok, expected_requests}
   end
 
+  # A failure that may pass runs the update once more, in the same
+  # process: the budget is charged the requests of both attempts.
+  test "reports the Discord requests of both attempts of a status card update run again" do
+    published = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "scheduled",
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    passing_failure = {:discord_unavailable, :timeout}
+    expected_requests = 2
+
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, passing_failure}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    {result, %{requests: requests}} = EventPosts.update_status_card(@event_id)
+
+    assert {result, requests} == {:ok, expected_requests}
+  end
+
+  # The redraw's task outlives no update, but a process that runs one and
+  # catches its crash must find nothing of it left behind.
+  test "leaves nothing in the process dictionary when a status card update raises" do
+    keys_before = Process.get_keys()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> raise ArgumentError end)
+
+    assert_raise ArgumentError, fn -> EventPosts.update_status_card(@event_id) end
+    assert Process.get_keys() == keys_before
+  end
+
   # The status card edits share their budget fairly across Discord
   # servers, and learn a card's Discord server from its redraw, which
   # reads the event.
