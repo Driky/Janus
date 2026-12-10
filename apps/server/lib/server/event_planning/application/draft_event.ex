@@ -119,17 +119,29 @@ defmodule Server.EventPlanning.Application.DraftEvent do
 
   # The request as a DraftRequest under the same key, to compare with the
   # one that drafted: its start as the instant the zone's rules give it,
-  # or nil when they give none, which no stored request has.
+  # or nil when they give none, which no stored request with a zone has.
+  # A call for interest states no schedule, a value like any other: only
+  # another call for interest compares equal to it.
   defp asked(%DraftRequest{} = drafted, input) do
-    %DraftRequest{
-      drafted
-      | discord_server_id: input.discord_server_id,
-        title: input.title,
-        description: input.description,
-        starts_at: instant(input.schedule),
-        time_zone: input.schedule.time_zone,
-        duration_minutes: input.schedule.duration_minutes
-    }
+    struct!(
+      %DraftRequest{
+        drafted
+        | discord_server_id: input.discord_server_id,
+          title: input.title,
+          description: input.description
+      },
+      asked_schedule(input.schedule)
+    )
+  end
+
+  defp asked_schedule(nil), do: [starts_at: nil, time_zone: nil, duration_minutes: nil]
+
+  defp asked_schedule(schedule) do
+    [
+      starts_at: instant(schedule),
+      time_zone: schedule.time_zone,
+      duration_minutes: schedule.duration_minutes
+    ]
   end
 
   defp instant(schedule) do
