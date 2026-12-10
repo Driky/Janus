@@ -53,7 +53,8 @@ defmodule Bot.Discord.Application.Retry do
 
   @doc "The time left before the run's deadline, in milliseconds."
   @spec time_left(ports()) :: integer()
-  def time_left(%{deadline: deadline}), do: deadline - System.monotonic_time(:millisecond)
+  def time_left(%{deadline: deadline}) when is_integer(deadline),
+    do: deadline - System.monotonic_time(:millisecond)
 
   # A failure a moment later may not meet: the server away, timing out,
   # failing or limiting the bot's rate, Discord failing for a moment, or
