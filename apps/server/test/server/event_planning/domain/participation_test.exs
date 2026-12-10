@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
   alias Server.EventPlanning.Domain.InterestDeclared
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
+  alias Server.EventPlanning.Domain.RosterChanged
   alias Server.EventPlanning.Domain.Title
 
   @event_id EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
@@ -18,7 +19,9 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
   @person PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
 
   for status <- [:gauging_interest, :picking_a_date, :scheduled] do
-    test "makes a Person Interested in an event that is #{status}, recording InterestDeclared" do
+    # The fact first, then the roster change it caused, so a consumer of
+    # the outbox reads them in that order.
+    test "makes a Person Interested in an event that is #{status}, recording InterestDeclared, then RosterChanged" do
       event = event(unquote(status))
 
       expected_participation = %Participation{
@@ -27,7 +30,10 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
         status: :interested
       }
 
-      expected_recorded = [%InterestDeclared{event_id: @event_id, person_id: @person}]
+      expected_recorded = [
+        %InterestDeclared{event_id: @event_id, person_id: @person},
+        %RosterChanged{event_id: @event_id}
+      ]
 
       result = Participation.declare_interest(event, @person, nil)
 
