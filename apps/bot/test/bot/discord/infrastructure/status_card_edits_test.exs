@@ -32,7 +32,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     refute_received {:redraw, _event_id, _sent_card, _redraw}
     advance(time, edits, @window)
 
-    assert_received {:redraw, @event_id, nil, _redraw}
+    assert_receive {:redraw, @event_id, nil, _redraw}
     refute_received {:redraw, _event_id, _sent_card, _redraw}
   end
 
@@ -50,7 +50,24 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     refute_received {:redraw, _event_id, _sent_card, _redraw}
     end_redraw(edits, in_flight, {:ok, nil})
 
-    assert_received {:redraw, @event_id, nil, _redraw}
+    assert_receive {:redraw, @event_id, nil, _redraw}
+  end
+
+  # So a redraw that would send the same card skips the edit: the outbox
+  # delivering a domain event twice, or a change the card does not show.
+  test "hands the next redraw of a card the status card the previous one sent" do
+    marked_at = 500
+    sent_card = {"1578694137836750001", %{title: "Picnic by the lake"}}
+    {edits, time} = start_edits()
+
+    StatusCardEdits.mark(edits, @event_id)
+    assert_receive {:redraw, @event_id, nil, first}
+    end_redraw(edits, first, {:ok, sent_card})
+    advance(time, edits, marked_at)
+    StatusCardEdits.mark(edits, @event_id)
+    advance(time, edits, @window)
+
+    assert_receive {:redraw, @event_id, ^sent_card, _redraw}
   end
 
   # Starts the status card edits with a time the test moves on itself (see
