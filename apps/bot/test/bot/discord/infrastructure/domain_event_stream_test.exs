@@ -557,12 +557,14 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
       start_stream(context, options)
       assert_receive {:checkpoint_saved, ^handled_up_to}, @network_wait
+      assert_receive {:stream_served, nil}, @network_wait
       :ok = stop_supervised!(DomainEventStream)
       Agent.update(server, &%{&1 | events: &1.events ++ [{"7421-73", third}]})
       start_stream(context, options)
 
       assert_receive {:stream_requested, ^handled_up_to}, @network_wait
       assert_receive {:handled, ^third}, @network_wait
+      assert_receive {:stream_served, ^handled_up_to}, @network_wait
       assert handled_events() == [first, second]
       refute_received {:handled, _event}
     end
@@ -2158,7 +2160,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
   # the stream messages past the Last-Event-ID it gets, in order, each with its
   # position, then a retry field that keeps the stream from reconnecting during
   # the test. It tells the test process of every stream request, with its
-  # Last-Event-ID, and of every checkpoint saved.
+  # Last-Event-ID, of every checkpoint saved, and once it wrote a stream
+  # response whole: a test waits for that before it stops the stream, so that
+  # stopping it does not cut a response Bypass still serves.
   defp start_fake_server(context, events) do
     test_process = self()
     server = start_supervised!({Agent, fn -> %{checkpoint: nil, events: events} end})
@@ -2190,7 +2194,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       chunks =
         for {position, event} <- past, do: message(position, roster_changed_json(event.id))
 
-      write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
+      conn = write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
+      send(test_process, {:stream_served, last_event_id})
+      conn
     end)
 
     server
