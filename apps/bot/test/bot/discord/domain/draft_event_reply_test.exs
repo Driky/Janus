@@ -22,15 +22,16 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
            "2h30, 90m or 1d, from 1 minute to 30 days. Try again."},
         {:missing_duration,
          "Your event was not drafted: a start needs a duration, such as 2h30, 90m or 1d. " <>
-           "Leave the start empty for a call for interest, with no date yet. Try again."},
+           "Leave both the start and the duration empty for a call for interest, with no " <>
+           "date yet. Try again."},
         {:missing_time_zone,
          "Your event was not drafted: a start needs a time zone, an IANA name such as " <>
-           "Europe/Paris. Leave the start empty for a call for interest, with no date yet. " <>
-           "Try again."},
+           "Europe/Paris. Leave both the start and the duration empty for a call for " <>
+           "interest, with no date yet. Try again."},
         {:missing_duration_and_time_zone,
          "Your event was not drafted: a start needs a duration, such as 2h30, and a time " <>
-           "zone, an IANA name such as Europe/Paris. Leave the start empty for a call for " <>
-           "interest, with no date yet. Try again."},
+           "zone, an IANA name such as Europe/Paris. Leave both the start and the duration " <>
+           "empty for a call for interest, with no date yet. Try again."},
         {:unavailable,
          "Your event was not drafted: the server could not be reached or failed. Try again in " <>
            "a moment."},
