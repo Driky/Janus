@@ -50,6 +50,23 @@ defmodule Bot.Discord.Application.DraftEventTest do
     assert DraftEvent.run(Bot.ServerMock, input()) == {:ok, event}
   end
 
+  # An empty start chooses a call for interest: the server is asked for a
+  # draft with no schedule, the prefilled zone left aside.
+  test "drafts a call for interest, with no schedule, from a form with no start" do
+    event = drafted_event()
+    submitted = %{@submitted | "start" => ""}
+
+    expected_draft = %{
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      schedule: nil
+    }
+
+    expect(Bot.ServerMock, :draft_event, fn %{draft: ^expected_draft} -> {:ok, event} end)
+
+    assert DraftEvent.run(Bot.ServerMock, input(%{submitted: submitted})) == {:ok, event}
+  end
+
   # The bot reads the form before it asks the server anything, so a
   # mistake in it is pointed out whether or not the Person was resolved.
   for {label, changes, expected_failure} <- [
