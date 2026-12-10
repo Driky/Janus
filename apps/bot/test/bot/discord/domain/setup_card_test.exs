@@ -96,10 +96,12 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
   end
 
-  # A call for interest or a date poll has no start yet, so nothing to
-  # write in either zone, nor a duration.
-  test "says an event with no schedule has no start yet" do
-    expected_fields = [%{name: "When", value: "No start yet."}]
+  # A call for interest has no date yet, so nothing to write in either
+  # zone, nor a duration: the card says what it is instead.
+  test "says an event with no schedule is a call for interest, with no date yet" do
+    expected_fields = [
+      %{name: "When", value: "No date yet: a call for interest, to see who would come."}
+    ]
 
     card = SetupCard.card(event(%{schedule: nil}), @drawn_at)
 
