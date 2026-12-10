@@ -4,8 +4,9 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusal do
   reply on (see `Bot.Discord.Domain.ForumSetup.refusal/0`): Discord's codes
   for a channel the bot cannot see (50001), for a permission it lacks
   (50013), for a second pinned post in a forum (30047), for a message
-  that no longer exists (10008) and for a channel, such as a forum post,
-  that no longer exists (10003) become refusals, and a failure on
+  that no longer exists (10008), for a channel, such as a forum post,
+  that no longer exists (10003) and for an operation on a post Discord
+  closed, such as an edit of a message in it (50083), become refusals, and a failure on
   Discord's side that may pass (a 5xx, a 429 Nostrum did not wait out, a
   connection that died, a timeout) becomes `{:discord_unavailable, error}`,
   which a use case may try again, the error kept for the log; anything
@@ -19,6 +20,7 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusal do
   @another_post_pinned 30_047
   @unknown_message 10_008
   @unknown_channel 10_003
+  @post_closed 50_083
 
   @doc "The refusal Discord's `error` stands for."
   @spec from_error(term()) ::
@@ -27,6 +29,7 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusal do
           | :another_post_pinned
           | :unknown_message
           | :unknown_channel
+          | :post_closed
           | {:discord_unavailable, term()}
           | term()
   def from_error(%ApiError{response: %{code: @missing_access}}), do: :missing_access
@@ -34,6 +37,7 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusal do
   def from_error(%ApiError{response: %{code: @another_post_pinned}}), do: :another_post_pinned
   def from_error(%ApiError{response: %{code: @unknown_message}}), do: :unknown_message
   def from_error(%ApiError{response: %{code: @unknown_channel}}), do: :unknown_channel
+  def from_error(%ApiError{response: %{code: @post_closed}}), do: :post_closed
 
   def from_error(%ApiError{status_code: status} = error)
       when is_integer(status) and (status >= 500 or status == 429),
