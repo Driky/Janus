@@ -137,6 +137,29 @@ defmodule ServerWeb.PersonalEventViewControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # The draft's organizers are the only Persons who may see it, so they
+  # get their view of it like that of a published event.
+  test "GET /api/events/:event_id/personal-view gives the draft's organizer their view of it, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    organizer = register_person!(unique_snowflake(), "Cy")
+
+    drafted =
+      conn
+      |> post_json(~p"/api/events", draft_request(organizer, discord_server_id))
+      |> json_response(201)
+
+    expected_body = %{"event" => drafted, "participation_status" => nil, "roster" => []}
+
+    conn =
+      get(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/personal-view?#{[acting_person_id: organizer]}"
+      )
+
+    assert json_response(conn, 200) == expected_body
+    assert_operation_response(conn, @operation_id)
+  end
+
   # Unlike getEvent, the view is always some Person's.
   for {label, query} <- [
         {"no Person has", [acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"]},
