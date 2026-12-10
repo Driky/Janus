@@ -1,23 +1,95 @@
 defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   @moduledoc """
-  Coalesces the redraws of status cards, one card per event.
+  The status card edits: they batch the redraws of status cards, so busy
+  events stay within Discord's rate limits (see the rate-limit spike,
+  `docs/spikes/status-card-edit-rate.md`). One process for the whole bot,
+  keeping each card by its event's ID.
+
+  A change to an event only marks its card as changed (`mark/2`), and the
+  caller goes on at once. A card with no redraw started in the last
+  `:window` is redrawn at once; otherwise its redraw is due one window
+  after the previous one started: the first change after a quiet spell
+  shows at once, and a card that keeps changing is redrawn once a window,
+  never held back until the changes stop, as a debounce would. A redraw
+  draws the event's post from the event as the server gives it when it
+  runs (`Bot.Discord.Infrastructure.EventPosts.draw/2`), so every change
+  marked before it started is in it. A card has at most one redraw in
+  flight: a change marked meanwhile is picked up by the next, due one
+  window after the one in flight started, or at once when it ends if that
+  is later.
+
+  The whole bot starts at most `:max_per_second` redraws in any second,
+  whichever cards they are for; the cards waiting for a slot go out oldest
+  change first, by the time each was first marked since its last redraw
+  started. Every redraw started counts, for its card's window and the cap,
+  whether it edited the card or not.
+
+  The edits keep, for each card, the status card its last redraw sent,
+  and hand it to the next redraw, which leaves the card unedited when it
+  would send the same: the outbox delivering a domain event twice, or a
+  change the card does not show, costs no edit. A card is forgotten, that
+  status card included, once it is quiet: no change waiting, no redraw in
+  flight and its window passed. So the edits hold only the busy cards.
+
+  Each redraw runs in a task of its own under `:task_supervisor`, unlinked
+  from the edits, and is killed when it runs past `:timeout`, the stream's
+  handler timeout, which is the deadline the drawing of an event post
+  computes. A redraw that fails (returns an error, raises, throws, exits,
+  is taken down by an exit signal or killed for its timeout) is logged as
+  an error saying why and what redraws the card, and emits the
+  `:telemetry` event `failure_telemetry_event/0`. A crash is logged
+  without its message or the arguments of its stack frames (see
+  `Bot.Discord.Infrastructure.Crash`), and never takes the edits down. A
+  failed redraw is not retried here: the drawing of an event post already
+  runs once more after a failure that may pass, and retrying a lasting one
+  (a forum missing its tag) would only fail again every window. The card
+  is no longer marked, and the status card it sent is forgotten, since a
+  failed run may have edited it: the next change to the event's roster, or
+  the organizer's Refresh on the setup card, redraws it.
+
+  The edits hold their marks in memory only. A change marked but not yet
+  redrawn when the bot stops (a deploy, a crash) is not redrawn until the
+  next change to the event's roster or the organizer's Refresh, since the
+  stream's checkpoint has moved past the domain event that marked it.
+  `Bot.Application` starts them, under this module's name, before the
+  domain event stream.
   """
 
   use GenServer
 
+  alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.EventPosts
 
   require Logger
 
-  @typedoc "The options it starts with."
+  @typedoc """
+  The options it starts with:
+
+  - `:name`: the name it runs under, none by default.
+  - `:task_supervisor`: the `Task.Supervisor` the redraws run under.
+  - `:window`: how long after a card's redraw started its next one may
+    start, in milliseconds.
+  - `:max_per_second`: how many redraws the bot starts in any second at
+    most.
+  - `:timeout`: how long a redraw may run, in milliseconds.
+  - `:redraw`: draws the post of an event, given the status card last
+    sent to it, and gives back the one it shows then;
+    `Bot.Discord.Infrastructure.EventPosts.draw/2` by default.
+  - `:clock`: the time now, in milliseconds, monotonic;
+    `System.monotonic_time(:millisecond)` by default.
+  - `:send_after`: sends a message to a process after a delay in
+    milliseconds; `Process.send_after/3` by default.
+  """
   @type option ::
           {:name, GenServer.name()}
           | {:task_supervisor, Supervisor.supervisor()}
           | {:window, pos_integer()}
           | {:max_per_second, pos_integer()}
           | {:timeout, pos_integer()}
-          | {:redraw, (String.t(), term() -> term())}
+          | {:redraw,
+             (String.t(), DrawEventPost.sent_card() ->
+                {:ok, DrawEventPost.sent_card()} | {:error, DrawEventPost.failure()})}
           | {:clock, (-> integer())}
           | {:send_after, (pid(), term(), non_neg_integer() -> reference())}
 
@@ -45,6 +117,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   @spec mark(GenServer.server(), String.t()) :: :ok
   def mark(server \\ __MODULE__, event_id), do: GenServer.cast(server, {:mark, event_id})
 
+  # Each card: when its last redraw started; when it was first marked
+  # since, while a change waits; the reference of its redraw in flight;
+  # and the status card its last redraw sent. Each redraw in flight, by
+  # its task's reference: its card's event ID and its task's pid. The
+  # instants the redraws of the last second started, oldest first. The
+  # one wake set, if any: its token and when it is due.
   @impl GenServer
   def init(options) do
     defaults = %{
@@ -133,6 +211,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{event_id: event_id})
   end
 
+  # A failed run may have edited the card before it stopped: the card the
+  # post shows is no longer known.
   defp ended(card, {:ok, sent_card}), do: %{card | redraw: nil, sent: sent_card}
   defp ended(card, _failed), do: %{card | redraw: nil, sent: nil}
 
@@ -206,9 +286,11 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     }
   end
 
-  # The next instant something is due: a waiting card's window passes
-  # with a slot free under the cap, or a quiet card's window passes, which
-  # forgets it.
+  # Sets a wake for the next instant something is due: a waiting card's
+  # window passes with a slot free under the cap, or a quiet card's window
+  # passes, which forgets it. A card in flight is seen to when its redraw
+  # ends. A wake already due by then is kept; a later one is replaced, and
+  # its message ignored when it comes.
   defp set_wake(state, now) do
     {waiting, quiet} =
       state.cards
