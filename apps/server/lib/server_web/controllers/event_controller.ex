@@ -110,8 +110,12 @@ defmodule ServerWeb.EventController do
   # which has committed. A retried draft remembers its zone only when the
   # organizer remembers none: a late retry of an older draft would put back
   # the zone a newer one remembered, while the first request may have
-  # committed and died before remembering. Identity remembers it, through
-  # its public API: Event Planning never reaches into another context.
+  # committed and died before remembering. A call for interest has no
+  # zone, and leaves the organizer's as it is. Identity remembers it,
+  # through its public API: Event Planning never reaches into another
+  # context.
+  defp remember_time_zone(_acting_person_id, %{schedule: nil}, _outcome), do: :ok
+
   defp remember_time_zone(acting_person_id, event, outcome) do
     time_zone = event.schedule.time_zone.name
     when_remembered = if outcome == :drafted, do: :replace, else: :keep
