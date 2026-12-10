@@ -18,7 +18,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   @edits_lines ~r/Redrawing the status card of event|status card edits/
 
   test "redraws a card at once when it is marked after a quiet spell" do
-    {edits, _time, _redraws} = start_edits()
+    {edits, _time} = start_edits()
 
     mark(edits, @event_id)
 
@@ -30,7 +30,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   test "collapses the changes marked within the window into one redraw, one window after the previous one started" do
     marked_at = 500
     just_before_window = @window - 1
-    {edits, time, _redraws} = start_edits()
+    {edits, time} = start_edits()
 
     mark(edits, @event_id)
     assert_receive {:redraw, @event_id, first}
@@ -46,25 +46,32 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   end
 
   # A redraw slowed by Discord's rate limits can outlast the window: the
-  # card never has two in flight, and the next one starts once it ends.
-  test "redraws a change marked while a redraw of the card is in flight once that redraw ends" do
-    past_window = @window + 1_000
-    {edits, time, _redraws} = start_edits()
+  # card never has two in flight, and the next one starts once it ends,
+  # whichever way it ends.
+  for ending <- [:returned_ok, :returned_error, :raised, :timed_out, :killed] do
+    test "redraws a change marked while a redraw of the card is in flight once that redraw ends: #{ending}" do
+      past_window = @window + 1_000
+      {edits, time} = start_edits()
 
-    mark(edits, @event_id)
-    assert_receive {:redraw, @event_id, in_flight}
-    advance(time, edits, past_window)
-    mark(edits, @event_id)
-    while_in_flight = started()
-    end_redraw(edits, in_flight, {:ok, @one_request})
+      {while_in_flight, _log} =
+        with_log(fn ->
+          mark(edits, @event_id)
+          assert_receive {:redraw, @event_id, in_flight}
+          advance(time, edits, past_window)
+          mark(edits, @event_id)
+          while_in_flight = started()
+          end_by(unquote(ending), edits, time, in_flight)
+          while_in_flight
+        end)
 
-    assert {while_in_flight, started()} == {[@event_id], [@event_id]}
+      assert {while_in_flight, started()} == {[@event_id], [@event_id]}
+    end
   end
 
   # The edits keep only the cards that are busy, however many events the
   # bot has drawn.
   test "forgets a card once its window passed with no change waiting" do
-    {edits, time, _redraws} = start_edits()
+    {edits, time} = start_edits()
 
     mark(edits, @event_id)
     assert_receive {:redraw, @event_id, first}
@@ -85,7 +92,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     later_marked_at = 20
     later_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
     older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
-    {edits, time, _redraws} = start_edits(requests_per_second: cap)
+    {edits, time} = start_edits(requests_per_second: cap)
 
     mark(edits, @event_id)
     advance(time, edits, older_marked_at)
@@ -102,34 +109,6 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
              {[@event_id], [older_event_id], [later_event_id]}
   end
 
-  # A redraw may wait on a route Nostrum slows: the bound keeps such
-  # redraws from piling up requests in its queue. A card waiting only for
-  # a redraw to end goes out oldest change first.
-  for ending <- [:returned_ok, :returned_error, :raised, :timed_out, :killed] do
-    test "keeps at most the bound of redraws in flight across cards, the oldest change first when one ends: #{ending}" do
-      bound = 1
-      older_marked_at = 10
-      later_marked_at = 20
-      later_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
-      older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
-      {edits, time, redraws} = start_edits(max_in_flight: bound)
-
-      capture_log(fn ->
-        mark(edits, @event_id)
-        assert_receive {:redraw, @event_id, first}
-        advance(time, edits, older_marked_at)
-        mark(edits, older_event_id)
-        advance(time, edits, later_marked_at)
-        mark(edits, later_event_id)
-        assert in_flight(redraws) == bound
-        end_by(unquote(ending), edits, time, first)
-      end)
-
-      assert_receive {:redraw, ^older_event_id, _redraw}
-      assert in_flight(redraws) == bound
-    end
-  end
-
   # A redraw is charged one request as it starts; one that made more (a
   # closed post reopened, a whole post drawn) has the rest charged as it
   # ends, so the next starts wait for them to leave the second.
@@ -140,7 +119,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     second = 1_000
     reopened = %{@one_request | requests: 3}
     other_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
-    {edits, time, _redraws} = start_edits(requests_per_second: budget)
+    {edits, time} = start_edits(requests_per_second: budget)
 
     mark(edits, @event_id)
     assert_receive {:redraw, @event_id, redraw}
@@ -165,7 +144,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       for n <- 1..cards,
           do: "0193f1a2-7b3c-7def-8123-0000000000#{String.pad_leading("#{n}", 2, "0")}"
 
-    {edits, _time, _redraws} = start_edits(requests_per_second: budget)
+    {edits, _time} = start_edits(requests_per_second: budget)
 
     for event_id <- event_ids, do: mark(edits, event_id)
 
@@ -176,7 +155,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # its message still comes: it starts nothing before its card's window.
   test "ignores a wake it no longer waits for" do
     marked_at = 500
-    {edits, time, _redraws} = start_edits()
+    {edits, time} = start_edits()
 
     log =
       capture_log(fn ->
@@ -195,7 +174,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # The timeout set when a redraw started is not cancelled when it ends
   # in time: its message comes later and stops nothing.
   test "ignores the timeout of a redraw that ended in time" do
-    {edits, time, _redraws} = start_edits()
+    {edits, time} = start_edits()
 
     log =
       capture_log(fn ->
@@ -211,7 +190,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # A redraw stopped for its timeout may have sent its result just before
   # it was killed: the result comes after its failure was logged.
   test "ignores the result of a redraw it no longer waits for" do
-    {edits, _time, _redraws} = start_edits()
+    {edits, _time} = start_edits()
 
     log =
       capture_log(fn ->
@@ -230,7 +209,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     event_ids =
       for n <- 1..(cap + 1), do: "0193f1a2-7b3c-7def-8123-00000000000#{n}"
 
-    {edits, time, _redraws} = start_edits(requests_per_second: cap)
+    {edits, time} = start_edits(requests_per_second: cap)
 
     for event_id <- event_ids, do: mark(edits, event_id)
     within_the_second = started()
@@ -247,7 +226,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     expected_line =
       "[warning] The status card edits got a message they do not expect: {:unexpected, a binary}"
 
-    {edits, _time, _redraws} = start_edits()
+    {edits, _time} = start_edits()
 
     log =
       capture_log(fn ->
@@ -270,7 +249,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         "roster failed: it returned {:drawn, a binary}. The next change to the event's " <>
         "roster redraws it."
 
-    {edits, _time, _redraws} = start_edits()
+    {edits, _time} = start_edits()
     attach_telemetry(telemetry_event)
 
     log =
@@ -298,7 +277,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         "roster failed: it returned {:error, a binary}. The next change to the event's " <>
         "roster redraws it."
 
-    {edits, _time, _redraws} = start_edits()
+    {edits, _time} = start_edits()
     attach_telemetry(telemetry_event)
 
     log =
@@ -321,7 +300,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         "roster failed: it could not start: :noproc. The next change to the event's " <>
         "roster redraws it."
 
-    {edits, _time, _redraws} = start_edits(task_supervisor: :no_task_supervisor_runs_here)
+    {edits, _time} = start_edits(task_supervisor: :no_task_supervisor_runs_here)
 
     log = capture_log(fn -> mark(edits, @event_id) end)
 
@@ -339,7 +318,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         "it): run /setup again, which puts the tags back. The next change to the event's " <>
         "roster redraws it."
 
-    {edits, _time, _redraws} = start_edits()
+    {edits, _time} = start_edits()
 
     log =
       capture_log(fn ->
@@ -355,7 +334,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     event_id = "0193f1a2-7b3c-7def-8123-00000000000e"
     telemetry_event = StatusCardEdits.failure_telemetry_event()
     expected_metadata = %{event_id: event_id}
-    {edits, _time, _redraws} = start_edits()
+    {edits, _time} = start_edits()
     attach_telemetry(telemetry_event)
 
     capture_log(fn ->
@@ -377,7 +356,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         "roster failed: it crashed. The next change to the event's roster redraws it.\n** " <>
         "(ArgumentError)"
 
-    {edits, _time, _redraws} = start_edits()
+    {edits, _time} = start_edits()
 
     log =
       capture_log(fn ->
@@ -397,7 +376,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         "roster failed: it did not finish within #{@timeout} ms. The next change to the " <>
         "event's roster redraws it."
 
-    {edits, time, _redraws} = start_edits()
+    {edits, time} = start_edits()
 
     log =
       capture_log(fn ->
@@ -419,7 +398,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         "roster failed: it exited: :killed. The next change to the event's roster redraws " <>
         "it."
 
-    {edits, _time, _redraws} = start_edits()
+    {edits, _time} = start_edits()
 
     log =
       capture_log(fn ->
@@ -435,13 +414,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   end
 
   # A missing setting fails the bot's start, not the first redraw.
-  for required <- [:task_supervisor, :window, :requests_per_second, :max_in_flight, :timeout] do
+  for required <- [:task_supervisor, :window, :requests_per_second, :timeout] do
     test "refuses to start without #{inspect(required)}" do
       options = [
         task_supervisor: start_supervised!(Task.Supervisor),
         window: @window,
         requests_per_second: 10,
-        max_in_flight: 10,
         timeout: @timeout
       ]
 
@@ -470,7 +448,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     marked_at = 500
     expected_lag = @window - marked_at
     expected_metadata = %{event_id: @event_id, discord_server_id: nil}
-    {edits, time, _redraws} = start_edits()
+    {edits, time} = start_edits()
 
     mark(edits, @event_id)
     assert_receive {:redraw, @event_id, first}
@@ -491,11 +469,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # `advance/3`), from 0: a clock, and timers that fire when the test
   # moves the clock past them. Each redraw tells the test it started, as
   # `{:redraw, event_id, redraw}`, and ends when the test ends
-  # it (see `end_redraw/3` and `finish_redraw/3`). Gives the edits, the
-  # time and the task supervisor the redraws run under, which the edits
-  # start each redraw under before they handle their next message, so
-  # `in_flight/1` counts every redraw they started once they handled the
-  # messages before.
+  # it (see `end_redraw/3` and `finish_redraw/3`); the test sees each
+  # start as the edits make it (see `started/0`). Gives the edits and the
+  # time.
   defp start_edits(options \\ []) do
     test_pid = self()
     task_supervisor = start_supervised!(Task.Supervisor)
@@ -505,7 +481,6 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       task_supervisor: task_supervisor,
       window: @window,
       requests_per_second: 10,
-      max_in_flight: 10,
       timeout: @timeout,
       redraw: fn event_id ->
         send(test_pid, {:redraw, event_id, self()})
@@ -526,7 +501,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
     edits = start_supervised!({StatusCardEdits, Keyword.merge(defaults, options)})
     attach_starts(edits)
-    {edits, time, task_supervisor}
+    {edits, time}
   end
 
   # Sends the test `{:started, measurements, metadata}` for each redraw
@@ -591,9 +566,6 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_receive {:DOWN, ^monitor, :process, ^redraw, :killed}
     _state = :sys.get_state(edits)
   end
-
-  # How many redraws run under `redraws`, the task supervisor.
-  defp in_flight(redraws), do: length(Task.Supervisor.children(redraws))
 
   # Moves the clock to `now`, fires the timers due by then, oldest first,
   # with those they set in turn, and waits for `edits` to handle them.

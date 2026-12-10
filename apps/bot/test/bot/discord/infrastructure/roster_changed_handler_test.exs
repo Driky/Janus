@@ -99,7 +99,6 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
         task_supervisor: task_supervisor,
         window: 2_000,
         requests_per_second: 10,
-        max_in_flight: 3,
         timeout: 15_000
       ],
       changes
