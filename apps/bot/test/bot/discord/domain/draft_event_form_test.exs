@@ -222,6 +222,31 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     end
   end
 
+  # A fixed date needs its duration and time zone, which the form no
+  # longer requires since an empty start chooses a call for interest. A
+  # field of spaces only is empty, and Discord may hand back none.
+  for {label, changes, expected_error} <- [
+        {"a start but no duration", %{"duration" => ""}, :missing_duration},
+        {"a start but no duration handed back", %{"duration" => nil}, :missing_duration},
+        {"a start but a time zone of spaces only", %{"time_zone" => "  "}, :missing_time_zone},
+        {"a start but neither a duration nor a time zone", %{"duration" => "", "time_zone" => ""},
+         :missing_duration_and_time_zone}
+      ] do
+    test "refuses a submitted form with #{label}, naming what is missing" do
+      submitted =
+        %{
+          "title" => "Picnic by the lake",
+          "start" => "2027-03-14 19:30",
+          "duration" => "2h30",
+          "time_zone" => "Europe/Paris"
+        }
+        |> Map.merge(unquote(Macro.escape(changes)))
+        |> Map.reject(fn {_id, typed} -> typed == nil end)
+
+      assert DraftEventForm.read(submitted) == {:error, unquote(expected_error)}
+    end
+  end
+
   for {label, changes, expected_error} <- [
         {"a start in another order", %{"start" => "14/03/2027 19:30"}, :invalid_start},
         {"a duration without units", %{"duration" => "150"}, :invalid_duration}
