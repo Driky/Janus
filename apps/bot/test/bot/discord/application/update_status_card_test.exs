@@ -1,0 +1,84 @@
+defmodule Bot.Discord.Application.UpdateStatusCardTest do
+  use ExUnit.Case, async: true
+
+  import Mox
+
+  alias Bot.Discord.Application.UpdateStatusCard
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventOrganizer
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.StatusCard
+
+  setup :set_mox_private
+  setup :verify_on_exit!
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @guild_id "1100000000000000001"
+  @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
+
+  # A change to the roster changes only the counts on the card: the title
+  # and the tag follow the event's title and status, and duplicates arise
+  # only where a post is created. Any other Discord call fails the test,
+  # since the mocks have no other expectation.
+  test "edits the status card of the post recorded, with no other Discord request" do
+    recorded = event(%{interested_count: 3})
+    expected_message = %{embed: StatusCard.card(recorded)}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, recorded} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:edited, message})
+      :ok
+    end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert_received {:edited, ^expected_message}
+  end
+
+  # The ports of a run: the mocks, a retry at once, and an attempt given
+  # no time, with a deadline a minute away, with `changes`.
+  defp ports(changes \\ %{}) do
+    Map.merge(
+      %{
+        server: Bot.ServerMock,
+        forums: Bot.ForumsMock,
+        posts: Bot.ForumPostsMock,
+        retry_delay: 0,
+        deadline: System.monotonic_time(:millisecond) + 60_000,
+        attempt_time: 0
+      },
+      changes
+    )
+  end
+
+  # A scheduled event whose post is recorded, with `changes`.
+  defp event(changes) do
+    struct!(
+      %Event{
+        event_id: @event_id,
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        status: "scheduled",
+        schedule: %EventSchedule{
+          starts_at: ~U[2026-12-12 18:00:00Z],
+          ends_at: ~U[2026-12-12 21:00:00Z],
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        },
+        discord_server_id: @guild_id,
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
+        organizers: [
+          %EventOrganizer{
+            person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f",
+            display_name: "Ada",
+            discord_user_id: "80351110224678912"
+          }
+        ]
+      },
+      changes
+    )
+  end
+end
