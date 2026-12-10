@@ -1,13 +1,15 @@
 defmodule Bot.Discord.Infrastructure.EventPosts do
   @moduledoc """
-  Runs `Bot.Discord.Application.DrawEventPost` with the ports configured
+  Runs the use cases that write an event's post with the ports configured
   under `:event_post` in `config/config.exs` (the server port, the forums
-  and forum posts ports, and the delay before its one retry), for every
-  caller: the `EventPublished` handler; the status card edits
-  (`Bot.Discord.Infrastructure.StatusCardEdits`), which redraw the status
-  card after a change to the event's roster, with the counts the server
-  gives then; and a setup card's Refresh and Publish, which repair a post
-  the handlers could not draw.
+  and forum posts ports, and the delay before their one retry), for every
+  caller. `draw/1` runs `Bot.Discord.Application.DrawEventPost`, which
+  draws the whole post, for the `EventPublished` handler and a setup
+  card's Refresh and Publish, which repair a post the handlers could not
+  draw. `update_status_card/1` runs
+  `Bot.Discord.Application.UpdateStatusCard`, which only edits the status
+  card, with the counts the server gives then, after a change to the
+  event's roster.
 
   It logs, once for every caller, what only the log can say: a post
   recorded that a moderator deleted, which the bot leaves be;
@@ -17,6 +19,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   """
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Application.UpdateStatusCard
 
   require Logger
 
@@ -26,16 +29,25 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   gone, which this logs), or why the run failed.
   """
   @spec draw(String.t()) :: :ok | {:error, DrawEventPost.failure()}
-  def draw(event_id) do
-    case DrawEventPost.run(ports(), event_id) do
-      {:ok, outcome} ->
-        log_outcome(event_id, outcome)
-        :ok
+  def draw(event_id), do: logged(DrawEventPost.run(ports(), event_id), event_id)
 
-      {:error, _failure} = failed ->
-        failed
-    end
+  @doc """
+  Updates the status card of the post of the event `event_id` after a
+  change to its roster: `:ok` once it is updated, or when there is
+  nothing to update (the event is not published, or its post is gone,
+  which this logs), or why the update failed. An event with no post
+  recorded has its whole post drawn, as `draw/1` does.
+  """
+  @spec update_status_card(String.t()) :: :ok | {:error, DrawEventPost.failure()}
+  def update_status_card(event_id),
+    do: logged(UpdateStatusCard.run(ports(), event_id), event_id)
+
+  defp logged({:ok, outcome}, event_id) do
+    log_outcome(event_id, outcome)
+    :ok
   end
+
+  defp logged({:error, _failure} = failed, _event_id), do: failed
 
   defp log_outcome(event_id, {:post_gone, post_id}) do
     Logger.warning(
