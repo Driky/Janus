@@ -232,6 +232,22 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_receive {:telemetry, ^telemetry_event, %{count: 1}, ^expected_metadata}
   end
 
+  # The task supervisor the redraws run under may be down for a moment
+  # (restarting): the redraw cannot start, which is a failed redraw, not a
+  # crash of the edits.
+  test "logs a redraw it could not start as failed, and goes on" do
+    expected_line =
+      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
+        "failed: it could not start: :noproc. The next change to the event's roster, or the " <>
+        "organizer's Refresh on the setup card, redraws it."
+
+    {edits, _time, _redraws} = start_edits(task_supervisor: :no_task_supervisor_runs_here)
+
+    log = capture_log(fn -> mark(edits, @event_id) end)
+
+    assert log =~ expected_line
+  end
+
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
   test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
