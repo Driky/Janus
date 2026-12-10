@@ -18,6 +18,7 @@ defmodule Bot.Discord.Application do
       ReadEvent,
       ResolveActingPerson,
       Server,
-      SetUpForum
+      SetUpForum,
+      UpdateStatusCard
     ]
 end

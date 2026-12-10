@@ -1,0 +1,26 @@
+defmodule Bot.Discord.Application.UpdateStatusCard do
+  @moduledoc """
+  Updates the status card of an event's post after a change to its
+  roster, with one Discord request: it reads the event as a reader acting
+  for no Person and edits the card of the post recorded in place.
+
+  A change to the roster changes only the counts the card shows: the
+  post's title follows the event's title and its tag the event's status,
+  and duplicates of the post arise only where one is created, which only
+  the drawing of the whole post (`Bot.Discord.Application.DrawEventPost`)
+  does. So it neither reads the post nor the forum, nor sweeps it.
+  """
+
+  alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.StatusCard
+
+  @doc "Updates the status card of the event `event_id` with `ports`."
+  @spec run(DrawEventPost.ports(), String.t()) ::
+          {:ok, DrawEventPost.outcome()} | {:error, DrawEventPost.failure()}
+  def run(%{server: server, posts: posts}, event_id) do
+    {:ok, %Event{forum_post: %{post_id: post_id}} = event} = server.get_event(event_id, nil)
+    :ok = posts.edit_first_message(post_id, %{embed: StatusCard.card(event)})
+    {:ok, :drawn}
+  end
+end
