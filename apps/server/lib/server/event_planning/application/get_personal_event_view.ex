@@ -5,6 +5,8 @@ defmodule Server.EventPlanning.Application.GetPersonalEventView do
   and its roster, the participations of the participants on it, in the
   order they joined the event (see
   `c:Server.EventPlanning.Domain.ParticipationRepository.roster/1`).
+  A Person on the roster gets their participation from it, so the two
+  always agree; only a Person off it has theirs read apart.
 
   The event is found as `Server.EventPlanning.Application.GetEvent`
   finds it, for a Person: a draft only its organizers see, anyone else
@@ -41,16 +43,30 @@ defmodule Server.EventPlanning.Application.GetPersonalEventView do
   @spec run(module(), module(), input()) :: {:ok, view()} | {:error, :not_found}
   def run(events, participations, %{acting_person_id: acting_person_id} = input) do
     with {:ok, event} <- GetEvent.run(events, input) do
+      roster = participations.roster(event.id)
+
       {:ok,
        %{
          event: event,
-         participation: participation(participations, event, PersonId.new!(acting_person_id)),
-         roster: participations.roster(event.id)
+         participation:
+           participation(participations, event, roster, PersonId.new!(acting_person_id)),
+         roster: roster
        }}
     end
   end
 
-  defp participation(participations, event, person_id) do
+  # The two reads share no transaction, so a participation stored between
+  # them would show the Person on the roster yet with none, or the other
+  # way. The roster decides for a Person on it; only one off it is read
+  # apart (so far none is, a Person with no participation aside).
+  defp participation(participations, event, roster, person_id) do
+    case Enum.find(roster, &(&1.person_id == person_id)) do
+      %Participation{} = participation -> participation
+      nil -> fetched_participation(participations, event, person_id)
+    end
+  end
+
+  defp fetched_participation(participations, event, person_id) do
     case participations.fetch(event.id, person_id) do
       {:ok, participation} -> participation
       {:error, :not_found} -> nil
