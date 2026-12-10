@@ -225,17 +225,21 @@ defmodule Server.EventPlanning.Application.DraftEvent do
     do: {:error, {:invalid, field_path, message}}
 
   defp add(events, input, {event, event_drafted}, acting_person_id, idempotency_key) do
-    request = %DraftRequest{
-      acting_person_id: acting_person_id,
-      idempotency_key: idempotency_key,
-      event_id: event.id,
-      discord_server_id: input.discord_server_id,
-      title: input.title,
-      description: input.description,
-      starts_at: event.schedule && event.schedule.starts_at,
-      time_zone: input.schedule && input.schedule.time_zone,
-      duration_minutes: input.schedule && input.schedule.duration_minutes
-    }
+    request =
+      struct!(
+        %DraftRequest{
+          acting_person_id: acting_person_id,
+          idempotency_key: idempotency_key,
+          event_id: event.id,
+          discord_server_id: input.discord_server_id,
+          title: input.title,
+          description: input.description,
+          starts_at: nil,
+          time_zone: nil,
+          duration_minutes: nil
+        },
+        stored_schedule(event.schedule, input.schedule)
+      )
 
     case events.add_draft(event, request, [event_drafted]) do
       :ok ->
@@ -249,4 +253,17 @@ defmodule Server.EventPlanning.Application.DraftEvent do
         replay(events, drafted, input)
     end
   end
+
+  # The schedule as the request asked for it: the start as the instant the
+  # event keeps, the zone and duration as sent. A call for interest keeps
+  # none.
+  defp stored_schedule(nil = _event_schedule, nil = _asked),
+    do: [starts_at: nil, time_zone: nil, duration_minutes: nil]
+
+  defp stored_schedule(%Schedule{starts_at: starts_at}, asked),
+    do: [
+      starts_at: starts_at,
+      time_zone: asked.time_zone,
+      duration_minutes: asked.duration_minutes
+    ]
 end
