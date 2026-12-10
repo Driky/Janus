@@ -63,6 +63,24 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # A call for interest: the organizer gauges interest before fixing a
+  # date, stating a null schedule.
+  test "POST /api/events drafts a call for interest from a null schedule and answers 201 with no schedule, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    request =
+      register_person!()
+      |> draft_request(discord_server_id)
+      |> Map.put("schedule", nil)
+
+    expected = {"draft", nil}
+
+    conn = post_json(conn, ~p"/api/events", request)
+
+    body = json_response(conn, 201)
+    assert {body["status"], body["schedule"]} == expected
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
   # The zone of a draft prefills its organizer's next form.
   test "POST /api/events remembers the draft's time zone as its organizer's", %{
     conn: conn,
