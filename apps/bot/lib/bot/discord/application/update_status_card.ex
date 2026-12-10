@@ -27,6 +27,11 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   recorded (replacing a deleted event post is a later decision). Any
   other step the server or Discord refuses ends the update with the step it
   stopped at, and why.
+
+  An update stopped by a failure that may pass (the server away, timing
+  out, failing or limiting the bot's rate; Discord failing for a moment)
+  is run again once, whole, after `retry_delay`, as a drawing of the post
+  is: every step is idempotent.
   """
 
   alias Bot.Discord.Application.DrawEventPost
@@ -37,19 +42,40 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   @doc "Updates the status card of the event `event_id` with `ports`."
   @spec run(DrawEventPost.ports(), String.t()) ::
           {:ok, DrawEventPost.outcome()} | {:error, DrawEventPost.failure()}
-  def run(%{server: server} = ports, event_id) do
+  def run(ports, event_id) do
+    case attempt_with_retry(ports, event_id) do
+      :no_post_recorded -> DrawEventPost.run(ports, event_id)
+      result -> result
+    end
+  end
+
+  defp attempt_with_retry(ports, event_id) do
+    case attempt(ports, event_id) do
+      {:error, {_step, reason}} = failed ->
+        if passing?(reason) do
+          Process.sleep(ports.retry_delay)
+          attempt(ports, event_id)
+        else
+          failed
+        end
+
+      result ->
+        result
+    end
+  end
+
+  # A failure a moment later may not meet: the server away, timing out,
+  # failing or limiting the bot's rate, or Discord failing for a moment.
+  defp passing?(:unavailable), do: true
+  defp passing?({:discord_unavailable, _error}), do: true
+  defp passing?(_reason), do: false
+
+  defp attempt(%{server: server} = ports, event_id) do
     case server.get_event(event_id, nil) do
-      {:ok, %Event{forum_post: %EventForumPost{post_id: nil}}} ->
-        DrawEventPost.run(ports, event_id)
-
-      {:ok, %Event{} = event} ->
-        edit(ports, event)
-
-      {:error, :not_found} ->
-        {:ok, :not_published}
-
-      {:error, reason} ->
-        {:error, {:read_event, reason}}
+      {:ok, %Event{forum_post: %EventForumPost{post_id: nil}}} -> :no_post_recorded
+      {:ok, %Event{} = event} -> edit(ports, event)
+      {:error, :not_found} -> {:ok, :not_published}
+      {:error, reason} -> {:error, {:read_event, reason}}
     end
   end
 
