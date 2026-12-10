@@ -9,7 +9,11 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Domain.StatusCard
   alias Bot.Discord.Infrastructure.ButtonRouter
 
   setup :set_mox_private
@@ -293,6 +297,72 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert log =~ expected_line
+  end
+
+  # A Publish answered not a draft reads the event as Refresh does, so it
+  # also repairs a recorded post: the whole post is drawn, its status
+  # card edited in place.
+  test "draws the whole forum post of an event already published whose post is recorded" do
+    interaction = button_interaction(@custom_id)
+    post_id = "1578694137836750001"
+    bot_user_id = "1578564390074974320"
+    scheduled_tag_id = "1578694137836731003"
+
+    recorded = %{
+      published()
+      | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: post_id}
+    }
+
+    open_post = %ForumPost{
+      id: post_id,
+      owner_id: bot_user_id,
+      name: StatusCard.post_title(recorded),
+      applied_tag_ids: [scheduled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+
+    expected_message = %{embed: StatusCard.card(recorded)}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, _person_id -> {:ok, recorded} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, bot_user_id} end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id ->
+      {:ok,
+       %Forum{
+         id: @forum_id,
+         guild_id: "1100000000000000001",
+         permission_overwrites: [],
+         available_tags: [
+           %ForumTag{
+             id: scheduled_tag_id,
+             name: "Scheduled",
+             moderated: true,
+             emoji_id: nil,
+             emoji_name: nil
+           }
+         ],
+         flags: 16
+       }}
+    end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn ^post_id -> {:ok, open_post} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn ^post_id, message ->
+      send(test_pid, {:status_card_edited, message})
+      :ok
+    end)
+
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, [open_post]} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:status_card_edited, ^expected_message}
   end
 
   # For example once the interaction's token has expired, 15 minutes after
