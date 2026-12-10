@@ -2,12 +2,13 @@ defmodule Bot.ConfigTest do
   use ExUnit.Case, async: true
 
   # The domain event stream hands every domain event to these handlers; an event
-  # published is drawn as its forum post, and a declaration of interest
-  # redraws it.
-  test "hands the domain events the server streams to the EventPublished and InterestDeclared handlers" do
+  # published is drawn as its forum post, and a change to its roster
+  # redraws it. InterestDeclared has no handler: the RosterChanged that
+  # follows it in its transaction redraws the post, once per click.
+  test "hands the domain events the server streams to the EventPublished and RosterChanged handlers" do
     expected_handlers = [
       Bot.Discord.Infrastructure.EventPublishedHandler,
-      Bot.Discord.Infrastructure.InterestDeclaredHandler
+      Bot.Discord.Infrastructure.RosterChangedHandler
     ]
 
     assert Application.fetch_env!(:bot, :domain_event_handlers) == expected_handlers
