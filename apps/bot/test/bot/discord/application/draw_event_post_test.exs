@@ -320,6 +320,27 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
   end
 
+  # A change that leaves the card as it was (the outbox delivering a
+  # domain event twice, a change the card does not show) costs no edit.
+  test "skips the edit of a status card equal to the one last sent to the post recorded" do
+    published =
+      event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+    sent_card = {@post_id, StatusCard.card(published)}
+
+    stub_no_other_posts()
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, published.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, 0, fn _post_id, _message -> :ok end)
+
+    assert {:ok, :drawn, _sent_card} = DrawEventPost.run(ports(), @event_id, sent_card)
+  end
+
   # The sweep never deletes the post recorded, so whether its status card
   # carries the marker does not matter to it.
   test "never reads the first message of the post recorded when it sweeps" do
