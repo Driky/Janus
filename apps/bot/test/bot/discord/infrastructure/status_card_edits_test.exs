@@ -421,14 +421,14 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
-  test "logs a redraw that failed as an error, saying why and that the next change to the roster redraws it" do
+  test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
     failure = {:tag_missing, "Gauging interest"}
 
     expected_line =
       "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
         "roster failed: the forum has no Gauging interest tag (someone renamed or deleted " <>
         "it): run /setup again, which puts the tags back. The next change to the event's " <>
-        "roster redraws it."
+        "roster, or the organizer's Refresh of its setup card, redraws it."
 
     {edits, _time} = start_edits()
 
