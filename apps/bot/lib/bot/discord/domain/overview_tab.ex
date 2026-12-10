@@ -12,6 +12,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
   """
 
   alias Bot.Discord.Domain.EventCard
+  alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.RosterParticipant
 
@@ -24,13 +25,19 @@ defmodule Bot.Discord.Domain.OverviewTab do
     %{
       title: EventCard.title(event.title),
       fields:
-        EventCard.schedule_fields(event.schedule) ++
+        schedule_fields(event.schedule) ++
           [EventCard.field("Place", event.place)] ++
           roster_fields(view.roster) ++
           [EventCard.field("Your status", in_words(view.participation_status))],
       footer: "Overview"
     }
   end
+
+  # An event with no start yet, such as a call for interest, has nothing
+  # to show in either zone, nor a duration. The date poll, which will have
+  # no start either until its date is chosen, must revisit this.
+  defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
+  defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
 
   defp roster_fields(roster) do
     roster
