@@ -366,6 +366,8 @@ defmodule ServerWeb.EventControllerTest do
                "duration_minutes" => 43_201
              }
            }, [], "/schedule/duration_minutes"},
+          {"a string in place of a schedule", %{"schedule" => "2099-06-12T18:00"}, [],
+           "/schedule"},
           {"no schedule", %{}, ["schedule"], "/schedule"},
           {"a date in place of a schedule", %{"date" => "2099-06-12"}, ["schedule"], "/date"},
           {"an empty idempotency key", %{"idempotency_key" => ""}, [], "/idempotency_key"},
