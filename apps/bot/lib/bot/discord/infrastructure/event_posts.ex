@@ -16,8 +16,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   recorded that a moderator deleted, which the bot leaves be;
   duplicates of the post Discord refused to delete; and a sweep for
   duplicates that stopped, out of time or refused by Discord. No later
-  run sweeps the forum once the post is recorded, so a duplicate either
-  leaves stays until a moderator deletes it.
+  run is due to sweep the forum once the post is recorded, so a
+  duplicate left by either stays until a moderator deletes it.
   """
 
   alias Bot.Discord.Application.DrawEventPost
@@ -65,8 +65,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
     Logger.warning(
       "The forum keeps duplicates of the post of event #{event_id} that Discord refused " <>
-        "to delete: #{duplicates}. No run sweeps the forum again once the post is " <>
-        "recorded, so they stay until a moderator deletes them."
+        "to delete: #{duplicates}. No later run is due to sweep the forum once the post " <>
+        "is recorded, so they stay until a moderator deletes them."
     )
   end
 
@@ -75,8 +75,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
     Logger.warning(
       "The sweep for duplicates of the post of event #{event_id} stopped: #{why}. " <>
-        "No run sweeps the forum again once the post is recorded, so a duplicate it left " <>
-        "stays until a moderator deletes it."
+        "No later run is due to sweep the forum once the post is recorded, so a duplicate " <>
+        "it left stays until a moderator deletes it."
     )
   end
 

@@ -99,13 +99,13 @@ defmodule Bot.Discord.Application.DrawEventPost do
   @typedoc """
   How a run ended: the post drawn; the post drawn, but duplicates of it
   left in the forum whose delete Discord refused, with why, which the
-  caller logs, and which no later run deletes; nothing to draw, since a reader
-  acting for no Person does not see the event (a draft, or gone); or the
-  post recorded is gone from Discord (a moderator deleted it, or its
-  first message), which the caller logs, since no other post can be
-  recorded; or the post drawn, but the sweep stopped, out of time or
-  refused by Discord, with why, which the caller logs, and which no later
-  run sweeps again.
+  caller logs, and which no later run is due to delete; nothing to draw,
+  since a reader acting for no Person does not see the event (a draft,
+  or gone); or the post recorded is gone from Discord (a moderator
+  deleted it, or its first message), which the caller logs, since no
+  other post can be recorded; or the post drawn, but the sweep stopped,
+  out of time or refused by Discord, with why, which the caller logs,
+  and which no later run is due to sweep again.
   """
   @type outcome ::
           :drawn
@@ -257,8 +257,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # the bot does not own: so whichever of the runs at the same time
   # reaches the recorded post cleans up what any of them left. A delete
   # Discord refuses does not undo the redraw: the run says which
-  # duplicates it left, which no later run tries again, since none draws
-  # the whole post of a recorded post.
+  # duplicates it left, which no later run is due to try again (see the
+  # moduledoc's step 5).
   defp sweep(ports, %Event{forum_post: %EventForumPost{post_id: recorded_id}} = event, scan) do
     case marked_posts(ports, event, recorded_id, scan) do
       {{:ok, marked}, scan} ->
@@ -275,8 +275,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
         end
 
       # The post is drawn whatever stopped the sweep (out of time, Discord
-      # refusing to list or read): the run says why, and no later run
-      # sweeps again.
+      # refusing to list or read): the run says why, and no later run is
+      # due to sweep again.
       {{:error, failure}, scan} ->
         {{:ok, {:sweep_stopped, failure}}, scan}
     end
