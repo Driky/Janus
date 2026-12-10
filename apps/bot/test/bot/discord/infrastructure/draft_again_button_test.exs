@@ -68,6 +68,44 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButtonTest do
     assert ended == :done
   end
 
+  # A call for interest's setup card never offers Draft again, but a
+  # stale or forged click can still name one: the server prefills its
+  # title and description, with no duration or zone, and the form opens
+  # with those left empty too, so it drafts a call for interest again
+  # unless the member types a start.
+  test "opens the form for a draft with no start, leaving its start, duration and zone empty" do
+    interaction = button_interaction(@custom_id)
+    test_pid = self()
+
+    expected_values = %{
+      "title" => "Picnic by the lake",
+      "description" => "Bring something to share.",
+      "start" => nil,
+      "duration" => nil,
+      "time_zone" => nil
+    }
+
+    expect(Bot.ServerMock, :draft_again_defaults, fn @user_id, @event_id ->
+      {:ok,
+       %{
+         title: "Picnic by the lake",
+         description: "Bring something to share.",
+         duration_minutes: nil,
+         time_zone: nil
+       }}
+    end)
+
+    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:answered, %{type: 9, data: form}}
+    assert {input_values(form), ended} == {expected_values, :done}
+  end
+
   # A draft the member may not see (gone, or one they do not organize,
   # which the server does not tell apart), or one published or cancelled
   # since: the button leads nowhere any more, as one whose action is gone.
