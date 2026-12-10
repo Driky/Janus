@@ -423,6 +423,27 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert log =~ expected_line
   end
 
+  # How far a card falls behind its changes shows when the budget is
+  # short: the lag runs from the change first marked since the card's
+  # last redraw started to the start of the next.
+  test "emits a telemetry event when a redraw starts, with how long its change waited" do
+    marked_at = 500
+    expected_lag = @window - marked_at
+    telemetry_event = StatusCardEdits.start_telemetry_event()
+    expected_metadata = %{event_id: @event_id, discord_server_id: nil}
+    {edits, time, _redraws} = start_edits()
+    attach_telemetry(telemetry_event)
+
+    mark(edits, @event_id)
+    assert_receive {:redraw, @event_id, first}
+    end_redraw(edits, first, {:ok, @one_request})
+    advance(time, edits, marked_at)
+    mark(edits, @event_id)
+    advance(time, edits, @window)
+
+    assert_received {:telemetry, ^telemetry_event, %{lag: ^expected_lag}, ^expected_metadata}
+  end
+
   test "names the telemetry event of a failed redraw" do
     assert StatusCardEdits.failure_telemetry_event() == [:bot, :status_card, :redraw, :failure]
   end
