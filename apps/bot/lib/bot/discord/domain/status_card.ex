@@ -75,7 +75,10 @@ defmodule Bot.Discord.Domain.StatusCard do
             EventCard.field("Organizers", organizers(event.organizers))
           ],
       footer: post_marker(event.event_id),
-      controls: [control("Interested", @declare_interest, event.event_id)]
+      controls: [
+        control("Interested", @declare_interest, event.event_id),
+        control("Details", @open_event_view, event.event_id)
+      ]
     }
   end
 
