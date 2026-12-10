@@ -11,7 +11,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
   # The lines the edits log: a redraw that failed, or a message they did
   # not expect.
-  @edits_lines ~r/Redrawing the forum post of event|status card edits/
+  @edits_lines ~r/Redrawing the status card of event|status card edits/
 
   test "redraws a card at once when it is marked after a quiet spell" do
     {edits, _time, _redraws} = start_edits()
@@ -222,9 +222,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     expected_metadata = %{event_id: @event_id}
 
     expected_line =
-      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
-        "failed: it returned {:drawn, a binary}. The next change to the event's roster, or " <>
-        "the organizer's Refresh on the setup card, redraws it."
+      "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
+        "roster failed: it returned {:drawn, a binary}. The next change to the event's " <>
+        "roster redraws it."
 
     {edits, _time, _redraws} = start_edits()
     attach_telemetry(telemetry_event)
@@ -249,9 +249,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     expected_metadata = %{event_id: @event_id}
 
     expected_line =
-      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
-        "failed: it returned {:error, a binary}. The next change to the event's roster, or " <>
-        "the organizer's Refresh on the setup card, redraws it."
+      "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
+        "roster failed: it returned {:error, a binary}. The next change to the event's " <>
+        "roster redraws it."
 
     {edits, _time, _redraws} = start_edits()
     attach_telemetry(telemetry_event)
@@ -272,9 +272,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # crash of the edits.
   test "logs a redraw it could not start as failed, and goes on" do
     expected_line =
-      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
-        "failed: it could not start: :noproc. The next change to the event's roster, or the " <>
-        "organizer's Refresh on the setup card, redraws it."
+      "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
+        "roster failed: it could not start: :noproc. The next change to the event's " <>
+        "roster redraws it."
 
     {edits, _time, _redraws} = start_edits(task_supervisor: :no_task_supervisor_runs_here)
 
@@ -285,14 +285,14 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
-  test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
+  test "logs a redraw that failed as an error, saying why and that the next change to the roster redraws it" do
     failure = {:tag_missing, "Gauging interest"}
 
     expected_line =
-      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
-        "failed: the forum has no Gauging interest tag (someone renamed or deleted it): run " <>
-        "/setup again, which puts the tags back. The next change to the event's roster, or " <>
-        "the organizer's Refresh on the setup card, redraws it."
+      "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
+        "roster failed: the forum has no Gauging interest tag (someone renamed or deleted " <>
+        "it): run /setup again, which puts the tags back. The next change to the event's " <>
+        "roster redraws it."
 
     {edits, _time, _redraws} = start_edits()
 
@@ -328,9 +328,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     secret = "Picnic by the lake"
 
     expected_start =
-      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
-        "failed: it crashed. The next change to the event's roster, or the organizer's " <>
-        "Refresh on the setup card, redraws it.\n** (ArgumentError)"
+      "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
+        "roster failed: it crashed. The next change to the event's roster redraws it.\n** " <>
+        "(ArgumentError)"
 
     {edits, _time, _redraws} = start_edits()
 
@@ -348,9 +348,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # runs past it is stopped, as the stream stops a handler.
   test "stops a redraw that runs past the timeout, logging that it did not finish in time" do
     expected_line =
-      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
-        "failed: it did not finish within #{@timeout} ms. The next change to the event's " <>
-        "roster, or the organizer's Refresh on the setup card, redraws it."
+      "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
+        "roster failed: it did not finish within #{@timeout} ms. The next change to the " <>
+        "event's roster redraws it."
 
     {edits, time, _redraws} = start_edits()
 
@@ -370,9 +370,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # redraws run under restarts: the edits log it and stay up.
   test "logs a redraw taken down by an exit signal as an error, by the shape of its reason" do
     expected_line =
-      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
-        "failed: it exited: :killed. The next change to the event's roster, or the " <>
-        "organizer's Refresh on the setup card, redraws it."
+      "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
+        "roster failed: it exited: :killed. The next change to the event's roster redraws " <>
+        "it."
 
     {edits, _time, _redraws} = start_edits()
 
@@ -411,7 +411,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     expected_line =
       "[warning] The status card edits are not running, so the status card of event " <>
         "#{@event_id} is not redrawn after this change to its roster: the next change to " <>
-        "the event's roster, or the organizer's Refresh on the setup card, redraws it."
+        "the event's roster redraws it."
 
     log = capture_log(fn -> StatusCardEdits.mark(:no_status_card_edits_here, @event_id) end)
 
