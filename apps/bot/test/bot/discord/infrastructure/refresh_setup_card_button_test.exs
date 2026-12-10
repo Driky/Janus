@@ -331,6 +331,46 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     assert {List.last(fields).value, log =~ expected_line} == {expected_value, true}
   end
 
+  # Redrawing a recorded post is a repair too: when it fails, the card
+  # still redraws, naming the post, and the log says why and what draws
+  # the post again.
+  test "redraws the card of a published event naming its recorded post, and logs why, when drawing the post fails" do
+    interaction = button_interaction(@custom_id)
+    forum_id = "1578694137836732426"
+    post_id = "1578694137836750001"
+
+    recorded = %{
+      event()
+      | status: "scheduled",
+        discord_server_id: "1100000000000000001",
+        forum_post: %EventForumPost{forum_channel_id: forum_id, post_id: post_id}
+    }
+
+    expected_field = %{name: "Forum post", value: "<##{post_id}>"}
+
+    expected_line =
+      "[warning] Redrawing the forum post #{post_id} of event #{@event_id} from a setup card " <>
+        "failed: the server failed at read_event: :unavailable. The card shows the event as " <>
+        "read; another Refresh of the card draws the post again."
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn
+      @event_id, @person_id -> {:ok, recorded}
+      @event_id, nil -> {:error, :unavailable}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    log = capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, %{embeds: [%{fields: fields}]}}
+    assert {List.last(fields), log =~ expected_line} == {expected_field, true}
+  end
+
   # The server does not tell a draft the Person may no longer see from a
   # missing event, and neither does the card.
   test "redraws the card into a line saying the event is no longer available to the Person, and ends refused as not found" do
