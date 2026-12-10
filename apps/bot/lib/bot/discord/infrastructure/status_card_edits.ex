@@ -261,8 +261,17 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     {{event_id, _pid}, redraws} = Map.pop!(state.redraws, ref)
     report(event_id, result, state)
     cards = Map.update!(state.cards, event_id, &%{&1 | redraw: nil})
-    start_due(%{state | cards: cards, redraws: redraws})
+    start_due(%{charge_extras(state, result) | cards: cards, redraws: redraws})
   end
+
+  # A redraw was charged one request as it started: the requests it
+  # reports beyond that one are charged as it ends. One that reports none
+  # (it crashed, exited, was killed or returned outside its contract) is
+  # charged its first alone.
+  defp charge_extras(state, {:returned, {_result, %{requests: requests}}}) when requests > 1,
+    do: %{state | charges: state.charges ++ [{state.clock.(), requests - 1}]}
+
+  defp charge_extras(state, _result), do: state
 
   defp report(_event_id, {:returned, {:ok, %{requests: _requests}}}, _state), do: :ok
 
