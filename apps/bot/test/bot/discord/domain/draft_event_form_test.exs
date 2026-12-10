@@ -17,9 +17,12 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.draft_again_action() == "draft_again"
   end
 
-  # Discord caps a form at five fields and a label at 45 characters. The
-  # time zone is prefilled with the zone the server suggests.
-  test "the form asks for a title, a description, a start, a duration and a time zone" do
+  # Discord caps a form at five fields, a label at 45 characters and a
+  # placeholder at 100, so the mode is chosen in the start: left empty, a
+  # call for interest, filled, a fixed date, which needs the duration and
+  # time zone the bot then checks. The time zone is prefilled with the
+  # zone the server suggests.
+  test "the form asks for a title, a description, and a start, a duration and a time zone all optional" do
     time_zone = "Europe/Paris"
     {:ok, expected_form_id} = ButtonId.new("draft_event")
 
@@ -49,19 +52,19 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
         },
         %{
           id: "start",
-          label: "Start (YYYY-MM-DD HH:MM, 24h)",
+          label: "Start, or empty for a call for interest",
           style: :short,
-          required?: true,
+          required?: false,
           min_length: 16,
           max_length: 20,
-          placeholder: "2027-03-14 19:30",
+          placeholder: "YYYY-MM-DD HH:MM, 24h, such as 2027-03-14 19:30",
           value: nil
         },
         %{
           id: "duration",
           label: "Duration (such as 2h30, 90m or 1d)",
           style: :short,
-          required?: true,
+          required?: false,
           min_length: 2,
           max_length: 20,
           placeholder: "2h30",
@@ -71,7 +74,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
           id: "time_zone",
           label: "Time zone (IANA, e.g. Europe/Paris)",
           style: :short,
-          required?: true,
+          required?: false,
           min_length: 1,
           max_length: 64,
           placeholder: "Europe/Paris",
