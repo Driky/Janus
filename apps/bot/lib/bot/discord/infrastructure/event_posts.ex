@@ -98,8 +98,10 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
     Logger.warning(
       "The sweep for duplicates of the post of event #{event_id} stopped: #{why}. " <>
-        "The organizer's Refresh of the event's setup card sweeps the forum again; until " <>
-        "then, or until a moderator deletes it, a duplicate it left stays."
+        "The organizer's Refresh of the event's setup card, while they still have the card, " <>
+        "sweeps again; a refusal for a lasting reason, such as a missing permission, which " <>
+        "/setup run again gives back, repeats until then. Until a sweep deletes it, or a " <>
+        "moderator does, a duplicate it left stays."
     )
   end
 
