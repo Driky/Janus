@@ -49,9 +49,14 @@ defmodule Bot.Discord.Domain.OverviewTab do
   defp place(place), do: place
 
   # One group per status on the roster, so far Interested only, shown
-  # even while nobody is in it.
+  # even while nobody is in it. The server deploys before the bot, so it
+  # can give a status this bot does not know yet: its participants are
+  # grouped after, in the order the status first appears, rather than
+  # dropped.
   defp roster_fields(roster) do
-    for status <- @roster_statuses do
+    statuses = Enum.uniq(@roster_statuses ++ Enum.map(roster, & &1.status))
+
+    for status <- statuses do
       participants = Enum.filter(roster, &(&1.status == status))
       EventCard.field("#{in_words(status)} (#{length(participants)})", names(participants))
     end
