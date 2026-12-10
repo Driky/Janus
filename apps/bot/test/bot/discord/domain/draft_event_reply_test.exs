@@ -10,6 +10,10 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
         {:person_unresolved,
          "Your event was not drafted: the bot could not find out who you are, as the server " <>
            "did not answer. Try again in a moment."},
+        {:missing_start,
+         "Your event was not drafted: a duration needs a start, such as 2027-03-14 19:30. " <>
+           "Leave both the start and the duration empty for a call for interest, with no date " <>
+           "yet. Try again."},
         {:invalid_start,
          "Your event was not drafted: write the start as YYYY-MM-DD HH:MM on a 24-hour clock, " <>
            "such as 2027-03-14 19:30. Try again."},
