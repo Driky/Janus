@@ -11,7 +11,10 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   the drawing of the whole post (`Bot.Discord.Application.DrawEventPost`)
   does. So it neither reads the post nor the forum, nor sweeps it.
 
-  A step the server or Discord refuses ends the update with the step it
+  A post or status card a moderator deleted is left as it is and
+  reported: the reference is first writer wins, so no other post can be
+  recorded (replacing a deleted event post is a later decision). Any
+  other step the server or Discord refuses ends the update with the step it
   stopped at, and why.
   """
 
@@ -32,8 +35,16 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
 
   defp edit(%{posts: posts}, %Event{forum_post: %{post_id: post_id}} = event) do
     case posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
-      :ok -> {:ok, :drawn}
-      {:error, reason} -> {:error, {:edit_status_card, reason}}
+      :ok ->
+        {:ok, :drawn}
+
+      # A moderator deleted the post, or its status card, which can never
+      # be edited again: the post is left as it is.
+      {:error, refusal} when refusal in [:unknown_channel, :unknown_message] ->
+        {:ok, {:post_gone, post_id}}
+
+      {:error, reason} ->
+        {:error, {:edit_status_card, reason}}
     end
   end
 end
