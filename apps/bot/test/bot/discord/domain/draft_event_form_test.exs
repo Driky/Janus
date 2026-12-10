@@ -225,6 +225,31 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     end
   end
 
+  # A duration typed with no start is a fixed date whose start was
+  # forgotten, or a call for interest whose prefilled duration was left
+  # (the Draft again form prefills it): the bot cannot tell which, so it
+  # refuses it rather than drop the duration. The time zone, usually
+  # prefilled, plays no part.
+  for {label, start} <- [
+        {"an empty start", %{"start" => ""}},
+        {"no start handed back", %{}}
+      ] do
+    test "refuses a submitted form with #{label} but a duration, as missing its start" do
+      submitted =
+        Map.merge(
+          %{
+            "title" => "Picnic by the lake",
+            "description" => "Bring something to share.",
+            "duration" => "2h30",
+            "time_zone" => "Europe/Paris"
+          },
+          unquote(Macro.escape(start))
+        )
+
+      assert DraftEventForm.read(submitted) == {:error, :missing_start}
+    end
+  end
+
   # A fixed date needs its duration and time zone, which the form no
   # longer requires since an empty start chooses a call for interest. A
   # field of spaces only is empty, and Discord may hand back none.
