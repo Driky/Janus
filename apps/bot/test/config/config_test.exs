@@ -34,12 +34,13 @@ defmodule Bot.ConfigTest do
 
   # The rate-limit spike's finding: a forum post takes 1 edit per second
   # once its burst of 5 is spent, so a card is edited every 2 seconds at
-  # most. The cap of 10 redraws started a second keeps card edits, one per
-  # redraw, within a fifth of Discord's 50 requests per second for the
-  # bot; the bound of 3 redraws in flight keeps redraws that wait on a
-  # route Nostrum slows from piling up requests in its queue.
-  test "redraws a status card at most every 2 seconds, starts at most 10 redraws a second and keeps at most 3 in flight" do
-    expected = [window: 2_000, requests_per_second: 10, discord_server_retention: 3_600_000]
+  # most. The budget of 20 Discord requests a second, 40 percent of
+  # Discord's global 50, keeps about 40 constantly busy cards at full
+  # speed and leaves 30 for mentions, digests and the bot's other writes
+  # (interaction replies are not bound to the global limit). An event's
+  # Discord server is kept an hour after its card last changed.
+  test "redraws a status card at most every 2 seconds, within 20 Discord requests a second, keeping an event's Discord server an hour" do
+    expected = [window: 2_000, requests_per_second: 20, discord_server_retention: 3_600_000]
 
     assert Application.fetch_env!(:bot, :status_card_edits) == expected
   end
