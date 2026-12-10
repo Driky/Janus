@@ -87,6 +87,25 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert List.last(card.fields) == expected_status_field
   end
 
+  # The server deploys before the bot, so it can put on the roster a
+  # status this bot does not know yet, which is shown rather than
+  # dropped, after the groups the bot knows.
+  test "groups the participants of a status the bot does not know yet after the known ones" do
+    roster = [
+      participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "80351110224678913", "going"),
+      participant(@viewer_person_id, @viewer_discord_user_id, "interested")
+    ]
+
+    expected_groups = [
+      %{name: "Interested (1)", value: "<@#{@viewer_discord_user_id}>"},
+      %{name: "Going (1)", value: "<@80351110224678913>"}
+    ]
+
+    card = OverviewTab.card(view(%{roster: roster}))
+
+    assert Enum.slice(card.fields, 3, 2) == expected_groups
+  end
+
   defp participant(person_id, discord_user_id, status) do
     %RosterParticipant{
       person_id: person_id,
