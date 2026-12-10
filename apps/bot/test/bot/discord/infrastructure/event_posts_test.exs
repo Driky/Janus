@@ -64,7 +64,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       {:error, :unknown_channel}
     end)
 
-    {result, log} = with_log(fn -> EventPosts.update_status_card(@event_id) end)
+    {{result, _spent}, log} = with_log(fn -> EventPosts.update_status_card(@event_id) end)
 
     assert {result, log =~ expected_line} == {:ok, true}
   end

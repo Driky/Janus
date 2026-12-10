@@ -94,6 +94,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   alias Bot.Discord.Application.DrawEventPost
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.EventPosts
+  alias Bot.Discord.Infrastructure.RedrawTally
 
   require Logger
 
@@ -123,7 +124,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
           | {:max_per_second, pos_integer()}
           | {:max_in_flight, pos_integer()}
           | {:timeout, pos_integer()}
-          | {:redraw, (String.t() -> :ok | {:error, DrawEventPost.failure()})}
+          | {:redraw, (String.t() -> {:ok | {:error, DrawEventPost.failure()}, RedrawTally.t()})}
           | {:clock, (-> integer())}
           | {:send_after, (pid(), term(), non_neg_integer() -> reference())}
 
@@ -251,10 +252,14 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     start_due(%{state | cards: cards, redraws: redraws})
   end
 
-  defp report(_event_id, {:returned, :ok}, _state), do: :ok
+  defp report(_event_id, {:returned, {:ok, %{requests: _requests}}}, _state), do: :ok
 
-  defp report(event_id, {:returned, {:error, failure} = returned}, _state),
-    do: log_failure(event_id, describe(failure, returned))
+  defp report(
+         event_id,
+         {:returned, {{:error, failure} = returned, %{requests: _requests}}},
+         _state
+       ),
+       do: log_failure(event_id, describe(failure, returned))
 
   defp report(event_id, {:returned, returned}, _state),
     do: log_failure(event_id, "it returned #{Crash.shape(returned)}")

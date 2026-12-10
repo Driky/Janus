@@ -9,6 +9,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   @window 2_000
   @timeout 15_000
 
+  # What a redraw of one request, the card's edit, reports it spent.
+  @one_request %{requests: 1}
+
   # The lines the edits log: a redraw that failed, or a message they did
   # not expect.
   @edits_lines ~r/Redrawing the status card of event|status card edits/
@@ -30,7 +33,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
     mark(edits, @event_id)
     assert_receive {:redraw, @event_id, first}
-    end_redraw(edits, first, :ok)
+    end_redraw(edits, first, {:ok, @one_request})
     advance(time, edits, marked_at)
     mark(edits, @event_id)
     mark(edits, @event_id)
@@ -53,7 +56,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     mark(edits, @event_id)
     _state = :sys.get_state(edits)
     assert in_flight(redraws) == 1
-    end_redraw(edits, in_flight, :ok)
+    end_redraw(edits, in_flight, {:ok, @one_request})
 
     assert_receive {:redraw, @event_id, _redraw}
   end
@@ -65,7 +68,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
     mark(edits, @event_id)
     assert_receive {:redraw, @event_id, first}
-    end_redraw(edits, first, :ok)
+    end_redraw(edits, first, {:ok, @one_request})
     advance(time, edits, @window)
 
     assert :sys.get_state(edits).cards == %{}
@@ -138,7 +141,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       capture_log(fn ->
         mark(edits, @event_id)
         assert_receive {:redraw, @event_id, first}
-        end_redraw(edits, first, :ok)
+        end_redraw(edits, first, {:ok, @one_request})
         advance(time, edits, marked_at)
         mark(edits, @event_id)
         send(edits, {:wake, make_ref()})
@@ -157,7 +160,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       capture_log(fn ->
         mark(edits, @event_id)
         assert_receive {:redraw, @event_id, redraw}
-        end_redraw(edits, redraw, :ok)
+        end_redraw(edits, redraw, {:ok, @one_request})
         advance(time, edits, @timeout)
       end)
 
@@ -245,6 +248,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # the edits.
   test "logs a redraw that failed with a failure it cannot describe, by the shape of what it returned" do
     returned = {:error, "Picnic by the lake"}
+    spent = @one_request
     telemetry_event = StatusCardEdits.failure_telemetry_event()
     expected_metadata = %{event_id: @event_id}
 
@@ -260,7 +264,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       capture_log(fn ->
         mark(edits, @event_id)
         assert_receive {:redraw, @event_id, redraw}
-        end_redraw(edits, redraw, returned)
+        end_redraw(edits, redraw, {returned, spent})
       end)
 
     assert log =~ expected_line
@@ -300,7 +304,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       capture_log(fn ->
         mark(edits, @event_id)
         assert_receive {:redraw, @event_id, redraw}
-        end_redraw(edits, redraw, {:error, failure})
+        end_redraw(edits, redraw, {{:error, failure}, @one_request})
       end)
 
     assert log =~ expected_line
@@ -316,7 +320,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     capture_log(fn ->
       mark(edits, event_id)
       assert_receive {:redraw, ^event_id, redraw}
-      end_redraw(edits, redraw, {:error, {:tag_missing, "Gauging interest"}})
+      end_redraw(edits, redraw, {{:error, {:tag_missing, "Gauging interest"}}, @one_request})
     end)
 
     assert_receive {:telemetry, ^telemetry_event, %{count: 1}, ^expected_metadata}
@@ -472,10 +476,11 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
   # Ends the redraw `redraw` in one of the ways a redraw ends, and waits
   # for `edits` to handle its end.
-  defp end_by(:returned_ok, edits, _time, redraw), do: end_redraw(edits, redraw, :ok)
+  defp end_by(:returned_ok, edits, _time, redraw),
+    do: end_redraw(edits, redraw, {:ok, @one_request})
 
   defp end_by(:returned_error, edits, _time, redraw),
-    do: end_redraw(edits, redraw, {:error, {:tag_missing, "Gauging interest"}})
+    do: end_redraw(edits, redraw, {{:error, {:tag_missing, "Gauging interest"}}, @one_request})
 
   defp end_by(:raised, edits, _time, redraw),
     do: finish_redraw(edits, redraw, fn -> raise ArgumentError end)
