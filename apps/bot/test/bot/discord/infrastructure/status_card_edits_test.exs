@@ -204,16 +204,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     advance(time, edits, marked_again_at)
     _earlier = started()
 
-    for {event_id, offset} <-
-          Enum.with_index([
-            new_event_id,
-            other_new_event_id,
-            known_event_id,
-            other_known_event_id
-          ]) do
-      advance(time, edits, marked_again_at + offset)
-      mark(edits, event_id)
-    end
+    mark(edits, new_event_id)
+    advance(time, edits, marked_again_at + 1)
+    mark(edits, other_new_event_id)
+    advance(time, edits, marked_again_at + 2)
+    mark(edits, known_event_id)
+    advance(time, edits, marked_again_at + 3)
+    mark(edits, other_known_event_id)
 
     first_turn = started()
     advance(time, edits, marked_again_at + second)
