@@ -23,10 +23,22 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    {:ok, view} = ReadPersonalEventView.run(server(), ButtonId.event_id(button_id), person)
-    edit = view |> OverviewTab.card() |> OverviewTabMessage.edit()
+    case ReadPersonalEventView.run(server(), ButtonId.event_id(button_id), person) do
+      {:ok, view} ->
+        edit_reply(interaction, view |> OverviewTab.card() |> OverviewTabMessage.edit(), :done)
+
+      {:error, :not_found} ->
+        edit_reply(
+          interaction,
+          %{content: OverviewTab.no_longer_available()},
+          {:refused, :not_found}
+        )
+    end
+  end
+
+  defp edit_reply(interaction, edit, answer) do
     {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-    :done
+    answer
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)

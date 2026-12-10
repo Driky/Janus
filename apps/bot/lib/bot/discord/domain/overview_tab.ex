@@ -37,6 +37,14 @@ defmodule Bot.Discord.Domain.OverviewTab do
     }
   end
 
+  @doc """
+  What the member is told, privately, when there is no event they may
+  see: it was deleted, or they may not see it, which the server does not
+  tell apart.
+  """
+  @spec no_longer_available() :: String.t()
+  def no_longer_available, do: "This event is no longer available."
+
   # An event with no start yet, such as a call for interest, has nothing
   # to show in either zone, nor a duration. The date poll, which will have
   # no start either until its date is chosen, must revisit this.
