@@ -132,7 +132,7 @@ end
 # request, the card's edit, two more when Discord closed the post for
 # quiet (reopened on the refused edit, then edited again), and the whole
 # post drawn for an event with no post recorded. So the whole bot starts
-# at most max_per_second redraws in any second, which keeps card edits,
+# at most requests_per_second redraws in any second, which keeps card edits,
 # one per redraw, within a fifth of Discord's 50 requests per second, and
 # keeps at most max_in_flight redraws in flight, which keeps redraws that
 # wait on a route Nostrum slows from piling up requests in its queue, and
@@ -153,7 +153,7 @@ end
 # queued in Nostrum, which still go out after it.
 config :bot, :status_card_edits,
   window: :timer.seconds(2),
-  max_per_second: 10,
+  requests_per_second: 10,
   max_in_flight: 3
 
 # The handlers each domain event the server streams goes to, each a

@@ -24,7 +24,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   marked meanwhile is picked up by the next, due one window after the one
   in flight started, or at once when it ends if that is later.
 
-  The whole bot starts at most `:max_per_second` redraws in any second,
+  The whole bot starts at most `:requests_per_second` redraws in any second,
   and keeps at most `:max_in_flight` in flight, whichever cards they are
   for. A redraw is one request, the card's edit, so the cap keeps card
   edits within a fifth of Discord's 50 requests per second for the whole
@@ -105,8 +105,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   - `:task_supervisor`: the `Task.Supervisor` the redraws run under.
   - `:window`: how long after a card's redraw started its next one may
     start, in milliseconds.
-  - `:max_per_second`: how many redraws the bot starts in any second at
-    most.
+  - `:requests_per_second`: the budget, how many Discord requests the
+    redraws may make in any second; each redraw is charged one as it
+    starts.
   - `:max_in_flight`: how many redraws the bot has in flight at most.
   - `:timeout`: how long a redraw may run, in milliseconds.
   - `:redraw`: redraws the status card of an event;
@@ -121,7 +122,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
           {:name, GenServer.name()}
           | {:task_supervisor, Supervisor.supervisor()}
           | {:window, pos_integer()}
-          | {:max_per_second, pos_integer()}
+          | {:requests_per_second, pos_integer()}
           | {:max_in_flight, pos_integer()}
           | {:timeout, pos_integer()}
           | {:redraw, (String.t() -> {:ok | {:error, DrawEventPost.failure()}, RedrawTally.t()})}
@@ -179,17 +180,17 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   # Each card: when its last redraw started; when it was first marked
   # since, while a change waits; and the reference of its redraw in
-  # flight. Each redraw in flight, by
-  # its task's reference: its card's event ID and its task's pid. The
-  # instants the redraws of the last second started, oldest first. The
-  # one wake set, if any: its token and when it is due.
+  # flight. Each redraw in flight, by its task's reference: its card's
+  # event ID and its task's pid. The requests charged to the budget in the
+  # last second, each as the instant it was charged and how many, oldest
+  # first. The one wake set, if any: its token and when it is due.
   @impl GenServer
   def init(options) do
     {:ok,
      %{
        task_supervisor: Keyword.fetch!(options, :task_supervisor),
        window: Keyword.fetch!(options, :window),
-       max_per_second: Keyword.fetch!(options, :max_per_second),
+       requests_per_second: Keyword.fetch!(options, :requests_per_second),
        max_in_flight: Keyword.fetch!(options, :max_in_flight),
        timeout: Keyword.fetch!(options, :timeout),
        redraw: Keyword.get(options, :redraw, &EventPosts.update_status_card/1),
@@ -197,7 +198,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
        send_after: Keyword.get(options, :send_after, &Process.send_after/3),
        cards: %{},
        redraws: %{},
-       started: [],
+       charges: [],
        wake: nil
      }}
   end
@@ -304,23 +305,23 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{event_id: event_id})
   end
 
-  # The span the bot-wide cap counts redraws over, in milliseconds.
-  @cap_span 1_000
+  # The span the budget counts Discord requests over, in milliseconds.
+  @budget_span 1_000
 
   # Starts the redraw of every marked card whose window has passed, as
   # many as the cap and the bound on redraws in flight leave room for, the
   # oldest change first, then sets a wake for the next one due.
   defp start_due(state) do
     now = state.clock.()
-    started = Enum.filter(state.started, &(now - &1 < @cap_span))
+    charges = Enum.filter(state.charges, fn {at, _requests} -> now - at < @budget_span end)
 
     state.cards
     |> Enum.filter(fn {_event_id, card} ->
       waiting?(card) and window_passed?(card, now, state.window)
     end)
     |> Enum.sort_by(fn {_event_id, card} -> card.marked_at end)
-    |> Enum.take(max(min(cap_room(started, state), flight_room(state)), 0))
-    |> Enum.reduce(%{state | started: started}, fn {event_id, card}, state ->
+    |> Enum.take(max(min(budget_room(charges, state), flight_room(state)), 0))
+    |> Enum.reduce(%{state | charges: charges}, fn {event_id, card}, state ->
       start_redraw(state, event_id, card, now)
     end)
     |> forget_quiet(now)
@@ -344,16 +345,27 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   defp window_end(%{started_at: nil}, now, _window), do: now
   defp window_end(%{started_at: started_at}, _now, window), do: started_at + window
 
-  # How many more redraws the cap lets start now, given those `started`
-  # within its span, and how many more the bound lets be in flight.
-  defp cap_room(started, state), do: state.max_per_second - length(started)
+  # How many more redraws the budget lets start now, each charged one
+  # request as it starts, given the `charges` within its span, and how
+  # many more the bound lets be in flight.
+  defp budget_room(charges, state), do: state.requests_per_second - charged(charges)
   defp flight_room(state), do: state.max_in_flight - map_size(state.redraws)
 
-  # When the cap next leaves room for a redraw: now, or when the oldest
-  # redraw started within the span leaves it.
-  defp slot_free_at(%{started: started, max_per_second: cap}, now) do
-    if length(started) < cap, do: now, else: hd(started) + @cap_span
+  defp charged(charges), do: Enum.sum_by(charges, fn {_at, requests} -> requests end)
+
+  # When the budget next leaves room for a redraw's one request: now, or
+  # when enough of the requests charged within the span, oldest first,
+  # have left it.
+  defp slot_free_at(%{charges: charges, requests_per_second: budget}, now) do
+    over = charged(charges) - (budget - 1)
+
+    if over <= 0, do: now, else: freed_at(charges, over)
   end
+
+  # When the oldest `charges` that add up to `over` requests have all
+  # left the span.
+  defp freed_at([{at, requests} | _later], over) when requests >= over, do: at + @budget_span
+  defp freed_at([{_at, requests} | later], over), do: freed_at(later, over - requests)
 
   defp window_passed?(%{started_at: nil}, _now, _window), do: true
   defp window_passed?(%{started_at: started_at}, now, window), do: now - started_at >= window
@@ -361,7 +373,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   # A redraw that cannot start (its task supervisor down for a moment)
   # fails as any other, and counts for its card's window and the cap.
   defp start_redraw(state, event_id, card, now) do
-    state = %{state | started: state.started ++ [now]}
+    state = %{state | charges: state.charges ++ [{now, 1}]}
 
     :telemetry.execute(@start_telemetry_event, %{lag: now - card.marked_at}, %{
       event_id: event_id,

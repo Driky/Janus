@@ -98,7 +98,7 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
         name: StatusCardEdits,
         task_supervisor: task_supervisor,
         window: 2_000,
-        max_per_second: 10,
+        requests_per_second: 10,
         max_in_flight: 3,
         timeout: 15_000
       ],

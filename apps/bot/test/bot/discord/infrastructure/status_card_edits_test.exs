@@ -85,7 +85,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     later_marked_at = 20
     later_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
     older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
-    {edits, time, _redraws} = start_edits(max_per_second: cap)
+    {edits, time, _redraws} = start_edits(requests_per_second: cap)
 
     mark(edits, @event_id)
     advance(time, edits, older_marked_at)
@@ -188,7 +188,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     event_ids =
       for n <- 1..(cap + 1), do: "0193f1a2-7b3c-7def-8123-00000000000#{n}"
 
-    {edits, time, _redraws} = start_edits(max_per_second: cap)
+    {edits, time, _redraws} = start_edits(requests_per_second: cap)
 
     for event_id <- event_ids, do: mark(edits, event_id)
     within_the_second = started()
@@ -393,12 +393,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   end
 
   # A missing setting fails the bot's start, not the first redraw.
-  for required <- [:task_supervisor, :window, :max_per_second, :max_in_flight, :timeout] do
+  for required <- [:task_supervisor, :window, :requests_per_second, :max_in_flight, :timeout] do
     test "refuses to start without #{inspect(required)}" do
       options = [
         task_supervisor: start_supervised!(Task.Supervisor),
         window: @window,
-        max_per_second: 10,
+        requests_per_second: 10,
         max_in_flight: 10,
         timeout: @timeout
       ]
@@ -462,7 +462,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     defaults = [
       task_supervisor: task_supervisor,
       window: @window,
-      max_per_second: 10,
+      requests_per_second: 10,
       max_in_flight: 10,
       timeout: @timeout,
       redraw: fn event_id ->
