@@ -119,6 +119,23 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert in_flight(redraws) == bound
   end
 
+  # A wake set for later is replaced when something falls due sooner, and
+  # its message still comes: it starts nothing before its card's window.
+  test "ignores a wake it no longer waits for" do
+    marked_at = 500
+    {edits, time, redraws} = start_edits()
+
+    mark(edits, @event_id)
+    assert_receive {:redraw, @event_id, first}
+    end_redraw(edits, first, :ok)
+    advance(time, edits, marked_at)
+    mark(edits, @event_id)
+    send(edits, {:wake, make_ref()})
+    _state = :sys.get_state(edits)
+
+    assert in_flight(redraws) == 0
+  end
+
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
   test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
