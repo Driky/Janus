@@ -16,6 +16,7 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.OverviewTabMessage
 
   require Logger
@@ -72,7 +73,7 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
     do: edit_reply(interaction, %{content: OverviewTab.not_shown(reason)}, {:refused, reason})
 
   defp edit_reply(interaction, edit, answer) do
-    case discord_api().edit_interaction_response(interaction, edit) do
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
       {:ok, _message} ->
         answer
 
@@ -83,6 +84,15 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
         )
 
         {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that edits the private reply of the button interaction " <>
+            "#{interaction.id} with the personal event view crashed, so whether Discord got " <>
+            "it is unknown: " <> crash
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
