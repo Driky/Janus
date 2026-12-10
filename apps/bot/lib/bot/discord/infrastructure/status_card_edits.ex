@@ -127,16 +127,21 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   # one wake set, if any: its token and when it is due.
   @impl GenServer
   def init(options) do
-    defaults = %{
-      redraw: &EventPosts.draw/1,
-      clock: fn -> System.monotonic_time(:millisecond) end,
-      send_after: &Process.send_after/3
-    }
-
     {:ok,
-     defaults
-     |> Map.merge(Map.new(options))
-     |> Map.merge(%{cards: %{}, redraws: %{}, started: [], wake: nil})}
+     %{
+       task_supervisor: Keyword.fetch!(options, :task_supervisor),
+       window: Keyword.fetch!(options, :window),
+       max_per_second: Keyword.fetch!(options, :max_per_second),
+       max_in_flight: Keyword.fetch!(options, :max_in_flight),
+       timeout: Keyword.fetch!(options, :timeout),
+       redraw: Keyword.get(options, :redraw, &EventPosts.draw/1),
+       clock: Keyword.get(options, :clock, fn -> System.monotonic_time(:millisecond) end),
+       send_after: Keyword.get(options, :send_after, &Process.send_after/3),
+       cards: %{},
+       redraws: %{},
+       started: [],
+       wake: nil
+     }}
   end
 
   @impl GenServer
