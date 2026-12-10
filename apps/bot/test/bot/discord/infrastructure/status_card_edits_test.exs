@@ -354,6 +354,22 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert log =~ expected_line
   end
 
+  # A missing setting fails the bot's start, not the first redraw.
+  for required <- [:task_supervisor, :window, :max_per_second, :max_in_flight, :timeout] do
+    test "refuses to start without #{inspect(required)}" do
+      options = [
+        task_supervisor: start_supervised!(Task.Supervisor),
+        window: @window,
+        max_per_second: 10,
+        max_in_flight: 10,
+        timeout: @timeout
+      ]
+
+      assert {:error, _reason} =
+               start_supervised({StatusCardEdits, Keyword.delete(options, unquote(required))})
+    end
+  end
+
   test "names the telemetry event of a failed redraw" do
     assert StatusCardEdits.failure_telemetry_event() == [:bot, :status_card, :redraw, :failure]
   end
