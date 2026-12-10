@@ -28,12 +28,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   def mark(server, event_id), do: GenServer.cast(server, {:mark, event_id})
 
   @impl GenServer
-  def init(options), do: {:ok, options |> Map.new() |> Map.merge(%{cards: %{}, wake: nil})}
+  def init(options),
+    do: {:ok, options |> Map.new() |> Map.merge(%{cards: %{}, redraws: %{}, wake: nil})}
 
   @impl GenServer
   def handle_cast({:mark, event_id}, state) do
     now = state.clock.()
-    card = Map.get(state.cards, event_id, %{started_at: nil, marked_at: nil})
+    card = Map.get(state.cards, event_id, %{started_at: nil, marked_at: nil, redraw: nil})
     card = %{card | marked_at: card.marked_at || now}
     {:noreply, start_due(%{state | cards: Map.put(state.cards, event_id, card)})}
   end
@@ -45,9 +46,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   # A wake set before a sooner one replaced it.
   def handle_info({:wake, _token}, state), do: {:noreply, state}
 
-  def handle_info({ref, _result}, state) when is_reference(ref) do
+  def handle_info({ref, _result}, %{redraws: redraws} = state)
+      when is_map_key(redraws, ref) do
     Process.demonitor(ref, [:flush])
-    {:noreply, state}
+    {event_id, redraws} = Map.pop!(redraws, ref)
+    cards = Map.update!(state.cards, event_id, &%{&1 | redraw: nil})
+    {:noreply, start_due(%{state | cards: cards, redraws: redraws})}
   end
 
   # Starts the redraw of every marked card whose window has passed, then
@@ -55,30 +59,42 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   defp start_due(state) do
     now = state.clock.()
 
-    cards =
-      Map.new(state.cards, fn {event_id, card} ->
-        if card.marked_at != nil and window_passed?(card, now, state.window),
-          do: {event_id, start_redraw(state, event_id, card, now)},
-          else: {event_id, card}
-      end)
-
-    set_wake(%{state | cards: cards}, now)
+    state.cards
+    |> Enum.filter(fn {_event_id, card} ->
+      waiting?(card) and window_passed?(card, now, state.window)
+    end)
+    |> Enum.reduce(state, fn {event_id, card}, state ->
+      start_redraw(state, event_id, card, now)
+    end)
+    |> set_wake(now)
   end
+
+  # Marked as changed, with no redraw in flight.
+  defp waiting?(card), do: card.marked_at != nil and card.redraw == nil
 
   defp window_passed?(%{started_at: nil}, _now, _window), do: true
   defp window_passed?(%{started_at: started_at}, now, window), do: now - started_at >= window
 
   defp start_redraw(state, event_id, card, now) do
     redraw = state.redraw
-    Task.Supervisor.async_nolink(state.task_supervisor, fn -> redraw.(event_id, nil) end)
-    %{card | started_at: now, marked_at: nil}
+
+    %Task{ref: ref} =
+      Task.Supervisor.async_nolink(state.task_supervisor, fn -> redraw.(event_id, nil) end)
+
+    card = %{card | started_at: now, marked_at: nil, redraw: ref}
+
+    %{
+      state
+      | cards: Map.put(state.cards, event_id, card),
+        redraws: Map.put(state.redraws, ref, event_id)
+    }
   end
 
   defp set_wake(state, now) do
     next =
       state.cards
       |> Map.values()
-      |> Enum.filter(&(&1.marked_at != nil))
+      |> Enum.filter(&waiting?/1)
       |> Enum.map(&(&1.started_at + state.window))
       |> Enum.min(fn -> nil end)
 
