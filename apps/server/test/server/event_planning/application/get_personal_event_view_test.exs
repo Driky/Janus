@@ -34,6 +34,28 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
     assert result == {:ok, expected_view}
   end
 
+  # Only Interested puts a Person on the roster: the view still shows
+  # the event to one who has not clicked it.
+  test "gives a Person with no participation in the event none" do
+    published = publish!()
+    {:ok, first_to_join} = declare(published.id.value, @first_to_join_id)
+    expected_view = %{event: published, participation: nil, roster: [first_to_join]}
+
+    result = view(published.id.value, @viewer_id)
+
+    assert result == {:ok, expected_view}
+  end
+
+  # As for reading the event: telling a hidden draft apart from a missing
+  # event would reveal it.
+  test "finds no event for a Person reading a draft they do not organize" do
+    draft = draft!()
+
+    result = view(draft.id.value, @viewer_id)
+
+    assert result == {:error, :not_found}
+  end
+
   defp view(event_id, person_id) do
     GetPersonalEventView.run(EctoEventRepository, EctoParticipationRepository, %{
       event_id: event_id,
