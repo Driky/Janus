@@ -362,7 +362,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         "roster redraws it."
 
     {edits, _time} = start_edits()
-    attach_telemetry(telemetry_event)
+    attach_telemetry(edits, telemetry_event)
 
     log =
       capture_log(fn ->
@@ -390,7 +390,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         "roster redraws it."
 
     {edits, _time} = start_edits()
-    attach_telemetry(telemetry_event)
+    attach_telemetry(edits, telemetry_event)
 
     log =
       capture_log(fn ->
@@ -447,7 +447,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     telemetry_event = StatusCardEdits.failure_telemetry_event()
     expected_metadata = %{event_id: event_id}
     {edits, _time} = start_edits()
-    attach_telemetry(telemetry_event)
+    attach_telemetry(edits, telemetry_event)
 
     capture_log(fn ->
       mark(edits, event_id)
@@ -743,8 +743,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     _state = :sys.get_state(edits)
   end
 
-  # Sends the test every `telemetry_event` emitted while it runs.
-  defp attach_telemetry(telemetry_event) do
+  # Sends the test every `telemetry_event` `edits` emit while it runs.
+  # The handler runs in the process that emits, so the events of the
+  # edits other tests run are left out.
+  defp attach_telemetry(edits, telemetry_event) do
     handler_id = make_ref()
     test_process = self()
 
@@ -753,7 +755,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         handler_id,
         telemetry_event,
         fn name, measurements, metadata, _config ->
-          send(test_process, {:telemetry, name, measurements, metadata})
+          if self() == edits,
+            do: send(test_process, {:telemetry, name, measurements, metadata})
         end,
         nil
       )
