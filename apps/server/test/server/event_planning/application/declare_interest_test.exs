@@ -18,9 +18,11 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
   @person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
 
-  # The participation and its domain event commit together, so the bot
-  # redraws the status card from a roster that holds the Person.
-  test "stores the Person Interested in a published event and records InterestDeclared" do
+  # The participation and its domain events commit together, so the bot
+  # redraws the status card from a roster that holds the Person, and a
+  # consumer of the outbox reads the fact before the roster change it
+  # caused.
+  test "stores the Person Interested in a published event and records InterestDeclared, then RosterChanged" do
     event_id = publish!()
 
     expected_participation = %Participation{
@@ -30,27 +32,28 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
     }
 
     expected_recorded = [
-      {"InterestDeclared", %{"event_id" => event_id, "person_id" => @person_id}}
+      {"InterestDeclared", %{"event_id" => event_id, "person_id" => @person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
     ]
 
     result = declare(event_id, @person_id)
 
     assert {result,
             EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
-            recorded("InterestDeclared")} ==
+            recorded()} ==
              {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
   end
 
   # A repeat click is answered as the first one was, and the bot hears of
-  # the Person's interest once.
+  # the Person's interest, and of the roster change, once.
   test "answers a Person who declares interest again with their participation, recording nothing more" do
     event_id = publish!()
     {:ok, first} = declare(event_id, @person_id)
-    expected_recorded_count = 1
+    expected_recorded_count = 2
 
     result = declare(event_id, @person_id)
 
-    assert {result, length(recorded("InterestDeclared"))} ==
+    assert {result, length(recorded())} ==
              {{:ok, first}, expected_recorded_count}
   end
 
@@ -68,7 +71,7 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
 
       result = declare(event_id, @person_id)
 
-      assert {result, recorded("InterestDeclared")} == {{:error, :not_found}, expected_recorded}
+      assert {result, recorded()} == {{:error, :not_found}, expected_recorded}
     end
   end
 
@@ -79,7 +82,7 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
 
     result = declare(draft.id.value, @organizer_id)
 
-    assert {result, recorded("InterestDeclared")} == {{:error, :not_published}, expected_recorded}
+    assert {result, recorded()} == {{:error, :not_published}, expected_recorded}
   end
 
   defp event_id(:draft), do: draft!().id.value
@@ -93,11 +96,12 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
     })
   end
 
-  # The domain events of the type in the outbox, oldest first.
-  defp recorded(type) do
+  # The domain events a declaration of interest records, in the outbox,
+  # oldest first; drafting and publishing record others.
+  defp recorded do
     Repo.all(
       from row in OutboxRow,
-        where: row.type == ^type,
+        where: row.type in ["InterestDeclared", "RosterChanged"],
         order_by: [row.transaction_id, row.sequence],
         select: {row.type, row.payload}
     )
