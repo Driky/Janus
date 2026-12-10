@@ -8,23 +8,43 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   @timeout 15_000
 
   test "redraws a card at once when it is marked after a quiet spell" do
-    {edits, _clock} = start_edits()
+    {edits, _time} = start_edits()
 
     StatusCardEdits.mark(edits, @event_id)
 
     assert_receive {:redraw, @event_id, nil, _redraw}
   end
 
-  # Starts the status card edits with a clock the test sets (see
-  # `set_clock/2`), from 0, and timers it fires itself: every timer the
-  # edits set is sent to the test as `{:timer, destination, message,
-  # delay}`. Each redraw tells the test it started, as `{:redraw,
-  # event_id, sent_card, redraw}`, and ends with what the test sends
-  # `redraw` as `{:end_redraw, result}`. Gives the edits and the clock.
+  # Leading edge, then at most one redraw a window: a card that keeps
+  # changing is still redrawn every window, which a debounce would not.
+  test "collapses the changes marked within the window into one redraw, one window after the previous one started" do
+    marked_at = 500
+    just_before_window = @window - 1
+    {edits, time} = start_edits()
+
+    StatusCardEdits.mark(edits, @event_id)
+    assert_receive {:redraw, @event_id, nil, first}
+    end_redraw(edits, first, {:ok, nil})
+    advance(time, edits, marked_at)
+    StatusCardEdits.mark(edits, @event_id)
+    StatusCardEdits.mark(edits, @event_id)
+    advance(time, edits, just_before_window)
+    refute_received {:redraw, _event_id, _sent_card, _redraw}
+    advance(time, edits, @window)
+
+    assert_received {:redraw, @event_id, nil, _redraw}
+    refute_received {:redraw, _event_id, _sent_card, _redraw}
+  end
+
+  # Starts the status card edits with a time the test moves on itself (see
+  # `advance/3`), from 0: a clock, and timers that fire when the test
+  # moves the clock past them. Each redraw tells the test it started, as
+  # `{:redraw, event_id, sent_card, redraw}`, and ends when the test ends
+  # it (see `end_redraw/3`). Gives the edits and the time.
   defp start_edits(options \\ []) do
     test_pid = self()
     task_supervisor = start_supervised!(Task.Supervisor)
-    clock = :atomics.new(1, signed: true)
+    time = start_supervised!({Agent, fn -> %{now: 0, timers: []} end})
 
     defaults = [
       task_supervisor: task_supervisor,
@@ -38,13 +58,40 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
           {:end_redraw, result} -> result
         end
       end,
-      clock: fn -> :atomics.get(clock, 1) end,
+      clock: fn -> Agent.get(time, & &1.now) end,
       send_after: fn destination, message, delay ->
-        send(test_pid, {:timer, destination, message, delay})
+        Agent.update(time, fn %{now: now, timers: timers} = state ->
+          %{state | timers: [{now + delay, destination, message} | timers]}
+        end)
+
         make_ref()
       end
     ]
 
-    {start_supervised!({StatusCardEdits, Keyword.merge(defaults, options)}), clock}
+    {start_supervised!({StatusCardEdits, Keyword.merge(defaults, options)}), time}
+  end
+
+  # Moves the clock to `now`, fires the timers due by then, oldest first,
+  # with those they set in turn, and waits for `edits` to handle them.
+  defp advance(time, edits, now) do
+    due =
+      Agent.get_and_update(time, fn %{timers: timers} ->
+        {due, later} = Enum.split_with(timers, fn {at, _destination, _message} -> at <= now end)
+        {Enum.sort_by(due, &elem(&1, 0)), %{now: now, timers: later}}
+      end)
+
+    for {_at, destination, message} <- due, do: send(destination, message)
+    _state = :sys.get_state(edits)
+
+    if due != [], do: advance(time, edits, now)
+  end
+
+  # Ends the redraw `redraw` with `result`, and waits for `edits` to
+  # handle its end.
+  defp end_redraw(edits, redraw, result) do
+    monitor = Process.monitor(redraw)
+    send(redraw, {:end_redraw, result})
+    assert_receive {:DOWN, ^monitor, :process, ^redraw, _reason}
+    _state = :sys.get_state(edits)
   end
 end
