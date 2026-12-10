@@ -31,7 +31,12 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   An update stopped by a failure that may pass (the server away, timing
   out, failing or limiting the bot's rate; Discord failing for a moment)
   is run again once, whole, after `retry_delay`, as a drawing of the post
-  is: every step is idempotent.
+  is: every step is idempotent. The update has a deadline, the timeout
+  at which its caller kills it, and the retry starts only with
+  `retry_delay` and `attempt_time` left before it, so a failure it had
+  no time to try again is reported as such rather than as a kill. A kill
+  leaves nothing half done: the update creates nothing, so the first
+  attempt starts whatever time is left.
   """
 
   alias Bot.Discord.Application.DrawEventPost
@@ -51,18 +56,27 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
 
   defp attempt_with_retry(ports, event_id) do
     case attempt(ports, event_id) do
-      {:error, {_step, reason}} = failed ->
-        if passing?(reason) do
-          Process.sleep(ports.retry_delay)
-          attempt(ports, event_id)
-        else
-          failed
+      {:error, {_step, reason} = failure} = failed ->
+        cond do
+          not passing?(reason) ->
+            failed
+
+          time_left(ports) < ports.retry_delay + ports.attempt_time ->
+            {:error, {:no_time_to_retry, failure}}
+
+          true ->
+            Process.sleep(ports.retry_delay)
+            attempt(ports, event_id)
         end
 
       result ->
         result
     end
   end
+
+  # The status card edits kill an update at its deadline: a retry that
+  # could not finish by then is not started.
+  defp time_left(%{deadline: deadline}), do: deadline - System.monotonic_time(:millisecond)
 
   # A failure a moment later may not meet: the server away, timing out,
   # failing or limiting the bot's rate, or Discord failing for a moment.
