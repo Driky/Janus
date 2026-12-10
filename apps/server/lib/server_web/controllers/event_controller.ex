@@ -6,8 +6,7 @@ defmodule ServerWeb.EventController do
 
   alias OpenApiSpex.Header
   alias OpenApiSpex.Schema
-  alias Server.EventPlanning.Domain.Schedule
-  alias Server.Identity.Domain.Person
+  alias ServerWeb.EventBody
   alias ServerWeb.Schemas.DeclareInterestConflict
   alias ServerWeb.Schemas.DeclareInterestRequest
   alias ServerWeb.Schemas.DraftEventConflict
@@ -86,7 +85,7 @@ defmodule ServerWeb.EventController do
       conn
       |> put_status(:created)
       |> put_resp_header("location", "/api/events/#{event.id.value}")
-      |> json(event_body(event))
+      |> json(EventBody.event(event))
     else
       {:error, {:invalid, field_path, message}} ->
         pointer = "/" <> Enum.join(field_path, "/")
@@ -168,75 +167,6 @@ defmodule ServerWeb.EventController do
       else: {:error, {:invalid, [:acting_person_id], "no Person has this ID"}}
   end
 
-  # The Event as the API spec describes it: a contract of its own, mapped
-  # field by field from the domain's event.
-  defp event_body(event) do
-    %{
-      event_id: event.id.value,
-      discord_server_id: event.discord_server_id.value,
-      status: Atom.to_string(event.status),
-      title: event.title.value,
-      description: event.description.value,
-      schedule: schedule_body(event.schedule),
-      place: event.place,
-      forum_post: forum_post_body(event.forum_post),
-      organizer_ids: Enum.map(event.organizer_ids, & &1.value),
-      organizers: organizers(event.id.value, event.organizer_ids),
-      participation_counts: Server.EventPlanning.participation_counts(event.id.value)
-    }
-  end
-
-  # Event Planning knows organizers by PersonId only: Identity says who
-  # they are, in the same order. A web-only Person has no Discord account.
-  # A PersonId no Person has any more (a merge of two Persons will leave
-  # one gone) stays in organizer_ids and is left out here, logged, so the
-  # event is still answered.
-  defp organizers(event_id, organizer_ids) do
-    person_ids = Enum.map(organizer_ids, & &1.value)
-    persons = Server.Identity.persons(person_ids)
-    warn_of_gone_organizers(event_id, person_ids -- Enum.map(persons, & &1.id.value))
-
-    for person <- persons do
-      %{
-        person_id: person.id.value,
-        display_name: person.display_name.value,
-        discord_user_id: discord_user_id(Person.discord_account(person))
-      }
-    end
-  end
-
-  defp warn_of_gone_organizers(_event_id, []), do: :ok
-
-  defp warn_of_gone_organizers(event_id, gone) do
-    Logger.warning(
-      "Event #{event_id} names organizers no Person has any more, left out of its " <>
-        "organizers: " <> Enum.join(gone, ", ")
-    )
-  end
-
-  defp discord_user_id(nil), do: nil
-  defp discord_user_id(account), do: account.user_id.value
-
-  defp forum_post_body(nil), do: nil
-
-  defp forum_post_body(forum_post) do
-    %{
-      forum_channel_id: forum_post.forum_channel_id.value,
-      post_id: forum_post.post_id && forum_post.post_id.value
-    }
-  end
-
-  defp schedule_body(nil), do: nil
-
-  defp schedule_body(schedule) do
-    %{
-      starts_at: DateTime.to_iso8601(schedule.starts_at),
-      ends_at: DateTime.to_iso8601(Schedule.ends_at(schedule)),
-      time_zone: schedule.time_zone.name,
-      duration_minutes: schedule.duration.minutes
-    }
-  end
-
   operation :show,
     operation_id: "getEvent",
     summary: "Read an event as the acting Person may see it, or as a reader acting for no Person",
@@ -275,7 +205,7 @@ defmodule ServerWeb.EventController do
              event_id: params.event_id,
              acting_person_id: acting_person_id
            }) do
-      json(conn, event_body(event))
+      json(conn, EventBody.event(event))
     else
       {:error, :not_found} ->
         conn
@@ -324,7 +254,7 @@ defmodule ServerWeb.EventController do
     with :ok <- acting_person_exists(request.acting_person_id),
          {:ok, event} <-
            Server.EventPlanning.publish_event(input, ServerWeb.ForumChannelOfDiscordServer) do
-      json(conn, event_body(event))
+      json(conn, EventBody.event(event))
     else
       {:error, {:invalid, field_path, message}} ->
         pointer = "/" <> Enum.join(field_path, "/")
@@ -485,7 +415,7 @@ defmodule ServerWeb.EventController do
 
     case Server.EventPlanning.record_forum_post(%{event_id: event_id, post_id: request.post_id}) do
       {:ok, event} ->
-        json(conn, event_body(event))
+        json(conn, EventBody.event(event))
 
       {:error, :not_found} ->
         conn

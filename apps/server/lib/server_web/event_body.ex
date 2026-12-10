@@ -1,0 +1,83 @@
+defmodule ServerWeb.EventBody do
+  @moduledoc """
+  The `Event` of the API spec, a contract of its own, mapped field by
+  field from the domain's event, for every operation that answers one.
+
+  Event Planning knows Persons by PersonId only: Identity says who they
+  are. The web layer asks both, so neither context calls the other.
+  """
+
+  require Logger
+
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.Schedule
+  alias Server.Identity.Domain.Person
+
+  @doc "The `Event` body of `event`."
+  @spec event(Event.t()) :: map()
+  def event(%Event{} = event) do
+    %{
+      event_id: event.id.value,
+      discord_server_id: event.discord_server_id.value,
+      status: Atom.to_string(event.status),
+      title: event.title.value,
+      description: event.description.value,
+      schedule: schedule_body(event.schedule),
+      place: event.place,
+      forum_post: forum_post_body(event.forum_post),
+      organizer_ids: Enum.map(event.organizer_ids, & &1.value),
+      organizers: organizers(event.id.value, event.organizer_ids),
+      participation_counts: Server.EventPlanning.participation_counts(event.id.value)
+    }
+  end
+
+  # Identity says who the organizers are, in the same order. A web-only
+  # Person has no Discord account. A PersonId no Person has any more (a
+  # merge of two Persons will leave one gone) stays in organizer_ids and
+  # is left out here, logged, so the event is still answered.
+  defp organizers(event_id, organizer_ids) do
+    person_ids = Enum.map(organizer_ids, & &1.value)
+    persons = Server.Identity.persons(person_ids)
+    warn_of_gone_organizers(event_id, person_ids -- Enum.map(persons, & &1.id.value))
+
+    for person <- persons do
+      %{
+        person_id: person.id.value,
+        display_name: person.display_name.value,
+        discord_user_id: discord_user_id(Person.discord_account(person))
+      }
+    end
+  end
+
+  defp warn_of_gone_organizers(_event_id, []), do: :ok
+
+  defp warn_of_gone_organizers(event_id, gone) do
+    Logger.warning(
+      "Event #{event_id} names organizers no Person has any more, left out of its " <>
+        "organizers: " <> Enum.join(gone, ", ")
+    )
+  end
+
+  defp discord_user_id(nil), do: nil
+  defp discord_user_id(account), do: account.user_id.value
+
+  defp forum_post_body(nil), do: nil
+
+  defp forum_post_body(forum_post) do
+    %{
+      forum_channel_id: forum_post.forum_channel_id.value,
+      post_id: forum_post.post_id && forum_post.post_id.value
+    }
+  end
+
+  defp schedule_body(nil), do: nil
+
+  defp schedule_body(schedule) do
+    %{
+      starts_at: DateTime.to_iso8601(schedule.starts_at),
+      ends_at: DateTime.to_iso8601(Schedule.ends_at(schedule)),
+      time_zone: schedule.time_zone.name,
+      duration_minutes: schedule.duration.minutes
+    }
+  end
+end
