@@ -1,10 +1,10 @@
-defmodule Server.EventPlanning.ParticipationsReadBeforeInterest do
+defmodule Server.EventPlanning.RosterReadBeforeInterest do
   @moduledoc """
   A stand-in for `Server.EventPlanning.Domain.ParticipationRepository`
-  whose `fetch/2` finds no participation, as one that ran before an
-  Interested click committed would, while every other read and write is
-  Postgres's (`EctoParticipationRepository`): the roster read after that
-  commit lists the Person a moment earlier found without one.
+  whose `roster/1` is empty, as one read before an Interested click
+  committed would be, while every other read and write is Postgres's
+  (`EctoParticipationRepository`): the participation read after that
+  commit finds the Person Interested whom the roster left out.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -15,10 +15,10 @@ defmodule Server.EventPlanning.ParticipationsReadBeforeInterest do
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
 
   @impl true
-  def fetch(_event_id, _person_id), do: {:error, :not_found}
+  defdelegate fetch(event_id, person_id), to: EctoParticipationRepository
 
   @impl true
-  defdelegate roster(event_id), to: EctoParticipationRepository
+  def roster(_event_id), do: []
 
   @impl true
   defdelegate count_by_status(event_id), to: EctoParticipationRepository

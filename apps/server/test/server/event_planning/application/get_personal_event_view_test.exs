@@ -10,7 +10,8 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
-  alias Server.EventPlanning.ParticipationsReadBeforeInterest
+  alias Server.EventPlanning.ParticipationFetchedBeforeInterest
+  alias Server.EventPlanning.RosterReadBeforeInterest
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -58,7 +59,25 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
     expected_view = %{event: published, participation: viewer, roster: [viewer]}
 
     result =
-      GetPersonalEventView.run(EctoEventRepository, ParticipationsReadBeforeInterest, %{
+      GetPersonalEventView.run(EctoEventRepository, ParticipationFetchedBeforeInterest, %{
+        event_id: published.id.value,
+        acting_person_id: @viewer_id
+      })
+
+    assert result == {:ok, expected_view}
+  end
+
+  # The other way round: the roster is read before an Interested click
+  # commits and the Person's participation after it. The roster still
+  # decides, so the view never says the Person is Interested yet leaves
+  # them off the roster.
+  test "gives a Person off the roster no participation that would put them on it, even when another read finds one" do
+    published = publish!()
+    {:ok, _viewer} = declare(published.id.value, @viewer_id)
+    expected_view = %{event: published, participation: nil, roster: []}
+
+    result =
+      GetPersonalEventView.run(EctoEventRepository, RosterReadBeforeInterest, %{
         event_id: published.id.value,
         acting_person_id: @viewer_id
       })
