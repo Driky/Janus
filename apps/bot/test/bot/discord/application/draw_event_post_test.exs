@@ -361,6 +361,26 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert DrawEventPost.run(ports(), @event_id, nil) == expected
   end
 
+  test "gives back the status card it created the post with, under the post's ID" do
+    published = event()
+    expected = {:ok, :drawn, {@post_id, StatusCard.card(published)}}
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    stub_no_other_posts()
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn _forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id ->
+      {:ok,
+       %{published | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}}}
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id, nil) == expected
+  end
+
   # The sweep never deletes the post recorded, so whether its status card
   # carries the marker does not matter to it.
   test "never reads the first message of the post recorded when it sweeps" do
