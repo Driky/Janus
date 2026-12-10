@@ -73,10 +73,14 @@ defmodule Bot.Discord.Domain.OverviewTab do
   defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
   defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
 
-  # Nothing sets a place yet, and Discord refuses a field with an empty
-  # value. A place longer than a field takes is cut to it.
+  # Nothing sets a place yet, and Discord refuses a field whose value is
+  # empty once trimmed, so a blank place is shown as none. A place longer
+  # than a field takes is cut to it.
   defp place(nil), do: "No place set yet."
-  defp place(place), do: place
+
+  defp place(place) do
+    if String.trim(place) == "", do: place(nil), else: place
+  end
 
   # One group per status on the roster, so far Interested only, shown
   # even while nobody is in it. The generated client refuses a status the
