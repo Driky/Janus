@@ -19,8 +19,11 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   duplicates of the post Discord refused to delete; and a sweep for
   duplicates that stopped, out of time or refused by Discord. Once the
   post is recorded, the organizer's Refresh of the event's setup card
-  (or Publish clicked again) sweeps the forum again, so a duplicate left
-  by either stays until then, or until a moderator deletes it.
+  (or Publish clicked again), while they still have the card, sweeps the
+  forum again and tries those duplicates again; a refusal for a lasting
+  reason, such as a missing permission, which `/setup` run again gives
+  back, repeats until then. A duplicate left by either stays until a
+  sweep deletes it, or a moderator does.
   """
 
   alias Bot.Discord.Application.DrawEventPost
