@@ -229,11 +229,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       server: server_context(request.member),
       title: request.draft.title,
       description: request.draft.description,
-      schedule: %DraftEventSchedule{
-        starts_at_local: request.draft.schedule.starts_at_local,
-        time_zone: request.draft.schedule.time_zone,
-        duration_minutes: request.draft.schedule.duration_minutes
-      },
+      schedule: draft_schedule(request.draft.schedule),
       idempotency_key: request.idempotency_key
     }
 
@@ -248,6 +244,18 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         {:error,
          if(may_pass?(reason), do: {:retry, reason}, else: draft_failure(reason, details))}
     end
+  end
+
+  # A call for interest states its mode with a null schedule, which the
+  # request requires, so it is sent as null.
+  defp draft_schedule(nil), do: nil
+
+  defp draft_schedule(schedule) do
+    %DraftEventSchedule{
+      starts_at_local: schedule.starts_at_local,
+      time_zone: schedule.time_zone,
+      duration_minutes: schedule.duration_minutes
+    }
   end
 
   # What the member can put right gets its own reason, from the field the
