@@ -175,6 +175,27 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
   end
 
+  # The status card edits kill an update at their timeout, the deadline:
+  # a retry that could not finish by then is not started, so the failure
+  # logged says what stopped it rather than that it was killed.
+  test "does not run again when too little time is left before its deadline for another attempt" do
+    unavailable = {:discord_unavailable, :timeout}
+    deadline = System.monotonic_time(:millisecond) + 1_000
+    attempt_time = 5_000
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, unavailable}
+    end)
+
+    assert UpdateStatusCard.run(
+             ports(%{deadline: deadline, attempt_time: attempt_time}),
+             @event_id
+           ) ==
+             {:error, {:no_time_to_retry, {:edit_status_card, unavailable}}}
+  end
+
   test "fails at once, with the step and why, when the server refuses to read the event" do
     reason = :rejected
 
