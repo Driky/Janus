@@ -116,6 +116,20 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
              {:error, {:edit_status_card, :post_closed}}
   end
 
+  test "fails with the reopen's step when Discord refuses to reopen the post it closed" do
+    refusal = :missing_permissions
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> {:error, refusal} end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:error, {:reopen_post, refusal}}
+  end
+
   test "fails at once, with the step and why, when the server refuses to read the event" do
     reason = :rejected
 
