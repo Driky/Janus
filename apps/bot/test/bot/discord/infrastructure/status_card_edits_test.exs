@@ -156,6 +156,20 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     refute log =~ @edits_lines
   end
 
+  # A redraw stopped for its timeout may have sent its result just before
+  # it was killed: the result comes after its failure was logged.
+  test "ignores the result of a redraw it no longer waits for" do
+    {edits, _time, _redraws} = start_edits()
+
+    log =
+      capture_log(fn ->
+        send(edits, {make_ref(), :ok})
+        _state = :sys.get_state(edits)
+      end)
+
+    refute log =~ @edits_lines
+  end
+
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
   test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
