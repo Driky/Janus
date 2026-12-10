@@ -11,6 +11,17 @@ defmodule Bot.Discord.Infrastructure.DiscordRefusalTest do
     assert DiscordRefusal.from_error(error) == :unknown_channel
   end
 
+  # Discord closes a post that goes quiet and refuses to edit a message in
+  # it; the bot reopens the post on that refusal and edits again.
+  test "reads Discord's refusal of an operation on an archived thread as a post closed" do
+    error = %ApiError{
+      status_code: 400,
+      response: %{code: 50_083, message: "Operation cannot be performed on an archived thread"}
+    }
+
+    assert DiscordRefusal.from_error(error) == :post_closed
+  end
+
   # Discord failing on its side, limiting the bot's rate past what Nostrum
   # waits out, or the connection dying: a moment later it may succeed.
   for {label, error} <- [
