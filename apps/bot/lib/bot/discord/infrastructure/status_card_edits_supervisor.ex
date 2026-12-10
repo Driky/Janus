@@ -7,14 +7,28 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsSupervisor do
   hands the task supervisor as `:task_supervisor`.
 
   `one_for_all`: a crash of the edits also stops the redraws in flight,
-  since the edits restarted know of none, and one left running could edit
-  a card at the same time as the next redraw of it; a crash of the task
-  supervisor restarts the edits too. The changes the edits waited to
-  redraw are lost with them, until the next change to each
-  event's roster or the organizer's Refresh, as when the bot stops.
+  since the edits restarted know of none, so no two redraw tasks run at
+  once for a card, though a request a stopped one left queued in Nostrum
+  may still reach Discord after it; a crash of the task supervisor
+  restarts the edits too. The changes the edits waited to redraw are lost
+  with them, until the next change to each event's roster or the
+  organizer's Refresh, as when the bot stops.
+
+  Its restart intensity is explicit: 3 restarts in 5 seconds. Edits that
+  keep crashing are restarted here first; past that, this supervisor
+  gives up, and `Bot.Supervisor` restarts it, which counts as one restart
+  there. `Bot.Supervisor` gives up in turn after 3 of its own restarts in
+  5 seconds (OTP's defaults) and stops the bot, as it does for a domain
+  event stream that keeps crashing, rather than stay up with no status
+  card ever redrawn.
   """
 
   use Supervisor
+
+  # The restart intensity, set here rather than left to the defaults (see
+  # the moduledoc).
+  @max_restarts 3
+  @max_seconds 5
 
   alias Bot.Discord.Infrastructure.StatusCardEdits
   alias Bot.Discord.Infrastructure.StatusCardRedrawSupervisor
@@ -38,6 +52,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsSupervisor do
        )}
     ]
 
-    Supervisor.init(children, strategy: :one_for_all)
+    Supervisor.init(children,
+      strategy: :one_for_all,
+      max_restarts: @max_restarts,
+      max_seconds: @max_seconds
+    )
   end
 end
