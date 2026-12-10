@@ -77,6 +77,16 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
              expected_interested_field
   end
 
+  # Interested is on the status card, so a member may open the view
+  # before they click it.
+  test "says a viewer with no participation is not on the roster yet" do
+    expected_status_field = %{name: "Your status", value: "You are not on the roster yet."}
+
+    card = OverviewTab.card(view(%{participation_status: nil, roster: []}))
+
+    assert List.last(card.fields) == expected_status_field
+  end
+
   defp participant(person_id, discord_user_id, status) do
     %RosterParticipant{
       person_id: person_id,
