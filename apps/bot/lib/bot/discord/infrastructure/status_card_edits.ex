@@ -483,7 +483,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
     :telemetry.execute(@start_telemetry_event, %{lag: now - card.marked_at}, %{
       event_id: event_id,
-      discord_server_id: nil
+      discord_server_id: discord_server(state, event_id)
     })
 
     case spawn_redraw(state, event_id) do
