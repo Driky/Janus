@@ -574,9 +574,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
       draft: %{
         title: "Picnic by the lake",
         description: "Bring something to share.",
-        starts_at_local: "2027-03-14T19:30",
-        duration_minutes: 150,
-        time_zone: "Europe/Paris"
+        schedule: %{
+          starts_at_local: "2027-03-14T19:30",
+          duration_minutes: 150,
+          time_zone: "Europe/Paris"
+        }
       }
     }
   end

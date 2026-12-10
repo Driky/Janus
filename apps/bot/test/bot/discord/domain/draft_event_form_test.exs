@@ -181,9 +181,11 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     expected_draft = %{
       title: "Picnic by the lake",
       description: "",
-      starts_at_local: "2027-03-14T19:30",
-      duration_minutes: 150,
-      time_zone: "Europe/Paris"
+      schedule: %{
+        starts_at_local: "2027-03-14T19:30",
+        duration_minutes: 150,
+        time_zone: "Europe/Paris"
+      }
     }
 
     assert DraftEventForm.read(submitted) == {:ok, expected_draft}

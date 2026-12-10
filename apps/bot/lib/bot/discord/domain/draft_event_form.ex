@@ -128,18 +128,22 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   end
 
   @typedoc """
-  The draft a submitted form asks for: the title and description as typed
-  (the server trims the title and refuses one that is only whitespace),
-  the start as the server takes it, the duration in minutes and the time
-  zone's name, trimmed (the server says whether it knows it).
+  The schedule a submitted form asks for: the start as the server takes
+  it, the duration in minutes and the time zone's name, trimmed (the
+  server says whether it knows it).
   """
-  @type draft :: %{
-          title: String.t(),
-          description: String.t(),
+  @type schedule :: %{
           starts_at_local: String.t(),
           duration_minutes: pos_integer(),
           time_zone: String.t()
         }
+
+  @typedoc """
+  The draft a submitted form asks for: the title and description as typed
+  (the server trims the title and refuses one that is only whitespace),
+  and its schedule.
+  """
+  @type draft :: %{title: String.t(), description: String.t(), schedule: schedule()}
 
   @doc """
   Reads the submitted fields, by their IDs, into the draft they ask for,
@@ -155,9 +159,11 @@ defmodule Bot.Discord.Domain.DraftEventForm do
        %{
          title: Map.get(submitted, "title", ""),
          description: Map.get(submitted, "description", ""),
-         starts_at_local: starts_at_local,
-         duration_minutes: duration_minutes,
-         time_zone: submitted |> Map.get("time_zone", "") |> String.trim()
+         schedule: %{
+           starts_at_local: starts_at_local,
+           duration_minutes: duration_minutes,
+           time_zone: submitted |> Map.get("time_zone", "") |> String.trim()
+         }
        }}
     end
   end

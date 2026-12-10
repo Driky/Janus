@@ -230,9 +230,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       title: request.draft.title,
       description: request.draft.description,
       schedule: %DraftEventSchedule{
-        starts_at_local: request.draft.starts_at_local,
-        time_zone: request.draft.time_zone,
-        duration_minutes: request.draft.duration_minutes
+        starts_at_local: request.draft.schedule.starts_at_local,
+        time_zone: request.draft.schedule.time_zone,
+        duration_minutes: request.draft.schedule.duration_minutes
       },
       idempotency_key: request.idempotency_key
     }
