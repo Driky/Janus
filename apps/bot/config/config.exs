@@ -139,15 +139,18 @@ end
 # bounds the drawings of whole posts, which read the forum and the guild.
 # The cards waiting for a slot go out oldest change first. A redraw of
 # one request takes roughly 0.1 to 0.5 seconds, against 0.5 to 1.5 for
-# drawing the whole post, so 3 in flight let through about 6 to 30 a
-# second and the cap of 10 normally limits the bot first; neither
-# duration is measured. Beyond 20 busy cards across the bot, each card is
-# redrawn less often than every window, about every (busy cards / 10)
-# seconds, and one guild whose routes Nostrum slows can hold the slots and
-# delay every other guild's cards. 3 is a conservative choice, not a
-# measured number. The bound counts redraws, not requests: a redraw
-# killed for its timeout may leave requests queued in Nostrum, which
-# still go out after it.
+# drawing the whole post, neither measured: 3 in flight let through 30 a
+# second at 0.1 seconds and 6 at 0.5, so the cap of 10 limits the bot
+# while a redraw takes under 0.3 seconds, and the bound above that. Once
+# the busy cards across the bot outnumber what that rate redraws in a
+# window (20 while the cap limits, 12 at 0.5 seconds a redraw), each
+# card is redrawn less often than every window: about every (busy cards
+# / 10) seconds while the cap limits, and every (busy cards / 3) times a
+# redraw's duration while the bound does. One guild whose routes Nostrum
+# slows can hold the slots and delay every other guild's cards. 3 is a
+# conservative choice, not a measured number. The bound counts redraws,
+# not requests: a redraw killed for its timeout may leave requests
+# queued in Nostrum, which still go out after it.
 config :bot, :status_card_edits,
   window: :timer.seconds(2),
   max_per_second: 10,

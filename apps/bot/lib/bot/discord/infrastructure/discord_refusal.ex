@@ -1,16 +1,16 @@
 defmodule Bot.Discord.Infrastructure.DiscordRefusal do
   @moduledoc """
   Turns an error from Discord's REST API into the refusal the use cases
-  reply on (see `Bot.Discord.Domain.ForumSetup.refusal/0`): Discord's codes
-  for a channel the bot cannot see (50001), for a permission it lacks
-  (50013), for a second pinned post in a forum (30047), for a message
-  that no longer exists (10008), for a channel, such as a forum post,
-  that no longer exists (10003) and for an operation on a post Discord
-  closed, such as an edit of a message in it (50083), become refusals, and a failure on
-  Discord's side that may pass (a 5xx, a 429 Nostrum did not wait out, a
-  connection that died, a timeout) becomes `{:discord_unavailable, error}`,
-  which a use case may try again, the error kept for the log; anything
-  else comes back as it is, for the log.
+  reply on (see `Bot.Discord.Domain.ForumSetup.refusal/0`): Discord's
+  codes for a channel the bot cannot see (50001), for a permission it
+  lacks (50013), for a second pinned post in a forum (30047), for a
+  message that no longer exists (10008), for a channel, such as a forum
+  post, that no longer exists (10003) and for an operation on a post
+  Discord closed, such as an edit of a message in it (50083), become
+  refusals, and a failure on Discord's side that may pass (a 5xx, a 429
+  Nostrum did not wait out, a connection that died, a timeout) becomes
+  `{:discord_unavailable, error}`, which a use case may try again, the
+  error kept for the log; anything else comes back as it is, for the log.
   """
 
   alias Nostrum.Error.ApiError

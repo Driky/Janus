@@ -1,8 +1,8 @@
 defmodule Bot.Discord.Application.UpdateStatusCard do
   @moduledoc """
-  Updates the status card of an event's post after a change to its
-  roster, with one Discord request: it reads the event as a reader acting
-  for no Person and edits the status card of the post recorded in place.
+  Updates the status card of an event's post after a change to its roster,
+  with one Discord request: it reads the event as a reader acting for no
+  Person and edits the status card of the post recorded in place.
 
   A change to the roster changes only the counts the card shows: the
   post's title follows the event's title and its tag the event's status,
@@ -20,13 +20,13 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
      quiet is not read first to find it closed: Discord refuses the edit
      of a message in a closed post (`:post_closed`), and on that refusal
      the post is reopened, its lock left as a moderator set it, and the
-     card edited once more, two more requests; a second refusal fails
-     the update rather than reopen the post again. No status wants its
-     post closed yet; Done and Cancelled, which close it, will change
-     this. A post or status card a moderator deleted, found by the edit
-     or by the reopen, is left as it is and reported: the reference is first writer wins, so no other post
-     can be recorded (replacing a deleted event post is a later
-     decision).
+     card edited once more, two more requests; a second refusal fails the
+     update rather than reopen the post again. No status wants its post
+     closed yet; Done and Cancelled, which close it, will change this. A
+     post or status card a moderator deleted, found by the edit or by the
+     reopen, is left as it is and reported: the reference is first writer
+     wins, so no other post can be recorded (replacing a deleted event
+     post is a later decision).
 
   Any other step the server or Discord refuses ends the update with the
   step it stopped at, and why. An update stopped by a failure that may
