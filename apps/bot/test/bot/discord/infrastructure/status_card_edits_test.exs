@@ -151,6 +151,38 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert started() == event_ids
   end
 
+  # One Discord server's burst must not hold back another's cards: when
+  # the budget is short, the Discord servers with a card due take turns,
+  # each starting its oldest change. A card's Discord server is known from
+  # its last redraw, and kept once the card goes quiet.
+  test "takes turns across Discord servers when the budget is short, the oldest change first within each" do
+    budget = 1
+    second = 1_000
+    marked_again_at = 4_000
+    first_server = "1100000000000000001"
+    other_server = "1100000000000000002"
+    first_event_id = "0193f1a2-7b3c-7def-8123-00000000000a"
+    second_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
+    other_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
+    {edits, time} = start_edits(requests_per_second: budget)
+
+    redraw_once(edits, first_event_id, first_server)
+    advance(time, edits, second)
+    redraw_once(edits, second_event_id, first_server)
+    advance(time, edits, 2 * second)
+    redraw_once(edits, other_event_id, other_server)
+    advance(time, edits, marked_again_at)
+    _earlier = started()
+    mark(edits, first_event_id)
+    advance(time, edits, marked_again_at + 1)
+    mark(edits, second_event_id)
+    advance(time, edits, marked_again_at + 2)
+    mark(edits, other_event_id)
+    advance(time, edits, marked_again_at + second)
+
+    assert started() == [first_event_id, other_event_id]
+  end
+
   # A wake set for later is replaced when something falls due sooner, and
   # its message still comes: it starts nothing before its card's window.
   test "ignores a wake it no longer waits for" do
@@ -534,6 +566,14 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     after
       0 -> []
     end
+  end
+
+  # Marks the card of `event_id` changed in `edits`, and ends the redraw
+  # it starts as one request that read the event of `discord_server_id`.
+  defp redraw_once(edits, event_id, discord_server_id) do
+    mark(edits, event_id)
+    assert_receive {:redraw, ^event_id, redraw}
+    end_redraw(edits, redraw, {:ok, %{@one_request | discord_server_id: discord_server_id}})
   end
 
   # Marks the card of `event_id` changed in `edits`, and waits for them to
