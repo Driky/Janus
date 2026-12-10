@@ -10,6 +10,21 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   @timeout 15_000
   @discord_server_retention 3_600_000
 
+  # The events of eleven busy cards, in the order the tests mark them.
+  @busy_event_ids [
+    "0193f1a2-7b3c-7def-8123-000000000001",
+    "0193f1a2-7b3c-7def-8123-000000000002",
+    "0193f1a2-7b3c-7def-8123-000000000003",
+    "0193f1a2-7b3c-7def-8123-000000000004",
+    "0193f1a2-7b3c-7def-8123-000000000005",
+    "0193f1a2-7b3c-7def-8123-000000000006",
+    "0193f1a2-7b3c-7def-8123-000000000007",
+    "0193f1a2-7b3c-7def-8123-000000000008",
+    "0193f1a2-7b3c-7def-8123-000000000009",
+    "0193f1a2-7b3c-7def-8123-000000000010",
+    "0193f1a2-7b3c-7def-8123-000000000011"
+  ]
+
   # What a redraw of one request, the card's edit, reports, for an event
   # whose Discord server it did not learn.
   @one_request %{requests: 1, discord_server_id: nil}
@@ -135,21 +150,16 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert {while_charged, started()} == {[@event_id], [other_event_id]}
   end
 
-  # Redraws waiting on a route Nostrum slows hold no slot others need:
-  # only the budget limits the starts, and the timeout ends a stuck one.
+  # Redraws waiting on a route Nostrum slows stay in flight without
+  # holding back other cards: only the budget limits the starts, and the
+  # timeout ends a stuck one.
   test "starts every card the budget has room for, however many redraws are in flight" do
-    cards = 11
-    budget = cards
-
-    event_ids =
-      for n <- 1..cards,
-          do: "0193f1a2-7b3c-7def-8123-0000000000#{String.pad_leading("#{n}", 2, "0")}"
-
+    budget = length(@busy_event_ids)
     {edits, _time} = start_edits(requests_per_second: budget)
 
-    for event_id <- event_ids, do: mark(edits, event_id)
+    mark_all(edits, @busy_event_ids)
 
-    assert started() == event_ids
+    assert started() == @busy_event_ids
   end
 
   # One Discord server's burst must not hold back another's cards: when
@@ -309,13 +319,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   test "starts exactly the budget of one-request redraws in a second, the next card waiting for the second to pass" do
     budget = 3
     second = 1_000
-
-    event_ids =
-      for n <- 1..(budget + 1), do: "0193f1a2-7b3c-7def-8123-00000000000#{n}"
-
+    event_ids = Enum.take(@busy_event_ids, budget + 1)
     {edits, time} = start_edits(requests_per_second: budget)
 
-    for event_id <- event_ids, do: mark(edits, event_id)
+    mark_all(edits, event_ids)
     within_the_second = started()
     advance(time, edits, second)
 
@@ -665,6 +672,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       0 -> []
     end
   end
+
+  # Marks the cards of `event_ids` changed in `edits`, in that order.
+  defp mark_all(edits, event_ids), do: Enum.each(event_ids, &mark(edits, &1))
 
   # Marks the card of `event_id` changed in `edits`, and ends the redraw
   # it starts as one request that read the event of `discord_server_id`.
