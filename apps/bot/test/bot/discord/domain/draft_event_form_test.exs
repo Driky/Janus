@@ -299,6 +299,35 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     end
   end
 
+  # A form with several problems is refused for the first only, in the
+  # order `read/1` documents: a duration with no start, whatever it
+  # holds; then a start it cannot read; then a duration or time zone
+  # missing; then a duration it cannot read, refused on the next submit.
+  for {label, changes, expected_error} <- [
+        {"an unreadable duration, no start and no time zone",
+         %{"start" => "", "duration" => "150", "time_zone" => ""}, :missing_start},
+        {"an unreadable start and no duration",
+         %{"start" => "14/03/2027 19:30", "duration" => ""}, :invalid_start},
+        {"an unreadable duration and no time zone", %{"duration" => "150", "time_zone" => ""},
+         :missing_time_zone}
+      ] do
+    test "refuses a submitted form with #{label} for the first of its problems" do
+      submitted =
+        Map.merge(
+          %{
+            "title" => "Picnic by the lake",
+            "description" => "",
+            "start" => "2027-03-14 19:30",
+            "duration" => "2h30",
+            "time_zone" => "Europe/Paris"
+          },
+          unquote(Macro.escape(changes))
+        )
+
+      assert DraftEventForm.read(submitted) == {:error, unquote(expected_error)}
+    end
+  end
+
   # Members type the start with a space, as people write it, or with the T
   # of ISO 8601; the server takes the T.
   for {typed, expected} <- [
