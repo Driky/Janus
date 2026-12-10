@@ -17,6 +17,7 @@ defmodule Bot.Discord.Application do
       PingServer,
       PostStartHere,
       ReadEvent,
+      ReadPersonalEventView,
       ResolveActingPerson,
       Server,
       SetUpForum,

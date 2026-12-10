@@ -29,6 +29,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.InteractionHandling
   alias Bot.Discord.Infrastructure.InteractionOutcome
   alias Bot.Discord.Infrastructure.NewEventButton
+  alias Bot.Discord.Infrastructure.OpenEventViewButton
   alias Bot.Discord.Infrastructure.PingButton
   alias Bot.Discord.Infrastructure.PublishEventButton
   alias Bot.Discord.Infrastructure.RefreshSetupCardButton
@@ -59,7 +60,8 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.refresh_action() => {RefreshSetupCardButton, :event},
     SetupCard.publish_action() => {PublishEventButton, :event},
     SetupCard.draft_again_action() => {DraftAgainButton, :event},
-    StatusCard.declare_interest_action() => {DeclareInterestButton, :event}
+    StatusCard.declare_interest_action() => {DeclareInterestButton, :event},
+    StatusCard.open_event_view_action() => {OpenEventViewButton, :event}
   }
 
   # Every handler is a ButtonHandler, which the router runs through

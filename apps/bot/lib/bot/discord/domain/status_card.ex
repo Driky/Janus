@@ -45,6 +45,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   # Never renamed: the posts already drawn carry it (see the README's
   # "Buttons").
   @declare_interest "declare_interest"
+  @open_event_view "open_event_view"
 
   # Discord takes a post's name of at most 100 characters, counted as
   # Unicode code points.
@@ -53,6 +54,13 @@ defmodule Bot.Discord.Domain.StatusCard do
   @doc "The action of the Interested button, tied to the event. Never renamed."
   @spec declare_interest_action() :: String.t()
   def declare_interest_action, do: @declare_interest
+
+  @doc """
+  The action of the Details button, tied to the event, which opens the
+  clicker's personal event view. Never renamed.
+  """
+  @spec open_event_view_action() :: String.t()
+  def open_event_view_action, do: @open_event_view
 
   @doc "The status card of `event`, as the server says it is now."
   @spec card(Event.t()) :: t()

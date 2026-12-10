@@ -15,6 +15,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.ButtonRouter
   alias Bot.Discord.Infrastructure.CommandHandler
@@ -76,6 +77,10 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:ok, event()} end)
     stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :declare_interest, fn _event_id, _person_id -> :ok end)
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
+      {:ok, %PersonalEventView{event: event(), participation_status: nil, roster: []}}
+    end)
 
     :ok
   end
