@@ -50,6 +50,32 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # A call for interest has no zone: the zone comes from the last event
+  # drafted in the Discord server that has one.
+  test "GET /api/persons/discord/:discord_user_id/new-event-defaults skips a call for interest drafted last, answering the zone of the last event with one",
+       %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
+    time_zone = "Asia/Tokyo"
+
+    {:ok, _fixed_date, :drafted} =
+      Server.EventPlanning.draft_event(
+        draft_input(discord_server_id, time_zone),
+        Server.EventPlanning.ForumChannelsStubs.WithForum
+      )
+
+    {:ok, _call_for_interest, :drafted} =
+      Server.EventPlanning.draft_event(
+        %{draft_input(discord_server_id, time_zone) | schedule: nil},
+        Server.EventPlanning.ForumChannelsStubs.WithForum
+      )
+
+    expected_time_zone = time_zone
+
+    conn = get(conn, defaults_path(discord_user_id, discord_server_id: discord_server_id))
+
+    assert Map.fetch(json_response(conn, 200), "time_zone") == {:ok, expected_time_zone}
+    assert_operation_response(conn, @operation_id)
+  end
+
   # Nothing to go on: the form starts empty, and never on UTC by default.
   test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers no zone for a member new to a Discord server with no event, registering nobody",
        %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
