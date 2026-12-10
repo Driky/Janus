@@ -389,7 +389,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     Logger.error(
       "Redrawing the status card of event #{event_id} after a change to its roster failed: " <>
         "#{why}. The next change to the event's roster, or the organizer's Refresh of its " <>
-        "setup card, redraws it." <> details
+        "setup card while they still have it, redraws it." <> details
     )
 
     :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{event_id: event_id})
