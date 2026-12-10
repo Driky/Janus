@@ -7,8 +7,8 @@ defmodule Bot.Discord.Infrastructure.DeclareInterestButton do
   card is public, so the click is acknowledged with a deferred private
   reply (type 5, flag 64), which is then edited to say how it went (see
   `Bot.Discord.Domain.InterestReply`). The click never edits the status
-  card: the server records `InterestDeclared`, from which the bot redraws
-  it.
+  card: the server records `InterestDeclared`, then `RosterChanged`, from
+  which the bot redraws it.
 
   The reply says the member is on the roster, Interested, whether this
   click put them there or they were already; that the event is no longer
