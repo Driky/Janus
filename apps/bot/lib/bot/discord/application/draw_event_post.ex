@@ -420,6 +420,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp look(_ports, _event, %{looked: looked} = scan), do: {{:ok, looked}, scan}
 
   defp create_post(ports, event, scan) do
+    card = StatusCard.card(event)
+
     with {:ok, forum} <- fetch_forum(ports, event),
          {:ok, tag_id} <- tag_id(forum, event),
          {:ok, post_id} <-
@@ -429,10 +431,14 @@ defmodule Bot.Discord.Application.DrawEventPost do
                forum.id,
                StatusCard.post_title(event),
                [tag_id],
-               %{embed: StatusCard.card(event)}
+               %{embed: card}
              )
            ) do
-      record(ports, event, post_id, :created, %{scan | looked: {:created, post_id}})
+      record(ports, event, post_id, :created, %{
+        scan
+        | looked: {:created, post_id},
+          sent: {post_id, card}
+      })
     else
       {:error, _failure} = failed -> {failed, scan}
     end
