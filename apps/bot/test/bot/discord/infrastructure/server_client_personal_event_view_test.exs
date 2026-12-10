@@ -132,6 +132,50 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonalEventViewTest do
       end
     end
 
+    # The generated client decodes the participation statuses as the API
+    # lists them, so far `interested` alone. A server deployed ahead of
+    # the bot with a status the bot does not know yet, such as Going, is
+    # refused until the bot is redeployed with the contract that adds it.
+    for {label, participation_status, roster_status} <- [
+          {"the Person's own status", "going", "interested"},
+          {"a participant's status on the roster", "interested", "going"}
+        ] do
+      test "when the server gives a participation status the API does not list yet as #{label}",
+           %{bypass: bypass, base_url: base_url} do
+        expected_reason = :rejected
+
+        expected_line =
+          "[warning] Reading the personal event view of event #{@event_id} for Person " <>
+            "#{@person_id} at #{base_url} failed: "
+
+        body =
+          JSON.encode!(%{
+            "event" => @event,
+            "participation_status" => unquote(participation_status),
+            "roster" => [
+              %{
+                "person_id" => @person_id,
+                "display_name" => "Ada",
+                "discord_user_id" => "80351110224678912",
+                "status" => unquote(roster_status)
+              }
+            ]
+          })
+
+        Bypass.expect_once(
+          bypass,
+          "GET",
+          "/api/events/#{@event_id}/personal-view",
+          &respond(&1, 200, body)
+        )
+
+        {result, log} =
+          with_log(fn -> ServerClient.get_personal_event_view(@event_id, @person_id) end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
+    end
+
     test "when the server cannot be reached", %{bypass: bypass} do
       expected_reason = :unavailable
       Bypass.down(bypass)
