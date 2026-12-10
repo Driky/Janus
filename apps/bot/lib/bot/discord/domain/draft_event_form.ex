@@ -149,12 +149,13 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   @type draft :: %{title: String.t(), description: String.t(), schedule: schedule() | nil}
 
   @typedoc """
-  Why a submitted form asks for no draft the bot can send: it cannot read
-  the start or the duration, or a fixed date lacks its duration, its time
-  zone or both.
+  Why a submitted form asks for no draft the bot can send: a duration
+  comes with no start, it cannot read the start or the duration, or a
+  fixed date lacks its duration, its time zone or both.
   """
   @type read_error ::
-          :invalid_start
+          :missing_start
+          | :invalid_start
           | :invalid_duration
           | :missing_duration
           | :missing_time_zone
@@ -162,14 +163,17 @@ defmodule Bot.Discord.Domain.DraftEventForm do
 
   @doc """
   Reads the submitted fields, by their IDs, into the draft they ask for,
-  or says what keeps the bot from it: the start it cannot read, then a
-  duration or time zone missing, then the duration it cannot read. A field
-  left empty may come back empty or not at all, and one of spaces only is
-  empty.
+  or says what keeps the bot from it. A field left empty may come back
+  empty or not at all, and one of spaces only is empty.
 
-  The start chooses the mode: left empty, the draft is a call for
-  interest, with no schedule, whatever the duration and time zone hold;
-  filled, it is a fixed date, which needs both.
+  The start chooses the mode. Left empty with the duration empty too, the
+  draft is a call for interest, with no schedule, whatever the time zone
+  holds (it is usually prefilled); left empty with a duration typed,
+  readable or not, it is refused as `:missing_start`, as the bot cannot
+  tell a forgotten start from a prefilled duration left in. Filled, it is
+  a fixed date, which needs its duration and time zone, refused in this
+  order: the start it cannot read, then a duration or time zone missing,
+  then the duration it cannot read.
   """
   @spec read(%{String.t() => String.t()}) :: {:ok, draft()} | {:error, read_error()}
   def read(submitted) do
@@ -184,11 +188,19 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   end
 
   defp read_schedule(submitted) do
+    duration = typed(submitted, "duration")
+
     case typed(submitted, "start") do
-      "" -> {:ok, nil}
-      start -> read_fixed_date(start, typed(submitted, "duration"), typed(submitted, "time_zone"))
+      "" -> call_for_interest(duration)
+      start -> read_fixed_date(start, duration, typed(submitted, "time_zone"))
     end
   end
+
+  # A call for interest leaves the duration empty too: a duration with no
+  # start is a fixed date whose start is missing, or a prefilled duration
+  # left in, and the bot cannot tell which.
+  defp call_for_interest(""), do: {:ok, nil}
+  defp call_for_interest(_duration), do: {:error, :missing_start}
 
   defp read_fixed_date(start, duration, time_zone) do
     with {:ok, starts_at_local} <- parse_start(start),

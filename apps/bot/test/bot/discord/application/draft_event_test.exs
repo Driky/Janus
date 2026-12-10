@@ -50,11 +50,11 @@ defmodule Bot.Discord.Application.DraftEventTest do
     assert DraftEvent.run(Bot.ServerMock, input()) == {:ok, event}
   end
 
-  # An empty start chooses a call for interest: the server is asked for a
+  # An empty start and duration choose a call for interest: the server is asked for a
   # draft with no schedule, the prefilled zone left aside.
-  test "drafts a call for interest, with no schedule, from a form with no start" do
+  test "drafts a call for interest, with no schedule, from a form with no start and no duration" do
     event = drafted_event()
-    submitted = %{@submitted | "start" => ""}
+    submitted = %{@submitted | "start" => "", "duration" => ""}
 
     expected_draft = %{
       title: "Picnic by the lake",
