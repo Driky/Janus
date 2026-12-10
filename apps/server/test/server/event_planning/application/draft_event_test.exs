@@ -240,6 +240,37 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     end
   end
 
+  # The mode is part of what a key names: a call for interest and a fixed
+  # date are two drafts, whichever came first.
+  for {label, first_changes, then_changes} <- [
+        {"a call for interest under a key that drafted a fixed date", %{}, %{schedule: nil}},
+        {"a fixed date under a key that drafted a call for interest", %{schedule: nil}, %{}}
+      ] do
+    test "refuses #{label}", %{idempotency_key: idempotency_key} do
+      expected_field_path = [:idempotency_key]
+      expected_event_count = 1
+
+      {:ok, _first, :drafted} =
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          request(idempotency_key, unquote(Macro.escape(first_changes))),
+          @now
+        )
+
+      result =
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          request(idempotency_key, unquote(Macro.escape(then_changes))),
+          @now
+        )
+
+      assert {:error, {:invalid, ^expected_field_path, _message}} = result
+      assert Repo.aggregate(EventRecord, :count) == expected_event_count
+    end
+  end
+
   # Each rule the domain holds, named by the path to the field that broke
   # it, as the web layer turns it into a 422's JSON pointer. Paris moves
   # its clocks forward at 02:00 on March 28, 2027.
