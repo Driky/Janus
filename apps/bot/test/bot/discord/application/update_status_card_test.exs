@@ -38,6 +38,14 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     assert_received {:edited, ^expected_message}
   end
 
+  # A draft, or an event no longer there: a reader acting for no Person
+  # sees neither, and there is no card to update.
+  test "updates nothing for an event the server does not show a reader acting for no Person" do
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :not_published}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
