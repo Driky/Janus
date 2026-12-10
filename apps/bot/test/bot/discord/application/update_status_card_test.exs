@@ -116,9 +116,11 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
 
-    expect(Bot.ForumPostsMock, :edit_first_message, 2, fn @post_id, _message ->
-      if Process.put(:refused_once?, true), do: :ok, else: {:error, :post_closed}
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, :post_closed}
     end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id ->
       send(test_pid, :reopened)
@@ -182,9 +184,11 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
 
-    expect(Bot.ForumPostsMock, :edit_first_message, 2, fn @post_id, _message ->
-      if Process.put(:failed_once?, true), do: :ok, else: {:error, unavailable}
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, unavailable}
     end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
     assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
   end
