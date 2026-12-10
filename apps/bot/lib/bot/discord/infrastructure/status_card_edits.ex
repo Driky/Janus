@@ -34,7 +34,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   @impl GenServer
   def handle_cast({:mark, event_id}, state) do
     now = state.clock.()
-    card = Map.get(state.cards, event_id, %{started_at: nil, marked_at: nil, redraw: nil})
+
+    card =
+      Map.get(state.cards, event_id, %{started_at: nil, marked_at: nil, redraw: nil, sent: nil})
+
     card = %{card | marked_at: card.marked_at || now}
     {:noreply, start_due(%{state | cards: Map.put(state.cards, event_id, card)})}
   end
@@ -46,13 +49,16 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   # A wake set before a sooner one replaced it.
   def handle_info({:wake, _token}, state), do: {:noreply, state}
 
-  def handle_info({ref, _result}, %{redraws: redraws} = state)
+  def handle_info({ref, result}, %{redraws: redraws} = state)
       when is_map_key(redraws, ref) do
     Process.demonitor(ref, [:flush])
     {event_id, redraws} = Map.pop!(redraws, ref)
-    cards = Map.update!(state.cards, event_id, &%{&1 | redraw: nil})
+    cards = Map.update!(state.cards, event_id, &ended(&1, result))
     {:noreply, start_due(%{state | cards: cards, redraws: redraws})}
   end
+
+  defp ended(card, {:ok, sent_card}), do: %{card | redraw: nil, sent: sent_card}
+  defp ended(card, _failed), do: %{card | redraw: nil}
 
   # Starts the redraw of every marked card whose window has passed, then
   # sets a wake for the next one due.
@@ -77,9 +83,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   defp start_redraw(state, event_id, card, now) do
     redraw = state.redraw
+    sent_card = card.sent
 
     %Task{ref: ref} =
-      Task.Supervisor.async_nolink(state.task_supervisor, fn -> redraw.(event_id, nil) end)
+      Task.Supervisor.async_nolink(state.task_supervisor, fn -> redraw.(event_id, sent_card) end)
 
     card = %{card | started_at: now, marked_at: nil, redraw: ref}
 
