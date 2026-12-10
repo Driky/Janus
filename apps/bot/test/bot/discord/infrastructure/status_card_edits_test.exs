@@ -154,6 +154,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_receive {:telemetry, ^telemetry_event, %{count: 1}, ^expected_metadata}
   end
 
+  test "names the telemetry event of a failed redraw" do
+    assert StatusCardEdits.failure_telemetry_event() == [:bot, :status_card, :redraw, :failure]
+  end
+
   # Starts the status card edits with a time the test moves on itself (see
   # `advance/3`), from 0: a clock, and timers that fire when the test
   # moves the clock past them. Each redraw tells the test it started, as
