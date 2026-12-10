@@ -193,6 +193,39 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
   end
 
+  test "runs again once when the server could not be reached" do
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+  end
+
+  # The first read failed for a moment; the retry reads the event and
+  # finds no post recorded (its publishing run failed): it hands over to
+  # the drawing of the whole post, as a first attempt would.
+  test "draws the whole post when its retry finds the event with no post recorded" do
+    unrecorded = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}})
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, unrecorded} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, _tag_ids, _message ->
+      send(test_pid, :created)
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, event(%{})} end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert_received :created
+  end
+
   # The status card edits kill an update at their timeout, the deadline:
   # a retry that could not finish by then is not started, so the failure
   # logged says what stopped it rather than that it was killed.
