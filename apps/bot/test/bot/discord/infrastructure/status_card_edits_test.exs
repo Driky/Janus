@@ -155,6 +155,23 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert {while_charged, started()} == {[@event_id], [other_event_id]}
   end
 
+  # Redraws waiting on a route Nostrum slows hold no slot others need:
+  # only the budget limits the starts, and the timeout ends a stuck one.
+  test "starts every card the budget has room for, however many redraws are in flight" do
+    cards = 11
+    budget = cards
+
+    event_ids =
+      for n <- 1..cards,
+          do: "0193f1a2-7b3c-7def-8123-0000000000#{String.pad_leading("#{n}", 2, "0")}"
+
+    {edits, _time, _redraws} = start_edits(requests_per_second: budget)
+
+    for event_id <- event_ids, do: mark(edits, event_id)
+
+    assert started() == event_ids
+  end
+
   # A wake set for later is replaced when something falls due sooner, and
   # its message still comes: it starts nothing before its card's window.
   test "ignores a wake it no longer waits for" do
