@@ -26,6 +26,7 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
     case server.get_event(event_id, nil) do
       {:ok, %Event{} = event} -> edit(ports, event)
       {:error, :not_found} -> {:ok, :not_published}
+      {:error, reason} -> {:error, {:read_event, reason}}
     end
   end
 
