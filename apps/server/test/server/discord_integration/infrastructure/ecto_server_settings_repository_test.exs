@@ -1,12 +1,15 @@
 defmodule Server.DiscordIntegration.Infrastructure.EctoServerSettingsRepositoryTest do
   use Server.DataCase, async: true
 
+  import Server.SnowflakeFixture
+
   alias Server.DiscordIntegration.Domain.ChannelId
   alias Server.DiscordIntegration.Domain.DiscordServerId
   alias Server.DiscordIntegration.Domain.ServerSettings
   alias Server.DiscordIntegration.Infrastructure.EctoServerSettingsRepository
   alias Server.DiscordIntegration.Infrastructure.ServerSettingsRecord
 
+  # The largest Discord server ID, which no other test module writes.
   test "stores a Discord server's settings under its ID" do
     discord_server_id = "18446744073709551615"
     forum_channel_id = "1578694137836732426"
@@ -19,7 +22,7 @@ defmodule Server.DiscordIntegration.Infrastructure.EctoServerSettingsRepositoryT
   end
 
   test "fetches settings equal to those it saved, and none for a Discord server it has none of" do
-    settings = settings("1100000000000000001", "1578694137836732426")
+    settings = settings(unique_snowflake(), "1578694137836732426")
     {:ok, other_discord_server_id} = DiscordServerId.new("1100000000000000002")
     :ok = EctoServerSettingsRepository.save(settings)
 
@@ -31,7 +34,7 @@ defmodule Server.DiscordIntegration.Infrastructure.EctoServerSettingsRepositoryT
   # Setting up a server again replaces its forum channel: one Server
   # settings per Discord server.
   test "replaces a Discord server's stored settings, keeping one row" do
-    discord_server_id = "1100000000000000001"
+    discord_server_id = unique_snowflake()
     first_forum_channel_id = "1578694137836732426"
     new_forum_channel_id = "1578694137836732427"
     expected_rows = [{discord_server_id, new_forum_channel_id}]

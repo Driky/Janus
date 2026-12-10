@@ -1,11 +1,13 @@
 defmodule Server.IdentityTest do
   use Server.DataCase, async: true
 
+  import Server.SnowflakeFixture
+
   alias Server.Identity
   alias Server.Identity.Domain.DiscordServerId
 
   test "registers a Person on a Discord account's first sight and finds the same one after" do
-    input = %{discord_user_id: "80351110224678912", display_name: "Ada"}
+    input = %{discord_user_id: unique_snowflake(), display_name: "Ada"}
 
     {:ok, first} = Identity.resolve_discord_person(input)
     {:ok, second} = Identity.resolve_discord_person(input)
@@ -17,7 +19,7 @@ defmodule Server.IdentityTest do
   test "treats a member who acts with admin rights in the Discord server as its Discord server admin" do
     discord_server_id = "1100000000000000001"
     server = %{discord_server_id: discord_server_id, administrator: true}
-    input = %{discord_user_id: "80351110224678912", display_name: "Ada", server: server}
+    input = %{discord_user_id: unique_snowflake(), display_name: "Ada", server: server}
 
     {:ok, %{actor: actor}} = Identity.resolve_discord_person(input)
 
@@ -27,7 +29,7 @@ defmodule Server.IdentityTest do
   # Every other context names Persons by their PersonId; the web layer
   # asks whether one exists before it acts for them.
   test "knows that a Person it registered exists" do
-    input = %{discord_user_id: "80351110224678912", display_name: "Ada"}
+    input = %{discord_user_id: unique_snowflake(), display_name: "Ada"}
     {:ok, %{person: person}} = Identity.resolve_discord_person(input)
 
     assert Identity.person_exists?(person.id.value)
@@ -52,7 +54,7 @@ defmodule Server.IdentityTest do
   end
 
   test "finds the PersonId of the Person linked to a Discord account" do
-    discord_user_id = "80351110224678912"
+    discord_user_id = unique_snowflake()
     input = %{discord_user_id: discord_user_id, display_name: "Ada"}
     {:ok, %{person: person}} = Identity.resolve_discord_person(input)
     expected_person_id = person.id.value
@@ -71,7 +73,7 @@ defmodule Server.IdentityTest do
 
   # A draft's zone becomes its organizer's, to prefill their next form.
   test "remembers the time zone a Person gives, for their Discord account" do
-    discord_user_id = "80351110224678912"
+    discord_user_id = unique_snowflake()
     time_zone = "America/New_York"
     input = %{discord_user_id: discord_user_id, display_name: "Ada"}
     {:ok, %{person: person}} = Identity.resolve_discord_person(input)
@@ -82,7 +84,7 @@ defmodule Server.IdentityTest do
   end
 
   test "refuses to remember a time zone the IANA database does not name" do
-    input = %{discord_user_id: "80351110224678912", display_name: "Ada"}
+    input = %{discord_user_id: unique_snowflake(), display_name: "Ada"}
     {:ok, %{person: person}} = Identity.resolve_discord_person(input)
 
     assert {:error, {:invalid, :time_zone, _message}} =
@@ -100,13 +102,13 @@ defmodule Server.IdentityTest do
   test "gives the Persons named by PersonIds, in the order asked" do
     {:ok, %{person: ada}} =
       Identity.resolve_discord_person(%{
-        discord_user_id: "80351110224678912",
+        discord_user_id: unique_snowflake(),
         display_name: "Ada"
       })
 
     {:ok, %{person: grace}} =
       Identity.resolve_discord_person(%{
-        discord_user_id: "80351110224678913",
+        discord_user_id: unique_snowflake(),
         display_name: "Grace"
       })
 

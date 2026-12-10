@@ -1,6 +1,8 @@
 defmodule Server.Identity.Infrastructure.EctoPersonRepositoryTest do
   use Server.DataCase, async: true
 
+  import Server.SnowflakeFixture
+
   alias Server.Identity.Domain.DiscordAccount
   alias Server.Identity.Domain.DiscordUserId
   alias Server.Identity.Domain.DisplayName
@@ -10,9 +12,10 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepositoryTest do
   alias Server.Identity.Infrastructure.EctoPersonRepository
   alias Server.Identity.Infrastructure.PersonRecord
 
+  # The largest Discord user ID, which no other test module writes.
   test "finds a stored Person by their Discord account, equal to the one stored" do
     discord_user_id = DiscordUserId.new!("18446744073709551615")
-    person = person("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", "Ada", discord_user_id)
+    person = person(Uniq.UUID.uuid7(), "Ada", discord_user_id)
 
     :ok = EctoPersonRepository.add(person)
 
@@ -23,35 +26,25 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepositoryTest do
   # PersonId may name no Person: a merge of two Persons (PersonsMerged)
   # will leave one of them gone while events still name it.
   test "fetches the Persons with the IDs given in one go, leaving out an ID no Person has" do
-    ada =
-      person(
-        "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f",
-        "Ada",
-        DiscordUserId.new!("80351110224678912")
-      )
-
-    grace =
-      person(
-        "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10",
-        "Grace",
-        DiscordUserId.new!("80351110224678913")
-      )
+    ada = person(Uniq.UUID.uuid7(), "Ada", DiscordUserId.new!(unique_snowflake()))
+    grace = person(Uniq.UUID.uuid7(), "Grace", DiscordUserId.new!(unique_snowflake()))
 
     nobody_id = PersonId.new!("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e11")
+    expected_persons = Enum.sort_by([ada, grace], & &1.id.value)
     :ok = EctoPersonRepository.add(ada)
     :ok = EctoPersonRepository.add(grace)
 
     persons = EctoPersonRepository.fetch_all([grace.id, nobody_id, ada.id])
 
-    assert Enum.sort_by(persons, & &1.id.value) == [ada, grace]
+    assert Enum.sort_by(persons, & &1.id.value) == expected_persons
   end
 
   # The second of two first interactions that raced: its Person must not
   # stay behind without an identity.
   test "refuses a Person whose Discord account is already linked, storing nothing of them" do
-    discord_user_id = DiscordUserId.new!("80351110224678912")
-    first = person("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f", "Ada", discord_user_id)
-    second = person("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10", "Ada", discord_user_id)
+    discord_user_id = DiscordUserId.new!(unique_snowflake())
+    first = person(Uniq.UUID.uuid7(), "Ada", discord_user_id)
+    second = person(Uniq.UUID.uuid7(), "Ada", discord_user_id)
     :ok = EctoPersonRepository.add(first)
 
     result = EctoPersonRepository.add(second)
@@ -87,7 +80,7 @@ defmodule Server.Identity.Infrastructure.EctoPersonRepositoryTest do
       ] do
     test "the database refuses a Discord user ID with #{label}" do
       discord_user_id = unquote(discord_user_id)
-      person_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+      person_id = Uniq.UUID.uuid7()
       now = DateTime.utc_now()
       Repo.insert!(%PersonRecord{id: person_id, display_name: "Ada"})
 

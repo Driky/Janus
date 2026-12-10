@@ -1,10 +1,12 @@
 defmodule Server.DiscordIntegrationTest do
   use Server.DataCase, async: true
 
+  import Server.SnowflakeFixture
+
   alias Server.DiscordIntegration
 
   test "sets a Discord server's forum channel, and replaces it when set again" do
-    discord_server_id = "1100000000000000001"
+    discord_server_id = unique_snowflake()
     first = %{discord_server_id: discord_server_id, forum_channel_id: "1578694137836732426"}
     second = %{discord_server_id: discord_server_id, forum_channel_id: "1578694137836732427"}
     expected_rows = [{discord_server_id, second.forum_channel_id}]
@@ -27,7 +29,7 @@ defmodule Server.DiscordIntegrationTest do
   # event, and fixes it on the event.
   test "gives the forum channel set for a Discord server" do
     settings = %{
-      discord_server_id: "1100000000000000001",
+      discord_server_id: unique_snowflake(),
       forum_channel_id: "1578694137836732426"
     }
 
