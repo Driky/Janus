@@ -96,6 +96,31 @@ defmodule ServerWeb.EventControllerTest do
              {:ok, expected_time_zone}
   end
 
+  # A call for interest has no zone to remember: the organizer's stays the
+  # one they had, and nothing went wrong.
+  test "POST /api/events leaves the organizer's remembered time zone as it is when it drafts a call for interest",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    discord_user_id = unique_snowflake()
+    fixed_date = draft_request(register_person!(discord_user_id), discord_server_id)
+    expected_time_zone = fixed_date["schedule"]["time_zone"]
+
+    call_for_interest =
+      Map.merge(fixed_date, %{
+        "idempotency_key" => "discord-interaction:1300000000000000021",
+        "schedule" => nil
+      })
+
+    _fixed_date = post_json(conn, ~p"/api/events", fixed_date)
+
+    log =
+      capture_log(fn ->
+        conn |> post_json(~p"/api/events", call_for_interest) |> json_response(201)
+      end)
+
+    assert {Server.Identity.time_zone_for_discord_user(discord_user_id), log} ==
+             {{:ok, expected_time_zone}, ""}
+  end
+
   # A late retry of an older draft must not put back the zone a newer
   # draft remembered: only a request that drafts remembers its zone.
   test "POST /api/events leaves the remembered time zone as it is when it answers a retried draft",
