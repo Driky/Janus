@@ -129,13 +129,22 @@ end
 # most once every window (milliseconds), half the refill rate, which
 # leaves room for a second bot process during a deploy. A redraw draws
 # the whole event post: about 5 Discord requests (the post, the forum, the
-# card's edit and the sweep's two listings of the forum), on routes every
-# event of the forum or guild shares. So the whole bot starts at most
+# card's edit, and the sweep's listing of the guild's active threads and
+# of the forum's closed posts), on routes every event of the forum or
+# guild shares. So the whole bot starts at most
 # max_per_second redraws in any second, which keeps card edits, one per
 # redraw, within a fifth of Discord's 50 requests per second, and keeps
 # at most max_in_flight redraws in flight, which keeps the forum and
 # guild reads each redraw also makes from piling up. The cards waiting
-# for a slot go out oldest change first.
+# for a slot go out oldest change first. The bound of 3 sets the bot's
+# throughput: about 3 redraws per redraw's duration, roughly 0.5 to 1.5
+# seconds each, so about 2 to 6 a second. Beyond a handful of busy cards
+# across the bot, each card is redrawn less often than every window, about
+# every (busy cards / 3) times a redraw's duration, and one guild whose
+# routes Nostrum slows can hold the slots and delay every other guild's
+# cards. 3 is a conservative choice, not a measured number. The bound
+# counts redraws, not requests: a redraw killed for its timeout may leave
+# requests queued in Nostrum, which still go out after it.
 config :bot, :status_card_edits,
   window: :timer.seconds(2),
   max_per_second: 10,

@@ -9,8 +9,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   caller goes on at once. A card with no redraw started in the last
   `:window` is redrawn at once; otherwise its redraw is due one window
   after the previous one started: the first change after a quiet spell
-  shows at once, and a card that keeps changing is redrawn once a window,
-  never held back until the changes stop, as a debounce would. A redraw
+  shows at once, and a card that keeps changing is redrawn once a window
+  at most, never held back until the changes stop, as a debounce would. A redraw
   draws the event's post from the event as the server gives it when it
   runs (`Bot.Discord.Infrastructure.EventPosts.draw/1`), so every change
   marked before it started is in it. A card has at most one redraw in
@@ -23,7 +23,18 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   for: a redraw draws the whole post, about 5 Discord requests, the
   card's edit and reads of the forum and guild that every event of the
   forum shares. The cards waiting for a slot go out oldest change first,
-  by the time each was first marked since its last redraw started. Every redraw started counts, for its card's window and the cap.
+  by the time each was first marked since its last redraw started. Every
+  redraw started counts, for its card's window and the cap.
+
+  The bound sets the bot's throughput: about `:max_in_flight` redraws per
+  redraw's duration, roughly 0.5 to 1.5 seconds each, so about 2 to 6 a
+  second with 3. Beyond a handful of busy cards across the bot, each card
+  is redrawn less often than every window, about every (busy cards / 3)
+  times a redraw's duration, and one guild whose routes Nostrum slows can
+  hold the slots and delay every other guild's cards. 3 is a conservative
+  choice, not a measured number. The bound counts redraws, not requests:
+  a redraw killed for its timeout may leave requests queued in Nostrum,
+  which still go out after it.
 
   A redraw always edits the card: the edits cannot know what it shows
   without reading it through Nostrum, which would share the edits' rate
