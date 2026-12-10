@@ -84,6 +84,52 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButtonTest do
     assert ended == {:refused, :not_found}
   end
 
+  # The view only reads, so the member may click again: the reply says
+  # what may fix it, as a refused refresh of a setup card does.
+  for {label, arrangement, reason} <- [
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the server refuses", :server_rejects, :rejected},
+        {"the Person could not be resolved", :person_unresolved, :unavailable},
+        {"resolving the Person crashed", :resolution_crashed, :crashed}
+      ] do
+    test "says privately that it could not show the event, and ends refused, when #{label}" do
+      interaction = button_interaction(@custom_id)
+      reason = unquote(reason)
+      expected_edit = %{content: OverviewTab.not_shown(reason)}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, reason}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do:
+      stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
+        {:error, :unavailable}
+      end)
+
+  defp arrange(:server_rejects),
+    do:
+      stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
+        {:error, :rejected}
+      end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
   defp view do
     %PersonalEventView{
       event: %Event{
