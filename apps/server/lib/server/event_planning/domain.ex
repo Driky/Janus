@@ -26,6 +26,7 @@ defmodule Server.EventPlanning.Domain do
       Participation,
       ParticipationRepository,
       PersonId,
+      RosterChanged,
       Schedule,
       TimeZone,
       Title
