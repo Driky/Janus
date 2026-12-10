@@ -28,6 +28,10 @@ defmodule Bot.Discord.Domain.DraftEventReply do
     * `:person_unresolved`: the server did not resolve who acts;
     * `:invalid_start`, `:invalid_duration`: the bot could not read the
       start or the duration, and asked the server nothing;
+    * `:missing_duration`, `:missing_time_zone`,
+      `:missing_duration_and_time_zone`: a start was typed, which makes a
+      fixed date, without its duration, its time zone or both, and the bot
+      asked the server nothing;
     * `:unavailable`: the server could not be reached, timed out, failed
       (5xx), gave up waiting for the request (408) or limited the bot's
       rate (429), even after one more try;
@@ -46,6 +50,9 @@ defmodule Bot.Discord.Domain.DraftEventReply do
           :person_unresolved
           | :invalid_start
           | :invalid_duration
+          | :missing_duration
+          | :missing_time_zone
+          | :missing_duration_and_time_zone
           | :unavailable
           | :no_forum_channel
           | :blank_title
@@ -55,6 +62,11 @@ defmodule Bot.Discord.Domain.DraftEventReply do
           | :crashed
 
   @prefix "Your event was not drafted: "
+
+  # A start makes a fixed date; the member may have meant a call for
+  # interest, which leaves it empty.
+  @call_for_interest_hint "Leave the start empty for a call for interest, with no date yet. " <>
+                            "Try again."
 
   # The actions of the forms whose submission is drafted.
   @new_event_form DraftEventForm.action()
@@ -79,6 +91,23 @@ defmodule Bot.Discord.Domain.DraftEventReply do
       @prefix <>
         "write the duration in days, hours and minutes, such as 2h30, 90m or 1d, " <>
         "from 1 minute to 30 days. Try again."
+
+  def failure(:missing_duration),
+    do:
+      @prefix <>
+        "a start needs a duration, such as 2h30, 90m or 1d. " <> @call_for_interest_hint
+
+  def failure(:missing_time_zone),
+    do:
+      @prefix <>
+        "a start needs a time zone, an IANA name such as Europe/Paris. " <>
+        @call_for_interest_hint
+
+  def failure(:missing_duration_and_time_zone),
+    do:
+      @prefix <>
+        "a start needs a duration, such as 2h30, and a time zone, an IANA name such as " <>
+        "Europe/Paris. " <> @call_for_interest_hint
 
   def failure(:unavailable),
     do: @prefix <> "the server could not be reached or failed. Try again in a moment."
