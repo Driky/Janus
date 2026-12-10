@@ -742,7 +742,7 @@ export interface components {
     PersonalEventView: {
       event: components["schemas"]["Event"];
       /**
-       * @description The Person's own Participation status in the event, or null while they have no participation in it. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.
+       * @description The Person's own Participation status in the event, or null while they have no participation in it. It always agrees with roster: a status that puts the Person on the roster is given only when roster lists them. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.
        * @enum {string|null}
        */
       participation_status: "interested" | null;
