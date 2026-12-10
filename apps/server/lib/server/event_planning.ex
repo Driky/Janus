@@ -32,6 +32,7 @@ defmodule Server.EventPlanning do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
+  alias Server.EventPlanning.Application.GetPersonalEventView
   alias Server.EventPlanning.Application.LatestTimeZone
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.RecordForumPost
@@ -61,6 +62,17 @@ defmodule Server.EventPlanning do
   """
   @spec get_event(GetEvent.input()) :: {:ok, Event.t()} | {:error, :not_found}
   def get_event(input), do: GetEvent.run(EctoEventRepository, input)
+
+  @doc """
+  The personal event view of the acting Person: the event as they may
+  see it, their participation in it, nil while they have none, and its
+  roster, in the order its participants joined the event; see
+  `Server.EventPlanning.Application.GetPersonalEventView`.
+  """
+  @spec get_personal_event_view(GetPersonalEventView.input()) ::
+          {:ok, GetPersonalEventView.view()} | {:error, :not_found}
+  def get_personal_event_view(input),
+    do: GetPersonalEventView.run(EctoEventRepository, EctoParticipationRepository, input)
 
   @doc """
   The draft the acting Person drafts again from, as one of its organizers;

@@ -40,13 +40,21 @@ defmodule ServerWeb.EventBody do
     persons = Server.Identity.persons(person_ids)
     warn_of_gone_organizers(event_id, person_ids -- Enum.map(persons, & &1.id.value))
 
-    for person <- persons do
-      %{
-        person_id: person.id.value,
-        display_name: person.display_name.value,
-        discord_user_id: discord_user_id(Person.discord_account(person))
-      }
-    end
+    Enum.map(persons, &person/1)
+  end
+
+  @doc """
+  The Person `person` as the API names them beside an event: their
+  PersonId, display name and Discord user ID, nil for a Person with no
+  Discord account (a web-only Person).
+  """
+  @spec person(Person.t()) :: map()
+  def person(%Person{} = person) do
+    %{
+      person_id: person.id.value,
+      display_name: person.display_name.value,
+      discord_user_id: discord_user_id(Person.discord_account(person))
+    }
   end
 
   defp warn_of_gone_organizers(_event_id, []), do: :ok

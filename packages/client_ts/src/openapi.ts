@@ -183,6 +183,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/events/{event_id}/personal-view": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read the personal event view of the acting Person for an event
+     * @description Both clients may call it: the bot for the Person its interaction resolved (the status card's Details button), the web app for the Person of its signed-in session. Unlike getEvent, it is always for a Person, since it gives their own status. The event is found as getEvent finds it: a draft only its organizers see.
+     */
+    get: operations["getPersonalEventView"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/events/{event_id}/publish": {
     parameters: {
       query?: never;
@@ -716,6 +736,20 @@ export interface components {
       status: "interested";
     };
     /**
+     * PersonalEventView
+     * @description What one Person sees of one event in their personal event view: the event, their own Participation status, and the event's roster.
+     */
+    PersonalEventView: {
+      event: components["schemas"]["Event"];
+      /**
+       * @description The Person's own Participation status in the event, or null while they have no participation in it. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.
+       * @enum {string|null}
+       */
+      participation_status: "interested" | null;
+      /** @description The participants on the event's roster (so far those Interested), in the order they joined the event, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out. */
+      roster: components["schemas"]["RosterParticipant"][];
+    };
+    /**
      * PingResponse
      * @description The server's answer to a ping.
      */
@@ -828,6 +862,26 @@ export interface components {
        * @description The event whose roster changed.
        */
       event_id: string;
+    };
+    /**
+     * RosterParticipant
+     * @description A participant on an event's roster, with their Participation status, as a client writes them: a Discord mention for one with a Discord account, their display name otherwise.
+     */
+    RosterParticipant: {
+      /** @description The participant's Discord user ID, a snowflake as its decimal string with no leading zero, or null for a Person with no Discord account (a web-only Person). */
+      discord_user_id: string | null;
+      /** @description The name the participant goes by. */
+      display_name: string;
+      /**
+       * Format: uuid
+       * @description The participant's internal ID (PersonId), never a Discord ID.
+       */
+      person_id: string;
+      /**
+       * @description The participant's Participation status, one of those on the roster. interested: on the roster, not yet committed. Going arrives with the story that adds it.
+       * @enum {string}
+       */
+      status: "interested";
     };
     /**
      * SaveConsumerPositionRequest
@@ -1757,6 +1811,70 @@ export interface operations {
         };
       };
       /** @description The event ID in the path, or the body, is not what is described here, naming the field. Nothing is recorded */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+    };
+  };
+  getPersonalEventView: {
+    parameters: {
+      query: {
+        /** @description The internal ID of the Person whose view it is (PersonId, never a Discord ID). */
+        acting_person_id: string;
+      };
+      header?: never;
+      path: {
+        /** @description The event's internal ID (EventId), a UUIDv7. */
+        event_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The event as the acting Person may see it, their status in it and its roster */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PersonalEventView"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The event ID or the acting Person ID is not a UUID, the acting Person ID is missing, or the acting Person does not exist */
       422: {
         headers: {
           [name: string]: unknown;

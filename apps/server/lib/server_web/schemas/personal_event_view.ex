@@ -1,0 +1,36 @@
+defmodule ServerWeb.Schemas.PersonalEventView do
+  @moduledoc false
+
+  require OpenApiSpex
+
+  alias OpenApiSpex.Schema
+
+  OpenApiSpex.schema(
+    %{
+      title: "PersonalEventView",
+      description:
+        "What one Person sees of one event in their personal event view: the event, their own Participation status, and the event's roster.",
+      type: :object,
+      properties: %{
+        event: ServerWeb.Schemas.Event,
+        participation_status: %Schema{
+          type: :string,
+          nullable: true,
+          enum: ["interested", nil],
+          description:
+            "The Person's own Participation status in the event, or null while they have no participation in it. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them."
+        },
+        roster: %Schema{
+          type: :array,
+          items: ServerWeb.Schemas.RosterParticipant,
+          description:
+            "The participants on the event's roster (so far those Interested), in the order they joined the event, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out."
+        }
+      },
+      required: [:event, :participation_status, :roster],
+      additionalProperties: false
+    },
+    struct?: false,
+    derive?: false
+  )
+end

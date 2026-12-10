@@ -203,6 +203,39 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Read the personal event view of the acting Person for an event
+
+  Both clients may call it: the bot for the Person its interaction resolved (the status card's Details button), the web app for the Person of its signed-in session. Unlike getEvent, it is always for a Person, since it gives their own status. The event is found as getEvent finds it: a draft only its organizers see.
+
+  ## Options
+
+    * `acting_person_id`: The internal ID of the Person whose view it is (PersonId, never a Discord ID).
+
+  """
+  @spec get_personal_event_view(event_id :: String.t(), opts :: keyword) ::
+          {:ok, Janus.Client.PersonalEventView.t()} | {:error, Janus.Client.Error.t()}
+  def get_personal_event_view(event_id, opts \\ []) do
+    client = opts[:client] || @default_client
+    query = Keyword.take(opts, [:acting_person_id])
+
+    client.request(%{
+      args: [event_id: event_id],
+      call: {Janus.Client.Operations, :get_personal_event_view},
+      url: "/api/events/#{event_id}/personal-view",
+      method: :get,
+      query: query,
+      response: [
+        {200, {Janus.Client.PersonalEventView, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Check that the server answers
   """
   @spec ping(opts :: keyword) ::
