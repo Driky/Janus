@@ -100,6 +100,30 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     assert {result, requests} == {:ok, expected_requests}
   end
 
+  # The status card edits share their budget fairly across Discord
+  # servers, and learn a card's Discord server from its redraw, which
+  # reads the event.
+  test "reports the Discord server of the event a status card update read" do
+    discord_server_id = "1100000000000000007"
+
+    published = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "scheduled",
+      schedule: nil,
+      discord_server_id: discord_server_id,
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    {result, spent} = EventPosts.update_status_card(@event_id)
+
+    assert {result, spent[:discord_server_id]} == {:ok, discord_server_id}
+  end
+
   # An event with no post recorded has its whole post drawn: the forum
   # listed to look for it, read, the post created and the forum listed
   # again to sweep. The bot's own user ID comes from Nostrum's cache, no
