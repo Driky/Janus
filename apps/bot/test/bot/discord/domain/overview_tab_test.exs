@@ -66,6 +66,17 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert Enum.find(card.fields, &(&1.name == "Place")) == expected_place_field
   end
 
+  # The roster starts when someone clicks Interested, and Discord refuses
+  # a field with an empty value.
+  test "says nobody is Interested yet when the roster is empty" do
+    expected_interested_field = %{name: "Interested (0)", value: "Nobody yet."}
+
+    card = OverviewTab.card(view(%{roster: []}))
+
+    assert Enum.find(card.fields, &String.starts_with?(&1.name, "Interested")) ==
+             expected_interested_field
+  end
+
   defp participant(person_id, discord_user_id, status) do
     %RosterParticipant{
       person_id: person_id,
