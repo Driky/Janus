@@ -57,6 +57,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
 
     assert_receive {:parked, ^bad_position}, @parking_wait
     assert_receive {:handled, ^next}, @parking_wait
+    assert_receive {:stream_served, ^bad_position}, @parking_wait
     assert crash_reports() == [bad_position, bad_position, bad_position]
     refute handled?(bad)
     refute_received {:DOWN, ^monitor, :process, ^supervisor, _reason}
@@ -85,6 +86,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
     assert_receive {:parked, "7421-1"}, @parking_wait
     assert_receive {:parked, "7421-2"}, @parking_wait
     assert_receive {:handled, ^next}, @parking_wait
+    assert_receive {:stream_served, "7421-2"}, @parking_wait
     refute_received {:DOWN, ^monitor, :process, ^supervisor, _reason}
   end
 
@@ -114,8 +116,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
   # crashes the bot reports in a row at one position and, at the third, parks
   # the stream message there, saving the checkpoint at it and starting the count
   # over; it streams the stream messages past the Last-Event-ID it gets. It
-  # tells the test process of every crash reported and every stream message
-  # parked.
+  # tells the test process of every crash reported, every stream message
+  # parked, and once it wrote a stream response whole, with the Last-Event-ID
+  # it answered: a test waits for the last response before it ends, so that
+  # stopping the stream does not cut a response Bypass still serves.
   defp start_fake_server(context, events) do
     test_process = self()
     initial = %{checkpoint: nil, crash: nil, events: events}
@@ -157,7 +161,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamParkingTest do
         for {position, event} <- past,
             do: "id: #{position}\ndata: #{roster_changed_json(event.id)}\n\n"
 
-      write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
+      conn = write_chunks(conn, chunks ++ ["retry: #{@never}\n\n"])
+      send(test_process, {:stream_served, last_event_id})
+      conn
     end)
 
     server
