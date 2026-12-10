@@ -85,8 +85,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
     Logger.warning(
       "The forum keeps duplicates of the post of event #{event_id} that Discord refused " <>
-        "to delete: #{duplicates}. No later run is due to sweep the forum once the post " <>
-        "is recorded, so they stay until a moderator deletes them."
+        "to delete: #{duplicates}. The organizer's Refresh of the event's setup card sweeps " <>
+        "the forum again; until then, or until a moderator deletes them, they stay."
     )
   end
 
