@@ -221,8 +221,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   defp report(_event_id, {:returned, :ok}, _state), do: :ok
 
-  defp report(event_id, {:returned, {:error, failure}}, _state),
-    do: log_failure(event_id, EventPosts.describe(failure))
+  defp report(event_id, {:returned, {:error, failure} = returned}, _state),
+    do: log_failure(event_id, describe(failure, returned))
 
   defp report(event_id, {:returned, returned}, _state),
     do: log_failure(event_id, "it returned #{Crash.shape(returned)}")
@@ -238,6 +238,14 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   defp report(event_id, :timed_out, state),
     do: log_failure(event_id, "it did not finish within #{state.timeout} ms")
+
+  # Why a redraw failed, in words for the log; a failure drawing a post
+  # does not describe, a bug in it, by the shape of what it `returned`.
+  defp describe(failure, returned) do
+    EventPosts.describe(failure)
+  rescue
+    FunctionClauseError -> "it returned #{Crash.shape(returned)}"
+  end
 
   defp log_failure(event_id, why, details \\ "") do
     Logger.error(
