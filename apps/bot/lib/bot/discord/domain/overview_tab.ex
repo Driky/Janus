@@ -16,6 +16,10 @@ defmodule Bot.Discord.Domain.OverviewTab do
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.RosterParticipant
 
+  # The participation statuses on the roster, each a group of its own, in
+  # this order. Going joins them with the story that adds it.
+  @roster_statuses ["interested"]
+
   @typedoc "The tab as an embed's parts: title, fields and footer."
   @type t :: %{title: String.t(), fields: [EventCard.field()], footer: String.t()}
 
@@ -44,19 +48,24 @@ defmodule Bot.Discord.Domain.OverviewTab do
   defp place(nil), do: "No place set yet."
   defp place(place), do: place
 
+  # One group per status on the roster, so far Interested only, shown
+  # even while nobody is in it.
   defp roster_fields(roster) do
-    roster
-    |> Enum.group_by(& &1.status)
-    |> Enum.map(fn {status, participants} ->
-      EventCard.field(
-        "#{in_words(status)} (#{length(participants)})",
-        participants
-        |> Enum.map(fn %RosterParticipant{} = participant ->
-          EventCard.person(participant.discord_user_id, participant.display_name)
-        end)
-        |> EventCard.names_that_fit()
-      )
+    for status <- @roster_statuses do
+      participants = Enum.filter(roster, &(&1.status == status))
+      EventCard.field("#{in_words(status)} (#{length(participants)})", names(participants))
+    end
+  end
+
+  # Discord refuses a field with an empty value.
+  defp names([]), do: "Nobody yet."
+
+  defp names(participants) do
+    participants
+    |> Enum.map(fn %RosterParticipant{} = participant ->
+      EventCard.person(participant.discord_user_id, participant.display_name)
     end)
+    |> EventCard.names_that_fit()
   end
 
   # A status as the server names it, in words: `interested` is
