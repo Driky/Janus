@@ -154,6 +154,28 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_receive {:telemetry, ^telemetry_event, %{count: 1}, ^expected_metadata}
   end
 
+  # A crash's message and its stack frames' arguments can hold an
+  # event's details or a Discord response: only its shape is logged.
+  test "logs a redraw that crashed as an error, without its message or the arguments of its stack frames" do
+    secret = "Picnic by the lake"
+
+    expected_start =
+      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
+        "failed: it crashed. The next change to the event's roster, or the organizer's " <>
+        "Refresh on the setup card, redraws it.\n** (ArgumentError)"
+
+    {edits, _time} = start_edits()
+
+    log =
+      capture_log(fn ->
+        StatusCardEdits.mark(edits, @event_id)
+        assert_receive {:redraw, @event_id, nil, redraw}
+        finish_redraw(edits, redraw, fn -> raise ArgumentError, secret end)
+      end)
+
+    assert {log =~ expected_start, log =~ secret} == {true, false}
+  end
+
   test "names the telemetry event of a failed redraw" do
     assert StatusCardEdits.failure_telemetry_event() == [:bot, :status_card, :redraw, :failure]
   end
@@ -162,7 +184,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # `advance/3`), from 0: a clock, and timers that fire when the test
   # moves the clock past them. Each redraw tells the test it started, as
   # `{:redraw, event_id, sent_card, redraw}`, and ends when the test ends
-  # it (see `end_redraw/3`). Gives the edits and the time.
+  # it (see `end_redraw/3` and `finish_redraw/3`). Gives the edits and the time.
   defp start_edits(options \\ []) do
     test_pid = self()
     task_supervisor = start_supervised!(Task.Supervisor)
@@ -177,7 +199,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         send(test_pid, {:redraw, event_id, sent_card, self()})
 
         receive do
-          {:end_redraw, result} -> result
+          {:end_redraw, ending} -> ending.()
         end
       end,
       clock: fn -> Agent.get(time, & &1.now) end,
@@ -210,9 +232,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
   # Ends the redraw `redraw` with `result`, and waits for `edits` to
   # handle its end.
-  defp end_redraw(edits, redraw, result) do
+  defp end_redraw(edits, redraw, result), do: finish_redraw(edits, redraw, fn -> result end)
+
+  # Ends the redraw `redraw` by running `ending` in it, and waits for
+  # `edits` to handle its end.
+  defp finish_redraw(edits, redraw, ending) do
     monitor = Process.monitor(redraw)
-    send(redraw, {:end_redraw, result})
+    send(redraw, {:end_redraw, ending})
     assert_receive {:DOWN, ^monitor, :process, ^redraw, _reason}
     _state = :sys.get_state(edits)
   end
