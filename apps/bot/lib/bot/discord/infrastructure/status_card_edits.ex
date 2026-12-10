@@ -203,7 +203,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
       Logger.warning(
         "The status card edits are not running, so the status card of event #{event_id} " <>
           "is not redrawn after this change to its roster: the next change to the event's " <>
-          "roster, or the organizer's Refresh of its setup card, redraws it."
+          "roster, or the organizer's Refresh of its setup card while they still have it, " <>
+          "redraws it."
       )
     end
   end
