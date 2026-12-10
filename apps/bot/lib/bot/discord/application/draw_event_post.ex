@@ -251,7 +251,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
         # A moderator deleted the status card, which can never be edited
         # again: the post is left as it is.
         {:error, :unknown_message} -> {{:ok, {:post_gone, post_id}}, scan}
-        {:error, reason} -> {{:error, {:edit_status_card, reason}}, scan}
+        # The edit may have reached Discord all the same: the card the post
+        # shows is no longer known.
+        {:error, reason} -> {{:error, {:edit_status_card, reason}}, %{scan | sent: nil}}
       end
     else
       {:error, _failure} = failed -> {failed, scan}
