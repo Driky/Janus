@@ -18,10 +18,11 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
   end
 
   # Discord caps a form at five fields, a label at 45 characters and a
-  # placeholder at 100, so the mode is chosen in the start: left empty, a
-  # call for interest, filled, a fixed date, which needs the duration and
-  # time zone the bot then checks. The time zone is prefilled with the
-  # zone the server suggests.
+  # placeholder at 100, so the mode is chosen in the start: left empty,
+  # with the duration, a call for interest, which the start's example
+  # says since a duration may be prefilled; filled, a fixed date, which
+  # needs the duration and time zone the bot then checks. The time zone
+  # is prefilled with the zone the server suggests.
   test "the form asks for a title, a description, and a start, a duration and a time zone all optional" do
     time_zone = "Europe/Paris"
     {:ok, expected_form_id} = ButtonId.new("draft_event")
@@ -57,7 +58,9 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
           required?: false,
           min_length: 16,
           max_length: 20,
-          placeholder: "YYYY-MM-DD HH:MM, 24h, such as 2027-03-14 19:30",
+          placeholder:
+            "YYYY-MM-DD HH:MM, 24h, such as 2027-03-14 19:30. " <>
+              "A call for interest leaves Duration empty too",
           value: nil
         },
         %{
