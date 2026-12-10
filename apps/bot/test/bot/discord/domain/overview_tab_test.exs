@@ -56,6 +56,16 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert card.fields == expected_fields
   end
 
+  # Nothing sets a place yet, and Discord refuses a field with an empty
+  # value.
+  test "says an event with no place has none set yet" do
+    expected_place_field = %{name: "Place", value: "No place set yet."}
+
+    card = OverviewTab.card(view(%{event: %{event() | place: nil}}))
+
+    assert Enum.find(card.fields, &(&1.name == "Place")) == expected_place_field
+  end
+
   defp participant(person_id, discord_user_id, status) do
     %RosterParticipant{
       person_id: person_id,
