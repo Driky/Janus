@@ -43,6 +43,7 @@ defmodule ServerWeb.EventControllerTest do
         "time_zone" => "Europe/Paris",
         "duration_minutes" => 180
       },
+      "place" => nil,
       "forum_post" => nil,
       "organizer_ids" => [acting_person_id],
       "organizers" => [

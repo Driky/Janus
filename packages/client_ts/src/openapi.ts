@@ -462,6 +462,8 @@ export interface components {
         /** @description How many participants are Interested. A draft has none. */
         interested: number;
       };
+      /** @description Where the event takes place, as its organizers write it, or null while none is set. No operation sets it yet. */
+      place: string | null;
       schedule: components["schemas"]["EventSchedule"];
       /**
        * @description Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with no start yet. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed start becomes scheduled when it is published. took_place: its date has passed and remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place.

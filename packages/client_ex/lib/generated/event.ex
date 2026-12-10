@@ -11,6 +11,7 @@ defmodule Janus.Client.Event do
           organizer_ids: [String.t()],
           organizers: [Janus.Client.EventOrganizer.t()],
           participation_counts: Janus.Client.EventParticipationCounts.t(),
+          place: String.t() | nil,
           schedule: Janus.Client.EventSchedule.t() | nil,
           status: String.t(),
           title: String.t()
@@ -24,6 +25,7 @@ defmodule Janus.Client.Event do
     :organizer_ids,
     :organizers,
     :participation_counts,
+    :place,
     :schedule,
     :status,
     :title
@@ -42,6 +44,7 @@ defmodule Janus.Client.Event do
       organizer_ids: [string: "uuid"],
       organizers: [{Janus.Client.EventOrganizer, :t}],
       participation_counts: {Janus.Client.EventParticipationCounts, :t},
+      place: {:union, [:string, :null]},
       schedule: {:union, [{Janus.Client.EventSchedule, :t}, :null]},
       status:
         {:enum,
@@ -72,6 +75,7 @@ defmodule Janus.Client.Event do
       :organizer_ids,
       :organizers,
       :participation_counts,
+      :place,
       :schedule,
       :status,
       :title

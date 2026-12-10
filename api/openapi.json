@@ -408,6 +408,11 @@
             ],
             "type": "object"
           },
+          "place": {
+            "description": "Where the event takes place, as its organizers write it, or null while none is set. No operation sets it yet.",
+            "nullable": true,
+            "type": "string"
+          },
           "schedule": {
             "$ref": "#/components/schemas/EventSchedule"
           },
@@ -437,6 +442,7 @@
           "title",
           "description",
           "schedule",
+          "place",
           "forum_post",
           "organizer_ids",
           "organizers",

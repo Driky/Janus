@@ -48,6 +48,12 @@ defmodule ServerWeb.Schemas.Event do
           description: "What the event is about, as the organizer wrote it. May be empty."
         },
         schedule: ServerWeb.Schemas.EventSchedule,
+        place: %Schema{
+          type: :string,
+          nullable: true,
+          description:
+            "Where the event takes place, as its organizers write it, or null while none is set. No operation sets it yet."
+        },
         forum_post: ServerWeb.Schemas.EventForumPost,
         organizer_ids: %Schema{
           type: :array,
@@ -85,6 +91,7 @@ defmodule ServerWeb.Schemas.Event do
         :title,
         :description,
         :schedule,
+        :place,
         :forum_post,
         :organizer_ids,
         :organizers,
