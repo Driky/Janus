@@ -113,8 +113,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Draft an event with a fixed start and duration, private to its organizers until it is published
-     * @description Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.
+     * Draft an event, with a fixed start and duration or as a call for interest, private to its organizers until it is published
+     * @description Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The schedule states the mode: a fixed date, or null for a call for interest, an event with no date yet, which publishing makes gauge interest.
      */
     post: operations["draftEvent"];
     delete?: never;
@@ -398,7 +398,7 @@ export interface components {
     };
     /**
      * DraftEventRequest
-     * @description A new event with a fixed start and duration, drafted by a member in a Discord server: private to its organizers until it is published.
+     * @description A new event drafted by a member in a Discord server, private to its organizers until it is published. Its schedule states its mode: a fixed date (a start and a duration), or null for a call for interest, with no date yet.
      */
     DraftEventRequest: {
       /**
@@ -408,7 +408,7 @@ export interface components {
       acting_person_id: string;
       /** @description What the event is about, as the organizer wrote it, at most 4000 characters, Discord's limit on a form's paragraph field. The length bounds here count characters as people see them (graphemes), as the server counts them, while Discord counts its own way. May be empty. */
       description: string;
-      /** @description An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description or schedule is refused with a 422 naming /idempotency_key. The bot sends discord-interaction: followed by the ID of the form submission's interaction. */
+      /** @description An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description or schedule is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction. */
       idempotency_key: string;
       schedule: components["schemas"]["DraftEventSchedule"];
       server: components["schemas"]["DiscordServerContext"];
@@ -417,7 +417,7 @@ export interface components {
     };
     /**
      * DraftEventSchedule
-     * @description When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.
+     * @description When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts; or null for a call for interest, an event drafted with no date yet, to see who would come, which publishing makes gauge interest. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.
      */
     DraftEventSchedule: {
       /** @description How long the event lasts, in minutes: at least 1, at most 30 days. */
@@ -426,7 +426,7 @@ export interface components {
       starts_at_local: string;
       /** @description The IANA time zone the start is stated in, such as Europe/Paris, spelled as the IANA database spells it, letter case included. A name the server's time zone database does not know is refused with a 422 naming /schedule/time_zone. */
       time_zone: string;
-    };
+    } | null;
     /**
      * ErrorResponse
      * @description Why the server refused or failed a request.

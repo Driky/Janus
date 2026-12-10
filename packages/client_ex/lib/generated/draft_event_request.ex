@@ -7,7 +7,7 @@ defmodule Janus.Client.DraftEventRequest do
           acting_person_id: String.t(),
           description: String.t(),
           idempotency_key: String.t(),
-          schedule: Janus.Client.DraftEventSchedule.t(),
+          schedule: Janus.Client.DraftEventSchedule.t() | nil,
           server: Janus.Client.DiscordServerContext.t(),
           title: String.t()
         }
@@ -23,7 +23,7 @@ defmodule Janus.Client.DraftEventRequest do
       acting_person_id: {:string, "uuid"},
       description: :string,
       idempotency_key: :string,
-      schedule: {Janus.Client.DraftEventSchedule, :t},
+      schedule: {:union, [{Janus.Client.DraftEventSchedule, :t}, :null]},
       server: {Janus.Client.DiscordServerContext, :t},
       title: :string
     ]

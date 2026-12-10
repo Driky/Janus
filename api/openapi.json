@@ -252,7 +252,7 @@
       },
       "DraftEventRequest": {
         "additionalProperties": false,
-        "description": "A new event with a fixed start and duration, drafted by a member in a Discord server: private to its organizers until it is published.",
+        "description": "A new event drafted by a member in a Discord server, private to its organizers until it is published. Its schedule states its mode: a fixed date (a start and a duration), or null for a call for interest, with no date yet.",
         "properties": {
           "acting_person_id": {
             "description": "The internal ID of the Person drafting the event (PersonId, never a Discord ID), who becomes its first organizer. The bot sends the Person its interaction resolved with resolveDiscordPerson.",
@@ -266,7 +266,7 @@
             "type": "string"
           },
           "idempotency_key": {
-            "description": "An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description or schedule is refused with a 422 naming /idempotency_key. The bot sends discord-interaction: followed by the ID of the form submission's interaction.",
+            "description": "An opaque key the client makes unique for each draft it means to make, so a request it retries drafts once. Keys are kept per acting Person: the same key again with the same request records nothing and answers 201 with the event the first request drafted, as it is now, and its Location; the same key with a request that differs in its Discord server, title, description or schedule is refused with a 422 naming /idempotency_key, a null schedule comparing equal only to another null schedule. The bot sends discord-interaction: followed by the ID of the form submission's interaction.",
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -297,7 +297,8 @@
       },
       "DraftEventSchedule": {
         "additionalProperties": false,
-        "description": "When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.",
+        "description": "When a new event takes place, as its organizer states it: the start on the wall clock of an IANA time zone, and how long it lasts; or null for a call for interest, an event drafted with no date yet, to see who would come, which publishing makes gauge interest. The server converts the start to a UTC instant with the zone's rules, once, when it drafts the event, and keeps that instant, the zone and the duration. A start the zone's clocks skip when they go forward (in the gap of a daylight saving change) is refused; one they read twice when they go back takes the earlier instant. The start may not be in the past.",
+        "nullable": true,
         "properties": {
           "duration_minutes": {
             "description": "How long the event lasts, in minutes: at least 1, at most 30 days.",
@@ -1879,7 +1880,7 @@
     "/api/events": {
       "post": {
         "callbacks": {},
-        "description": "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.",
+        "description": "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The schedule states the mode: a fixed date, or null for a call for interest, an event with no date yet, which publishing makes gauge interest.",
         "operationId": "draftEvent",
         "parameters": [],
         "requestBody": {
@@ -1993,7 +1994,7 @@
             "description": "The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a start the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), or an idempotency key the acting Person already used for another request (/idempotency_key). Nothing is recorded"
           }
         },
-        "summary": "Draft an event with a fixed start and duration, private to its organizers until it is published",
+        "summary": "Draft an event, with a fixed start and duration or as a call for interest, private to its organizers until it is published",
         "tags": []
       }
     },

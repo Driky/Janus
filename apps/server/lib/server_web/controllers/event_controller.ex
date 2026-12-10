@@ -42,9 +42,9 @@ defmodule ServerWeb.EventController do
   operation :draft,
     operation_id: "draftEvent",
     summary:
-      "Draft an event with a fixed start and duration, private to its organizers until it is published",
+      "Draft an event, with a fixed start and duration or as a call for interest, private to its organizers until it is published",
     description:
-      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state.",
+      "Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The schedule states the mode: a fixed date, or null for a call for interest, an event with no date yet, which publishing makes gauge interest.",
     request_body:
       {"The event to draft, and the Person drafting it", "application/json", DraftEventRequest,
        required: true},
@@ -139,11 +139,18 @@ defmodule ServerWeb.EventController do
       discord_server_id: request.server.discord_server_id,
       title: request.title,
       description: request.description,
-      schedule: %{
-        starts_at_local: request.schedule.starts_at_local,
-        time_zone: request.schedule.time_zone,
-        duration_minutes: request.schedule.duration_minutes
-      }
+      schedule: schedule_input(request.schedule)
+    }
+  end
+
+  # A call for interest states a null schedule.
+  defp schedule_input(nil), do: nil
+
+  defp schedule_input(schedule) do
+    %{
+      starts_at_local: schedule.starts_at_local,
+      time_zone: schedule.time_zone,
+      duration_minutes: schedule.duration_minutes
     }
   end
 
