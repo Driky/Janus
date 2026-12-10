@@ -20,6 +20,15 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
           | {:clock, (-> integer())}
           | {:send_after, (pid(), term(), non_neg_integer() -> reference())}
 
+  @failure_telemetry_event [:bot, :status_card, :redraw, :failure]
+
+  @doc """
+  The `:telemetry` event emitted once per failed redraw, with the
+  measurement `count` (1) and the metadata `event_id`.
+  """
+  @spec failure_telemetry_event() :: [:bot | :status_card | :redraw | :failure, ...]
+  def failure_telemetry_event, do: @failure_telemetry_event
+
   @doc "Starts the status card edits with `options`."
   @spec start_link([option()]) :: GenServer.on_start()
   def start_link(options) do
@@ -72,6 +81,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
         "#{EventPosts.describe(failure)}. The next change to the event's roster, or the " <>
         "organizer's Refresh on the setup card, redraws it."
     )
+
+    :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{event_id: event_id})
   end
 
   defp ended(card, {:ok, sent_card}), do: %{card | redraw: nil, sent: sent_card}
