@@ -69,8 +69,8 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
-  # A duplicate whose delete Discord refused stays in the forum: no run
-  # sweeps again once the post is recorded, and only the log says so.
+  # A duplicate whose delete Discord refused stays in the forum: no later
+  # run is due to sweep once the post is recorded, and only the log says so.
   test "logs a warning naming the event and each duplicate it could not delete" do
     duplicate_id = "1578694137836750002"
     bot_user_id = "1578564390074974320"
@@ -100,8 +100,9 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     expected_line =
       "[warning] The forum keeps duplicates of the post of event #{@event_id} that Discord " <>
-        "refused to delete: #{duplicate_id} (:missing_permissions). No run sweeps the forum " <>
-        "again once the post is recorded, so they stay until a moderator deletes them."
+        "refused to delete: #{duplicate_id} (:missing_permissions). No later run is due to " <>
+        "sweep the forum once the post is recorded, so they stay until a moderator deletes " <>
+        "them."
 
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
     stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, hd(posts)} end)
@@ -134,7 +135,8 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
   end
 
   # A sweep that stopped leaves the post drawn, so the run is no failure,
-  # but duplicates may stay: no run sweeps again once the post is recorded.
+  # but duplicates may stay: no later run is due to sweep once the post is
+  # recorded.
   test "logs a warning naming the event and why its sweep stopped" do
     published = %Event{
       event_id: @event_id,
@@ -158,8 +160,8 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     expected_line =
       "[warning] The sweep for duplicates of the post of event #{@event_id} stopped: Discord " <>
-        "refused at list_open_posts: :missing_access. No run sweeps the forum again once " <>
-        "the post is recorded, so a duplicate it left stays until a moderator deletes it."
+        "refused at list_open_posts: :missing_access. No later run is due to sweep the forum " <>
+        "once the post is recorded, so a duplicate it left stays until a moderator deletes it."
 
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
     stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, recorded} end)
