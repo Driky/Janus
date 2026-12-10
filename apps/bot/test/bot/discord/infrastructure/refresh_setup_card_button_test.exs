@@ -233,7 +233,10 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
     test_pid = self()
 
-    stub(Bot.ServerMock, :get_event, fn @event_id, _person_id -> {:ok, recorded} end)
+    # The Person's read happens once: the draw reads for no Person, and
+    # the recorded post needs no read again for the card to name it.
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, recorded} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, recorded} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, bot_user_id} end)
 
     stub(Bot.ForumsMock, :fetch_forum, fn ^forum_id ->
@@ -355,10 +358,8 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
 
     test_pid = self()
 
-    stub(Bot.ServerMock, :get_event, fn
-      @event_id, @person_id -> {:ok, recorded}
-      @event_id, nil -> {:error, :unavailable}
-    end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, recorded} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
 
     expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
       send(test_pid, {:edited, edit})

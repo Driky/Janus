@@ -82,10 +82,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
 
     expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
 
-    stub(Bot.ServerMock, :get_event, fn
-      @event_id, @person_id -> {:ok, recorded}
-      @event_id, nil -> {:error, :unavailable}
-    end)
+    # The Person's read happens once: the recorded post's draw reads for
+    # no Person, and nothing reads for the Person again after it.
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, recorded} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
 
     expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
       send(test_pid, {:edited, edit})
@@ -327,7 +327,8 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     test_pid = self()
 
     expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
-    stub(Bot.ServerMock, :get_event, fn @event_id, _person_id -> {:ok, recorded} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, recorded} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, recorded} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, bot_user_id} end)
 
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id ->
@@ -360,9 +361,10 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
     stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
 
-    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert_received {:status_card_edited, ^expected_message}
+    assert ended == :done
   end
 
   # For example once the interaction's token has expired, 15 minutes after
