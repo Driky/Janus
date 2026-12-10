@@ -88,8 +88,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     most.
   - `:max_in_flight`: how many redraws the bot has in flight at most.
   - `:timeout`: how long a redraw may run, in milliseconds.
-  - `:redraw`: draws the post of an event;
-    `Bot.Discord.Infrastructure.EventPosts.draw/1` by default.
+  - `:redraw`: redraws the status card of an event;
+    `Bot.Discord.Infrastructure.EventPosts.update_status_card/1` by
+    default.
   - `:clock`: the time now, in milliseconds, monotonic;
     `System.monotonic_time(:millisecond)` by default.
   - `:send_after`: sends a message to a process after a delay in
@@ -159,7 +160,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
        max_per_second: Keyword.fetch!(options, :max_per_second),
        max_in_flight: Keyword.fetch!(options, :max_in_flight),
        timeout: Keyword.fetch!(options, :timeout),
-       redraw: Keyword.get(options, :redraw, &EventPosts.draw/1),
+       redraw: Keyword.get(options, :redraw, &EventPosts.update_status_card/1),
        clock: Keyword.get(options, :clock, fn -> System.monotonic_time(:millisecond) end),
        send_after: Keyword.get(options, :send_after, &Process.send_after/3),
        cards: %{},

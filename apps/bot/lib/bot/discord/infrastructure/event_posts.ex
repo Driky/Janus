@@ -8,7 +8,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   card's Refresh and Publish, which repair a post the handlers could not
   draw. `update_status_card/1` runs
   `Bot.Discord.Application.UpdateStatusCard`, which only edits the status
-  card, with the counts the server gives then, after a change to the
+  card, with the counts the server gives then, for the status card edits
+  (`Bot.Discord.Infrastructure.StatusCardEdits`) after a change to the
   event's roster.
 
   It logs, once for every caller, what only the log can say: a post
