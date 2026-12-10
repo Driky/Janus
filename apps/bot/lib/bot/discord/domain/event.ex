@@ -3,9 +3,9 @@ defmodule Bot.Discord.Domain.Event do
   An event as the server lets the reader see it, as plain data: its ID, a
   UUID, its title and description, its status in the lifecycle as the
   server names it (`draft`, `scheduled`, ...), its schedule, nil while it
-  has no start yet, its place, nil while none is set, the Discord server it belongs to, its forum post
-  reference, nil for a draft, its organizers, in order, and how many
-  participants are Interested in it.
+  has no start yet, its place, nil while none is set, the Discord server
+  it belongs to, its forum post reference, nil for a draft, its
+  organizers, in order, and how many participants are Interested in it.
   """
 
   alias Bot.Discord.Domain.EventForumPost
