@@ -31,4 +31,14 @@ defmodule Bot.ConfigTest do
     assert Application.fetch_env!(:bot, :domain_event_stream)[:handler_timeout] ==
              expected_timeout
   end
+
+  # The rate-limit spike's finding: a forum post takes 1 edit per second
+  # once its burst of 5 is spent, so a card is edited every 2 seconds at
+  # most, and the whole bot edits at most 10 cards a second, a fifth of
+  # Discord's 50 requests per second.
+  test "redraws a status card at most every 2 seconds, and at most 10 cards a second" do
+    expected = [window: 2_000, max_per_second: 10]
+
+    assert Application.fetch_env!(:bot, :status_card_edits) == expected
+  end
 end
