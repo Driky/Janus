@@ -123,13 +123,15 @@ end
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
-# forum post, and an InterestDeclared draws it again with the count the
-# server gives now. Each domain event handler for an event draws its post
-# again (Bot.Discord.Application.DrawEventPost), so they converge.
+# forum post, and a RosterChanged draws it again with the counts the
+# server gives now. InterestDeclared has none: the RosterChanged recorded
+# after it redraws the post, so a click costs one redraw. Each domain
+# event handler for an event draws its post again
+# (Bot.Discord.Application.DrawEventPost), so they converge.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
-    Bot.Discord.Infrastructure.InterestDeclaredHandler
+    Bot.Discord.Infrastructure.RosterChangedHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the
