@@ -1,6 +1,8 @@
 defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   use Server.DataCase, async: true
 
+  import Server.SnowflakeFixture
+
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Domain.ChannelId
   alias Server.EventPlanning.Domain.Description
@@ -18,13 +20,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   alias Server.EventPlanning.Infrastructure.EventRecord
 
   @drafter PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b")
-  @idempotency_key IdempotencyKey.new!("discord-interaction:1300000000000000020")
   @forum_channel_id ChannelId.new!("1578694137836732426")
   @now ~U[2026-12-06 12:00:00Z]
 
   # The outbox row is the durable record the bot's domain event stream reads.
   test "records the EventDrafted of an added draft in the outbox, naming the event" do
-    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    event_id = Uniq.UUID.uuid7()
     {event, event_drafted} = draft(event_id)
     expected_rows = [{"EventDrafted", %{"event_id" => event_id}}]
 
@@ -35,7 +36,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   end
 
   test "fetches a drafted event equal to the one it added" do
-    {event, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    {event, event_drafted} = draft(Uniq.UUID.uuid7())
 
     :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
 
@@ -45,7 +46,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # A call for interest or a date poll has no start yet: its three
   # schedule columns are null, which the table's check allows.
   test "fetches an event stored with no schedule as one whose schedule is nil" do
-    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    event_id = Uniq.UUID.uuid7()
     {drafted, _event_drafted} = draft(event_id)
     expected_event = %{drafted | schedule: nil}
 
@@ -64,7 +65,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # add_draft is the one write of an event today; the request stands for
   # whatever drafted it, which only the use case relates to the event.
   test "stores an event with no schedule as null schedule columns" do
-    {drafted, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    {drafted, event_drafted} = draft(Uniq.UUID.uuid7())
     event = %{drafted | schedule: nil}
     expected_columns = {nil, nil, nil}
 
@@ -81,16 +82,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   end
 
   test "finds the request that drafted an event by its acting Person and idempotency key" do
-    {event, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    {event, event_drafted} = draft(Uniq.UUID.uuid7())
     request = request(event)
     :ok = EctoEventRepository.add_draft(event, request, [event_drafted])
 
-    assert EctoEventRepository.find_draft_request(@drafter, @idempotency_key) == {:ok, request}
+    assert EctoEventRepository.find_draft_request(@drafter, request.idempotency_key) ==
+             {:ok, request}
   end
 
   test "finds no request under a key the acting Person never used" do
     other_key = IdempotencyKey.new!("discord-interaction:1300000000000000021")
-    {event, event_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    {event, event_drafted} = draft(Uniq.UUID.uuid7())
     :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
 
     assert EctoEventRepository.find_draft_request(@drafter, other_key) == {:error, :not_found}
@@ -99,20 +101,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # The second of two requests with one key that raced: neither its event
   # nor its EventDrafted may stay behind.
   test "refuses a draft under a key the acting Person already used, storing nothing of it" do
-    {first, first_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
-    {second, second_drafted} = draft("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
-    :ok = EctoEventRepository.add_draft(first, request(first), [first_drafted])
+    {first, first_drafted} = draft(Uniq.UUID.uuid7())
+    {second, second_drafted} = draft(Uniq.UUID.uuid7())
+    idempotency_key = new_idempotency_key()
+    :ok = EctoEventRepository.add_draft(first, request(first, idempotency_key), [first_drafted])
     expected_event_count = 1
     expected_outbox_count = 1
 
-    result = EctoEventRepository.add_draft(second, request(second), [second_drafted])
+    result =
+      EctoEventRepository.add_draft(second, request(second, idempotency_key), [second_drafted])
 
     assert {result, Repo.aggregate(EventRecord, :count), Repo.aggregate(OutboxRow, :count)} ==
              {{:error, :idempotency_key_taken}, expected_event_count, expected_outbox_count}
   end
 
   test "records the EventPublished of a published event in the outbox, after its EventDrafted" do
-    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    event_id = Uniq.UUID.uuid7()
     {published, event_published} = published!(event_id)
 
     expected_rows = [
@@ -129,7 +133,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   end
 
   test "fetches a published event equal to the one it stored, with its forum post reference" do
-    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    {published, event_published} = published!(Uniq.UUID.uuid7())
 
     :ok = EctoEventRepository.publish(published, [event_published])
 
@@ -140,7 +144,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # but the stored event no longer is one, and its EventPublished may not
   # stay behind.
   test "refuses to publish an event stored as no longer a draft, storing nothing of it" do
-    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    {published, event_published} = published!(Uniq.UUID.uuid7())
     :ok = EctoEventRepository.publish(published, [event_published])
     expected_outbox_count = 2
 
@@ -152,7 +156,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   test "stores the post of a published event that has none yet" do
     post_id = ChannelId.new!("1578694137836732500")
-    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    {published, event_published} = published!(Uniq.UUID.uuid7())
     :ok = EctoEventRepository.publish(published, [event_published])
     {:ok, expected_event} = Event.record_forum_post(published, post_id)
 
@@ -167,7 +171,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   test "leaves the post already stored when it is asked to store another" do
     post_id = ChannelId.new!("1578694137836732500")
     other_post_id = ChannelId.new!("1578694137836732501")
-    {published, event_published} = published!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c")
+    {published, event_published} = published!(Uniq.UUID.uuid7())
     :ok = EctoEventRepository.publish(published, [event_published])
     :ok = EctoEventRepository.record_forum_post(published.id, post_id)
     {:ok, expected_event} = Event.record_forum_post(published, post_id)
@@ -246,8 +250,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     {published, event_published}
   end
 
-  # The request that drafted `event`, as the use case keeps it.
-  defp request(%Event{} = event, idempotency_key \\ @idempotency_key) do
+  # The request that drafted `event`, as the use case keeps it: by default
+  # under a key of its own.
+  defp request(%Event{} = event, idempotency_key \\ new_idempotency_key()) do
     %DraftRequest{
       acting_person_id: @drafter,
       idempotency_key: idempotency_key,
@@ -260,4 +265,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       duration_minutes: event.schedule.duration.minutes
     }
   end
+
+  # The key of a Discord interaction no other test drafts with.
+  defp new_idempotency_key,
+    do: IdempotencyKey.new!("discord-interaction:" <> unique_snowflake())
 end

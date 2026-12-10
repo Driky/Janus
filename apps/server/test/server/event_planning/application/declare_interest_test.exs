@@ -1,6 +1,8 @@
 defmodule Server.EventPlanning.Application.DeclareInterestTest do
   use Server.DataCase, async: true
 
+  import Server.SnowflakeFixture
+
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
@@ -125,7 +127,7 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
         ForumChannelsStubs.WithForum,
         %{
           acting_person_id: @organizer_id,
-          idempotency_key: "discord-interaction:1300000000000000020",
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
           discord_server_id: "1100000000000000001",
           title: "Picnic by the lake",
           description: "Bring something to share.",

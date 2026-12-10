@@ -1,6 +1,8 @@
 defmodule Server.EventPlanning.Application.DraftEventTest do
   use Server.DataCase, async: true
 
+  import Server.SnowflakeFixture
+
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Domain.PersonId
@@ -12,8 +14,15 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   @now ~U[2026-12-06 12:00:00Z]
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
 
+  # The key of the requests a test makes, from a Discord interaction no
+  # other test drafts with, so a retry within the test finds its request.
+  setup do
+    {:ok, idempotency_key: "discord-interaction:" <> unique_snowflake()}
+  end
+
   # Paris is on UTC+2 in June.
-  test "drafts the event the request describes, its start converted to UTC with the zone's rules" do
+  test "drafts the event the request describes, its start converted to UTC with the zone's rules",
+       %{idempotency_key: idempotency_key} do
     expected = %{
       status: :draft,
       title: "Picnic by the lake",
@@ -29,7 +38,10 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
       DraftEvent.run(
         EctoEventRepository,
         ForumChannelsStubs.WithForum,
-        request(%{title: "  Picnic by the lake ", description: "  Bring something to share.  "}),
+        request(idempotency_key, %{
+          title: "  Picnic by the lake ",
+          description: "  Bring something to share.  "
+        }),
         @now
       )
 
@@ -49,13 +61,26 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
 
   # A client that got no answer, as after a timeout once the first request
   # committed, sends the same request again with the same key.
-  test "answers a retried request with the event the first one drafted, drafting nothing more" do
+  test "answers a retried request with the event the first one drafted, drafting nothing more", %{
+    idempotency_key: idempotency_key
+  } do
     expected_event_count = 1
 
     {:ok, first, :drafted} =
-      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key),
+        @now
+      )
 
-    retried = DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
+    retried =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key),
+        @now
+      )
 
     assert {retried, Repo.aggregate(EventRecord, :count)} ==
              {{:ok, first, :replayed}, expected_event_count}
@@ -63,30 +88,48 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
 
   # The rules held when the first request drafted the event; a retry that
   # comes once its start has passed still gets it.
-  test "answers a retry that comes after the start passed with the event the first one drafted" do
+  test "answers a retry that comes after the start passed with the event the first one drafted",
+       %{idempotency_key: idempotency_key} do
     later = ~U[2027-06-13 12:00:00Z]
 
     {:ok, first, :drafted} =
-      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key),
+        @now
+      )
 
-    assert DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), later) ==
+    assert DraftEvent.run(
+             EctoEventRepository,
+             ForumChannelsStubs.WithForum,
+             request(idempotency_key),
+             later
+           ) ==
              {:ok, first, :replayed}
   end
 
   # Keys are unique per acting Person: two Persons' clients may happen on
   # the same one.
-  test "drafts again for another Person under a key the first Person used" do
+  test "drafts again for another Person under a key the first Person used", %{
+    idempotency_key: idempotency_key
+  } do
     other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
     expected_event_count = 2
 
     {:ok, _first, :drafted} =
-      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key),
+        @now
+      )
 
     {:ok, _second, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
         ForumChannelsStubs.WithForum,
-        request(%{acting_person_id: other_person_id}),
+        request(idempotency_key, %{acting_person_id: other_person_id}),
         @now
       )
 
@@ -96,13 +139,26 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   # Two requests with one key raced: this one looked before the other
   # committed, so it found no request, then met the key when it stored its
   # draft, which rolled back.
-  test "answers the loser of a race between two requests with one key as a retry" do
+  test "answers the loser of a race between two requests with one key as a retry", %{
+    idempotency_key: idempotency_key
+  } do
     expected_event_count = 1
 
     {:ok, winner, :drafted} =
-      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key),
+        @now
+      )
 
-    loser = DraftEvent.run(LateEventRepository, ForumChannelsStubs.WithForum, request(), @now)
+    loser =
+      DraftEvent.run(
+        LateEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key),
+        @now
+      )
 
     assert {loser, Repo.aggregate(EventRecord, :count)} ==
              {{:ok, winner, :replayed}, expected_event_count}
@@ -118,18 +174,25 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
         {"another zone", %{schedule: %{time_zone: "Europe/London"}}},
         {"another duration", %{schedule: %{duration_minutes: 120}}}
       ] do
-    test "refuses a request with #{label} under a key the acting Person already used" do
+    test "refuses a request with #{label} under a key the acting Person already used", %{
+      idempotency_key: idempotency_key
+    } do
       expected_field_path = [:idempotency_key]
       expected_event_count = 1
 
       {:ok, _first, :drafted} =
-        DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request(), @now)
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          request(idempotency_key),
+          @now
+        )
 
       result =
         DraftEvent.run(
           EctoEventRepository,
           ForumChannelsStubs.WithForum,
-          request(unquote(Macro.escape(changes))),
+          request(idempotency_key, unquote(Macro.escape(changes))),
           @now
         )
 
@@ -161,14 +224,16 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
         {"a duration over 30 days", %{schedule: %{duration_minutes: 43_201}},
          [:schedule, :duration_minutes]}
       ] do
-    test "refuses #{label}, naming the field, and drafts nothing" do
+    test "refuses #{label}, naming the field, and drafts nothing", %{
+      idempotency_key: idempotency_key
+    } do
       field_path = unquote(field_path)
 
       result =
         DraftEvent.run(
           EctoEventRepository,
           ForumChannelsStubs.WithForum,
-          request(unquote(Macro.escape(changes))),
+          request(idempotency_key, unquote(Macro.escape(changes))),
           @now
         )
 
@@ -181,10 +246,18 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   # event drafted there could never be published: nothing is drafted, and
   # the client tells the member so. An outbox row is recorded with each
   # draft, so none means nothing was.
-  test "refuses to draft in a Discord server with no forum channel, and drafts nothing" do
+  test "refuses to draft in a Discord server with no forum channel, and drafts nothing", %{
+    idempotency_key: idempotency_key
+  } do
     expected_counts = {0, 0}
 
-    result = DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, request(), @now)
+    result =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithoutForum,
+        request(idempotency_key),
+        @now
+      )
 
     assert result == {:error, :no_forum_channel}
 
@@ -196,36 +269,48 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   # before the other fields: without one, nothing else in the request could
   # make a draft there publishable, so a client is told to run /setup
   # first rather than to fix a field it would then be refused for anyway.
-  test "refuses a request in a Discord server with no forum channel for that alone, whatever else breaks a rule" do
+  test "refuses a request in a Discord server with no forum channel for that alone, whatever else breaks a rule",
+       %{idempotency_key: idempotency_key} do
     expected_result = {:error, :no_forum_channel}
     changes = %{title: "   ", schedule: %{starts_at_local: "2026-12-06T12:59"}}
 
     result =
-      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, request(changes), @now)
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithoutForum,
+        request(idempotency_key, changes),
+        @now
+      )
 
     assert result == expected_result
   end
 
   # A Discord server ID that breaks its rule names no Discord server whose
   # forum channel could be read.
-  test "refuses a Discord server ID that breaks its rule for that, before reading any forum channel" do
+  test "refuses a Discord server ID that breaks its rule for that, before reading any forum channel",
+       %{idempotency_key: idempotency_key} do
     expected_field_path = [:server, :discord_server_id]
     changes = %{discord_server_id: "1100000000000000001\n"}
 
     result =
-      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithoutForum, request(changes), @now)
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithoutForum,
+        request(idempotency_key, changes),
+        @now
+      )
 
     assert {:error, {:invalid, ^expected_field_path, _message}} = result
   end
 
   # A draft as the web layer passes it on, with `changes` over it.
-  defp request(changes \\ %{}) do
+  defp request(idempotency_key, changes \\ %{}) do
     {schedule_changes, changes} = Map.pop(changes, :schedule, %{})
 
     Map.merge(
       %{
         acting_person_id: @acting_person_id,
-        idempotency_key: "discord-interaction:1300000000000000020",
+        idempotency_key: idempotency_key,
         discord_server_id: "1100000000000000001",
         title: "Picnic by the lake",
         description: "Bring something to share.",

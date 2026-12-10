@@ -1,6 +1,8 @@
 defmodule Server.EventPlanning.Application.GetEventTest do
   use Server.DataCase, async: true
 
+  import Server.SnowflakeFixture
+
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetEvent
   alias Server.EventPlanning.ForumChannelsStubs
@@ -55,7 +57,7 @@ defmodule Server.EventPlanning.Application.GetEventTest do
         ForumChannelsStubs.WithForum,
         %{
           acting_person_id: @organizer_id,
-          idempotency_key: "discord-interaction:1300000000000000020",
+          idempotency_key: "discord-interaction:" <> unique_snowflake(),
           discord_server_id: "1100000000000000001",
           title: "Picnic by the lake",
           description: "Bring something to share.",

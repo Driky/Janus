@@ -1,6 +1,8 @@
 defmodule Server.EventPlanningTest do
   use Server.DataCase, async: true
 
+  import Server.SnowflakeFixture
+
   alias Server.EventPlanning
   alias Server.EventPlanning.ForumChannelsStubs.WithForum
 
@@ -12,7 +14,7 @@ defmodule Server.EventPlanningTest do
   test "drafts an event and gives it back to its organizer" do
     input = %{
       acting_person_id: @acting_person_id,
-      idempotency_key: "discord-interaction:1300000000000000020",
+      idempotency_key: "discord-interaction:" <> unique_snowflake(),
       discord_server_id: "1100000000000000001",
       title: "Picnic by the lake",
       description: "Bring something to share.",
@@ -34,7 +36,7 @@ defmodule Server.EventPlanningTest do
   # How the web layer publishes a draft, then the bot records its post.
   test "publishes a draft and records its forum post" do
     {:ok, drafted, :drafted} =
-      EventPlanning.draft_event(draft_input("picnic", "Europe/Paris"), WithForum)
+      EventPlanning.draft_event(draft_input("Europe/Paris"), WithForum)
 
     post_id = "1578694137836732500"
 
@@ -59,24 +61,25 @@ defmodule Server.EventPlanningTest do
     discord_server_id = "1100000000000000001"
 
     {:ok, _first, :drafted} =
-      EventPlanning.draft_event(draft_input("first", "Europe/Paris"), WithForum)
+      EventPlanning.draft_event(draft_input("Europe/Paris"), WithForum)
 
     {:ok, _last, :drafted} =
-      EventPlanning.draft_event(draft_input("last", "America/New_York"), WithForum)
+      EventPlanning.draft_event(draft_input("America/New_York"), WithForum)
 
     {:ok, _elsewhere, :drafted} =
       EventPlanning.draft_event(
-        %{draft_input("elsewhere", "Asia/Tokyo") | discord_server_id: "1100000000000000002"},
+        %{draft_input("Asia/Tokyo") | discord_server_id: "1100000000000000002"},
         WithForum
       )
 
     assert EventPlanning.latest_time_zone(discord_server_id) == {:ok, "America/New_York"}
   end
 
-  defp draft_input(idempotency_key, time_zone) do
+  # A draft in the zone, each one from a Discord interaction of its own.
+  defp draft_input(time_zone) do
     %{
       acting_person_id: @acting_person_id,
-      idempotency_key: idempotency_key,
+      idempotency_key: "discord-interaction:" <> unique_snowflake(),
       discord_server_id: "1100000000000000001",
       title: "Picnic by the lake",
       description: "",
