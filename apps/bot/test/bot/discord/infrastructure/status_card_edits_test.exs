@@ -30,7 +30,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   test "collapses the changes marked within the window into one redraw, one window after the previous one started" do
     marked_at = 500
     just_before_window = @window - 1
-    {edits, time, redraws} = start_edits()
+    {edits, time, _redraws} = start_edits()
 
     mark(edits, @event_id)
     assert_receive {:redraw, @event_id, first}
@@ -39,27 +39,26 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     mark(edits, @event_id)
     mark(edits, @event_id)
     advance(time, edits, just_before_window)
-    assert in_flight(redraws) == 0
+    before_window = started()
     advance(time, edits, @window)
 
-    assert in_flight(redraws) == 1
+    assert {before_window, started()} == {[@event_id], [@event_id]}
   end
 
   # A redraw slowed by Discord's rate limits can outlast the window: the
   # card never has two in flight, and the next one starts once it ends.
   test "redraws a change marked while a redraw of the card is in flight once that redraw ends" do
     past_window = @window + 1_000
-    {edits, time, redraws} = start_edits()
+    {edits, time, _redraws} = start_edits()
 
     mark(edits, @event_id)
     assert_receive {:redraw, @event_id, in_flight}
     advance(time, edits, past_window)
     mark(edits, @event_id)
-    _state = :sys.get_state(edits)
-    assert in_flight(redraws) == 1
+    while_in_flight = started()
     end_redraw(edits, in_flight, {:ok, @one_request})
 
-    assert_receive {:redraw, @event_id, _redraw}
+    assert {while_in_flight, started()} == {[@event_id], [@event_id]}
   end
 
   # The edits keep only the cards that are busy, however many events the
@@ -86,22 +85,21 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     later_marked_at = 20
     later_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
     older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
-    {edits, time, redraws} = start_edits(max_per_second: cap)
+    {edits, time, _redraws} = start_edits(max_per_second: cap)
 
     mark(edits, @event_id)
-    assert_receive {:redraw, @event_id, _redraw}
     advance(time, edits, older_marked_at)
     mark(edits, older_event_id)
     advance(time, edits, later_marked_at)
     mark(edits, later_event_id)
     advance(time, edits, second - 1)
-    assert in_flight(redraws) == 1
+    within_first_second = started()
     advance(time, edits, second)
-    assert_receive {:redraw, ^older_event_id, _redraw}
-    assert in_flight(redraws) == 2
+    at_one_second = started()
     advance(time, edits, 2 * second)
 
-    assert_receive {:redraw, ^later_event_id, _redraw}
+    assert {within_first_second, at_one_second, started()} ==
+             {[@event_id], [older_event_id], [later_event_id]}
   end
 
   # A redraw may wait on a route Nostrum slows: the bound keeps such
@@ -136,7 +134,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # its message still comes: it starts nothing before its card's window.
   test "ignores a wake it no longer waits for" do
     marked_at = 500
-    {edits, time, redraws} = start_edits()
+    {edits, time, _redraws} = start_edits()
 
     log =
       capture_log(fn ->
@@ -149,7 +147,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         _state = :sys.get_state(edits)
       end)
 
-    assert {log =~ @edits_lines, in_flight(redraws)} == {false, 0}
+    assert {log =~ @edits_lines, started()} == {false, [@event_id]}
   end
 
   # The timeout set when a redraw started is not cancelled when it ends
@@ -190,13 +188,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     event_ids =
       for n <- 1..(cap + 1), do: "0193f1a2-7b3c-7def-8123-00000000000#{n}"
 
-    {edits, time, redraws} = start_edits(max_per_second: cap)
+    {edits, time, _redraws} = start_edits(max_per_second: cap)
 
     for event_id <- event_ids, do: mark(edits, event_id)
-    assert in_flight(redraws) == cap
+    within_the_second = started()
     advance(time, edits, second)
 
-    assert in_flight(redraws) == cap + 1
+    assert {within_the_second, started()} == {Enum.take(event_ids, cap), [List.last(event_ids)]}
   end
 
   # A message from no part of the edits must not take them down, with
@@ -207,7 +205,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     expected_line =
       "[warning] The status card edits got a message they do not expect: {:unexpected, a binary}"
 
-    {edits, _time, redraws} = start_edits()
+    {edits, _time, _redraws} = start_edits()
 
     log =
       capture_log(fn ->
@@ -215,7 +213,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
         mark(edits, @event_id)
       end)
 
-    assert {log =~ expected_line, in_flight(redraws)} == {true, 1}
+    assert {log =~ expected_line, started()} == {true, [@event_id]}
   end
 
   # A redraw gives `:ok` or `{:error, failure}`; anything else is a bug
@@ -429,19 +427,18 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   test "emits a telemetry event when a redraw starts, with how long its change waited" do
     marked_at = 500
     expected_lag = @window - marked_at
-    telemetry_event = StatusCardEdits.start_telemetry_event()
     expected_metadata = %{event_id: @event_id, discord_server_id: nil}
     {edits, time, _redraws} = start_edits()
-    attach_telemetry(telemetry_event)
 
     mark(edits, @event_id)
     assert_receive {:redraw, @event_id, first}
     end_redraw(edits, first, {:ok, @one_request})
     advance(time, edits, marked_at)
     mark(edits, @event_id)
+    _first_start = started()
     advance(time, edits, @window)
 
-    assert_received {:telemetry, ^telemetry_event, %{lag: ^expected_lag}, ^expected_metadata}
+    assert_received {:started, %{lag: ^expected_lag}, ^expected_metadata}
   end
 
   test "names the telemetry event of a failed redraw" do
@@ -485,8 +482,41 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
       end
     ]
 
-    {start_supervised!({StatusCardEdits, Keyword.merge(defaults, options)}), time,
-     task_supervisor}
+    edits = start_supervised!({StatusCardEdits, Keyword.merge(defaults, options)})
+    attach_starts(edits)
+    {edits, time, task_supervisor}
+  end
+
+  # Sends the test `{:started, measurements, metadata}` for each redraw
+  # `edits` start, from their `:telemetry` event: emitted by the edits as
+  # they start it, so before they handle their next message. The handler
+  # runs in the process that emits, so the starts of the edits other tests
+  # run are left out.
+  defp attach_starts(edits) do
+    handler_id = make_ref()
+    test_process = self()
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        StatusCardEdits.start_telemetry_event(),
+        fn _name, measurements, metadata, _config ->
+          if self() == edits, do: send(test_process, {:started, measurements, metadata})
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+  end
+
+  # The events of the redraws started since the test last asked, in the
+  # order they started.
+  defp started do
+    receive do
+      {:started, _measurements, %{event_id: event_id}} -> [event_id | started()]
+    after
+      0 -> []
+    end
   end
 
   # Marks the card of `event_id` changed in `edits`, and waits for them to
