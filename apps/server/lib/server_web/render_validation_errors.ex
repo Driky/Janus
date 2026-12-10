@@ -44,12 +44,20 @@ defmodule ServerWeb.RenderValidationErrors do
   end
 
   # A field whose schema is a `oneOf`, as a nullable schedule's is, is
-  # refused twice: once for the `oneOf`, then once more for each field of
-  # its schema that was refused, which name the field the client must
-  # change. The first only sums those up, so it is left out when they are
-  # there.
-  defp summary?(%OpenApiSpex.Cast.Error{reason: :one_of, path: path}, errors),
-    do: Enum.any?(errors, &within?(&1, path))
+  # refused twice when no member validates it: once for the `oneOf`, then
+  # once more for each field of its members that was refused, which name
+  # the field the client must change. The first only sums those up, so it
+  # is left out when they are there. A `oneOf` that more than one member
+  # validates is kept: the errors under it are not why it failed.
+  defp summary?(
+         %OpenApiSpex.Cast.Error{
+           reason: :one_of,
+           path: path,
+           meta: %{valid_schemas: [], failed_schemas: [_failed | _others]}
+         },
+         errors
+       ),
+       do: Enum.any?(errors, &within?(&1, path))
 
   defp summary?(_error, _errors), do: false
 
