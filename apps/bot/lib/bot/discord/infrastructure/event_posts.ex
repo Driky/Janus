@@ -25,6 +25,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   alias Bot.Discord.Infrastructure.RedrawTally
   alias Bot.Discord.Infrastructure.TalliedForumPosts
   alias Bot.Discord.Infrastructure.TalliedForums
+  alias Bot.Discord.Infrastructure.TalliedServer
 
   require Logger
 
@@ -41,16 +42,23 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   change to its roster: `:ok` once it is updated, or when there is
   nothing to update (the event is not published, or its post is gone,
   which this logs), or why the update failed, with what the update spent
-  (see `Bot.Discord.Infrastructure.RedrawTally`): the Discord requests
-  it made, through the forums and forum posts ports it runs with, which
-  count them.
+  and learnt (see `Bot.Discord.Infrastructure.RedrawTally`): the Discord
+  requests it made, through the forums and forum posts ports it runs
+  with, which count them, and the Discord server of the event it read,
+  through the server port it runs with, which notes it.
   An event with no post recorded has its whole post drawn, as `draw/1`
   does.
   """
   @spec update_status_card(String.t()) ::
           {:ok | {:error, DrawEventPost.failure()}, RedrawTally.t()}
   def update_status_card(event_id) do
-    ports = %{ports() | forums: TalliedForums, posts: TalliedForumPosts}
+    ports = %{
+      ports()
+      | server: TalliedServer,
+        forums: TalliedForums,
+        posts: TalliedForumPosts
+    }
+
     RedrawTally.measure(fn -> logged(UpdateStatusCard.run(ports, event_id), event_id) end)
   end
 

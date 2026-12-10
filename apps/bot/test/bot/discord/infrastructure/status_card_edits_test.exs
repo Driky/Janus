@@ -9,8 +9,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   @window 2_000
   @timeout 15_000
 
-  # What a redraw of one request, the card's edit, reports it spent.
-  @one_request %{requests: 1}
+  # What a redraw of one request, the card's edit, reports, for an event
+  # whose Discord server it did not learn.
+  @one_request %{requests: 1, discord_server_id: nil}
 
   # The lines the edits log: a redraw that failed, or a message they did
   # not expect.
