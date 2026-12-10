@@ -1,5 +1,6 @@
 defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
-  use ExUnit.Case, async: true
+  # Not async: the status card edits run under a fixed name.
+  use ExUnit.Case, async: false
 
   import ExUnit.CaptureLog
   import Mox
@@ -8,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Infrastructure.RosterChangedHandler
+  alias Bot.Discord.Infrastructure.StatusCardEdits
   alias Janus.Client.RosterChanged
   alias Janus.Client.RosterChangedData
 
@@ -20,6 +22,26 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   @post_id "1578694137836750001"
   @bot_user_id "1578564390074974320"
   @tag_id "1578694137836731001"
+
+  # The stream handles one stream message after the other, so a handler
+  # that waited for the redraw would keep the changes that follow from
+  # collapsing into it.
+  test "hands the change to the status card edits, returning before the card is redrawn" do
+    test_pid = self()
+
+    redraw = fn event_id, _sent_card ->
+      send(test_pid, {:redrawing, event_id})
+
+      receive do
+        :never -> {:ok, nil}
+      end
+    end
+
+    start_supervised!({StatusCardEdits, edits_options(redraw: redraw)})
+
+    assert RosterChangedHandler.handle_event(roster_changed()) == :ok
+    assert_receive {:redrawing, @event_id}
+  end
 
   # The roster changed: the status card is redrawn from the event as the
   # server counts it now.
@@ -78,6 +100,21 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
     test "leaves #{label} alone, drawing nothing" do
       assert RosterChangedHandler.handle_event(domain_event(unquote(domain_event))) == :ok
     end
+  end
+
+  # The status card edits under their name, as the bot runs them, with
+  # `changes`.
+  defp edits_options(changes) do
+    Keyword.merge(
+      [
+        name: StatusCardEdits,
+        task_supervisor: start_supervised!(Task.Supervisor),
+        window: 2_000,
+        max_per_second: 10,
+        timeout: 15_000
+      ],
+      changes
+    )
   end
 
   defp domain_event(:interest_declared) do
