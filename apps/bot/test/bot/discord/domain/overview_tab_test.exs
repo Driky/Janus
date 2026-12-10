@@ -41,6 +41,21 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     assert card == expected_card
   end
 
+  # A call for interest has no start yet, so nothing to show in either
+  # zone, nor a duration.
+  test "says an event with no schedule has no date yet" do
+    expected_fields = [
+      %{name: "When", value: "No date yet."},
+      %{name: "Place", value: "The boathouse, north shore"},
+      %{name: "Interested (1)", value: "<@#{@viewer_discord_user_id}>"},
+      %{name: "Your status", value: "Interested"}
+    ]
+
+    card = OverviewTab.card(view(%{event: %{event() | schedule: nil}}))
+
+    assert card.fields == expected_fields
+  end
+
   defp participant(person_id, discord_user_id, status) do
     %RosterParticipant{
       person_id: person_id,
@@ -53,24 +68,28 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   defp view(changes) do
     struct!(
       %PersonalEventView{
-        event: %Event{
-          event_id: @event_id,
-          title: "Picnic by the lake",
-          description: "Bring something to share.",
-          status: "scheduled",
-          schedule: %EventSchedule{
-            starts_at: ~U[2026-12-12 18:00:00Z],
-            ends_at: ~U[2026-12-12 21:00:00Z],
-            time_zone: "Europe/Paris",
-            duration_minutes: 180
-          },
-          place: "The boathouse, north shore",
-          discord_server_id: "1100000000000000001"
-        },
+        event: event(),
         participation_status: "interested",
         roster: [participant(@viewer_person_id, @viewer_discord_user_id, "interested")]
       },
       changes
     )
+  end
+
+  defp event do
+    %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "Bring something to share.",
+      status: "scheduled",
+      schedule: %EventSchedule{
+        starts_at: ~U[2026-12-12 18:00:00Z],
+        ends_at: ~U[2026-12-12 21:00:00Z],
+        time_zone: "Europe/Paris",
+        duration_minutes: 180
+      },
+      place: "The boathouse, north shore",
+      discord_server_id: "1100000000000000001"
+    }
   end
 end
