@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumPost
+  alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.StatusCard
   alias Bot.Discord.Infrastructure.EventPosts
 
@@ -93,6 +94,56 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    {result, %{requests: requests}} = EventPosts.update_status_card(@event_id)
+
+    assert {result, requests} == {:ok, expected_requests}
+  end
+
+  # An event with no post recorded has its whole post drawn: the forum
+  # listed to look for it, read, the post created and the forum listed
+  # again to sweep. The bot's own user ID comes from Nostrum's cache, no
+  # request.
+  test "reports the Discord requests of drawing the whole post when a status card update finds none recorded" do
+    unrecorded = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "scheduled",
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}
+    }
+
+    forum = %Forum{
+      id: @forum_id,
+      guild_id: "1100000000000000001",
+      permission_overwrites: [],
+      available_tags: [
+        %ForumTag{
+          id: "1578694137836731003",
+          name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        }
+      ],
+      flags: 16
+    }
+
+    expected_requests = 6
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, unrecorded} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, "1578564390074974320"} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, 2, fn _guild_id, @forum_id -> {:ok, []} end)
+    expect(Bot.ForumPostsMock, :list_recent_closed_posts, 2, fn @forum_id -> {:ok, []} end)
+    expect(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, _tag_ids, _message ->
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, unrecorded} end)
 
     {result, %{requests: requests}} = EventPosts.update_status_card(@event_id)
 
