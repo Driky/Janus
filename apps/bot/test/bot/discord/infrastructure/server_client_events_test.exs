@@ -346,6 +346,28 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert event.interested_count == expected_interested_count
   end
 
+  # The personal event view shows where the event takes place.
+  test "get_event gives the event's place", %{bypass: bypass} do
+    expected_place = "The boathouse, north shore"
+
+    placed_body =
+      @event_body
+      |> JSON.decode!()
+      |> Map.put("place", expected_place)
+      |> JSON.encode!()
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 200, placed_body)
+    )
+
+    {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+    assert event.place == expected_place
+  end
+
   # The bot's domain event handlers act for no Person, and see published
   # events only.
   test "get_event reads the event for a reader acting for no Person, naming none", %{
