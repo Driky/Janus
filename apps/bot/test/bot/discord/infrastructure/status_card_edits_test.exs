@@ -115,6 +115,31 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_receive {:redraw, ^later_event_id, nil, _redraw}
   end
 
+  # A run that failed may have edited the card before it stopped, so the
+  # card the post shows is no longer known: the next redraw edits it.
+  test "hands the redraw after a failed one no status card" do
+    sent_card = {"1578694137836750001", %{title: "Picnic by the lake"}}
+    marked_at = 500
+    marked_again_at = @window + marked_at
+    {edits, time} = start_edits()
+
+    capture_log(fn ->
+      StatusCardEdits.mark(edits, @event_id)
+      assert_receive {:redraw, @event_id, nil, first}
+      end_redraw(edits, first, {:ok, sent_card})
+      advance(time, edits, marked_at)
+      StatusCardEdits.mark(edits, @event_id)
+      advance(time, edits, @window)
+      assert_receive {:redraw, @event_id, ^sent_card, failing}
+      end_redraw(edits, failing, {:error, {:edit_status_card, :unavailable}})
+      advance(time, edits, marked_again_at)
+      StatusCardEdits.mark(edits, @event_id)
+      advance(time, edits, 2 * @window)
+    end)
+
+    assert_receive {:redraw, @event_id, nil, _redraw}
+  end
+
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
   test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
