@@ -2,6 +2,8 @@ defmodule Janus.Client.EncoderTest do
   use ExUnit.Case, async: true
 
   alias Janus.Client.Encoder
+  alias Janus.Client.TestGuest
+  alias Janus.Client.TestInvitation
   alias Janus.Client.TestRsvp
   alias Janus.Client.TestSetting
 
@@ -31,5 +33,15 @@ defmodule Janus.Client.EncoderTest do
 
       assert Encoder.encode(setting, {TestSetting, :t}) == expected
     end
+  end
+
+  # A schema that may be null, such as a call for interest's schedule, is
+  # typed as a union of the schema and null: given, it is encoded as the
+  # schema it is.
+  test "sends a nested schema a union allows as an object" do
+    invitation = %TestInvitation{guest: %TestGuest{name: "Ada"}}
+    expected = %{"guest" => %{"name" => "Ada"}}
+
+    assert Encoder.encode(invitation, {TestInvitation, :t}) == expected
   end
 end
