@@ -138,6 +138,22 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert log =~ expected_line
   end
 
+  test "emits a telemetry event for each redraw that failed, naming the event" do
+    event_id = "0193f1a2-7b3c-7def-8123-00000000000e"
+    telemetry_event = StatusCardEdits.failure_telemetry_event()
+    expected_metadata = %{event_id: event_id}
+    {edits, _time} = start_edits()
+    attach_telemetry(telemetry_event)
+
+    capture_log(fn ->
+      StatusCardEdits.mark(edits, event_id)
+      assert_receive {:redraw, ^event_id, nil, redraw}
+      end_redraw(edits, redraw, {:error, {:tag_missing, "Gauging interest"}})
+    end)
+
+    assert_receive {:telemetry, ^telemetry_event, %{count: 1}, ^expected_metadata}
+  end
+
   # Starts the status card edits with a time the test moves on itself (see
   # `advance/3`), from 0: a clock, and timers that fire when the test
   # moves the clock past them. Each redraw tells the test it started, as
@@ -195,5 +211,23 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     send(redraw, {:end_redraw, result})
     assert_receive {:DOWN, ^monitor, :process, ^redraw, _reason}
     _state = :sys.get_state(edits)
+  end
+
+  # Sends the test every `telemetry_event` emitted while it runs.
+  defp attach_telemetry(telemetry_event) do
+    handler_id = make_ref()
+    test_process = self()
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        telemetry_event,
+        fn name, measurements, metadata, _config ->
+          send(test_process, {:telemetry, name, measurements, metadata})
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
   end
 end
