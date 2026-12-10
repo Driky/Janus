@@ -549,6 +549,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       description: event.description,
       status: event.status,
       schedule: to_schedule(event.schedule),
+      place: event.place,
       discord_server_id: event.discord_server_id,
       forum_post: to_forum_post(event.forum_post),
       organizers: Enum.map(event.organizers, &to_organizer/1),
