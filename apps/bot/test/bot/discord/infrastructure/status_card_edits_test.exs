@@ -187,6 +187,25 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert in_flight(redraws) == cap + 1
   end
 
+  # A message from no part of the edits must not take them down, with
+  # every change they wait to redraw.
+  test "logs a message it does not expect as a warning, by its shape, and goes on" do
+    unexpected = {:unexpected, "Picnic by the lake"}
+
+    expected_line =
+      "[warning] The status card edits got a message they do not expect: {:unexpected, a binary}"
+
+    {edits, _time, redraws} = start_edits()
+
+    log =
+      capture_log(fn ->
+        send(edits, unexpected)
+        mark(edits, @event_id)
+      end)
+
+    assert {log =~ expected_line, in_flight(redraws)} == {true, 1}
+  end
+
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
   test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
