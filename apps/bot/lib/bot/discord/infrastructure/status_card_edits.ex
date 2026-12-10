@@ -53,8 +53,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   redrawn when the bot stops (a deploy, a crash) is not redrawn until the
   next change to the event's roster or the organizer's Refresh, since the
   stream's checkpoint has moved past the domain event that marked it.
-  `Bot.Application` starts them, under this module's name, before the
-  domain event stream.
+  `Bot.Discord.Infrastructure.StatusCardEditsSupervisor` starts them,
+  under this module's name, with the task supervisor of their redraws;
+  `Bot.Application` starts it before the domain event stream.
   """
 
   use GenServer

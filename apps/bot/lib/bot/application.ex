@@ -39,8 +39,7 @@ defmodule Bot.Application do
     [
       Bot.Discord.Infrastructure.Consumer,
       {Bot.Discord.Infrastructure.HealthFile, health_file_options},
-      Bot.Discord.Infrastructure.StatusCardRedrawSupervisor,
-      {Bot.Discord.Infrastructure.StatusCardEdits, status_card_edits_options()},
+      {Bot.Discord.Infrastructure.StatusCardEditsSupervisor, status_card_edits_options()},
       {Bot.Discord.Infrastructure.DomainEventStreamSupervisor, domain_event_stream_options()}
     ]
   end
@@ -48,21 +47,20 @@ defmodule Bot.Application do
   defp discord_children(false = _connect_to_discord), do: []
 
   # The status card edits, which the RosterChanged handler marks a card
-  # changed in, run before the stream that calls the handler, under
-  # Bot.Supervisor rather than the stream's supervisor: a crash of the
-  # stream, which restarts from its checkpoint, need not forget the cards
-  # waiting for a redraw, and a crash of the edits does not count against
-  # the stream's restart intensity. Each redraw runs under the task
-  # supervisor started before them, and gets the stream's handler timeout,
-  # which is the deadline the drawing of an event post computes.
+  # changed in, run before the stream that calls the handler, under a
+  # supervisor of their own with the task supervisor of their redraws (see
+  # StatusCardEditsSupervisor), beside the stream's supervisor rather than
+  # under it: a crash of the stream, which restarts from its checkpoint,
+  # need not forget the cards waiting for a redraw, and a crash of the
+  # edits does not count against the stream's restart intensity. Each
+  # redraw gets the stream's handler timeout, which is the deadline the
+  # drawing of an event post computes.
   defp status_card_edits_options do
     :bot
     |> Application.fetch_env!(:status_card_edits)
-    |> Keyword.merge(
-      name: Bot.Discord.Infrastructure.StatusCardEdits,
-      task_supervisor: Bot.Discord.Infrastructure.StatusCardRedrawSupervisor,
-      timeout:
-        Keyword.fetch!(Application.fetch_env!(:bot, :domain_event_stream), :handler_timeout)
+    |> Keyword.put(
+      :timeout,
+      Keyword.fetch!(Application.fetch_env!(:bot, :domain_event_stream), :handler_timeout)
     )
   end
 

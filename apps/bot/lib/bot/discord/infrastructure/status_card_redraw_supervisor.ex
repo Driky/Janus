@@ -3,8 +3,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardRedrawSupervisor do
   The task supervisor the redraws of status cards run under, one task per
   redraw (see `Bot.Discord.Infrastructure.StatusCardEdits`), unlinked from
   the status card edits, so a redraw that dies never takes them down with
-  it. `Bot.Application` starts it before the status card edits, under this
-  module's name.
+  it. `Bot.Discord.Infrastructure.StatusCardEditsSupervisor` starts it
+  before the status card edits, under this module's name.
   """
 
   @doc false
