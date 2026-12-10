@@ -181,7 +181,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   # flight. Each redraw in flight, by its task's reference: its card's
   # event ID and its task's pid. The requests charged to the budget in the
   # last second, each as the instant it was charged and how many, oldest
-  # first. The one wake set, if any: its token and when it is due.
+  # first. The Discord server of each event a redraw reported one for.
+  # The lane served last in the turns, `{:lane, lane}`, nil before any.
+  # The one wake set, if any: its token and when it is due.
   @impl GenServer
   def init(options) do
     {:ok,
@@ -196,6 +198,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
        cards: %{},
        redraws: %{},
        charges: [],
+       discord_servers: %{},
+       turn: nil,
        wake: nil
      }}
   end
@@ -258,8 +262,25 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     {{event_id, _pid}, redraws} = Map.pop!(state.redraws, ref)
     report(event_id, result, state)
     cards = Map.update!(state.cards, event_id, &%{&1 | redraw: nil})
-    start_due(%{charge_extras(state, result) | cards: cards, redraws: redraws})
+
+    state
+    |> charge_extras(result)
+    |> learn_discord_server(event_id, result)
+    |> Map.merge(%{cards: cards, redraws: redraws})
+    |> start_due()
   end
+
+  # The Discord server of the event the redraw read, which places its card
+  # in the turns from now on.
+  defp learn_discord_server(
+         state,
+         event_id,
+         {:returned, {_result, %{discord_server_id: discord_server_id}}}
+       )
+       when is_binary(discord_server_id),
+       do: %{state | discord_servers: Map.put(state.discord_servers, event_id, discord_server_id)}
+
+  defp learn_discord_server(state, _event_id, _result), do: state
 
   # A redraw was charged one request as it started: the requests it
   # reports beyond that one are charged as it ends. One that reports none
@@ -315,23 +336,53 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   @budget_span 1_000
 
   # Starts the redraw of every marked card whose window has passed, as
-  # many as the budget leaves room for, the oldest change first, then
-  # sets a wake for the next one due.
+  # many as the budget leaves room for, the Discord servers taking turns,
+  # the oldest change first within each, then sets a wake for the next
+  # one due.
   defp start_due(state) do
     now = state.clock.()
     charges = Enum.filter(state.charges, fn {at, _requests} -> now - at < @budget_span end)
+    state = %{state | charges: charges}
 
-    state.cards
-    |> Enum.filter(fn {_event_id, card} ->
-      waiting?(card) and window_passed?(card, now, state.window)
-    end)
-    |> Enum.sort_by(fn {_event_id, card} -> card.marked_at end)
-    |> Enum.take(max(budget_room(charges, state), 0))
-    |> Enum.reduce(%{state | charges: charges}, fn {event_id, card}, state ->
-      start_redraw(state, event_id, card, now)
-    end)
+    lanes =
+      state.cards
+      |> Enum.filter(fn {_event_id, card} ->
+        waiting?(card) and window_passed?(card, now, state.window)
+      end)
+      |> Enum.group_by(fn {event_id, _card} -> Map.get(state.discord_servers, event_id) end)
+      |> Map.new(fn {lane, cards} ->
+        {lane, Enum.sort_by(cards, fn {event_id, card} -> {card.marked_at, event_id} end)}
+      end)
+
+    state
+    |> take_turns(lanes, budget_room(charges, state), now)
     |> forget_quiet(now)
     |> set_wake(now)
+  end
+
+  # Starts the oldest card of the next lane in turn, a Discord server or
+  # the lane of the cards whose Discord server is not known (nil), while
+  # the budget has `room` and a lane has a card due.
+  defp take_turns(state, lanes, room, _now) when room <= 0 or map_size(lanes) == 0, do: state
+
+  defp take_turns(state, lanes, room, now) do
+    lane = next_lane(Map.keys(lanes), state.turn)
+    [{event_id, card} | later] = Map.fetch!(lanes, lane)
+    state = %{start_redraw(state, event_id, card, now) | turn: {:lane, lane}}
+    lanes = if later == [], do: Map.delete(lanes, lane), else: Map.put(lanes, lane, later)
+    take_turns(state, lanes, room - 1, now)
+  end
+
+  # Round robin: the first of the `lanes` after the one served last, in
+  # their order (the lane of unknown Discord servers, nil, first), or the
+  # first of them when none comes after it or none was served yet.
+  defp next_lane(lanes, turn) do
+    [first | _later] = sorted = Enum.sort(lanes)
+
+    case turn do
+      {:lane, last} -> Enum.find(sorted, first, &(&1 > last))
+      nil -> first
+    end
   end
 
   # A card with no change waiting, no redraw in flight and its window
