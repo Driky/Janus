@@ -44,4 +44,19 @@ defmodule Janus.Client.EncoderTest do
 
     assert Encoder.encode(invitation, {TestInvitation, :t}) == expected
   end
+
+  # A caller may build the wrong schema for a field, such as a published
+  # event's schedule in place of a draft's: the types do not stop it at
+  # compile time. Sent as it is, it would fail far from the cause, or be
+  # written in a shape the server never described.
+  test "refuses a struct no member of its union names, naming the struct and the union" do
+    invitation = %TestInvitation{guest: %TestRsvp{answer: "yes"}}
+
+    expected_message =
+      ~r/Janus\.Client\.TestRsvp.*\{:union, \[\{Janus\.Client\.TestGuest, :t\}, :null\]\}/
+
+    assert_raise ArgumentError, expected_message, fn ->
+      Encoder.encode(invitation, {TestInvitation, :t})
+    end
+  end
 end
