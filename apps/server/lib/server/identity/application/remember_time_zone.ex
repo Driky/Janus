@@ -2,7 +2,8 @@ defmodule Server.Identity.Application.RememberTimeZone do
   @moduledoc """
   Remembers the IANA time zone a Person lives in, a preference that
   prefills what asks for a zone, such as the form of a new event. The web
-  layer calls it with the zone of each event the Person drafts.
+  layer calls it with the zone of each event the Person drafts with one: a
+  call for interest has none, and leaves the Person's as it is.
 
   It replaces the zone the Person remembers (`:replace`), or, asked to
   keep it (`:keep`), remembers the zone only when they remember none yet:

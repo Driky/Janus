@@ -115,7 +115,8 @@ defmodule Server.EventPlanning do
 
   @doc """
   The time zone of the event drafted last in the Discord server
-  `discord_server_id`, or nil when none was.
+  `discord_server_id` that has one (a call for interest has none), or nil
+  when none was.
   """
   @spec latest_time_zone(String.t()) :: {:ok, String.t() | nil}
   def latest_time_zone(discord_server_id),

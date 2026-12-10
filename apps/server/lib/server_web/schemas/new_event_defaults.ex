@@ -16,7 +16,7 @@ defmodule ServerWeb.Schemas.NewEventDefaults do
           type: :string,
           nullable: true,
           description:
-            "The IANA time zone to prefill, such as Europe/Paris: the one the member's Person remembers (each draft remembers its zone as its organizer's), else the zone of the event drafted last in the Discord server, a private draft included (a zone name only, tied to no event or Person), else null, when the form starts empty."
+            "The IANA time zone to prefill, such as Europe/Paris: the one the member's Person remembers (each draft with a zone remembers it as its organizer's), else the zone of the event drafted last in the Discord server that has one (a call for interest has none), a private draft included (a zone name only, tied to no event or Person), else null, when the form starts empty."
         },
         has_forum_channel: %Schema{
           type: :boolean,
