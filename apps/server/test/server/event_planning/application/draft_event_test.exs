@@ -104,6 +104,27 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
              {{:ok, first, :replayed}, expected_event_count}
   end
 
+  # A call for interest retried states no schedule, as its first request
+  # did: the same request under the same key.
+  test "answers a retried call for interest with the event the first one drafted", %{
+    idempotency_key: idempotency_key
+  } do
+    {:ok, first, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{schedule: nil}),
+        @now
+      )
+
+    assert DraftEvent.run(
+             EctoEventRepository,
+             ForumChannelsStubs.WithForum,
+             request(idempotency_key, %{schedule: nil}),
+             @now
+           ) == {:ok, first, :replayed}
+  end
+
   # The rules held when the first request drafted the event; a retry that
   # comes once its start has passed still gets it.
   test "answers a retry that comes after the start passed with the event the first one drafted",
