@@ -80,7 +80,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
   alias Bot.Discord.Domain.StatusCard
 
   @typedoc """
-  The ports it runs with: the server, Discord's forums and their posts;
+  The ports it runs with: the server, of which it calls only what
+  `Bot.Discord.Application.EventPostServer` names, Discord's forums and
+  their posts;
   how long to wait, in milliseconds, before the one retry of a run a
   passing failure stopped; the deadline by which the run must be over,
   an instant of `System.monotonic_time(:millisecond)`; and the time, in

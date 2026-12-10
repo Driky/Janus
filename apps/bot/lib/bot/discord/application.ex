@@ -11,6 +11,7 @@ defmodule Bot.Discord.Application do
     exports: [
       DraftEvent,
       DrawEventPost,
+      EventPostServer,
       ForumPosts,
       Forums,
       PingServer,
