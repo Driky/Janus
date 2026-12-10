@@ -11,12 +11,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
      closed it (its lock, a moderator's, stays; no status wants its post
      closed yet, and Done and Cancelled will change this), the status
      card edited in place, the title and tag changed only when they
-     differ (Discord allows two renames in 10 minutes). The card is not
-     edited when it equals the one the caller says it last sent to the
-     post (see `run/3`). A post or status card a moderator deleted is
-     left as it is and reported: the reference is first writer wins, so
-     no other post can be recorded (replacing a deleted event post is a
-     later decision).
+     differ (Discord allows two renames in 10 minutes). A post or status
+     card a moderator deleted is left as it is and reported: the
+     reference is first writer wins, so no other post can be recorded
+     (replacing a deleted event post is a later decision).
   3. With none recorded, it looks in Discord first: the bot's posts titled
      as the event and created since the event was, open or among the most
      recently closed (one page, newest first; a post closed long ago is
@@ -128,29 +126,11 @@ defmodule Bot.Discord.Application.DrawEventPost do
           | {:no_status_tag, status :: String.t()}
           | {step :: atom(), reason :: term()}
 
-  @typedoc """
-  The status card last sent to the event's post, with that post's ID, or
-  `nil` when the caller does not know it.
-  """
-  @type sent_card :: {post_id :: String.t(), StatusCard.t()} | nil
-
   @doc "Draws the post of the event `event_id` with `ports`."
   @spec run(ports(), String.t()) :: {:ok, outcome()} | {:error, failure()}
   def run(ports, event_id) do
-    with {:ok, outcome, _sent_card} <- run(ports, event_id, nil), do: {:ok, outcome}
-  end
-
-  @doc """
-  Draws the post of the event `event_id` with `ports`, as `run/2` does,
-  but leaves the status card unedited when it equals `sent_card`, the
-  card last sent to that post. Gives back, with how the run ended, the
-  card the post shows as far as the run knows.
-  """
-  @spec run(ports(), String.t(), sent_card()) ::
-          {:ok, outcome(), sent_card()} | {:error, failure()}
-  def run(ports, event_id, sent_card) do
     if time_left(ports) >= ports.attempt_time,
-      do: run_with_retry(ports, event_id, sent_card),
+      do: run_with_retry(ports, event_id),
       else: {:error, :out_of_time}
   end
 
@@ -161,12 +141,11 @@ defmodule Bot.Discord.Application.DrawEventPost do
   # it found none. A retry records what the first attempt found or
   # created rather than look again; a post the first attempt's create made
   # although Discord did not answer is then a duplicate, which the sweep
-  # deletes. It also keeps the status card last sent to the post, as far
-  # as it knows, with that post's ID.
-  @unscanned %{read: %{}, looked: nil, sent: nil}
+  # deletes.
+  @unscanned %{read: %{}, looked: nil}
 
-  defp run_with_retry(ports, event_id, sent_card) do
-    case attempt(ports, event_id, %{@unscanned | sent: sent_card}) do
+  defp run_with_retry(ports, event_id) do
+    case attempt(ports, event_id, @unscanned) do
       {{:error, {_step, reason} = failure}, scan} ->
         cond do
           not passing?(reason) ->
@@ -177,16 +156,14 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
           true ->
             Process.sleep(ports.retry_delay)
-            ports |> attempt(event_id, scan) |> with_sent_card()
+            {result, _scan} = attempt(ports, event_id, scan)
+            result
         end
 
-      result ->
-        with_sent_card(result)
+      {result, _scan} ->
+        result
     end
   end
-
-  defp with_sent_card({{:ok, outcome}, %{sent: sent}}), do: {:ok, outcome, sent}
-  defp with_sent_card({{:error, _failure} = failed, _scan}), do: failed
 
   # The handler running it is killed at its timeout, which could stop a
   # run between creating a post and recording it: an attempt, the retry
@@ -227,9 +204,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp ensure_post(ports, %Event{forum_post: %EventForumPost{post_id: post_id}} = event, scan) do
     case ports.posts.fetch_post(post_id) do
       {:ok, post} ->
-        case redraw(ports, event, post, scan) do
-          {{:ok, :drawn}, scan} -> sweep(ports, event, scan)
-          gone_or_failed -> gone_or_failed
+        case redraw(ports, event, post) do
+          {:ok, :drawn} -> sweep(ports, event, scan)
+          {:ok, {:post_gone, _post_id}} = gone -> {gone, scan}
+          {:error, _failure} = failed -> {failed, scan}
         end
 
       # A moderator deleted it. The reference is first writer wins, so no
@@ -242,31 +220,19 @@ defmodule Bot.Discord.Application.DrawEventPost do
     end
   end
 
-  defp redraw(ports, event, %ForumPost{id: post_id} = post, scan) do
-    card = StatusCard.card(event)
-
+  defp redraw(ports, event, %ForumPost{id: post_id} = post) do
     with {:ok, forum} <- fetch_forum(ports, event),
          {:ok, tag_ids} <- tag_ids(forum, event, post),
          :ok <- reopen(ports, post) do
-      case edit_status_card(ports, post_id, card, scan) do
-        :ok -> {retitle(ports, event, post, tag_ids), %{scan | sent: {post_id, card}}}
+      case ports.posts.edit_first_message(post_id, %{embed: StatusCard.card(event)}) do
+        :ok -> retitle(ports, event, post, tag_ids)
         # A moderator deleted the status card, which can never be edited
         # again: the post is left as it is.
-        {:error, :unknown_message} -> {{:ok, {:post_gone, post_id}}, scan}
-        # The edit may have reached Discord all the same: the card the post
-        # shows is no longer known.
-        {:error, reason} -> {{:error, {:edit_status_card, reason}}, %{scan | sent: nil}}
+        {:error, :unknown_message} -> {:ok, {:post_gone, post_id}}
+        {:error, reason} -> {:error, {:edit_status_card, reason}}
       end
-    else
-      {:error, _failure} = failed -> {failed, scan}
     end
   end
-
-  # A card equal to the one last sent to the post is not sent again.
-  defp edit_status_card(_ports, post_id, card, %{sent: {post_id, card}}), do: :ok
-
-  defp edit_status_card(ports, post_id, card, _scan),
-    do: ports.posts.edit_first_message(post_id, %{embed: card})
 
   # Discord closes a post that goes quiet, and refuses to edit a closed
   # one, so it is reopened first. Its lock stays: a moderator locked it.
@@ -424,8 +390,6 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp look(_ports, _event, %{looked: looked} = scan), do: {{:ok, looked}, scan}
 
   defp create_post(ports, event, scan) do
-    card = StatusCard.card(event)
-
     with {:ok, forum} <- fetch_forum(ports, event),
          {:ok, tag_id} <- tag_id(forum, event),
          {:ok, post_id} <-
@@ -435,14 +399,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
                forum.id,
                StatusCard.post_title(event),
                [tag_id],
-               %{embed: card}
+               %{embed: StatusCard.card(event)}
              )
            ) do
-      record(ports, event, post_id, :created, %{
-        scan
-        | looked: {:created, post_id},
-          sent: {post_id, card}
-      })
+      record(ports, event, post_id, :created, %{scan | looked: {:created, post_id}})
     else
       {:error, _failure} = failed -> {failed, scan}
     end

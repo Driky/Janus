@@ -6,9 +6,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   caller: the `EventPublished` handler; the status card edits
   (`Bot.Discord.Infrastructure.StatusCardEdits`), which redraw the status
   card after a change to the event's roster, with the counts the server
-  gives then, through `draw/2`, given the card they last sent; and a
-  setup card's Refresh and Publish, which repair a post the handlers
-  could not draw.
+  gives then; and a setup card's Refresh and Publish, which repair a post
+  the handlers could not draw.
 
   It logs, once for every caller, what only the log can say: a post
   recorded that a moderator deleted, which the bot leaves be;
@@ -32,25 +31,6 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
       {:ok, outcome} ->
         log_outcome(event_id, outcome)
         :ok
-
-      {:error, _failure} = failed ->
-        failed
-    end
-  end
-
-  @doc """
-  Draws the post of the event `event_id` as `draw/1` does, leaving the
-  status card unedited when it equals `sent_card`, the card last sent to
-  the post, and gives back the card the post shows as far as the run
-  knows (`nil` when it does not), or why the run failed.
-  """
-  @spec draw(String.t(), DrawEventPost.sent_card()) ::
-          {:ok, DrawEventPost.sent_card()} | {:error, DrawEventPost.failure()}
-  def draw(event_id, sent_card) do
-    case DrawEventPost.run(ports(), event_id, sent_card) do
-      {:ok, outcome, sent_card} ->
-        log_outcome(event_id, outcome)
-        {:ok, sent_card}
 
       {:error, _failure} = failed ->
         failed
