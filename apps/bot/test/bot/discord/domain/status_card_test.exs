@@ -96,14 +96,20 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert card.fields == expected_fields
   end
 
-  # Every status the post is drawn for offers Interested; the server says
-  # whether the event still takes interest. The custom IDs already posted
+  # Every status the post is drawn for offers Interested, the server
+  # saying whether the event still takes interest, and Details, which
+  # opens the clicker's personal event view. The custom IDs already posted
   # keep their action and event, so this pins them.
   for status <-
         ~w(gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
-    test "has Interested, declare_interest:<event_id>, while the event is #{status}" do
-      {:ok, expected_button_id} = ButtonId.decode("declare_interest:#{@event_id}")
-      expected_controls = [%{label: "Interested", button_id: expected_button_id}]
+    test "has Interested, declare_interest:<event_id>, then Details, open_event_view:<event_id>, while the event is #{status}" do
+      {:ok, interested_button_id} = ButtonId.decode("declare_interest:#{@event_id}")
+      {:ok, details_button_id} = ButtonId.decode("open_event_view:#{@event_id}")
+
+      expected_controls = [
+        %{label: "Interested", button_id: interested_button_id},
+        %{label: "Details", button_id: details_button_id}
+      ]
 
       card = StatusCard.card(event(%{status: unquote(status)}))
 
