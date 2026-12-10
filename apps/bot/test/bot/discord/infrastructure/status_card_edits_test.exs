@@ -71,9 +71,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert :sys.get_state(edits).cards == %{}
   end
 
-  # Many busy cards stay far from Discord's 50 requests per second for
-  # the whole bot: the cards waiting for a slot go out oldest change
-  # first, each when the oldest redraw of the last second is a second old.
+  # Many busy cards keep their edits, one per redraw, within a fifth of
+  # Discord's 50 requests per second for the whole bot: the cards waiting
+  # for a slot go out oldest change first, each when the oldest redraw of
+  # the last second is a second old.
   test "starts at most the cap of redraws in a second across cards, the oldest change first" do
     cap = 1
     second = 1_000
