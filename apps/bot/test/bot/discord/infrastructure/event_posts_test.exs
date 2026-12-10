@@ -69,6 +69,36 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # The status card edits charge a redraw's requests to their budget: a
+  # post Discord closed for quiet costs the refused edit, the reopen and
+  # the edit again. Server calls are no Discord requests.
+  test "reports the Discord requests a status card update made, the reopen of a closed post included" do
+    published = %Event{
+      event_id: @event_id,
+      title: "Picnic by the lake",
+      description: "",
+      status: "scheduled",
+      schedule: nil,
+      discord_server_id: "1100000000000000001",
+      forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+
+    expected_requests = 3
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    {result, %{requests: requests}} = EventPosts.update_status_card(@event_id)
+
+    assert {result, requests} == {:ok, expected_requests}
+  end
+
   # A duplicate whose delete Discord refused stays in the forum: no later
   # run is due to sweep once the post is recorded, and only the log says so.
   test "logs a warning naming the event and each duplicate it could not delete" do
