@@ -101,14 +101,12 @@ defmodule ServerWeb.EventControllerTest do
   test "POST /api/events leaves the organizer's remembered time zone as it is when it drafts a call for interest",
        %{conn: conn, discord_server_id: discord_server_id} do
     discord_user_id = unique_snowflake()
+    call_for_interest_key = "discord-interaction:1300000000000000021"
     fixed_date = draft_request(register_person!(discord_user_id), discord_server_id)
     expected_time_zone = fixed_date["schedule"]["time_zone"]
 
     call_for_interest =
-      Map.merge(fixed_date, %{
-        "idempotency_key" => "discord-interaction:1300000000000000021",
-        "schedule" => nil
-      })
+      Map.merge(fixed_date, %{"idempotency_key" => call_for_interest_key, "schedule" => nil})
 
     _fixed_date = post_json(conn, ~p"/api/events", fixed_date)
 
