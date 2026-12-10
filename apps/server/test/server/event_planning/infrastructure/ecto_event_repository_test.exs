@@ -16,6 +16,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.Domain.TimeZone
   alias Server.EventPlanning.Domain.Title
+  alias Server.EventPlanning.Infrastructure.DraftRequestRecord
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EventRecord
 
@@ -88,6 +89,50 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
     assert EctoEventRepository.find_draft_request(@drafter, request.idempotency_key) ==
              {:ok, request}
+  end
+
+  # A call for interest states no schedule, and its request keeps none.
+  test "finds the request that drafted a call for interest, with no schedule" do
+    {drafted, event_drafted} = draft(Uniq.UUID.uuid7())
+    event = %{drafted | schedule: nil}
+    request = %{request(drafted) | starts_at: nil, time_zone: nil, duration_minutes: nil}
+    :ok = EctoEventRepository.add_draft(event, request, [event_drafted])
+
+    assert EctoEventRepository.find_draft_request(@drafter, request.idempotency_key) ==
+             {:ok, request}
+  end
+
+  # The requests table holds the schedule whole or absent, as the events
+  # table does, should anything write past the repository.
+  for {label, schedule_columns} <- [
+        {"a start with no zone or duration", %{starts_at: ~U[2027-06-12 16:00:00Z]}},
+        {"a zone with no start", %{time_zone: "Europe/Paris", duration_minutes: 180}}
+      ] do
+    test "the draft requests table refuses #{label}" do
+      {event, event_drafted} = draft(Uniq.UUID.uuid7())
+      :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+      row =
+        Map.merge(
+          %{
+            acting_person_id: @drafter.value,
+            idempotency_key: new_idempotency_key().value,
+            event_id: event.id.value,
+            discord_server_id: event.discord_server_id.value,
+            title: event.title.value,
+            description: event.description.value,
+            inserted_at: DateTime.utc_now()
+          },
+          unquote(Macro.escape(schedule_columns))
+        )
+
+      error =
+        assert_raise Postgrex.Error, fn ->
+          Repo.insert_all(DraftRequestRecord, [row])
+        end
+
+      assert error.postgres.code == :check_violation
+    end
   end
 
   test "finds no request under a key the acting Person never used" do
