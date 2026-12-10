@@ -7,7 +7,11 @@ defmodule Bot.Discord.Domain.OverviewTab do
   It shows the event's title, when it takes place, in its own time zone
   and in the viewer's (Discord timestamp markup), and how long it lasts,
   where it takes place, who is on the roster, grouped by participation
-  status as the server gives it, and the viewer's own status. Its
+  status as the server gives it, and the viewer's own status. Each group
+  is named with how many it lists, counted from the roster, which leaves
+  out a participant whose Person is gone; the status card shows the
+  server's participation counts instead, which count every participant
+  and are read apart from the roster, so the two can briefly disagree. Its
   controls (Change RSVP, plus-ones, Refresh) come with their stories.
   """
 

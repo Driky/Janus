@@ -7,7 +7,9 @@ defmodule Bot.Discord.Domain.StatusCard do
   In this version the card shows the event's title, its description, when
   it takes place in its own time zone and in each viewer's (Discord
   timestamp markup), how long it lasts, how many participants are
-  Interested and its organizers. It never shows money. The Going and
+  Interested, as the server's participation counts give it (every
+  participant, so it can briefly disagree with the Overview tab's count,
+  taken from the roster), and its organizers. It never shows money. The Going and
   Declined counts come with the stories that add those statuses, and open
   tasks with tasks. Its buttons so far are Interested, then Details,
   which opens the clicker's personal event view, on every status the post

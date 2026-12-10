@@ -24,7 +24,7 @@ defmodule ServerWeb.Schemas.PersonalEventView do
           type: :array,
           items: ServerWeb.Schemas.RosterParticipant,
           description:
-            "The participants on the event's roster (so far those Interested), in the order they joined the event, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out."
+            "The participants on the event's roster (so far those Interested), in the order they joined the event, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it."
         }
       },
       required: [:event, :participation_status, :roster],
