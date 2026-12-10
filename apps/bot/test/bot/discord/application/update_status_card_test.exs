@@ -8,6 +8,8 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.StatusCard
 
   setup :set_mox_private
@@ -17,6 +19,8 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   @guild_id "1100000000000000001"
   @forum_id "1578694137836732426"
   @post_id "1578694137836750001"
+  @bot_user_id "1578564390074974320"
+  @scheduled_tag_id "1578694137836731003"
 
   # A change to the roster changes only the counts on the card: the title
   # and the tag follow the event's title and status, and duplicates arise
@@ -36,6 +40,33 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
     assert_received {:edited, ^expected_message}
+  end
+
+  # The post the EventPublished handler should have drawn is not recorded
+  # yet (that run failed, or was killed before recording it): the whole
+  # post is drawn, which finds it or creates it, as it would be without
+  # the update.
+  test "draws the whole post when the event has no post recorded, creating it" do
+    unrecorded = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}})
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, unrecorded} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, _tag_ids, _message ->
+      send(test_pid, :created)
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id ->
+      {:ok, event(%{})}
+    end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert_received :created
   end
 
   # A draft, or an event no longer there: a reader acting for no Person
@@ -180,5 +211,23 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
       },
       changes
     )
+  end
+
+  defp forum do
+    %Forum{
+      id: @forum_id,
+      guild_id: @guild_id,
+      permission_overwrites: [],
+      available_tags: [
+        %ForumTag{
+          id: @scheduled_tag_id,
+          name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        }
+      ],
+      flags: 16
+    }
   end
 end
