@@ -59,4 +59,14 @@ defmodule Janus.Client.EncoderTest do
       Encoder.encode(invitation, {TestInvitation, :t})
     end
   end
+
+  # A struct that is no generated schema, such as the DateTime the
+  # generator types a date-time field with, is a value JSON.encode! writes
+  # itself: in a union that may be null, it is passed through as it is.
+  test "passes a DateTime in a nullable date-time union through as it is" do
+    sent_at = ~U[2027-03-14 18:30:00Z]
+    union = {:union, [{:string, "date-time"}, :null]}
+
+    assert Encoder.encode(sent_at, union) == sent_at
+  end
 end
