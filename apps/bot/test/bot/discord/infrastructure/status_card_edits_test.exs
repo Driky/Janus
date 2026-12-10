@@ -571,6 +571,23 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_received {:started, %{lag: ^expected_lag}, ^expected_metadata}
   end
 
+  # The lag of one Discord server's cards tells whether the turns keep
+  # each its fair share.
+  test "names in the start telemetry the card's Discord server, once a redraw reported it" do
+    marked_at = 500
+    discord_server_id = "1100000000000000001"
+    expected_metadata = %{event_id: @event_id, discord_server_id: discord_server_id}
+    {edits, time} = start_edits()
+
+    redraw_once(edits, @event_id, discord_server_id)
+    advance(time, edits, marked_at)
+    mark(edits, @event_id)
+    _first_start = started()
+    advance(time, edits, @window)
+
+    assert_received {:started, _measurements, ^expected_metadata}
+  end
+
   test "names the telemetry event of a failed redraw" do
     assert StatusCardEdits.failure_telemetry_event() == [:bot, :status_card, :redraw, :failure]
   end
