@@ -9,6 +9,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   @window 2_000
   @timeout 15_000
 
+  # The lines the edits log: a redraw that failed, or a message they did
+  # not expect.
+  @edits_lines ~r/Redrawing the forum post of event|status card edits/
+
   test "redraws a card at once when it is marked after a quiet spell" do
     {edits, _time, _redraws} = start_edits()
 
@@ -134,6 +138,22 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     _state = :sys.get_state(edits)
 
     assert in_flight(redraws) == 0
+  end
+
+  # The timeout set when a redraw started is not cancelled when it ends
+  # in time: its message comes later and stops nothing.
+  test "ignores the timeout of a redraw that ended in time" do
+    {edits, time, _redraws} = start_edits()
+
+    log =
+      capture_log(fn ->
+        mark(edits, @event_id)
+        assert_receive {:redraw, @event_id, redraw}
+        end_redraw(edits, redraw, :ok)
+        advance(time, edits, @timeout)
+      end)
+
+    refute log =~ @edits_lines
   end
 
   # Nothing waits on a redraw's result: the log is where a failed one
