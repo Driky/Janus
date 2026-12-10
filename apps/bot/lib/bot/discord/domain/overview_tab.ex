@@ -1,0 +1,53 @@
+defmodule Bot.Discord.Domain.OverviewTab do
+  @moduledoc """
+  The Overview tab of the personal event view: the private card one
+  Person sees for one event when they click Details on its status card.
+  So far it is the view's only tab; the others come with their stories.
+
+  It shows the event's title, when it takes place, in its own time zone
+  and in the viewer's (Discord timestamp markup), and how long it lasts,
+  where it takes place, who is on the roster, grouped by participation
+  status as the server gives it, and the viewer's own status. Its
+  controls (Change RSVP, plus-ones, Refresh) come with their stories.
+  """
+
+  alias Bot.Discord.Domain.EventCard
+  alias Bot.Discord.Domain.PersonalEventView
+  alias Bot.Discord.Domain.RosterParticipant
+
+  @typedoc "The tab as an embed's parts: title, fields and footer."
+  @type t :: %{title: String.t(), fields: [EventCard.field()], footer: String.t()}
+
+  @doc "The Overview tab of `view`, as the server gives it."
+  @spec card(PersonalEventView.t()) :: t()
+  def card(%PersonalEventView{event: event} = view) do
+    %{
+      title: EventCard.title(event.title),
+      fields:
+        EventCard.schedule_fields(event.schedule) ++
+          [EventCard.field("Place", event.place)] ++
+          roster_fields(view.roster) ++
+          [EventCard.field("Your status", in_words(view.participation_status))],
+      footer: "Overview"
+    }
+  end
+
+  defp roster_fields(roster) do
+    roster
+    |> Enum.group_by(& &1.status)
+    |> Enum.map(fn {status, participants} ->
+      EventCard.field(
+        "#{in_words(status)} (#{length(participants)})",
+        participants
+        |> Enum.map(fn %RosterParticipant{} = participant ->
+          EventCard.person(participant.discord_user_id, participant.display_name)
+        end)
+        |> EventCard.names_that_fit()
+      )
+    end)
+  end
+
+  # A status as the server names it, in words: `interested` is
+  # "Interested".
+  defp in_words(status), do: status |> String.replace("_", " ") |> String.capitalize()
+end
