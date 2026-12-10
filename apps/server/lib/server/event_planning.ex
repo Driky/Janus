@@ -86,8 +86,9 @@ defmodule Server.EventPlanning do
 
   @doc """
   Declares the acting Person's interest in an event, which puts them on
-  its roster, Interested, and records `InterestDeclared`, or answers a
-  Person already Interested with their participation, recording nothing;
+  its roster, Interested, and records `InterestDeclared`, then
+  `RosterChanged`, or answers a Person already Interested with their
+  participation, recording nothing;
   see `Server.EventPlanning.Application.DeclareInterest`.
   """
   @spec declare_interest(DeclareInterest.input()) ::

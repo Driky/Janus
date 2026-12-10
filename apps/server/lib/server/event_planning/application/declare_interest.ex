@@ -1,9 +1,11 @@
 defmodule Server.EventPlanning.Application.DeclareInterest do
   @moduledoc """
   Declares the acting Person's interest in an event: they join its
-  roster, Interested. It records `InterestDeclared` in the same
-  transaction, which the bot reads from the domain event stream to redraw
-  the event's status card.
+  roster, Interested. It records `InterestDeclared`, then `RosterChanged`,
+  in the same transaction, as every change to the roster does (see
+  `Server.EventPlanning.Domain.Participation`); the bot reads
+  `RosterChanged` from the domain event stream to redraw the event's
+  status card.
 
   It is refused, recording nothing, in this order: an event the acting
   Person may not see is not found (`:not_found`), as for publishing, a
@@ -21,8 +23,8 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   The event's status is read, and checked, before the participation
   repository's transaction opens. A status change past Scheduled (a
   cancel, the event taking place) committed in between would let an
-  Interested participation and its `InterestDeclared` land on an event
-  that no longer takes interest. Nothing can do that today, since no
+  Interested participation and its domain events land on an event that
+  no longer takes interest. Nothing can do that today, since no
   transition past Scheduled exists. The change that adds one must check
   the status inside the transaction that stores the participation, for
   example by locking the event's row `FOR SHARE` in the participation
@@ -85,8 +87,8 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   defp store(_participations, participation, []), do: {:ok, participation}
 
   # Another declaration of the same Person stored theirs first, between the
-  # read above and this write, and recorded the one InterestDeclared: the
-  # Person is answered with the participation stored.
+  # read above and this write, and recorded the one InterestDeclared and
+  # RosterChanged: the Person is answered with the participation stored.
   defp store(participations, participation, recorded) do
     case participations.add(participation, recorded) do
       :ok ->

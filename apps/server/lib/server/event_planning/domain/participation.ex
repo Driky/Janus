@@ -9,6 +9,15 @@ defmodule Server.EventPlanning.Domain.Participation do
   (`declare_interest/3`), which puts them on the roster. Going, Declined,
   Withdrawn and Removed, and the plus-ones, join it with the stories that
   add them.
+
+  Every change to the roster (a Person joining it or leaving it, or a
+  participant's status changing between Interested and Going) records
+  `Server.EventPlanning.Domain.RosterChanged`, after the domain event of
+  the change and in the same transaction, so a consumer of the outbox
+  reads the fact before the roster change it caused. A consumer that
+  follows the roster, as the bot's status card does, needs no other
+  domain event, so every function here that changes the roster records
+  it, the ones later stories add included.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -28,9 +37,10 @@ defmodule Server.EventPlanning.Domain.Participation do
   @doc """
   Declares the interest of `person_id` in `event`, given the Person's
   participation in it, nil while they have none: the participation it
-  leaves them with, Interested, and the domain events it records. A
-  Person already Interested stays so and records nothing, so a repeat
-  click is answered as the first one was. What
+  leaves them with, Interested, and the domain events it records:
+  `InterestDeclared`, then `RosterChanged`, since the Person joins the
+  roster. A Person already Interested stays so and records nothing, so a
+  repeat click is answered as the first one was. What
   `Server.EventPlanning.Domain.Event.takes_interest/1` refuses is
   refused, and nothing is recorded.
   """

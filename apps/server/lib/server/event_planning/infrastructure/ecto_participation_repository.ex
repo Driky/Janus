@@ -44,9 +44,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   # and the Person are the table's key, so they decide a race between two
   # declarations: the insert that comes second waits for the first one's
   # transaction, then skips its row, and this one returns an error, which
-  # rolls its transaction back, so the losing InterestDeclared is never
-  # recorded. ON CONFLICT DO NOTHING rather than catching the unique
-  # violation keeps the transaction usable until the rollback.
+  # rolls its transaction back, so the losing InterestDeclared and
+  # RosterChanged are never recorded. ON CONFLICT DO NOTHING rather than
+  # catching the unique violation keeps the transaction usable until the
+  # rollback.
   @impl true
   @spec add(Participation.t(), [struct()]) :: :ok | {:error, :participation_exists}
   def add(%Participation{} = participation, events) do
