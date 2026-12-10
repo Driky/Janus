@@ -111,9 +111,10 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
   # A Person clicking Interested twice at once, or the bot and the web app:
   # each declaration finds no participation, but the event and the Person
-  # have one row at most, so one is stored, one InterestDeclared recorded,
-  # and every declaration is answered with the Person Interested.
-  test "declarations of interest of one Person at once store one participation and record one InterestDeclared" do
+  # have one row at most, so one is stored, one InterestDeclared and one
+  # RosterChanged recorded, in that order, and every declaration is
+  # answered with the Person Interested.
+  test "declarations of interest of one Person at once store one participation and record one InterestDeclared and one RosterChanged" do
     declarations = 10
     person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a98"
     event_id = draft!()
@@ -132,7 +133,8 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     expected_stored = 1
 
     expected_recorded = [
-      {"InterestDeclared", %{"event_id" => event_id, "person_id" => person_id}}
+      {"InterestDeclared", %{"event_id" => event_id, "person_id" => person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
     ]
 
     results =
@@ -160,8 +162,9 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
       Repo.all(
         from row in OutboxRow,
           where:
-            row.type == "InterestDeclared" and
+            row.type in ["InterestDeclared", "RosterChanged"] and
               fragment("?->>'event_id'", row.payload) == ^event_id,
+          order_by: [row.transaction_id, row.sequence],
           select: {row.type, row.payload}
       )
 
