@@ -4,10 +4,13 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButton do
   (`refresh_setup_card:<event_id>`, see `Bot.Discord.Domain.SetupCard`). A
   private card is a snapshot, so a click reads the event again, for the
   Person who clicked (`Bot.Discord.Infrastructure.SetupCardEvent`, which
-  also draws the forum post of a published event that has none, the
-  repair path of a post the `EventPublished` handler could not draw), and
-  redraws the card in place: the click is acknowledged with a deferred
-  update (type 6) of the message the button sits on.
+  first draws the whole forum post of a published event, recorded or not:
+  the repair path of a post the `EventPublished` handler could not draw,
+  and of a recorded post left wrong, a duplicate left in its forum or a
+  status card redraw that failed or was lost), and redraws the card in
+  place: the click is acknowledged with a deferred update (type 6) of the
+  message the button sits on, before that work, so a draw of a few
+  seconds fits.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler

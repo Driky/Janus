@@ -6,7 +6,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   caller. `draw/1` runs `Bot.Discord.Application.DrawEventPost`, which
   draws the whole post, for the `EventPublished` handler and a setup
   card's Refresh and Publish, which repair a post the handlers could not
-  draw. `update_status_card/1` runs
+  draw, or a recorded one left wrong. `update_status_card/1` runs
   `Bot.Discord.Application.UpdateStatusCard`, which only edits the status
   card, with the counts the server gives then, for the status card edits
   (`Bot.Discord.Infrastructure.StatusCardEdits`) after a change to the
@@ -17,9 +17,10 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   It logs, once for every caller, what only the log can say: a post
   recorded that a moderator deleted, which the bot leaves be;
   duplicates of the post Discord refused to delete; and a sweep for
-  duplicates that stopped, out of time or refused by Discord. No later
-  run is due to sweep the forum once the post is recorded, so a
-  duplicate left by either stays until a moderator deletes it.
+  duplicates that stopped, out of time or refused by Discord. Once the
+  post is recorded, the organizer's Refresh of the event's setup card
+  (or Publish clicked again) sweeps the forum again, so a duplicate left
+  by either stays until then, or until a moderator deletes it.
   """
 
   alias Bot.Discord.Application.DrawEventPost

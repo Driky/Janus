@@ -11,11 +11,13 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   it, and returned, so the dispatcher logs and counts it and the stream
   moves on (see the design's Handler failures). Until later handlers
   touch the event, the organizer's Refresh on the setup card is what
-  draws a post this handler failed to draw. A `RosterChanged` redraws a
-  post it reaches, but so far only a declaration of interest records one,
-  which needs the Interested button of a post already drawn, or a web
-  client that declares interest, which does not exist yet, so it does not
-  repair a post that was never drawn.
+  draws a post this handler failed to draw, whether the post was recorded
+  or not: Refresh draws the whole post of every published event. A
+  `RosterChanged` edits the status card of a post recorded and draws the
+  whole post of an event with none, but so far only a declaration of
+  interest records one, which needs the Interested button of a post
+  already drawn, or a web client that declares interest, which does not
+  exist yet, so it does not repair a post that was never drawn.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

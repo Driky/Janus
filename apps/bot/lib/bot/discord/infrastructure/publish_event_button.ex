@@ -10,17 +10,18 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   `EventPublished`, from which the bot creates the forum post.
 
   An event no longer a draft (a second click, or two clicks racing) is
-  read again and its card redrawn, its post drawn first when the server
-  has none (`Bot.Discord.Infrastructure.SetupCardEvent`); no event the
-  Person may see turns the card into a line saying so; a read again that
-  fails leaves the card as it was, with a private follow-up saying the
-  event is already published and Refresh shows it. Otherwise the card
-  stays as it was, still true, and a private follow-up says why the event
-  was not published (`Bot.Discord.Domain.SetupCard.publish_failure/1`):
-  the draft's start has passed, with the Draft again button that opens
-  the New event form prefilled from it; the Discord server has no forum
-  channel yet; the server failed or refused; the Person could not be
-  resolved; or the bot crashed, which is logged without its arguments.
+  read again and its card redrawn, its whole post drawn first, recorded
+  or not, as Refresh does (`Bot.Discord.Infrastructure.SetupCardEvent`);
+  no event the Person may see turns the card into a line saying so; a
+  read again that fails leaves the card as it was, with a private
+  follow-up saying the event is already published and Refresh shows it.
+  Otherwise the card stays as it was, still true, and a private follow-up
+  says why the event was not published
+  (`Bot.Discord.Domain.SetupCard.publish_failure/1`): the draft's start
+  has passed, with the Draft again button that opens the New event form
+  prefilled from it; the Discord server has no forum channel yet; the
+  server failed or refused; the Person could not be resolved; or the bot
+  crashed, which is logged without its arguments.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
@@ -95,7 +96,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
 
   # The event as published, or, when it is no longer a draft (a second
   # click, or two clicks racing), as it is now, read for the Person, its
-  # post drawn first when the server has none, as Refresh does.
+  # whole post drawn first, as Refresh does.
   defp published(event_id, person) do
     case server().publish_event(event_id, %{person_id: person.person_id}) do
       {:ok, event} -> {:ok, event}
