@@ -77,6 +77,29 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     end
   end
 
+  # Discord closes a post that goes quiet and refuses to edit a message in
+  # it. The refusal, not a read of the post first, has it reopened, its
+  # lock left as a moderator set it: reopen_post would clear the lock.
+  test "reopens a post Discord closed when the edit is refused for it, leaving its lock, and edits again" do
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, 2, fn @post_id, _message ->
+      if Process.put(:refused_once?, true), do: :ok, else: {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id ->
+      send(test_pid, :reopened)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_post, 0, fn _post_id -> :ok end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert_received :reopened
+  end
+
   test "fails at once, with the step and why, when the server refuses to read the event" do
     reason = :rejected
 
