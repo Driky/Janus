@@ -85,6 +85,34 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_receive {:redraw, @event_id, nil, _redraw}
   end
 
+  # Many busy cards stay far from Discord's 50 requests per second for
+  # the whole bot: the cards waiting for a slot go out oldest change
+  # first, each when the oldest redraw of the last second is a second old.
+  test "starts at most the cap of redraws in a second across cards, the oldest change first" do
+    cap = 1
+    second = 1_000
+    older_marked_at = 10
+    later_marked_at = 20
+    later_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
+    older_event_id = "0193f1a2-7b3c-7def-8123-00000000000c"
+    {edits, time} = start_edits(max_per_second: cap)
+
+    StatusCardEdits.mark(edits, @event_id)
+    assert_receive {:redraw, @event_id, nil, _redraw}
+    advance(time, edits, older_marked_at)
+    StatusCardEdits.mark(edits, older_event_id)
+    advance(time, edits, later_marked_at)
+    StatusCardEdits.mark(edits, later_event_id)
+    advance(time, edits, second - 1)
+    refute_received {:redraw, _event_id, _sent_card, _redraw}
+    advance(time, edits, second)
+    assert_receive {:redraw, ^older_event_id, nil, _redraw}
+    refute_received {:redraw, _event_id, _sent_card, _redraw}
+    advance(time, edits, 2 * second)
+
+    assert_receive {:redraw, ^later_event_id, nil, _redraw}
+  end
+
   # Starts the status card edits with a time the test moves on itself (see
   # `advance/3`), from 0: a clock, and timers that fire when the test
   # moves the clock past them. Each redraw tells the test it started, as
