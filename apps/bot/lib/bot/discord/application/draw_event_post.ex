@@ -226,9 +226,8 @@ defmodule Bot.Discord.Application.DrawEventPost do
     case ports.posts.fetch_post(post_id) do
       {:ok, post} ->
         case redraw(ports, event, post, scan) do
-          {:ok, :drawn} -> sweep(ports, event, scan)
-          {:ok, {:post_gone, _post_id}} = gone -> {gone, scan}
-          {:error, _failure} = failed -> {failed, scan}
+          {{:ok, :drawn}, scan} -> sweep(ports, event, scan)
+          gone_or_failed -> gone_or_failed
         end
 
       # A moderator deleted it. The reference is first writer wins, so no
@@ -242,16 +241,20 @@ defmodule Bot.Discord.Application.DrawEventPost do
   end
 
   defp redraw(ports, event, %ForumPost{id: post_id} = post, scan) do
+    card = StatusCard.card(event)
+
     with {:ok, forum} <- fetch_forum(ports, event),
          {:ok, tag_ids} <- tag_ids(forum, event, post),
          :ok <- reopen(ports, post) do
-      case edit_status_card(ports, post_id, StatusCard.card(event), scan) do
-        :ok -> retitle(ports, event, post, tag_ids)
+      case edit_status_card(ports, post_id, card, scan) do
+        :ok -> {retitle(ports, event, post, tag_ids), %{scan | sent: {post_id, card}}}
         # A moderator deleted the status card, which can never be edited
         # again: the post is left as it is.
-        {:error, :unknown_message} -> {:ok, {:post_gone, post_id}}
-        {:error, reason} -> {:error, {:edit_status_card, reason}}
+        {:error, :unknown_message} -> {{:ok, {:post_gone, post_id}}, scan}
+        {:error, reason} -> {{:error, {:edit_status_card, reason}}, scan}
       end
+    else
+      {:error, _failure} = failed -> {failed, scan}
     end
   end
 
