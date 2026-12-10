@@ -7,6 +7,15 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
   `Bot.Discord.Domain.OverviewTab`). The status card is public, so the
   click is acknowledged with a deferred private reply (type 5, flag 64),
   which is then edited to show the view.
+
+  The reply says instead that the event is no longer available when
+  there is no event the Person may see, and that the event could not be
+  shown (`Bot.Discord.Domain.OverviewTab.not_shown/1`) when the server
+  could not be reached or failed or the Person could not be resolved
+  (`:unavailable`), the server refused (`:rejected`), or the bot crashed
+  reading the view or drawing the tab (`:crashed`, logged without its
+  arguments). Clicking again is safe: the view only reads. A reply
+  Discord refuses, or whose call crashes, is logged.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler

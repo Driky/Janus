@@ -9,9 +9,10 @@ defmodule Bot.Discord.Domain.StatusCard do
   timestamp markup), how long it lasts, how many participants are
   Interested and its organizers. It never shows money. The Going and
   Declined counts come with the stories that add those statuses, and open
-  tasks with tasks. Its one button so far is Interested, on every status
-  the post is drawn for, since the server says whether the event still
-  takes interest; each other control comes with the feature that adds it,
+  tasks with tasks. Its buttons so far are Interested, then Details,
+  which opens the clicker's personal event view, on every status the post
+  is drawn for, since the server says whether the event still takes
+  interest; each other control comes with the feature that adds it,
   since a button with no handler would answer that it no longer works.
 
   Its footer is the post marker, `Event ID <event_id>`, which says which
