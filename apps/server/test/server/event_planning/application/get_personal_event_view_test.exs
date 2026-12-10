@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+  alias Server.EventPlanning.ParticipationsReadBeforeInterest
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -42,6 +43,25 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
     expected_view = %{event: published, participation: nil, roster: [first_to_join]}
 
     result = view(published.id.value, @viewer_id)
+
+    assert result == {:ok, expected_view}
+  end
+
+  # The view reads the roster and the Person's participation apart, with
+  # no transaction: an Interested click can commit between the two, so
+  # one read finds no participation while the roster lists the Person.
+  # The roster decides, so the view never shows the Person on the roster
+  # yet says they are not on it.
+  test "gives a Person on the roster their participation from it, even when another read finds none" do
+    published = publish!()
+    {:ok, viewer} = declare(published.id.value, @viewer_id)
+    expected_view = %{event: published, participation: viewer, roster: [viewer]}
+
+    result =
+      GetPersonalEventView.run(EctoEventRepository, ParticipationsReadBeforeInterest, %{
+        event_id: published.id.value,
+        acting_person_id: @viewer_id
+      })
 
     assert result == {:ok, expected_view}
   end
