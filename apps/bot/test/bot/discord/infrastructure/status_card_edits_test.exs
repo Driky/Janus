@@ -170,6 +170,23 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     refute log =~ @edits_lines
   end
 
+  # The cap counts redraws started across cards, however many it allows.
+  test "starts exactly the cap of redraws in a second, the next card waiting for the second to pass" do
+    cap = 3
+    second = 1_000
+
+    event_ids =
+      for n <- 1..(cap + 1), do: "0193f1a2-7b3c-7def-8123-00000000000#{n}"
+
+    {edits, time, redraws} = start_edits(max_per_second: cap)
+
+    for event_id <- event_ids, do: mark(edits, event_id)
+    assert in_flight(redraws) == cap
+    advance(time, edits, second)
+
+    assert in_flight(redraws) == cap + 1
+  end
+
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
   test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
