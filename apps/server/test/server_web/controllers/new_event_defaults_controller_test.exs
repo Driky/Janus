@@ -2,23 +2,29 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
   use ServerWeb.ConnCase, async: true
 
   import OpenApiSpex.TestAssertions
+  import Server.SnowflakeFixture
 
-  setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
+  # The member who asks and the Discord server they act in, both fresh, so
+  # no other test writes their rows.
+  setup %{conn: conn} do
+    {:ok,
+     conn: put_api_token(conn, :bot),
+     discord_user_id: unique_snowflake(),
+     discord_server_id: unique_snowflake()}
+  end
 
   @operation_id "getNewEventDefaults"
-  @discord_user_id "80351110224678912"
-  @discord_server_id "1100000000000000001"
 
   # The bot prefills the form of a new event with it, before the member's
   # Person is resolved.
   test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers the zone the member's Person remembers",
-       %{conn: conn} do
+       %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
     time_zone = "America/New_York"
-    person_id = register_person!(@discord_user_id)
+    person_id = register_person!(discord_user_id)
     :ok = Server.Identity.remember_time_zone(person_id, time_zone)
     expected_time_zone = time_zone
 
-    conn = get(conn, defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
+    conn = get(conn, defaults_path(discord_user_id, discord_server_id: discord_server_id))
 
     assert Map.fetch(json_response(conn, 200), "time_zone") == {:ok, expected_time_zone}
     assert_operation_response(conn, @operation_id)
@@ -27,18 +33,18 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
   # A member new to the bot, or one who never drafted, gets the zone the
   # server's last event was planned in, likely theirs too.
   test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers the zone of the Discord server's last event when the member's Person remembers none",
-       %{conn: conn} do
+       %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
     time_zone = "Asia/Tokyo"
 
     {:ok, _event, :drafted} =
       Server.EventPlanning.draft_event(
-        draft_input(time_zone),
+        draft_input(discord_server_id, time_zone),
         Server.EventPlanning.ForumChannelsStubs.WithForum
       )
 
     expected_time_zone = time_zone
 
-    conn = get(conn, defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
+    conn = get(conn, defaults_path(discord_user_id, discord_server_id: discord_server_id))
 
     assert Map.fetch(json_response(conn, 200), "time_zone") == {:ok, expected_time_zone}
     assert_operation_response(conn, @operation_id)
@@ -46,33 +52,33 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
 
   # Nothing to go on: the form starts empty, and never on UTC by default.
   test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers no zone for a member new to a Discord server with no event, registering nobody",
-       %{conn: conn} do
+       %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
     expected_time_zone = nil
 
-    conn = get(conn, defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
+    conn = get(conn, defaults_path(discord_user_id, discord_server_id: discord_server_id))
 
     assert Map.fetch(json_response(conn, 200), "time_zone") == {:ok, expected_time_zone}
-    assert Server.Identity.time_zone_for_discord_user(@discord_user_id) == {:ok, nil}
+    assert Server.Identity.time_zone_for_discord_user(discord_user_id) == {:ok, nil}
     assert_operation_response(conn, @operation_id)
   end
 
   # Drafting is refused in a Discord server with no forum channel, so the
   # bot answers so instead of opening a form the member would fill in for
   # nothing. Outside any Discord server there is no forum channel either.
-  # Each row names the Discord servers whose forum channel is set.
-  for {label, servers_with_forum, query, expected} <- [
-        {"a Discord server whose forum channel a Discord server admin set", [@discord_server_id],
-         [discord_server_id: @discord_server_id], true},
-        {"a Discord server with no forum channel yet", [],
-         [discord_server_id: @discord_server_id], false},
-        {"a member outside any Discord server", [@discord_server_id], [], false}
+  # Each row arranges the Discord server's forum channel and where the
+  # member acts (see query_for/2).
+  for {label, arrangement, expected} <- [
+        {"a Discord server whose forum channel a Discord server admin set", :in_server_with_forum,
+         true},
+        {"a Discord server with no forum channel yet", :in_server_without_forum, false},
+        {"a member outside any Discord server", :outside_any_server, false}
       ] do
     test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers whether there is a forum channel to #{label}",
-         %{conn: conn} do
+         %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
       expected = unquote(expected)
-      Enum.each(unquote(servers_with_forum), &set_forum_channel!/1)
+      query = query_for(unquote(arrangement), discord_server_id)
 
-      conn = get(conn, defaults_path(@discord_user_id, unquote(query)))
+      conn = get(conn, defaults_path(discord_user_id, query))
 
       assert Map.fetch(json_response(conn, 200), "has_forum_channel") == {:ok, expected}
       assert_operation_response(conn, @operation_id)
@@ -82,13 +88,13 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
   # Only the bot reads Discord interactions, so only it names members by
   # their Discord ID.
   test "GET /api/persons/discord/:discord_user_id/new-event-defaults answers 403 to a client other than the bot",
-       %{conn: conn} do
+       %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
     expected_body = %{"errors" => %{"detail" => "Forbidden"}}
 
     conn =
       conn
       |> put_api_token(:web)
-      |> get(defaults_path(@discord_user_id, discord_server_id: @discord_server_id))
+      |> get(defaults_path(discord_user_id, discord_server_id: discord_server_id))
 
     assert json_response(conn, 403) == expected_body
     assert_operation_response(conn, @operation_id)
@@ -112,15 +118,33 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
     end
   end
 
-  defp draft_input(time_zone) do
+  # A draft in the Discord server by another member, new to the bot.
+  defp draft_input(discord_server_id, time_zone) do
     %{
-      acting_person_id: register_person!("80351110224678913"),
+      acting_person_id: register_person!(unique_snowflake()),
       idempotency_key: "discord-interaction:1300000000000000020",
-      discord_server_id: @discord_server_id,
+      discord_server_id: discord_server_id,
       title: "Picnic by the lake",
       description: "",
       schedule: %{starts_at_local: "2999-06-12T18:00", time_zone: time_zone, duration_minutes: 60}
     }
+  end
+
+  # The query of a member who acts in the Discord server, whose forum
+  # channel a Discord server admin set, or not.
+  defp query_for(:in_server_with_forum, discord_server_id) do
+    set_forum_channel!(discord_server_id)
+    [discord_server_id: discord_server_id]
+  end
+
+  defp query_for(:in_server_without_forum, discord_server_id),
+    do: [discord_server_id: discord_server_id]
+
+  # A member acting outside any Discord server, though the Discord server
+  # has a forum channel.
+  defp query_for(:outside_any_server, discord_server_id) do
+    set_forum_channel!(discord_server_id)
+    []
   end
 
   # The forum channel a Discord server admin's /setup saved for the Discord

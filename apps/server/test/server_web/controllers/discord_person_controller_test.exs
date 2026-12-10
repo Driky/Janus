@@ -2,6 +2,7 @@ defmodule ServerWeb.DiscordPersonControllerTest do
   use ServerWeb.ConnCase, async: true
 
   import OpenApiSpex.TestAssertions
+  import Server.SnowflakeFixture
 
   alias Server.Identity.Domain.DiscordServerId
   alias Server.Identity.Domain.DiscordUserId
@@ -12,7 +13,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
   test "POST /api/persons/discord registers a Person on first sight and answers 201 with their ID",
        %{conn: conn} do
-    request = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+    discord_user_id = unique_snowflake()
+    request = %{"discord_user_id" => discord_user_id, "display_name" => "Ada"}
     expected_status = 201
 
     conn = post_json(conn, request)
@@ -23,7 +25,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
   test "POST /api/persons/discord answers 200 with the same Person once the account is linked",
        %{conn: conn} do
-    request = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+    discord_user_id = unique_snowflake()
+    request = %{"discord_user_id" => discord_user_id, "display_name" => "Ada"}
     expected_status = 200
 
     first = conn |> post_json(request) |> json_response(201)
@@ -38,7 +41,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
 
   # The first request answers 201, the second 200.
   test "POST /api/persons/discord answers what the API spec describes, both times", %{conn: conn} do
-    request = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+    discord_user_id = unique_snowflake()
+    request = %{"discord_user_id" => discord_user_id, "display_name" => "Ada"}
     operation_id = "resolveDiscordPerson"
 
     created = post_json(conn, request)
@@ -52,10 +56,11 @@ defmodule ServerWeb.DiscordPersonControllerTest do
   # role check answers with the role for the Discord server they act in.
   test "POST /api/persons/discord answers the Discord server admin role of a member with admin rights where they act",
        %{conn: conn} do
+    discord_user_id = unique_snowflake()
     server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
 
     request = %{
-      "discord_user_id" => "80351110224678912",
+      "discord_user_id" => discord_user_id,
       "display_name" => "Ada",
       "server" => server
     }
@@ -73,10 +78,11 @@ defmodule ServerWeb.DiscordPersonControllerTest do
   # Discord states the member holds no admin rights there.
   test "POST /api/persons/discord answers no role to a member without admin rights where they act",
        %{conn: conn} do
+    discord_user_id = unique_snowflake()
     server = %{"discord_server_id" => "1100000000000000001", "administrator" => false}
 
     request = %{
-      "discord_user_id" => "80351110224678912",
+      "discord_user_id" => discord_user_id,
       "display_name" => "Ada",
       "server" => server
     }
@@ -93,7 +99,8 @@ defmodule ServerWeb.DiscordPersonControllerTest do
   # resolve a Person without one.
   test "POST /api/persons/discord resolves the Person for a client other than the bot stating no Discord server",
        %{conn: conn} do
-    request = %{"discord_user_id" => "80351110224678912", "display_name" => "Ada"}
+    discord_user_id = unique_snowflake()
+    request = %{"discord_user_id" => discord_user_id, "display_name" => "Ada"}
     expected_status = 201
 
     conn = conn |> put_api_token(:web) |> post_json(request)
@@ -127,7 +134,7 @@ defmodule ServerWeb.DiscordPersonControllerTest do
   test "POST /api/persons/discord registers no Person for a request it answers 403",
        %{conn: conn} do
     server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
-    discord_user_id = "80351110224678912"
+    discord_user_id = unique_snowflake()
 
     refused_request = %{
       "discord_user_id" => discord_user_id,
@@ -277,7 +284,7 @@ defmodule ServerWeb.DiscordPersonControllerTest do
   # theirs whatever they send; only the spec's own bounds still refuse it.
   test "POST /api/persons/discord answers 200 with a linked account's Person for a whitespace display name",
        %{conn: conn} do
-    discord_user_id = "80351110224678912"
+    discord_user_id = unique_snowflake()
     first_request = %{"discord_user_id" => discord_user_id, "display_name" => "Ada"}
     whitespace_request = %{"discord_user_id" => discord_user_id, "display_name" => "   "}
     expected_status = 200

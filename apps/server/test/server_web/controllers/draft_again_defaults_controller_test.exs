@@ -2,22 +2,25 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
   use ServerWeb.ConnCase, async: true
 
   import OpenApiSpex.TestAssertions
+  import Server.SnowflakeFixture
 
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.Repo
 
-  setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
+  # The member who asks, fresh, so no other test writes their Discord
+  # account.
+  setup %{conn: conn},
+    do: {:ok, conn: put_api_token(conn, :bot), discord_user_id: unique_snowflake()}
 
   @operation_id "getDraftAgainDefaults"
-  @discord_user_id "80351110224678912"
 
   # The bot prefills the New event form with it, before the member's
   # Person is resolved, when an organizer drafts again from a draft whose
   # start has passed. The start is left for them to type.
   test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers the draft's title, description, duration and zone to its organizer",
-       %{conn: conn} do
-    organizer_id = register_person!(@discord_user_id)
+       %{conn: conn, discord_user_id: discord_user_id} do
+    organizer_id = register_person!(discord_user_id)
     draft = draft!(organizer_id)
 
     expected_body = %{
@@ -27,7 +30,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
       "time_zone" => "Asia/Tokyo"
     }
 
-    conn = get(conn, defaults_path(@discord_user_id, draft.id.value))
+    conn = get(conn, defaults_path(discord_user_id, draft.id.value))
 
     assert json_response(conn, 200) == expected_body
     assert_operation_response(conn, @operation_id)
@@ -36,8 +39,8 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
   # The draft the bot offers Draft again for: drafted while its start was
   # ahead, read once it has passed.
   test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers the prefill of a draft whose start has passed to its organizer",
-       %{conn: conn} do
-    organizer_id = register_person!(@discord_user_id)
+       %{conn: conn, discord_user_id: discord_user_id} do
+    organizer_id = register_person!(discord_user_id)
     drafted_at = ~U[2020-01-01 00:00:00Z]
     past_start_local = "2021-06-12T18:00"
     draft = draft!(organizer_id, past_start_local, drafted_at)
@@ -49,7 +52,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
       "time_zone" => "Asia/Tokyo"
     }
 
-    conn = get(conn, defaults_path(@discord_user_id, draft.id.value))
+    conn = get(conn, defaults_path(discord_user_id, draft.id.value))
 
     assert json_response(conn, 200) == expected_body
     assert_operation_response(conn, @operation_id)
@@ -59,9 +62,9 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
   # interest will be, though nothing drafts one yet: its record is written
   # here directly. It has no duration or zone to prefill.
   test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers no duration or zone for a draft with no start yet",
-       %{conn: conn} do
-    organizer_id = register_person!(@discord_user_id)
-    event_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+       %{conn: conn, discord_user_id: discord_user_id} do
+    organizer_id = register_person!(discord_user_id)
+    event_id = Uniq.UUID.uuid7()
 
     Repo.insert!(%EventRecord{
       id: event_id,
@@ -79,7 +82,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
       "time_zone" => nil
     }
 
-    conn = get(conn, defaults_path(@discord_user_id, event_id))
+    conn = get(conn, defaults_path(discord_user_id, event_id))
 
     assert json_response(conn, 200) == expected_body
     assert_operation_response(conn, @operation_id)
@@ -93,9 +96,9 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
         {"the draft is one the member does not organize", :someone_elses_draft}
       ] do
     test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers 404 when #{label}",
-         %{conn: conn} do
+         %{conn: conn, discord_user_id: discord_user_id} do
       expected_body = %{"errors" => %{"detail" => "Not Found"}}
-      path = path_for(unquote(scenario))
+      path = path_for(unquote(scenario), discord_user_id)
 
       conn = get(conn, path)
 
@@ -107,14 +110,14 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
   # Every reader sees a published event, so the bot learns it is no longer
   # a draft, and answers the click as for any button that no longer works.
   test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers 409 not_a_draft for a published event",
-       %{conn: conn} do
-    organizer_id = register_person!(@discord_user_id)
+       %{conn: conn, discord_user_id: discord_user_id} do
+    organizer_id = register_person!(discord_user_id)
     draft = draft!(organizer_id)
     input = %{event_id: draft.id.value, acting_person_id: organizer_id}
     {:ok, _published} = Server.EventPlanning.publish_event(input, ForumChannelsStubs.WithForum)
     expected_reason = "not_a_draft"
 
-    conn = get(conn, defaults_path(@discord_user_id, draft.id.value))
+    conn = get(conn, defaults_path(discord_user_id, draft.id.value))
 
     assert %{"errors" => %{"reason" => ^expected_reason}} = json_response(conn, 409)
     assert_operation_response(conn, @operation_id)
@@ -123,15 +126,15 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
   # Only the bot reads Discord interactions, so only it names members by
   # their Discord ID.
   test "GET /api/persons/discord/:discord_user_id/events/:event_id/draft-again-defaults answers 403 to a client other than the bot",
-       %{conn: conn} do
-    organizer_id = register_person!(@discord_user_id)
+       %{conn: conn, discord_user_id: discord_user_id} do
+    organizer_id = register_person!(discord_user_id)
     draft = draft!(organizer_id)
     expected_body = %{"errors" => %{"detail" => "Forbidden"}}
 
     conn =
       conn
       |> put_api_token(:web)
-      |> get(defaults_path(@discord_user_id, draft.id.value))
+      |> get(defaults_path(discord_user_id, draft.id.value))
 
     assert json_response(conn, 403) == expected_body
     assert_operation_response(conn, @operation_id)
@@ -155,20 +158,20 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
   end
 
   # A draft drafted by another member, for the member who asks.
-  defp path_for(:unknown_member) do
-    draft = draft!(register_person!("80351110224678913"))
-    defaults_path(@discord_user_id, draft.id.value)
+  defp path_for(:unknown_member, discord_user_id) do
+    draft = draft!(register_person!(unique_snowflake()))
+    defaults_path(discord_user_id, draft.id.value)
   end
 
-  defp path_for(:unknown_event) do
-    register_person!(@discord_user_id)
-    defaults_path(@discord_user_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
+  defp path_for(:unknown_event, discord_user_id) do
+    register_person!(discord_user_id)
+    defaults_path(discord_user_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
   end
 
-  defp path_for(:someone_elses_draft) do
-    register_person!(@discord_user_id)
-    draft = draft!(register_person!("80351110224678913"))
-    defaults_path(@discord_user_id, draft.id.value)
+  defp path_for(:someone_elses_draft, discord_user_id) do
+    register_person!(discord_user_id)
+    draft = draft!(register_person!(unique_snowflake()))
+    defaults_path(discord_user_id, draft.id.value)
   end
 
   defp draft!(

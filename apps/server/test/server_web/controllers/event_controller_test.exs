@@ -3,15 +3,18 @@ defmodule ServerWeb.EventControllerTest do
 
   import ExUnit.CaptureLog
   import OpenApiSpex.TestAssertions
+  import Server.SnowflakeFixture
 
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
   # Drafting asks for a forum channel in the Discord server: a Discord
   # server admin set one with /setup in the one the requests name, as
-  # before every draft a member makes.
+  # before every draft a member makes. Its ID is fresh, so no other test
+  # writes its server settings.
   setup do
-    set_forum_channel!("1100000000000000001")
-    :ok
+    discord_server_id = unique_snowflake()
+    set_forum_channel!(discord_server_id)
+    {:ok, discord_server_id: discord_server_id}
   end
 
   @draft_operation_id "draftEvent"
@@ -25,11 +28,12 @@ defmodule ServerWeb.EventControllerTest do
   @not_found_body %{"errors" => %{"detail" => "Not Found"}}
 
   test "POST /api/events drafts the event and answers 201 with it, as the API spec describes",
-       %{conn: conn} do
-    acting_person_id = register_person!()
+       %{conn: conn, discord_server_id: discord_server_id} do
+    discord_user_id = unique_snowflake()
+    acting_person_id = register_person!(discord_user_id)
 
     expected_body = %{
-      "discord_server_id" => "1100000000000000001",
+      "discord_server_id" => discord_server_id,
       "status" => "draft",
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
@@ -45,13 +49,13 @@ defmodule ServerWeb.EventControllerTest do
         %{
           "person_id" => acting_person_id,
           "display_name" => "Ada",
-          "discord_user_id" => "80351110224678912"
+          "discord_user_id" => discord_user_id
         }
       ],
       "participation_counts" => %{"interested" => 0}
     }
 
-    conn = post_json(conn, ~p"/api/events", draft_request(acting_person_id))
+    conn = post_json(conn, ~p"/api/events", draft_request(acting_person_id, discord_server_id))
 
     %{"event_id" => event_id} = body = json_response(conn, 201)
     assert Map.delete(body, "event_id") == expected_body
@@ -60,9 +64,12 @@ defmodule ServerWeb.EventControllerTest do
   end
 
   # The zone of a draft prefills its organizer's next form.
-  test "POST /api/events remembers the draft's time zone as its organizer's", %{conn: conn} do
-    discord_user_id = "80351110224678913"
-    request = draft_request(register_person!(discord_user_id))
+  test "POST /api/events remembers the draft's time zone as its organizer's", %{
+    conn: conn,
+    discord_server_id: discord_server_id
+  } do
+    discord_user_id = unique_snowflake()
+    request = draft_request(register_person!(discord_user_id), discord_server_id)
     expected_time_zone = request["schedule"]["time_zone"]
 
     _conn = post_json(conn, ~p"/api/events", request)
@@ -74,9 +81,9 @@ defmodule ServerWeb.EventControllerTest do
   # A late retry of an older draft must not put back the zone a newer
   # draft remembered: only a request that drafts remembers its zone.
   test "POST /api/events leaves the remembered time zone as it is when it answers a retried draft",
-       %{conn: conn} do
-    discord_user_id = "80351110224678913"
-    older = draft_request(register_person!(discord_user_id))
+       %{conn: conn, discord_server_id: discord_server_id} do
+    discord_user_id = unique_snowflake()
+    older = draft_request(register_person!(discord_user_id), discord_server_id)
 
     newer =
       deep_merge(older, %{
@@ -98,9 +105,9 @@ defmodule ServerWeb.EventControllerTest do
   # remembers the zone (a crash or restart in between): its retry is a
   # replay, which then remembers the zone if the Person remembers none.
   test "POST /api/events remembers the time zone of a retried draft whose organizer remembers none",
-       %{conn: conn} do
-    discord_user_id = "80351110224678913"
-    request = draft_request(register_person!(discord_user_id))
+       %{conn: conn, discord_server_id: discord_server_id} do
+    discord_user_id = unique_snowflake()
+    request = draft_request(register_person!(discord_user_id), discord_server_id)
     expected_time_zone = request["schedule"]["time_zone"]
 
     {:ok, _committed, :drafted} =
@@ -130,8 +137,8 @@ defmodule ServerWeb.EventControllerTest do
   # key: it gets the event the first attempt drafted, as if it had come
   # through.
   test "POST /api/events answers a retried draft with the same 201, body and Location",
-       %{conn: conn} do
-    request = draft_request(register_person!())
+       %{conn: conn, discord_server_id: discord_server_id} do
+    request = draft_request(register_person!(), discord_server_id)
 
     first = post_json(conn, ~p"/api/events", request)
     retried = post_json(conn, ~p"/api/events", request)
@@ -143,8 +150,8 @@ defmodule ServerWeb.EventControllerTest do
   end
 
   test "POST /api/events answers another draft under a used idempotency key with the 422 the API spec describes",
-       %{conn: conn} do
-    request = draft_request(register_person!())
+       %{conn: conn, discord_server_id: discord_server_id} do
+    request = draft_request(register_person!(), discord_server_id)
     expected_pointers = ["/idempotency_key"]
 
     _first = post_json(conn, ~p"/api/events", request)
@@ -179,10 +186,13 @@ defmodule ServerWeb.EventControllerTest do
              }
            }, "/server/discord_server_id"}
         ] do
-      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{
+        conn: conn,
+        discord_server_id: discord_server_id
+      } do
         changes = unquote(Macro.escape(changes))
         expected_pointers = [unquote(pointer)]
-        request = deep_merge(draft_request(register_person!()), changes)
+        request = deep_merge(draft_request(register_person!(), discord_server_id), changes)
 
         conn = post_json(conn, ~p"/api/events", request)
 
@@ -196,11 +206,14 @@ defmodule ServerWeb.EventControllerTest do
   # Only the bot reads Discord interactions, so only its token may state
   # where a member acts and their admin rights there.
   test "POST /api/events answers 403 to a client other than the bot stating a Discord server",
-       %{conn: conn} do
+       %{conn: conn, discord_server_id: discord_server_id} do
     expected_status = 403
     expected_body = %{"errors" => %{"detail" => "Forbidden"}}
 
-    conn = conn |> put_api_token(:web) |> post_json(~p"/api/events", draft_request())
+    conn =
+      conn
+      |> put_api_token(:web)
+      |> post_json(~p"/api/events", draft_request(@acting_person_id, discord_server_id))
 
     assert json_response(conn, expected_status) == expected_body
     assert_operation_response(conn, @draft_operation_id)
@@ -210,11 +223,11 @@ defmodule ServerWeb.EventControllerTest do
   # event drafted there could never be published: the bot tells the member
   # so.
   test "POST /api/events answers the 409 the API spec describes, saying the Discord server has no forum channel, drafting nothing",
-       %{conn: conn} do
+       %{conn: conn, discord_server_id: discord_server_id} do
     without_forum_channel = "1100000000000000002"
 
     request =
-      deep_merge(draft_request(register_person!()), %{
+      deep_merge(draft_request(register_person!(), discord_server_id), %{
         "server" => %{"discord_server_id" => without_forum_channel}
       })
 
@@ -236,8 +249,8 @@ defmodule ServerWeb.EventControllerTest do
   # An event belongs to the Discord server whose forum it is posted in,
   # and only the bot may state one, so the web app cannot draft at all.
   test "POST /api/events answers a draft from the web app, which states no Discord server, with the 422 the API spec describes",
-       %{conn: conn} do
-    request = Map.delete(draft_request(), "server")
+       %{conn: conn, discord_server_id: discord_server_id} do
+    request = Map.delete(draft_request(@acting_person_id, discord_server_id), "server")
     expected_status = 422
     expected_pointers = ["/server"]
 
@@ -258,8 +271,16 @@ defmodule ServerWeb.EventControllerTest do
            %{"title" => String.duplicate("e\u0301", 100)}},
           {"a description of 4000 characters", %{"description" => String.duplicate("a", 4000)}}
         ] do
-      test "answers the 201 the API spec describes: #{label}", %{conn: conn} do
-        request = Map.merge(draft_request(register_person!()), unquote(Macro.escape(changes)))
+      test "answers the 201 the API spec describes: #{label}", %{
+        conn: conn,
+        discord_server_id: discord_server_id
+      } do
+        request =
+          Map.merge(
+            draft_request(register_person!(), discord_server_id),
+            unquote(Macro.escape(changes))
+          )
+
         expected_status = 201
 
         conn = post_json(conn, ~p"/api/events", request)
@@ -310,9 +331,12 @@ defmodule ServerWeb.EventControllerTest do
           {"no idempotency key", %{}, ["idempotency_key"], "/idempotency_key"},
           {"a field the spec does not describe", %{"mode" => "poll"}, [], "/mode"}
         ] do
-      test "answers the 422 the API spec describes, naming the field: #{label}", %{conn: conn} do
+      test "answers the 422 the API spec describes, naming the field: #{label}", %{
+        conn: conn,
+        discord_server_id: discord_server_id
+      } do
         request =
-          draft_request()
+          draft_request(@acting_person_id, discord_server_id)
           |> Map.merge(unquote(Macro.escape(changes)))
           |> Map.drop(unquote(removed))
 
@@ -361,11 +385,13 @@ defmodule ServerWeb.EventControllerTest do
   # Both clients read events: the bot for the Person its interaction
   # resolved, the web app for its signed-in Person.
   test "GET /api/events/:event_id gives an organizer their draft, as the API spec describes",
-       %{conn: conn} do
+       %{conn: conn, discord_server_id: discord_server_id} do
     acting_person_id = register_person!()
 
     drafted =
-      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+      conn
+      |> post_json(~p"/api/events", draft_request(acting_person_id, discord_server_id))
+      |> json_response(201)
 
     conn =
       conn
@@ -379,12 +405,14 @@ defmodule ServerWeb.EventControllerTest do
   # The bot writes the organizers on the status card: a mention for a
   # Person with a Discord account, their display name otherwise.
   test "GET /api/events/:event_id names the event's organizers with their display names and Discord accounts",
-       %{conn: conn} do
-    discord_user_id = "80351110224678912"
+       %{conn: conn, discord_server_id: discord_server_id} do
+    discord_user_id = unique_snowflake()
     acting_person_id = register_person!(discord_user_id)
 
     drafted =
-      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+      conn
+      |> post_json(~p"/api/events", draft_request(acting_person_id, discord_server_id))
+      |> json_response(201)
 
     expected_organizers = [
       %{
@@ -406,8 +434,8 @@ defmodule ServerWeb.EventControllerTest do
   # while events still name it. The event is still answered, the gone
   # Person left out of organizers, kept in organizer_ids, and logged.
   test "GET /api/events/:event_id leaves out of organizers an organizer no Person has any more, and logs it",
-       %{conn: conn} do
-    published = publish!(conn)
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
     [organizer_id] = published["organizer_ids"]
     remove_person!(organizer_id)
 
@@ -423,11 +451,11 @@ defmodule ServerWeb.EventControllerTest do
 
   # The status card shows the count, redrawn from this read.
   test "GET /api/events/:event_id counts the participants Interested in the event, as the API spec describes",
-       %{conn: conn} do
-    first_discord_user_id = "80351110224678913"
-    second_discord_user_id = "80351110224678914"
+       %{conn: conn, discord_server_id: discord_server_id} do
+    first_discord_user_id = unique_snowflake()
+    second_discord_user_id = unique_snowflake()
     expected_counts = %{"interested" => 2}
-    published = publish!(conn)
+    published = publish!(conn, discord_server_id)
     declare_interest_path = ~p"/api/events/#{published["event_id"]}/declare-interest"
 
     conn
@@ -452,11 +480,16 @@ defmodule ServerWeb.EventControllerTest do
 
   # A draft has no forum post yet: its forum channel is fixed when it is
   # published.
-  test "GET /api/events/:event_id gives a draft no forum post", %{conn: conn} do
+  test "GET /api/events/:event_id gives a draft no forum post", %{
+    conn: conn,
+    discord_server_id: discord_server_id
+  } do
     acting_person_id = register_person!()
 
     drafted =
-      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+      conn
+      |> post_json(~p"/api/events", draft_request(acting_person_id, discord_server_id))
+      |> json_response(201)
 
     conn =
       get(conn, ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: acting_person_id]}")
@@ -468,9 +501,9 @@ defmodule ServerWeb.EventControllerTest do
   # A draft is private to its organizers, and telling it apart from a
   # missing event would reveal it.
   test "GET /api/events/:event_id answers the 404 the API spec describes to a Person who does not organize the draft",
-       %{conn: conn} do
-    drafted = draft!(conn)
-    reader = register_person!("80351110224678913")
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    reader = register_person!()
 
     conn = get(conn, ~p"/api/events/#{drafted["event_id"]}?#{[acting_person_id: reader]}")
 
@@ -481,8 +514,8 @@ defmodule ServerWeb.EventControllerTest do
   # The bot's domain event handlers act for no Person, and see published
   # events only.
   test "GET /api/events/:event_id answers the 404 the API spec describes to a reader acting for no Person reading a draft",
-       %{conn: conn} do
-    drafted = draft!(conn)
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
 
     conn = get(conn, ~p"/api/events/#{drafted["event_id"]}")
 
@@ -503,8 +536,8 @@ defmodule ServerWeb.EventControllerTest do
         {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
       ] do
     test "GET /api/events/:event_id answers the 422 the API spec describes to an acting Person ID that #{label}",
-         %{conn: conn} do
-      drafted = draft!(conn)
+         %{conn: conn, discord_server_id: discord_server_id} do
+      drafted = draft!(conn, discord_server_id)
       expected_pointers = ["/acting_person_id"]
 
       conn =
@@ -548,13 +581,15 @@ defmodule ServerWeb.EventControllerTest do
   # resolved.
   for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
     test "POST /api/events/:event_id/publish publishes an organizer's draft for #{label}, in its Discord server's forum channel, as the API spec describes",
-         %{conn: conn} do
+         %{conn: conn, discord_server_id: discord_server_id} do
       acting_person_id = register_person!()
 
       drafted =
-        conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+        conn
+        |> post_json(~p"/api/events", draft_request(acting_person_id, discord_server_id))
+        |> json_response(201)
 
-      forum_channel_id = set_forum_channel!("1100000000000000001")
+      forum_channel_id = set_forum_channel!(discord_server_id)
       request = publish_request(acting_person_id, nil)
       expected_forum_post = %{"forum_channel_id" => forum_channel_id, "post_id" => nil}
 
@@ -574,13 +609,15 @@ defmodule ServerWeb.EventControllerTest do
   # Discord server makes nobody an organizer, and the request states no
   # role, so such a Person is any Person who does not organize the draft.
   test "POST /api/events/:event_id/publish answers the 404 the API spec describes to a Person who does not organize the draft, publishing nothing",
-       %{conn: conn} do
+       %{conn: conn, discord_server_id: discord_server_id} do
     organizer_id = register_person!()
 
     drafted =
-      conn |> post_json(~p"/api/events", draft_request(organizer_id)) |> json_response(201)
+      conn
+      |> post_json(~p"/api/events", draft_request(organizer_id, discord_server_id))
+      |> json_response(201)
 
-    other_person_id = register_person!("80351110224678913")
+    other_person_id = register_person!()
     expected_status = :draft
     expected_published_count = 0
 
@@ -621,11 +658,13 @@ defmodule ServerWeb.EventControllerTest do
   # A second click, or two clicks racing: the bot reads the event again
   # and shows it as it is.
   test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying it is not a draft, to an event already published",
-       %{conn: conn} do
+       %{conn: conn, discord_server_id: discord_server_id} do
     acting_person_id = register_person!()
 
     drafted =
-      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+      conn
+      |> post_json(~p"/api/events", draft_request(acting_person_id, discord_server_id))
+      |> json_response(201)
 
     path = ~p"/api/events/#{drafted["event_id"]}/publish"
     request = publish_request(acting_person_id, nil)
@@ -650,9 +689,9 @@ defmodule ServerWeb.EventControllerTest do
   # before drafting checked. The bot tells the member so, and the event
   # stays a draft.
   test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying the Discord server has no forum channel, recording nothing",
-       %{conn: conn} do
+       %{conn: conn, discord_server_id: discord_server_id} do
     acting_person_id = register_person!()
-    request = draft_request(acting_person_id)
+    request = draft_request(acting_person_id, discord_server_id)
     without_forum_channel = "1100000000000000002"
 
     {:ok, drafted, :drafted} =
@@ -694,9 +733,9 @@ defmodule ServerWeb.EventControllerTest do
   # Drafted for a start that has passed since: the bot tells the member
   # so, and the event stays a draft.
   test "POST /api/events/:event_id/publish answers the 409 the API spec describes, saying the start has passed, recording nothing",
-       %{conn: conn} do
+       %{conn: conn, discord_server_id: discord_server_id} do
     acting_person_id = register_person!()
-    request = draft_request(acting_person_id)
+    request = draft_request(acting_person_id, discord_server_id)
     drafted_at = ~U[2020-01-01 00:00:00Z]
     past_start_local = "2020-06-12T18:00"
 
@@ -752,8 +791,8 @@ defmodule ServerWeb.EventControllerTest do
         {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
       ] do
     test "POST /api/events/:event_id/publish answers the 422 the API spec describes to an acting Person ID that #{label}",
-         %{conn: conn} do
-      drafted = draft!(conn)
+         %{conn: conn, discord_server_id: discord_server_id} do
+      drafted = draft!(conn, discord_server_id)
       expected_pointers = ["/acting_person_id"]
 
       conn =
@@ -775,11 +814,13 @@ defmodule ServerWeb.EventControllerTest do
   # for an organizer who is Discord server admin there.
   for client <- [:bot, :web] do
     test "POST /api/events/:event_id/publish answers the 422 the API spec describes, naming /server, to a Discord server the #{client} client states, publishing nothing",
-         %{conn: conn} do
+         %{conn: conn, discord_server_id: discord_server_id} do
       organizer_id = register_person!()
 
       drafted =
-        conn |> post_json(~p"/api/events", draft_request(organizer_id)) |> json_response(201)
+        conn
+        |> post_json(~p"/api/events", draft_request(organizer_id, discord_server_id))
+        |> json_response(201)
 
       server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
       expected_pointers = ["/server"]
@@ -831,8 +872,8 @@ defmodule ServerWeb.EventControllerTest do
 
   # The bot records the post it created for a published event.
   test "PUT /api/events/:event_id/forum-post records the post of a published event and answers it, as the API spec describes",
-       %{conn: conn} do
-    published = publish!(conn)
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
 
     conn =
       put_json(conn, ~p"/api/events/#{published["event_id"]}/forum-post", %{"post_id" => @post_id})
@@ -847,8 +888,8 @@ defmodule ServerWeb.EventControllerTest do
 
   # Only the bot creates forum posts.
   test "PUT /api/events/:event_id/forum-post answers 403 to a client other than the bot, recording nothing",
-       %{conn: conn} do
-    published = publish!(conn)
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
     expected_body = %{"errors" => %{"detail" => "Forbidden"}}
 
     conn =
@@ -863,8 +904,8 @@ defmodule ServerWeb.EventControllerTest do
   # First writer wins: the bot whose post lost reads the event to learn
   # which post won, and deletes its own.
   test "PUT /api/events/:event_id/forum-post answers the 409 the API spec describes to another post once one is recorded, keeping the first",
-       %{conn: conn} do
-    published = publish!(conn)
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
     path = ~p"/api/events/#{published["event_id"]}/forum-post"
     recorded = conn |> put_json(path, %{"post_id" => @post_id}) |> json_response(200)
     expected_body = %{"errors" => %{"detail" => "Conflict"}}
@@ -884,8 +925,8 @@ defmodule ServerWeb.EventControllerTest do
 
   # A draft has no forum channel yet, so no post.
   test "PUT /api/events/:event_id/forum-post answers the 409 the API spec describes to a draft",
-       %{conn: conn} do
-    drafted = draft!(conn)
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
     expected_body = %{"errors" => %{"detail" => "Conflict"}}
 
     conn =
@@ -933,8 +974,8 @@ defmodule ServerWeb.EventControllerTest do
   # The spec's pattern lets an ID with a final newline through; the domain
   # refuses it.
   test "PUT /api/events/:event_id/forum-post answers the 422 the API spec describes to a post ID the domain refuses",
-       %{conn: conn} do
-    published = publish!(conn)
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
     expected_pointers = ["/post_id"]
 
     conn =
@@ -949,8 +990,8 @@ defmodule ServerWeb.EventControllerTest do
 
   # The bot retries a record whose answer it did not get.
   test "PUT /api/events/:event_id/forum-post answers a retry of the post recorded with the event as it is",
-       %{conn: conn} do
-    published = publish!(conn)
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
     path = ~p"/api/events/#{published["event_id"]}/forum-post"
     recorded = conn |> put_json(path, %{"post_id" => @post_id}) |> json_response(200)
 
@@ -979,9 +1020,9 @@ defmodule ServerWeb.EventControllerTest do
   # session, the bot for the Person its interaction resolved.
   for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
     test "POST /api/events/:event_id/declare-interest declares the interest of a Person for #{label}, answering their participation, as the API spec describes",
-         %{conn: conn} do
-      published = publish!(conn)
-      person_id = register_person!("80351110224678913")
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
 
       expected_body = %{
         "event_id" => published["event_id"],
@@ -1005,9 +1046,9 @@ defmodule ServerWeb.EventControllerTest do
   # A draft is private to its organizers; telling it apart from a missing
   # event would reveal it.
   test "POST /api/events/:event_id/declare-interest answers the 404 the API spec describes to a Person who may not see the draft, recording nothing",
-       %{conn: conn} do
-    drafted = draft!(conn)
-    person_id = register_person!("80351110224678913")
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    person_id = register_person!()
     expected_declared_count = 0
 
     conn =
@@ -1025,11 +1066,13 @@ defmodule ServerWeb.EventControllerTest do
 
   # Only the API lets an organizer ask: a draft has no post to click on.
   test "POST /api/events/:event_id/declare-interest answers the 409 the API spec describes, saying the event is not published, to a draft's organizer, recording nothing",
-       %{conn: conn} do
+       %{conn: conn, discord_server_id: discord_server_id} do
     organizer_id = register_person!()
 
     drafted =
-      conn |> post_json(~p"/api/events", draft_request(organizer_id)) |> json_response(201)
+      conn
+      |> post_json(~p"/api/events", draft_request(organizer_id, discord_server_id))
+      |> json_response(201)
 
     expected_declared_count = 0
 
@@ -1056,10 +1099,10 @@ defmodule ServerWeb.EventControllerTest do
   # No story moves an event past Scheduled yet, so the stored event is put
   # there directly, as the story that makes an event take place will.
   test "POST /api/events/:event_id/declare-interest answers the 409 the API spec describes, saying the event no longer takes interest, to an event that took place, recording nothing",
-       %{conn: conn} do
-    published = publish!(conn)
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish!(conn, discord_server_id)
     took_place!(published["event_id"])
-    person_id = register_person!("80351110224678913")
+    person_id = register_person!()
     expected_declared_count = 0
 
     expected_body = %{
@@ -1088,8 +1131,8 @@ defmodule ServerWeb.EventControllerTest do
         {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
       ] do
     test "POST /api/events/:event_id/declare-interest answers the 422 the API spec describes to an acting Person ID that #{label}, recording nothing",
-         %{conn: conn} do
-      published = publish!(conn)
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
       expected_pointers = ["/acting_person_id"]
       expected_declared_count = 0
 
@@ -1115,9 +1158,9 @@ defmodule ServerWeb.EventControllerTest do
   # client.
   for client <- [:bot, :web] do
     test "POST /api/events/:event_id/declare-interest answers the 422 the API spec describes, naming /server, to a Discord server the #{client} client states, recording nothing",
-         %{conn: conn} do
-      published = publish!(conn)
-      person_id = register_person!("80351110224678913")
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      person_id = register_person!()
       server = %{"discord_server_id" => "1100000000000000001", "administrator" => true}
       request = Map.put(declare_interest_request(person_id), "server", server)
       expected_pointers = ["/server"]
@@ -1224,13 +1267,15 @@ defmodule ServerWeb.EventControllerTest do
     |> put(path, Jason.encode!(request))
   end
 
-  # A draft by a newly registered Person, published in the forum channel
-  # of its Discord server, as the API answered it.
-  defp publish!(conn) do
+  # A draft by a newly registered Person in the Discord server, published
+  # in its forum channel, as the API answered it.
+  defp publish!(conn, discord_server_id) do
     acting_person_id = register_person!()
 
     drafted =
-      conn |> post_json(~p"/api/events", draft_request(acting_person_id)) |> json_response(201)
+      conn
+      |> post_json(~p"/api/events", draft_request(acting_person_id, discord_server_id))
+      |> json_response(201)
 
     conn
     |> post_json(
@@ -1249,10 +1294,10 @@ defmodule ServerWeb.EventControllerTest do
 
   # A draft the spec takes, as the bot sends it for a member of the Discord
   # server it names. Paris is on UTC+2 in June.
-  defp draft_request(acting_person_id \\ @acting_person_id) do
+  defp draft_request(acting_person_id, discord_server_id) do
     %{
       "acting_person_id" => acting_person_id,
-      "server" => %{"discord_server_id" => "1100000000000000001", "administrator" => false},
+      "server" => %{"discord_server_id" => discord_server_id, "administrator" => false},
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
       "schedule" => %{
@@ -1288,9 +1333,12 @@ defmodule ServerWeb.EventControllerTest do
     forum_channel_id
   end
 
-  # A draft by a newly registered Person, as the API answered it.
-  defp draft!(conn) do
-    conn |> post_json(~p"/api/events", draft_request(register_person!())) |> json_response(201)
+  # A draft by a newly registered Person in the Discord server, as the API
+  # answered it.
+  defp draft!(conn, discord_server_id) do
+    conn
+    |> post_json(~p"/api/events", draft_request(register_person!(), discord_server_id))
+    |> json_response(201)
   end
 
   defp deep_merge(map, changes) do
@@ -1349,8 +1397,8 @@ defmodule ServerWeb.EventControllerTest do
   end
 
   # A Person, as the bot's first interaction for a member registers them,
-  # and their PersonId.
-  defp register_person!(discord_user_id \\ "80351110224678912") do
+  # and their PersonId: by default, a member no other test registers.
+  defp register_person!(discord_user_id \\ unique_snowflake()) do
     {:ok, %{person: person}} =
       Server.Identity.resolve_discord_person(%{
         discord_user_id: discord_user_id,
