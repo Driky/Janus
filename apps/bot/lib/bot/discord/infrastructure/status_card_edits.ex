@@ -181,6 +181,17 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   def handle_info({:redraw_timeout, _ref}, state), do: {:noreply, state}
   def handle_info({ref, _result}, state) when is_reference(ref), do: {:noreply, state}
 
+  # No part of the edits sends anything else: logged by its shape, which
+  # holds none of its values, rather than crash and drop every change
+  # waiting to be redrawn.
+  def handle_info(message, state) do
+    Logger.warning(
+      "The status card edits got a message they do not expect: #{Crash.shape(message)}"
+    )
+
+    {:noreply, state}
+  end
+
   defp end_redraw(state, ref, result) do
     {{event_id, _pid}, redraws} = Map.pop!(state.redraws, ref)
     report(event_id, result, state)
