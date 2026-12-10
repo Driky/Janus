@@ -70,6 +70,21 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     assert_receive {:redraw, @event_id, ^sent_card, _redraw}
   end
 
+  # The edits keep only the cards that are busy, however many events the
+  # bot has drawn.
+  test "forgets the status card a redraw sent once the card's window passed with no change waiting" do
+    sent_card = {"1578694137836750001", %{title: "Picnic by the lake"}}
+    {edits, time} = start_edits()
+
+    StatusCardEdits.mark(edits, @event_id)
+    assert_receive {:redraw, @event_id, nil, first}
+    end_redraw(edits, first, {:ok, sent_card})
+    advance(time, edits, @window)
+    StatusCardEdits.mark(edits, @event_id)
+
+    assert_receive {:redraw, @event_id, nil, _redraw}
+  end
+
   # Starts the status card edits with a time the test moves on itself (see
   # `advance/3`), from 0: a clock, and timers that fire when the test
   # moves the clock past them. Each redraw tells the test it started, as
