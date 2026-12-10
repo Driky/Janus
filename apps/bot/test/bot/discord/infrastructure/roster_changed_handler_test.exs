@@ -67,6 +67,40 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
     assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Gauging interest"}}, true}
   end
 
+  # The stream hands every domain event to every handler. InterestDeclared
+  # is followed by a RosterChanged in the same transaction, so redrawing
+  # on both would cost a click two edits of the post: the card is redrawn
+  # on RosterChanged alone.
+  for {label, domain_event} <- [
+        {"InterestDeclared", :interest_declared},
+        {"EventPublished", :event_published}
+      ] do
+    test "leaves #{label} alone, drawing nothing" do
+      assert RosterChangedHandler.handle_event(domain_event(unquote(domain_event))) == :ok
+    end
+  end
+
+  defp domain_event(:interest_declared) do
+    %Janus.Client.InterestDeclared{
+      id: "0193f1a2-7b3c-7def-8123-000000000003",
+      type: "InterestDeclared",
+      occurred_at: ~U[2026-12-09 10:00:00Z],
+      data: %Janus.Client.InterestDeclaredData{
+        event_id: @event_id,
+        person_id: "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+      }
+    }
+  end
+
+  defp domain_event(:event_published) do
+    %Janus.Client.EventPublished{
+      id: "0193f1a2-7b3c-7def-8123-000000000002",
+      type: "EventPublished",
+      occurred_at: ~U[2026-12-09 10:00:00Z],
+      data: %Janus.Client.EventPublishedData{event_id: @event_id}
+    }
+  end
+
   defp roster_changed do
     %RosterChanged{
       id: "0193f1a2-7b3c-7def-8123-000000000004",
