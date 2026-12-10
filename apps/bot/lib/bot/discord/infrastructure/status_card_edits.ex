@@ -129,6 +129,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
           | {:send_after, (pid(), term(), non_neg_integer() -> reference())}
 
   @failure_telemetry_event [:bot, :status_card, :redraw, :failure]
+  @start_telemetry_event [:bot, :status_card, :redraw, :start]
 
   @doc """
   The `:telemetry` event emitted once per failed redraw, with the
@@ -136,6 +137,16 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   """
   @spec failure_telemetry_event() :: [:bot | :status_card | :redraw | :failure, ...]
   def failure_telemetry_event, do: @failure_telemetry_event
+
+  @doc """
+  The `:telemetry` event emitted as each redraw starts, with the
+  measurement `lag`, how long, in milliseconds, the change first marked
+  since the card's last redraw started waited for this one, and the
+  metadata `event_id` and `discord_server_id`, nil while the edits do not
+  know the event's Discord server.
+  """
+  @spec start_telemetry_event() :: [:bot | :status_card | :redraw | :start, ...]
+  def start_telemetry_event, do: @start_telemetry_event
 
   @doc "Starts the status card edits with `options`."
   @spec start_link([option()]) :: GenServer.on_start()
@@ -351,6 +362,11 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   # fails as any other, and counts for its card's window and the cap.
   defp start_redraw(state, event_id, card, now) do
     state = %{state | started: state.started ++ [now]}
+
+    :telemetry.execute(@start_telemetry_event, %{lag: now - card.marked_at}, %{
+      event_id: event_id,
+      discord_server_id: nil
+    })
 
     case spawn_redraw(state, event_id) do
       {:ok, %Task{ref: ref, pid: pid}} ->
