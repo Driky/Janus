@@ -647,6 +647,33 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # A call for interest has no date yet: published, it gauges interest.
+  test "POST /api/events/:event_id/publish publishes a call for interest as gauging interest, with no schedule, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    acting_person_id = register_person!()
+
+    drafted =
+      conn
+      |> post_json(
+        ~p"/api/events",
+        acting_person_id |> draft_request(discord_server_id) |> Map.put("schedule", nil)
+      )
+      |> json_response(201)
+
+    expected = {"gauging_interest", nil}
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/publish",
+        publish_request(acting_person_id, nil)
+      )
+
+    body = json_response(conn, 200)
+    assert {body["status"], body["schedule"]} == expected
+    assert_operation_response(conn, @publish_operation_id)
+  end
+
   # A draft is private to its organizers; telling it apart from a missing
   # event would reveal it. Being Discord server admin of the event's
   # Discord server makes nobody an organizer, and the request states no
