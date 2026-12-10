@@ -64,7 +64,8 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
   end
 
   # A second click, or two clicks racing: the event is published already,
-  # so the card is read again and shows it as it is.
+  # so the card is read again and shows it as it is. Drawing its post,
+  # tested on its own, fails here and does not hold the card back.
   test "reads the event again, redraws the card and ends done when it is no longer a draft" do
     interaction = button_interaction(@custom_id)
 
@@ -76,7 +77,11 @@ defmodule Bot.Discord.Infrastructure.PublishEventButtonTest do
     test_pid = self()
 
     expect(Bot.ServerMock, :publish_event, fn @event_id, _request -> {:error, :not_a_draft} end)
-    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, recorded} end)
+
+    stub(Bot.ServerMock, :get_event, fn
+      @event_id, @person_id -> {:ok, recorded}
+      @event_id, nil -> {:error, :unavailable}
+    end)
 
     expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
       send(test_pid, {:edited, edit})

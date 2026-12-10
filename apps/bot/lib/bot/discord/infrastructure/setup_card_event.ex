@@ -31,6 +31,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
     with {:ok, event} <- ReadEvent.run(server(), event_id, person) do
       case event do
         %Event{forum_post: %EventForumPost{post_id: nil}} -> repair(event, person)
+        %Event{forum_post: %EventForumPost{}} -> redraw(event)
         %Event{} -> {:ok, event}
       end
     end
@@ -49,6 +50,11 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
 
         {:ok, event}
     end
+  end
+
+  defp redraw(%Event{event_id: event_id} = event) do
+    _drawn = EventPosts.draw(event_id)
+    {:ok, event}
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
