@@ -26,7 +26,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
       title: EventCard.title(event.title),
       fields:
         schedule_fields(event.schedule) ++
-          [EventCard.field("Place", event.place)] ++
+          [EventCard.field("Place", place(event.place))] ++
           roster_fields(view.roster) ++
           [EventCard.field("Your status", in_words(view.participation_status))],
       footer: "Overview"
@@ -38,6 +38,11 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # no start either until its date is chosen, must revisit this.
   defp schedule_fields(nil), do: [EventCard.field("When", "No date yet.")]
   defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
+
+  # Nothing sets a place yet, and Discord refuses a field with an empty
+  # value. A place longer than a field takes is cut to it.
+  defp place(nil), do: "No place set yet."
+  defp place(place), do: place
 
   defp roster_fields(roster) do
     roster
