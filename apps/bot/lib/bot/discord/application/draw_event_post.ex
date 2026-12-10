@@ -55,8 +55,9 @@ defmodule Bot.Discord.Application.DrawEventPost do
 
   A run stopped by a failure that may pass (the server away, timing out,
   failing or limiting the bot's rate; Discord failing for a moment) is run
-  again once, whole, after `retry_delay`: every step is idempotent. Any
-  other failure ends the run with the step it stopped at. A run has a
+  again once, whole, after `retry_delay` (see
+  `Bot.Discord.Application.Retry`): every step is idempotent. Any other
+  failure ends the run with the step it stopped at. A run has a
   deadline, the handler timeout of the stream that kills it: an attempt,
   the first or the retry, starts only with `attempt_time` left before it,
   since a kill between creating a post and recording it leaves a post
@@ -67,6 +68,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
   for the event goes on.
   """
 
+  alias Bot.Discord.Application.Retry
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.Forum
@@ -145,38 +147,18 @@ defmodule Bot.Discord.Application.DrawEventPost do
   @unscanned %{read: %{}, looked: nil}
 
   defp run_with_retry(ports, event_id) do
-    case attempt(ports, event_id, @unscanned) do
-      {{:error, {_step, reason} = failure}, scan} ->
-        cond do
-          not passing?(reason) ->
-            {:error, failure}
+    {result, scan} = attempt(ports, event_id, @unscanned)
 
-          time_left(ports) < ports.retry_delay + ports.attempt_time ->
-            {:error, {:no_time_to_retry, failure}}
-
-          true ->
-            Process.sleep(ports.retry_delay)
-            {result, _scan} = attempt(ports, event_id, scan)
-            result
-        end
-
-      {result, _scan} ->
-        result
-    end
+    Retry.once(ports, result, fn ->
+      {retried, _scan} = attempt(ports, event_id, scan)
+      retried
+    end)
   end
 
   # The handler running it is killed at its timeout, which could stop a
   # run between creating a post and recording it: an attempt, the retry
   # above all, starts only with an attempt's time left.
-  defp time_left(%{deadline: deadline}), do: deadline - System.monotonic_time(:millisecond)
-
-  # A failure a moment later may not meet: the server away, timing out,
-  # failing or limiting the bot's rate, Discord failing for a moment, or
-  # the bot still connecting to Discord.
-  defp passing?(:unavailable), do: true
-  defp passing?({:discord_unavailable, _error}), do: true
-  defp passing?(:bot_user_unknown), do: true
-  defp passing?(_reason), do: false
+  defp time_left(ports), do: Retry.time_left(ports)
 
   # Each step from here takes what the run learnt of the forum and gives
   # back its result with what it learnt.
