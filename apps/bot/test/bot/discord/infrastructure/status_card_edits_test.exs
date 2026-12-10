@@ -130,6 +130,31 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     end
   end
 
+  # A redraw is charged one request as it starts; one that made more (a
+  # closed post reopened, a whole post drawn) has the rest charged as it
+  # ends, so the next starts wait for them to leave the second.
+  test "charges the requests a redraw made beyond its first as it ends, the next card waiting for them" do
+    budget = 2
+    ended_at = 500
+    other_marked_at = 600
+    second = 1_000
+    reopened = %{@one_request | requests: 3}
+    other_event_id = "0193f1a2-7b3c-7def-8123-00000000000b"
+    {edits, time, _redraws} = start_edits(requests_per_second: budget)
+
+    mark(edits, @event_id)
+    assert_receive {:redraw, @event_id, redraw}
+    advance(time, edits, ended_at)
+    end_redraw(edits, redraw, {:ok, reopened})
+    advance(time, edits, other_marked_at)
+    mark(edits, other_event_id)
+    advance(time, edits, ended_at + second - 1)
+    while_charged = started()
+    advance(time, edits, ended_at + second)
+
+    assert {while_charged, started()} == {[@event_id], [other_event_id]}
+  end
+
   # A wake set for later is replaced when something falls due sooner, and
   # its message still comes: it starts nothing before its card's window.
   test "ignores a wake it no longer waits for" do
