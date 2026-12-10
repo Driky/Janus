@@ -33,8 +33,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   only when the budget has room for one request, which it is charged as
   it starts, and reports the requests it made, counted at the ports it
   ran through (see `Bot.Discord.Infrastructure.RedrawTally`); those beyond
-  the first are charged as it ends, so later starts wait for them. A
-  second may so briefly exceed the budget by the extra requests of the
+  the first are charged as it ends, so later starts wait for them. So a
+  second may briefly exceed the budget by the extra requests of the
   redraws in flight, which only a closed post or an event with no post
   recorded makes. A redraw that reports nothing (it crashed, exited, was
   killed for its timeout, could not start or returned outside its
@@ -63,13 +63,14 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   Nothing bounds the redraws in flight but the budget's starts times how
   long a redraw runs, at most `:timeout`: 20 starts a second at 0.5
-  seconds a redraw keep about 10 in flight. A card never has two, so a
-  Discord server whose routes Nostrum slows holds only its own redraws,
-  never a slot another Discord server's cards need. Nostrum queues the
-  requests of each route apart, a forum post's edits on a key of their
-  own, so a slow route delays only the requests queued behind it; a 429,
-  though, pauses every request of the bot until it passes, whichever
-  Discord server it came from. A redraw killed for its timeout may leave
+  seconds a redraw keep about 10 in flight. A card never has two, so the
+  redraws of a Discord server whose routes Nostrum slows delay only that
+  Discord server's cards, whose next redraws wait for them to end, and
+  never the starts of another Discord server's cards, which keep taking
+  their turns. Nostrum queues the requests of each route apart, a forum
+  post's edits on a key of their own, so a slow route delays only the
+  requests queued behind it; a 429, though, pauses every request of the
+  bot until it passes, whichever Discord server it came from. A redraw killed for its timeout may leave
   requests queued in Nostrum, which still go out after it, uncharged.
 
   A redraw always edits the card: the edits cannot know what it shows
@@ -78,8 +79,10 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   on publishing, and on the setup card's Refresh and Publish while no post
   is recorded; a second bot during a deploy). A card is forgotten once it
   is quiet: no change waiting, no redraw in flight and its window passed.
-  So the edits hold only the busy cards, and the Discord servers of the
-  events changed within the retention.
+  So the edits hold only the busy cards. An event's Discord server is
+  dropped at the first mark or start the edits handle once the retention
+  passed with no change to its card, so a bot that has gone idle keeps
+  the last ones until its next activity.
 
   Each redraw runs in a task of its own under `:task_supervisor`, unlinked
   from the edits, and is killed when it runs past `:timeout`, the stream's
@@ -202,8 +205,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   # Each card: when its last redraw started; when it was first marked
   # since, while a change waits; when it was last marked; and the
-  # reference of its redraw in flight. Each redraw in flight, by its task's reference: its card's
-  # event ID and its task's pid. The requests charged to the budget in the
+  # reference of its redraw in flight. Each redraw in flight, by its
+  # task's reference: its card's event ID and its task's pid. The requests charged to the budget in the
   # last second, each as the instant it was charged and how many, oldest
   # first. The Discord server of each event a redraw reported one for,
   # with when its card last changed, until the retention passes.
@@ -498,7 +501,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   defp window_passed?(%{started_at: started_at}, now, window), do: now - started_at >= window
 
   # A redraw that cannot start (its task supervisor down for a moment)
-  # fails as any other, and counts for its card's window and the cap.
+  # fails as any other, and counts for its card's window and the budget.
   defp start_redraw(state, event_id, card, now) do
     state = %{state | charges: state.charges ++ [{now, 1}]}
 
@@ -542,8 +545,8 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   defp exit_reason(reason), do: reason
 
   # Sets a wake for the next instant something is due: a waiting card's
-  # window passes with room for a request in the budget, or a quiet card's window
-  # passes, which forgets it. A card in flight is seen to when its redraw
+  # window passes with room for a request in the budget, or a quiet card's
+  # window passes, which forgets it. A card in flight is seen to when its redraw
   # ends. A wake already due by then is kept; a later one is replaced, and
   # its message ignored when it comes.
   defp set_wake(state, now) do

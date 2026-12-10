@@ -133,20 +133,22 @@ end
 # quiet (reopened on the refused edit, then edited again), and the whole
 # post drawn for an event with no post recorded, six requests when it
 # creates it (the forum listed twice, two requests each, the forum read
-# and the post created). The redraws
-# share a budget of requests_per_second Discord requests in any second,
-# 40 percent of Discord's global 50: interaction replies are not bound to
-# the global limit, so the other 30 serve mentions, digests and the bot's
-# other writes. A redraw starts only with room for one request, which it
-# is charged as it starts, and the requests it made beyond it are charged
-# as it ends, so a second may briefly exceed the budget by the extra
+# and the post created). The redraws share a budget of
+# requests_per_second Discord requests in any second, 40 percent of
+# Discord's global 50: interaction replies are not bound to the global
+# limit, so the other 30 serve mentions, digests and the bot's other
+# writes. A redraw starts only with room for one request, which it is
+# charged as it starts, and the requests it made beyond it are charged as
+# it ends, so a second may briefly exceed the budget by the extra
 # requests of the redraws in flight. When the budget is short, the
 # Discord servers with a card due take turns, the oldest change first
 # within each. A redraw reports its event's Discord server, which the
 # edits keep for discord_server_retention after the card last changed,
-# so a card busy again within the hour is placed at once, and the edits
-# hold only the events changed in the last hour; a card whose Discord
-# server is not known waits in a lane of its own, which takes one turn.
+# so a card busy again within the hour is placed at once; an event's
+# Discord server is dropped at the first mark or start the edits handle
+# once the hour passed with no change to its card, so an idle bot keeps
+# the last ones until its next activity. A card whose Discord server is
+# not known waits in a lane of its own, which takes one turn.
 # 20 requests a second keep about 40 constantly busy cards at full speed,
 # one redraw every window each; beyond that each card is redrawn about
 # every (busy cards / 20) seconds, always with the latest state.
