@@ -36,6 +36,23 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     refute_received {:redraw, _event_id, _sent_card, _redraw}
   end
 
+  # A redraw slowed by Discord's rate limits can outlast the window: the
+  # card never has two in flight, and the next one starts once it ends.
+  test "redraws a change marked while a redraw of the card is in flight once that redraw ends" do
+    past_window = @window + 1_000
+    {edits, time} = start_edits()
+
+    StatusCardEdits.mark(edits, @event_id)
+    assert_receive {:redraw, @event_id, nil, in_flight}
+    advance(time, edits, past_window)
+    StatusCardEdits.mark(edits, @event_id)
+    _state = :sys.get_state(edits)
+    refute_received {:redraw, _event_id, _sent_card, _redraw}
+    end_redraw(edits, in_flight, {:ok, nil})
+
+    assert_received {:redraw, @event_id, nil, _redraw}
+  end
+
   # Starts the status card edits with a time the test moves on itself (see
   # `advance/3`), from 0: a clock, and timers that fire when the test
   # moves the clock past them. Each redraw tells the test it started, as
