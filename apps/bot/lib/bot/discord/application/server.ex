@@ -8,6 +8,7 @@ defmodule Bot.Discord.Application.Server do
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.ForumSetup
+  alias Bot.Discord.Domain.PersonalEventView
 
   @typedoc """
   A role a member holds in the Discord server they act in, as the server's
@@ -103,6 +104,15 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback get_event(event_id :: String.t(), person_id :: String.t() | nil) ::
               {:ok, Event.t()} | {:error, read_failure()}
+
+  @doc """
+  Reads the personal event view of the Person `person_id` for the event
+  `event_id`: the event as they may see it, their participation status
+  and the event's roster. Returns the view, or a coarse reason, as for
+  `c:get_event/2`, the implementation having logged the whole cause.
+  """
+  @callback get_personal_event_view(event_id :: String.t(), person_id :: String.t()) ::
+              {:ok, PersonalEventView.t()} | {:error, read_failure()}
 
   @typedoc """
   Who publishes: the acting Person. Only the event's organizers publish

@@ -33,6 +33,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.ForumSetup
+  alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DeclareInterestConflict
@@ -52,6 +53,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
+  alias Janus.Client.RosterParticipant
   alias Janus.Client.PublishEventConflict
   alias Janus.Client.PublishEventRequest
   alias Janus.Client.RecordEventForumPostRequest
@@ -297,6 +299,39 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
       {:error, %Error{reason: reason} = error} ->
         call = %{action: "Reading event #{event_id} #{reader(person_id)}", response: "Event"}
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, read_failure(reason)}
+    end
+  end
+
+  @impl true
+  def get_personal_event_view(event_id, person_id),
+    do: get_personal_event_view(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Reads a personal event view like `get_personal_event_view/2`, giving up
+  after `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec get_personal_event_view(String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, PersonalEventView.t()} | {:error, Server.read_failure()}
+  def get_personal_event_view(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = [acting_person_id: person_id] ++ operation_options(timeout_ms, client_options)
+
+    case Operations.get_personal_event_view(event_id, options) do
+      {:ok, view} ->
+        {:ok,
+         %PersonalEventView{
+           event: to_event(view.event),
+           participation_status: view.participation_status,
+           roster: Enum.map(view.roster, &to_roster_participant/1)
+         }}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Reading the personal event view of event #{event_id} for Person #{person_id}",
+          response: "PersonalEventView"
+        }
+
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
         {:error, read_failure(reason)}
     end
@@ -571,6 +606,15 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       person_id: organizer.person_id,
       display_name: organizer.display_name,
       discord_user_id: organizer.discord_user_id
+    }
+  end
+
+  defp to_roster_participant(%RosterParticipant{} = participant) do
+    %Bot.Discord.Domain.RosterParticipant{
+      person_id: participant.person_id,
+      display_name: participant.display_name,
+      discord_user_id: participant.discord_user_id,
+      status: participant.status
     }
   end
 
