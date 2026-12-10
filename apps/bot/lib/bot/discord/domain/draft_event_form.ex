@@ -145,17 +145,30 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   """
   @type draft :: %{title: String.t(), description: String.t(), schedule: schedule() | nil}
 
+  @typedoc """
+  Why a submitted form asks for no draft the bot can send: it cannot read
+  the start or the duration, or a fixed date lacks its duration, its time
+  zone or both.
+  """
+  @type read_error ::
+          :invalid_start
+          | :invalid_duration
+          | :missing_duration
+          | :missing_time_zone
+          | :missing_duration_and_time_zone
+
   @doc """
   Reads the submitted fields, by their IDs, into the draft they ask for,
-  or says which the bot cannot read: the start, then the duration. A field
-  left empty may come back empty or not at all.
+  or says what keeps the bot from it: the start it cannot read, then a
+  duration or time zone missing, then the duration it cannot read. A field
+  left empty may come back empty or not at all, and one of spaces only is
+  empty.
 
-  The start chooses the mode: left empty (or only spaces), the draft is a
-  call for interest, with no schedule, whatever the duration and time zone
-  hold; filled, it is a fixed date.
+  The start chooses the mode: left empty, the draft is a call for
+  interest, with no schedule, whatever the duration and time zone hold;
+  filled, it is a fixed date, which needs both.
   """
-  @spec read(%{String.t() => String.t()}) ::
-          {:ok, draft()} | {:error, :invalid_start | :invalid_duration}
+  @spec read(%{String.t() => String.t()}) :: {:ok, draft()} | {:error, read_error()}
   def read(submitted) do
     with {:ok, schedule} <- read_schedule(submitted) do
       {:ok,
@@ -168,23 +181,34 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   end
 
   defp read_schedule(submitted) do
-    case submitted |> Map.get("start", "") |> String.trim() do
+    case typed(submitted, "start") do
       "" -> {:ok, nil}
-      start -> read_fixed_date(start, submitted)
+      start -> read_fixed_date(start, typed(submitted, "duration"), typed(submitted, "time_zone"))
     end
   end
 
-  defp read_fixed_date(start, submitted) do
+  defp read_fixed_date(start, duration, time_zone) do
     with {:ok, starts_at_local} <- parse_start(start),
-         {:ok, duration_minutes} <- parse_duration(Map.get(submitted, "duration", "")) do
+         :ok <- given(duration, time_zone),
+         {:ok, duration_minutes} <- parse_duration(duration) do
       {:ok,
        %{
          starts_at_local: starts_at_local,
          duration_minutes: duration_minutes,
-         time_zone: submitted |> Map.get("time_zone", "") |> String.trim()
+         time_zone: time_zone
        }}
     end
   end
+
+  # What was typed in the field `id`, trimmed: empty when Discord handed
+  # it back empty or not at all.
+  defp typed(submitted, id), do: submitted |> Map.get(id, "") |> String.trim()
+
+  # A fixed date needs both its duration and its time zone.
+  defp given("", ""), do: {:error, :missing_duration_and_time_zone}
+  defp given("", _time_zone), do: {:error, :missing_duration}
+  defp given(_duration, ""), do: {:error, :missing_time_zone}
+  defp given(_duration, _time_zone), do: :ok
 
   # ISO 8601's order only: a day and month in another order read
   # differently from one country to the next.
