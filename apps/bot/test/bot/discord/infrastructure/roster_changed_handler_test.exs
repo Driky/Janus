@@ -2,7 +2,6 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
   # Not async: the status card edits run under a fixed name.
   use ExUnit.Case, async: false
 
-  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Domain.Event
@@ -37,17 +36,24 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
       end
     end
 
-    start_supervised!({StatusCardEdits, edits_options(redraw: redraw)})
+    task_supervisor = start_supervised!(Task.Supervisor)
+    start_supervised!({StatusCardEdits, edits_options(task_supervisor, redraw: redraw)})
 
     assert RosterChangedHandler.handle_event(roster_changed()) == :ok
     assert_receive {:redrawing, @event_id}
   end
 
-  # The roster changed: the status card is redrawn from the event as the
-  # server counts it now.
-  test "redraws the status card of the event's post with the count the server gives" do
+  # The roster changed: the status card edits redraw the status card from
+  # the event as the server counts it now.
+  test "has the status card of the event's post redrawn with the count the server gives" do
     expected_field = %{name: "Interested", value: "1"}
     test_pid = self()
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, [])})
+
+    for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
+        do: allow(mock, test_pid, edits)
 
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
@@ -61,32 +67,11 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
       :ok
     end)
 
-    assert RosterChangedHandler.handle_event(roster_changed()) == :ok
-    assert_received {:redrawn, %{embed: %{fields: fields}}}
+    RosterChangedHandler.handle_event(roster_changed())
+
+    assert_receive {:redrawn, %{embed: %{fields: fields}}}
+    await_redraws(task_supervisor)
     assert expected_field in fields
-  end
-
-  # The dispatcher logs only the shape of what a handler returns, so the
-  # handler logs why, with what fixes it, as an error.
-  test "logs why it could not redraw the post, saying the next change to the roster or the organizer's Refresh redraws it, and returns the failure" do
-    untagged_forum = %{forum() | available_tags: []}
-
-    expected_line =
-      "[error] Redrawing the forum post of event #{@event_id} after a change to its roster " <>
-        "failed: the forum has no Gauging interest tag (someone renamed or deleted it): run " <>
-        "/setup again, which puts the tags back. The next change to the event's roster, or " <>
-        "the organizer's Refresh on the setup card, redraws it."
-
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
-    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
-    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
-    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
-    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
-    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post()} end)
-
-    {result, log} = with_log(fn -> RosterChangedHandler.handle_event(roster_changed()) end)
-
-    assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Gauging interest"}}, true}
   end
 
   # The stream hands every domain event to every handler. InterestDeclared
@@ -102,13 +87,22 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
     end
   end
 
-  # The status card edits under their name, as the bot runs them, with
-  # `changes`.
-  defp edits_options(changes) do
+  # Waits for every redraw under `task_supervisor` to end, so none calls
+  # a mock once the test is over.
+  defp await_redraws(task_supervisor) do
+    for redraw <- Task.Supervisor.children(task_supervisor) do
+      monitor = Process.monitor(redraw)
+      assert_receive {:DOWN, ^monitor, :process, ^redraw, _reason}
+    end
+  end
+
+  # The status card edits under their name, as the bot runs them, their
+  # redraws under `task_supervisor`, with `changes`.
+  defp edits_options(task_supervisor, changes) do
     Keyword.merge(
       [
         name: StatusCardEdits,
-        task_supervisor: start_supervised!(Task.Supervisor),
+        task_supervisor: task_supervisor,
         window: 2_000,
         max_per_second: 10,
         timeout: 15_000

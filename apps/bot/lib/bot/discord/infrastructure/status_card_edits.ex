@@ -37,15 +37,27 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     GenServer.start_link(__MODULE__, options, if(name, do: [name: name], else: []))
   end
 
-  @doc "Marks the status card of the event `event_id` as changed."
+  @doc """
+  Marks the status card of the event `event_id` as changed, for the
+  status card edits `server`, those running under this module's name by
+  default.
+  """
   @spec mark(GenServer.server(), String.t()) :: :ok
-  def mark(server, event_id), do: GenServer.cast(server, {:mark, event_id})
+  def mark(server \\ __MODULE__, event_id), do: GenServer.cast(server, {:mark, event_id})
 
   @impl GenServer
-  def init(options),
-    do:
-      {:ok,
-       options |> Map.new() |> Map.merge(%{cards: %{}, redraws: %{}, started: [], wake: nil})}
+  def init(options) do
+    defaults = %{
+      redraw: &EventPosts.draw/2,
+      clock: fn -> System.monotonic_time(:millisecond) end,
+      send_after: &Process.send_after/3
+    }
+
+    {:ok,
+     defaults
+     |> Map.merge(Map.new(options))
+     |> Map.merge(%{cards: %{}, redraws: %{}, started: [], wake: nil})}
+  end
 
   @impl GenServer
   def handle_cast({:mark, event_id}, state) do

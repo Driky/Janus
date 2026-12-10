@@ -2,43 +2,37 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   @moduledoc """
   The handler of `RosterChanged`: an event's roster changed (a Person
   joined it or left it, or a participant went from Interested to Going or
-  back), so the bot draws the event's forum post again
-  (`Bot.Discord.Infrastructure.EventPosts`), whose status card shows the
-  counts the server gives now. Every other domain event is left alone.
+  back), so the event's status card must show the counts the server gives
+  now. It marks the card as changed in
+  `Bot.Discord.Infrastructure.StatusCardEdits` and returns at once: the
+  stream handles one stream message after the other, so a handler that
+  waited for the redraw would keep the changes that follow from
+  collapsing into it. The status card edits redraw the card at once after
+  a quiet spell, then at most once a window, from the event as the server
+  gives it then. Every other domain event is left alone.
 
   No handler of the bot acts on `InterestDeclared`, which every handler
   leaves alone: the server records a `RosterChanged` after it, in the
-  same transaction, and this handler redraws the card on that one, so a
-  click on Interested costs one redraw of the post, not two.
+  same transaction, and this handler has the card redrawn on that one,
+  so a click on Interested costs at most one redraw of the post, not two.
 
-  A run converges on the event's current state, so the handler is
-  idempotent, and a redraw counts every change made before it. A failure
-  is logged here, with what fixes it, and returned, so the dispatcher logs
-  and counts it and the stream moves on (see the design's Handler
-  failures). Until later handlers touch the event, the next change to its
-  roster, or the organizer's Refresh on the setup card, is what redraws
-  the card.
+  Marking a card is idempotent, and a redraw counts every change marked
+  before it started. A redraw that fails is logged by the status card
+  edits, with what fixes it, never here: this handler has returned by
+  then. A change marked but not redrawn when the bot stops is not
+  redrawn until the next change to the event's roster or the organizer's
+  Refresh on the setup card, since the stream's checkpoint has moved past
+  it.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
 
-  alias Bot.Discord.Infrastructure.EventPosts
+  alias Bot.Discord.Infrastructure.StatusCardEdits
   alias Janus.Client.RosterChanged
 
-  require Logger
-
   @impl true
-  def handle_event(%RosterChanged{data: %{event_id: event_id}}) do
-    with {:error, failure} = failed <- EventPosts.draw(event_id) do
-      Logger.error(
-        "Redrawing the forum post of event #{event_id} after a change to its roster failed: " <>
-          "#{EventPosts.describe(failure)}. The next change to the event's roster, or the " <>
-          "organizer's Refresh on the setup card, redraws it."
-      )
-
-      failed
-    end
-  end
+  def handle_event(%RosterChanged{data: %{event_id: event_id}}),
+    do: StatusCardEdits.mark(event_id)
 
   def handle_event(_domain_event), do: :ok
 end

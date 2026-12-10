@@ -120,6 +120,21 @@ else
     attempt_time: :timer.seconds(5)
 end
 
+# How often the bot edits a status card (Bot.Discord.Infrastructure.
+# StatusCardEdits), as the rate-limit spike found safe
+# (docs/spikes/status-card-edit-rate.md): Discord lets each forum post
+# take a burst of 5 edits, then 1 per second, and Nostrum answers a 429 by
+# pausing every request of the bot, interaction replies included, for up
+# to 5 seconds. So a card is redrawn at once after a quiet spell, then at
+# most once every window (milliseconds), half the refill rate, which
+# leaves room for a second bot process during a deploy; and the whole bot
+# starts at most max_per_second redraws in any second, a fifth of
+# Discord's 50 requests per second, the cards waiting for a slot going
+# out oldest change first.
+config :bot, :status_card_edits,
+  window: :timer.seconds(2),
+  max_per_second: 10
+
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
