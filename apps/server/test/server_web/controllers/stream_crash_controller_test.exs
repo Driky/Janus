@@ -1,5 +1,10 @@
 defmodule ServerWeb.StreamCrashControllerTest do
-  use ServerWeb.ConnCase, async: true
+  # Not async: the API takes a client's own consumer only, so these tests
+  # report the bot's crashes and save its checkpoint under the consumer
+  # "bot", a key no test can make its own. An async test that wrote it too
+  # would wait on this one's uncommitted row, or deadlock with it, and
+  # ExUnit runs sync tests after async ones, one module at a time.
+  use ServerWeb.ConnCase, async: false
 
   # Parking and refusing log errors and warnings, which the tests that
   # check them capture themselves.

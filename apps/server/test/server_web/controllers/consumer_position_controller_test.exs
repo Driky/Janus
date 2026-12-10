@@ -1,5 +1,10 @@
 defmodule ServerWeb.ConsumerPositionControllerTest do
-  use ServerWeb.ConnCase, async: true
+  # Not async: the API takes a client's own consumer only, so these tests
+  # save the bot's checkpoint under the consumer "bot", a key no test can
+  # make its own. An async test that wrote it too
+  # would wait on this one's uncommitted row, or deadlock with it, and
+  # ExUnit runs sync tests after async ones, one module at a time.
+  use ServerWeb.ConnCase, async: false
 
   import OpenApiSpex.TestAssertions
 
