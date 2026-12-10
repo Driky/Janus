@@ -149,6 +149,23 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     end
   end
 
+  # A call for interest has no start to pass: its card offers Publish
+  # however late it is drawn, never Draft again.
+  test "has Publish and Refresh for a draft with no schedule, however late it is drawn" do
+    long_after_any_start = ~U[2099-01-01 00:00:00Z]
+
+    expected_controls = [
+      {"Publish", "publish_event:#{@event_id}"},
+      {"Refresh", "refresh_setup_card:#{@event_id}"}
+    ]
+
+    controls =
+      for control <- SetupCard.card(event(%{schedule: nil}), long_after_any_start).controls,
+          do: {control.label, ButtonId.encode(control.button_id)}
+
+    assert controls == expected_controls
+  end
+
   # Once published (or cancelled), there is nothing to publish.
   test "has only Refresh once the event is past the draft" do
     expected_controls = [{"Refresh", "refresh_setup_card:#{@event_id}"}]
