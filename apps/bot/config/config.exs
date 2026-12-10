@@ -138,10 +138,12 @@ config :bot, :status_card_edits,
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
-# forum post, and a RosterChanged draws it again with the counts the
-# server gives now. InterestDeclared has none: the RosterChanged recorded
-# after it redraws the post, so a click costs one redraw. Each domain
-# event handler for an event draws its post again
+# forum post, and a RosterChanged marks its status card changed in the
+# status card edits (see :status_card_edits above), which redraw the post
+# with the counts the server gives then, collapsing the changes of a
+# window into one edit. InterestDeclared has none: the RosterChanged
+# recorded after it has the post redrawn, so a click costs at most one
+# redraw. Every draw of an event's post draws it again
 # (Bot.Discord.Application.DrawEventPost), so they converge.
 config :bot,
   domain_event_handlers: [

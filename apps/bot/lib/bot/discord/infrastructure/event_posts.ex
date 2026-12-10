@@ -3,9 +3,11 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   Runs `Bot.Discord.Application.DrawEventPost` with the ports configured
   under `:event_post` in `config/config.exs` (the server port, the forums
   and forum posts ports, and the delay before its one retry), for every
-  caller: the `EventPublished` handler, the `RosterChanged` handler,
-  which redraws the status card with the counts the server gives now, and
-  a setup card's Refresh and Publish, which repair a post the handlers
+  caller: the `EventPublished` handler; the status card edits
+  (`Bot.Discord.Infrastructure.StatusCardEdits`), which redraw the status
+  card after a change to the event's roster, with the counts the server
+  gives then, through `draw/2`, given the card they last sent; and a
+  setup card's Refresh and Publish, which repair a post the handlers
   could not draw.
 
   It logs, once for every caller, what only the log can say: a post
