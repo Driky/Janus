@@ -58,17 +58,13 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
 
   # A repeat click, or the bot and the web app both: however often a
   # Person declares interest, they are on the roster once, and the
-  # consumers hear of it once.
-  property "records InterestDeclared once, however many times a Person declares interest" do
+  # consumers hear of it once. What the first declaration records is
+  # pinned by the test above.
+  property "records what the first declaration records once, however many times a Person declares interest" do
     event = event(:scheduled)
 
-    expected_participation = %Participation{
-      event_id: @event_id,
-      person_id: @person,
-      status: :interested
-    }
-
-    expected_recorded = [%InterestDeclared{event_id: @event_id, person_id: @person}]
+    {:ok, expected_participation, expected_recorded} =
+      Participation.declare_interest(event, @person, nil)
 
     check all declarations <- integer(1..20) do
       {participation, recorded} =
