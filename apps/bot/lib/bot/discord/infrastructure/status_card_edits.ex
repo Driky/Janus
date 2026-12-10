@@ -68,18 +68,39 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   def handle_info({ref, result}, %{redraws: redraws} = state)
       when is_map_key(redraws, ref) do
     Process.demonitor(ref, [:flush])
-    {event_id, redraws} = Map.pop!(redraws, ref)
-    report(event_id, result)
-    cards = Map.update!(state.cards, event_id, &ended(&1, result))
-    {:noreply, start_due(%{state | cards: cards, redraws: redraws})}
+    {:noreply, end_redraw(state, ref, result)}
   end
 
-  defp report(_event_id, {:ok, _sent_card}), do: :ok
+  def handle_info({:redraw_timeout, ref}, %{redraws: redraws} = state)
+      when is_map_key(redraws, ref) do
+    {_event_id, pid} = Map.fetch!(redraws, ref)
+    Process.demonitor(ref, [:flush])
+    Process.exit(pid, :kill)
+    {:noreply, end_redraw(state, ref, :timed_out)}
+  end
 
-  defp report(event_id, {:error, failure}),
+  # The timeout of a redraw that ended in time, or the result of one
+  # stopped for its timeout just as it ended.
+  def handle_info({:redraw_timeout, _ref}, state), do: {:noreply, state}
+  def handle_info({ref, _result}, state) when is_reference(ref), do: {:noreply, state}
+
+  defp end_redraw(state, ref, result) do
+    {{event_id, _pid}, redraws} = Map.pop!(state.redraws, ref)
+    report(event_id, result, state)
+    cards = Map.update!(state.cards, event_id, &ended(&1, result))
+    start_due(%{state | cards: cards, redraws: redraws})
+  end
+
+  defp report(_event_id, {:ok, _sent_card}, _state), do: :ok
+
+  defp report(event_id, {:error, failure}, _state),
     do: log_failure(event_id, EventPosts.describe(failure))
 
-  defp report(event_id, {:crashed, crash}), do: log_failure(event_id, "it crashed", "\n" <> crash)
+  defp report(event_id, {:crashed, crash}, _state),
+    do: log_failure(event_id, "it crashed", "\n" <> crash)
+
+  defp report(event_id, :timed_out, state),
+    do: log_failure(event_id, "it did not finish within #{state.timeout} ms")
 
   defp log_failure(event_id, why, details \\ "") do
     Logger.error(
@@ -147,17 +168,19 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     redraw = state.redraw
     sent_card = card.sent
 
-    %Task{ref: ref} =
+    %Task{ref: ref, pid: pid} =
       Task.Supervisor.async_nolink(state.task_supervisor, fn ->
         run_redraw(redraw, event_id, sent_card)
       end)
+
+    state.send_after.(self(), {:redraw_timeout, ref}, state.timeout)
 
     card = %{card | started_at: now, marked_at: nil, redraw: ref}
 
     %{
       state
       | cards: Map.put(state.cards, event_id, card),
-        redraws: Map.put(state.redraws, ref, event_id),
+        redraws: Map.put(state.redraws, ref, {event_id, pid}),
         started: state.started ++ [now]
     }
   end
