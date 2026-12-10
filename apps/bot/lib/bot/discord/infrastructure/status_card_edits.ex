@@ -79,6 +79,12 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
     {:noreply, end_redraw(state, ref, :timed_out)}
   end
 
+  # An exit signal from a process linked to the redraw's task, which no
+  # catch sees, such as the task supervisor shutting down.
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %{redraws: redraws} = state)
+      when is_map_key(redraws, ref),
+      do: {:noreply, end_redraw(state, ref, {:exited, reason})}
+
   # The timeout of a redraw that ended in time, or the result of one
   # stopped for its timeout just as it ended.
   def handle_info({:redraw_timeout, _ref}, state), do: {:noreply, state}
@@ -98,6 +104,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
 
   defp report(event_id, {:crashed, crash}, _state),
     do: log_failure(event_id, "it crashed", "\n" <> crash)
+
+  defp report(event_id, {:exited, reason}, _state),
+    do: log_failure(event_id, "it exited: #{Crash.shape(reason)}")
 
   defp report(event_id, :timed_out, state),
     do: log_failure(event_id, "it did not finish within #{state.timeout} ms")
