@@ -102,11 +102,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {:ok, request}
   end
 
-  # The requests table holds the schedule whole or absent, as the events
-  # table does, should anything write past the repository.
+  # The requests table holds the schedule whole or absent, its duration
+  # within the domain's bounds (1 minute to 30 days), as the events table
+  # does, should anything write past the repository.
   for {label, schedule_columns} <- [
         {"a start with no zone or duration", %{starts_at: ~U[2027-06-12 16:00:00Z]}},
-        {"a zone with no start", %{time_zone: "Europe/Paris", duration_minutes: 180}}
+        {"a zone with no start", %{time_zone: "Europe/Paris", duration_minutes: 180}},
+        {"a duration of no minutes",
+         %{starts_at: ~U[2027-06-12 16:00:00Z], time_zone: "Europe/Paris", duration_minutes: 0}},
+        {"a duration over 30 days",
+         %{
+           starts_at: ~U[2027-06-12 16:00:00Z],
+           time_zone: "Europe/Paris",
+           duration_minutes: 43_201
+         }}
       ] do
     test "the draft requests table refuses #{label}" do
       {event, event_drafted} = draft(Uniq.UUID.uuid7())
