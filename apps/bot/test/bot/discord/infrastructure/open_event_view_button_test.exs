@@ -63,6 +63,27 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButtonTest do
     assert_received {:edited, ^expected_edit}
   end
 
+  # The event was deleted, or the Person may not see it.
+  test "says privately that the event is no longer available, and ends refused as not found" do
+    interaction = button_interaction(@custom_id)
+    expected_edit = %{content: OverviewTab.no_longer_available()}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:error, :not_found}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :not_found}
+  end
+
   defp view do
     %PersonalEventView{
       event: %Event{
