@@ -161,6 +161,20 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     assert UpdateStatusCard.run(ports(), @event_id) == {:error, {:reopen_post, refusal}}
   end
 
+  # A moderator deleted the post between the refused edit and the reopen:
+  # gone, as when the edit itself finds it gone, not a failure.
+  test "reports the post gone when Discord no longer has the post it would reopen" do
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> {:error, :unknown_channel} end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, {:post_gone, @post_id}}
+  end
+
   # As a drawing of the post does: a failure that may pass runs the update
   # again once, whole, the event read again.
   test "runs again once when Discord failed for a moment" do
