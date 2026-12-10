@@ -283,7 +283,8 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
   end
 
   # A sweep that stopped leaves the post drawn, so the run is no failure,
-  # but duplicates may stay until the organizer's Refresh sweeps again.
+  # but duplicates may stay until a sweep deletes them, which the
+  # organizer's Refresh tries again.
   test "logs a warning naming the event, why its sweep stopped and what sweeps again" do
     published = %Event{
       event_id: @event_id,
@@ -308,8 +309,9 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     expected_line =
       "[warning] The sweep for duplicates of the post of event #{@event_id} stopped: Discord " <>
         "refused at list_open_posts: :missing_access. The organizer's Refresh of the event's " <>
-        "setup card sweeps the forum again; until then, or until a moderator deletes it, a " <>
-        "duplicate it left stays."
+        "setup card, while they still have the card, sweeps again; a refusal for a lasting " <>
+        "reason, such as a missing permission, which /setup run again gives back, repeats " <>
+        "until then. Until a sweep deletes it, or a moderator does, a duplicate it left stays."
 
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
     stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, recorded} end)
