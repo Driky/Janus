@@ -47,8 +47,13 @@ defmodule ServerWeb.RenderValidationErrors do
   # refused twice when no member validates it: once for the `oneOf`, then
   # once more for each field of its members that was refused, which name
   # the field the client must change. The first only sums those up, so it
-  # is left out when they are there. A `oneOf` that more than one member
-  # validates is kept: the errors under it are not why it failed.
+  # is left out when they are there: errors at its own path (a value of
+  # the wrong type) or under it. A `oneOf` that more than one member
+  # validates is kept, since the errors under it are not why it failed,
+  # and so is one at the body's root, under which every path lies, a path
+  # parameter's included, so no error can be told to be its members'.
+  defp summary?(%OpenApiSpex.Cast.Error{reason: :one_of, path: []}, _errors), do: false
+
   defp summary?(
          %OpenApiSpex.Cast.Error{
            reason: :one_of,
