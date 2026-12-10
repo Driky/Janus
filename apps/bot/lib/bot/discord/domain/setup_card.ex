@@ -4,7 +4,9 @@ defmodule Bot.Discord.Domain.SetupCard do
   each time they refresh or publish it: the event as it is, where its
   forum post is once it is published, and the controls to set it up,
   Publish while it is a draft (Draft again in its place once its start
-  has passed), then Refresh. Only the organizer sees it, so it is a
+  has passed, which a call for interest, with no start, never has), then
+  Refresh. A call for interest shows that it has no date yet in place of
+  its start, end and duration. Only the organizer sees it, so it is a
   snapshot. Discord lets the bot edit it for 15 minutes after the
   interaction that drew it, and each Refresh click is a new one, so it
   stays refreshable for as long as the organizer still sees it.
@@ -205,9 +207,13 @@ defmodule Bot.Discord.Domain.SetupCard do
   defp forum_post_fields(%EventForumPost{post_id: post_id}),
     do: [EventCard.field("Forum post", "<##{post_id}>")]
 
-  # An event with no start yet (a call for interest, a date poll) has
-  # nothing to show in either zone, nor a duration.
-  defp schedule_fields(nil), do: [EventCard.field("When", "No start yet.")]
+  # An event with no start yet, a call for interest, has nothing to show
+  # in either zone, nor a duration: the card says what it is instead. The
+  # date poll, which will have no start either until its date is chosen,
+  # must revisit this.
+  defp schedule_fields(nil),
+    do: [EventCard.field("When", "No date yet: a call for interest, to see who would come.")]
+
   defp schedule_fields(%EventSchedule{} = schedule), do: EventCard.schedule_fields(schedule)
 
   defp footer("draft"), do: "Draft: only its organizers see it until it is published."
