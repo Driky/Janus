@@ -553,7 +553,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
     expected_line =
       "[warning] The status card edits are not running, so the status card of event " <>
         "#{@event_id} is not redrawn after this change to its roster: the next change to " <>
-        "the event's roster redraws it."
+        "the event's roster, or the organizer's Refresh of its setup card, redraws it."
 
     log = capture_log(fn -> StatusCardEdits.mark(:no_status_card_edits_here, @event_id) end)
 
