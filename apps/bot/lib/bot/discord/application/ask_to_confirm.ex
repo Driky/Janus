@@ -8,6 +8,9 @@ defmodule Bot.Discord.Application.AskToConfirm do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
 
+  # The most messages Discord gives in a page.
+  @page 100
+
   def run(%{drawn: drawn} = ports, request) do
     {:ok, outcome} = DrawEventPost.run(Map.delete(ports, :drawn), request.event_id)
     drawn.(outcome)
@@ -44,8 +47,10 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   defp ask(ports, event, request, user_ids) do
     post_id = event.forum_post.post_id
-    after_id = ConfirmRequest.lookup_after(request.occurred_at)
-    {:ok, posted} = ports.posts.list_messages_after(post_id, after_id)
+
+    {:ok, posted} =
+      posted_since(ports, post_id, ConfirmRequest.lookup_after(request.occurred_at), [])
+
     asked = ConfirmRequest.asked(posted, request.event_version)
 
     case Enum.reject(user_ids, &MapSet.member?(asked, &1)) do
@@ -53,6 +58,21 @@ defmodule Bot.Discord.Application.AskToConfirm do
       to_ask -> post(ports, event, request, to_ask)
     end
   end
+
+  # The post's messages after `after_id`, a page at a time: a full page
+  # may have more after it, read from its greatest ID on.
+  defp posted_since(ports, post_id, after_id, read) do
+    {:ok, page} = ports.posts.list_messages_after(post_id, after_id)
+
+    if length(page) == @page,
+      do: posted_since(ports, post_id, greatest_id(page), page ++ read),
+      else: {:ok, page ++ read}
+  end
+
+  # Snowflakes grow with time, compared as numbers, since one with more
+  # digits is greater.
+  defp greatest_id(page),
+    do: page |> Enum.map(&String.to_integer(&1.id)) |> Enum.max() |> Integer.to_string()
 
   defp post(ports, event, request, user_ids) do
     messages =
