@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Application.ArchiveEventTest do
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -56,6 +57,23 @@ defmodule Server.EventPlanning.Application.ArchiveEventTest do
 
     assert {result, stored_status(event), recorded("EventArchived")} ==
              {{:error, :not_took_place}, :scheduled, []}
+  end
+
+  # Two archivings at once (two servers side by side during a deploy, a
+  # replay): the other stores its archiving between this one's read and its
+  # write, which the repository then refuses, so this one reads the event
+  # again and is answered as an archiving of an event done already.
+  test "answers an archiving that another archiving overtook as done already, recording nothing more" do
+    event = took_place!()
+    event_id = event.id.value
+    expected_recorded_count = 1
+
+    LateEventRepository.compete_before_archive(fn -> archive(event_id) end)
+
+    result = ArchiveEvent.run(LateEventRepository, %{event_id: event_id})
+
+    assert {result, length(recorded("EventArchived"))} ==
+             {{:ok, :already_done}, expected_recorded_count}
   end
 
   defp archive(event_id), do: ArchiveEvent.run(EctoEventRepository, %{event_id: event_id})

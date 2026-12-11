@@ -17,6 +17,9 @@ defmodule Server.EventPlanning.LateEventRepository do
   - a process's first marking of an event as took place first runs the
     competing write the test gave `compete_before_mark/1`, as if the other
     request committed between the run's read of the event and its mark.
+  - a process's first archiving first runs the competing write the test
+    gave `compete_before_archive/1`, as if the other archiving committed
+    between the use case's read of the event and its archiving.
   - a process's first fetch of an event, once the test gave
     `compete_after_fetch/1` a competing write, runs it just after the read,
     as if the other request committed between the use case's read of the
@@ -39,8 +42,22 @@ defmodule Server.EventPlanning.LateEventRepository do
   @impl true
   def publish(event, events), do: EctoEventRepository.publish(event, events)
 
+  @doc "Commits `write` before this process's next archiving, once."
+  @spec compete_before_archive((-> term())) :: :ok
+  def compete_before_archive(write) do
+    Process.put(:competing_archive_write, write)
+    :ok
+  end
+
   @impl true
-  def archive(event, events), do: EctoEventRepository.archive(event, events)
+  def archive(event, events) do
+    case Process.delete(:competing_archive_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoEventRepository.archive(event, events)
+  end
 
   @doc "Commits `write` before this process's next cancel, once."
   @spec compete_before_cancel((-> term())) :: :ok
