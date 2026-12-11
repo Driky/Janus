@@ -9,7 +9,11 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   waited for the redraw would keep the changes that follow from
   collapsing into it. The status card edits redraw the card at once after
   a quiet spell, then at most once a window, from the event as the server
-  gives it then. Every other domain event is left alone.
+  gives it then. The redraw of a cancelled event's card draws its whole
+  post, which closes and locks it again, so a change handled after the
+  cancel never leaves the post open (see
+  `Bot.Discord.Application.UpdateStatusCard`). Every other domain event
+  is left alone.
 
   No handler of the bot acts on `InterestDeclared`, which every handler
   leaves alone: the server records a `RosterChanged` after it, in the

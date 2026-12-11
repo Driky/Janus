@@ -11,15 +11,16 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
 
   With no post recorded, as when the `EventPublished` handler failed for
   good, the draw finds or creates the post, then the event is read again,
-  so the card names the post. Until later handlers touch the event, this
-  is how a post the handler could not draw gets drawn. A draw that fails
+  so the card names the post. Until the event is cancelled, whose handler
+  draws the whole post too, this is how a post the handler could not
+  draw gets drawn. A draw that fails
   does not fail the card: it shows the event as read, its post on its
   way, and the failure is logged.
 
-  With a post recorded, the draw reopens it when Discord closed it (its
-  lock kept), edits its status card, changes its title and tag when they
-  differ, and sweeps the forum for duplicates: it repairs what a change
-  to the roster, which only edits the status card, never does (a status
+  With a post recorded, the draw reopens it when it is closed (its lock
+  kept), edits its status card, changes its title and tag when they
+  differ, closes and locks a cancelled event's post again, and sweeps
+  the forum for duplicates: it repairs what a change to the roster, which only edits the status card, never does (a status
   change that reached the bot through no domain event it handles, a
   duplicate whose delete Discord refused, a sweep that stopped) and a
   status card redraw of the status card edits that failed or was lost.

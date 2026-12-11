@@ -3,7 +3,26 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
   The handler of `EventCancelled`: an event was cancelled, so the bot
   draws its forum post (`Bot.Discord.Infrastructure.EventPosts`), which
   redraws the status card to say the event is off, with no Interested
-  button, gives the post the Cancelled tag, then closes and locks it.
+  button, gives the post the Cancelled tag, then closes and locks it, so
+  only moderators write in it again. Discord refuses to edit a closed
+  post, so the post is written first and closed last. Every other domain
+  event is left alone.
+
+  A draft cancelled before it was published has no post: a reader acting
+  for no Person does not see it, and nothing is drawn. A published event
+  whose post was never recorded (its `EventPublished` handler failed)
+  gets one: the draw finds it by its post marker or creates it, records
+  it, then closes and locks it.
+
+  A run converges, so the handler is idempotent: a second delivery, or a
+  second bot of an overlapping deploy, reopens the closed post (its lock
+  kept), redraws it and closes it again. A failure is logged here, with
+  what fixes it, and returned, so the dispatcher logs and counts it and
+  the stream moves on (see the design's Handler failures); the
+  organizer's Refresh on the setup card draws the whole post again, and
+  so closes it. A `RosterChanged` handled after the cancel draws the
+  whole post too (see `Bot.Discord.Application.UpdateStatusCard`), so it
+  never leaves a cancelled event's post open.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
