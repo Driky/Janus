@@ -501,6 +501,25 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.archive(done) == {:ok, done, []}
   end
 
+  # Only an event that took place is over: the ones before it are not,
+  # one settling up still has transfers open, and a cancelled one is off,
+  # its post closed by the cancel.
+  for status <- [
+        :draft,
+        :gauging_interest,
+        :picking_a_date,
+        :scheduled,
+        :settling_up,
+        :cancelled
+      ] do
+    test "refuses to archive an event that is #{status}, recording nothing" do
+      {event, _event_drafted} = draft()
+      not_took_place = %{event | status: unquote(status)}
+
+      assert Event.archive(not_took_place) == {:error, :not_took_place}
+    end
+  end
+
   # The invariants the table's checks hold too: a forum post reference
   # exactly once the event was published, cancelled or not, and its first
   # post kept whatever is recorded after it. Each command answers as a
