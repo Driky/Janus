@@ -128,6 +128,36 @@ defmodule Bot.Discord.Infrastructure.ServerClientInterestTest do
     assert result == :ok
   end
 
+  # The first attempt may have committed after the bot gave up on it. A
+  # retry could land after a newer click of the same member, Going, and
+  # take them back to Interested, so the call is never tried again: the
+  # member is told to click again, which is their latest answer.
+  @tag :capture_log
+  test "declare_interest does not try again when the server does not answer in time, saying it is unavailable",
+       %{bypass: bypass} do
+    timeout_ms = 200
+    expected_reason = :unavailable
+    test_pid = self()
+
+    answers = [
+      &wait_for_the_test_to_end(&1, test_pid),
+      &respond(&1, 200, participation_body())
+    ]
+
+    answers = start_supervised!({Agent, fn -> answers end})
+
+    Bypass.pass(bypass)
+
+    Bypass.stub(bypass, "POST", "/api/events/#{@event_id}/declare-interest", fn conn ->
+      answer = Agent.get_and_update(answers, fn [next | later] -> {next, later} end)
+      answer.(conn)
+    end)
+
+    result = ServerClient.declare_interest(@event_id, @person_id, timeout_ms)
+
+    assert result == {:error, expected_reason}
+  end
+
   # Two attempts, each logged, then the member is told to try again.
   describe "declare_interest says the server is unavailable when the retry fails too" do
     for {label, status} <- [
