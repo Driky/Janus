@@ -3,8 +3,8 @@ defmodule ServerWeb.PersonDiscordAccountController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
-  alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.PersonDiscordAccount
+  alias ServerWeb.Schemas.PersonDiscordAccountNotFound
   alias ServerWeb.Schemas.ValidationErrorResponse
 
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
@@ -25,8 +25,8 @@ defmodule ServerWeb.PersonDiscordAccountController do
     responses: [
       ok: {"The Person's Discord account", "application/json", PersonDiscordAccount},
       not_found:
-        {"No Person has this PersonId: a merge of two Persons will leave one gone, while the domain events recorded before it keep its PersonId",
-         "application/json", ErrorResponse},
+        {"No Person has this PersonId: a merge of two Persons will leave one gone, while the domain events recorded before it keep its PersonId. The reason person_not_found tells it apart from the 404 of a server without this operation",
+         "application/json", PersonDiscordAccountNotFound},
       unprocessable_entity:
         {"The PersonId is not a UUID", "application/json", ValidationErrorResponse}
     ]
@@ -43,7 +43,7 @@ defmodule ServerWeb.PersonDiscordAccountController do
       {:error, :not_found} ->
         conn
         |> put_status(:not_found)
-        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+        |> json(%{errors: %{detail: "Not Found", reason: "person_not_found"}})
     end
   end
 end

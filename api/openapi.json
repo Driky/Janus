@@ -1169,6 +1169,38 @@
         "title": "PersonDiscordAccount",
         "type": "object"
       },
+      "PersonDiscordAccountNotFound": {
+        "additionalProperties": false,
+        "description": "No Person has the PersonId: the ErrorResponse's shape, with a machine-readable reason. A 404 without it, such as one from a server older than this operation, does not say the Person is gone.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "person_not_found: no Person has the PersonId (a merge of two Persons will leave one gone).",
+                "enum": [
+                  "person_not_found"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "PersonDiscordAccountNotFound",
+        "type": "object"
+      },
       "PersonalEventView": {
         "additionalProperties": false,
         "description": "What one Person sees of one event in their personal event view: the event, their own Participation status, and the event's roster.",
@@ -3718,11 +3750,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/PersonDiscordAccountNotFound"
                 }
               }
             },
-            "description": "No Person has this PersonId: a merge of two Persons will leave one gone, while the domain events recorded before it keep its PersonId"
+            "description": "No Person has this PersonId: a merge of two Persons will leave one gone, while the domain events recorded before it keep its PersonId. The reason person_not_found tells it apart from the 404 of a server without this operation"
           },
           "406": {
             "content": {

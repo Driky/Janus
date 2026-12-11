@@ -1015,6 +1015,21 @@ export interface components {
       discord_user_id: string | null;
     };
     /**
+     * PersonDiscordAccountNotFound
+     * @description No Person has the PersonId: the ErrorResponse's shape, with a machine-readable reason. A 404 without it, such as one from a server older than this operation, does not say the Person is gone.
+     */
+    PersonDiscordAccountNotFound: {
+      errors: {
+        /** @description Why, in words. */
+        detail: string;
+        /**
+         * @description person_not_found: no Person has the PersonId (a merge of two Persons will leave one gone).
+         * @enum {string}
+         */
+        reason: "person_not_found";
+      };
+    };
+    /**
      * PersonalEventView
      * @description What one Person sees of one event in their personal event view: the event, their own Participation status, and the event's roster.
      */
@@ -2817,13 +2832,13 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description No Person has this PersonId: a merge of two Persons will leave one gone, while the domain events recorded before it keep its PersonId */
+      /** @description No Person has this PersonId: a merge of two Persons will leave one gone, while the domain events recorded before it keep its PersonId. The reason person_not_found tells it apart from the 404 of a server without this operation */
       404: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["ErrorResponse"];
+          "application/json": components["schemas"]["PersonDiscordAccountNotFound"];
         };
       };
       /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
