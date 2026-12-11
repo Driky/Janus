@@ -40,7 +40,7 @@ defmodule ServerWeb.EventsByNameController do
         in: :query,
         required: false,
         description:
-          "What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. At most 100 characters (graphemes), as a title holds, and no NUL character, which no title holds.",
+          "What the event's title must contain, whatever its case, without the whitespace around it. The like wildcards % and _ and the backslash match only themselves. Empty, or left out, every event matches. At most 100 characters, as a title holds, and no NUL character, which no title holds. The server counts the 100 in graphemes, as it counts a title, while JSON Schema counts code points, which are never fewer, so a client that keeps within 100 code points is always accepted.",
         schema: %Schema{type: :string, maxLength: 100, pattern: "^[^\\x00]*$"}
       ]
     ],
