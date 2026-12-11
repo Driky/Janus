@@ -1,9 +1,12 @@
 defmodule Server.EventPlanning.Application.DraftEventTest do
   use Server.DataCase, async: true
 
+  import Ecto.Query
+
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.SetPlace
@@ -81,6 +84,57 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
 
     assert {event.place, EctoEventRepository.fetch(event.id)} ==
              {Place.new!(place), {:ok, event}}
+  end
+
+  # Nothing set the place on the new draft: it was drafted with it, so
+  # drafting records its EventDrafted alone.
+  test "records no PlaceSet for the place a draft is drafted again with",
+       %{idempotency_key: idempotency_key} do
+    source = drafted_with_place!("The boathouse, north shore")
+
+    {:ok, event, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: source.id.value}),
+        @now
+      )
+
+    expected_types = ["EventDrafted"]
+
+    types =
+      Repo.all(
+        from row in OutboxRow,
+          where: fragment("?->>'event_id'", row.payload) == ^event.id.value,
+          select: row.type
+      )
+
+    assert types == expected_types
+  end
+
+  # The form was opened from a draft whose start had passed; one published
+  # or cancelled since still holds what its organizer typed, so its status
+  # is not checked when the request is drafted.
+  test "drafts again from a draft cancelled since, with the place it holds",
+       %{idempotency_key: idempotency_key} do
+    place = "The boathouse, north shore"
+    source = drafted_with_place!(place)
+
+    {:ok, _cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: source.id.value,
+        acting_person_id: @acting_person_id
+      })
+
+    {:ok, event, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{drafted_again_from: source.id.value}),
+        @now
+      )
+
+    assert event.place == Place.new!(place)
   end
 
   # A call for interest: the organizer gauges interest before fixing a
