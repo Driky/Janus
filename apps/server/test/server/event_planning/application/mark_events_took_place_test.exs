@@ -111,6 +111,24 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
              {:took_place, :scheduled}
   end
 
+  # The repository's read and the domain agree on which events ended, so
+  # only a repository that reads past the run's instant, as this one does,
+  # hands the run an event under way: the domain refuses to mark it, and
+  # the run reports the refusal, with its reason, as a failure of that
+  # event, which stays scheduled.
+  test "reports an event the domain refuses to mark as failed, with the refusal's reason" do
+    event = publish!()
+    under_way = DateTime.add(@ends_at, -1, :second)
+    after_its_end = DateTime.add(@ends_at, 1, :second)
+    :ok = FailingEventRepository.read_at(after_its_end)
+    expected_failed = [%{event_id: event.id.value, kind: :refused, reason: :not_ended}]
+
+    outcome = MarkEventsTookPlace.run(FailingEventRepository, under_way, @batch_size)
+
+    assert {outcome, stored_status(event)} ==
+             {%{marked: 0, failed: expected_failed, stopped_by: nil}, :scheduled}
+  end
+
   # An organizer cancels the event between the run's read of it, ended
   # and scheduled, and its mark: the cancel took the row first, so the
   # event stays cancelled, as its post says, and never took place.

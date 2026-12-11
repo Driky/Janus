@@ -9,6 +9,9 @@ defmodule Server.EventPlanning.FailingEventRepository do
   - the reads of the ended scheduled events after the first ones the test
     gave `fail_reading/2` fail as it says, as when Postgres goes away
     between two batches.
+  - the reads of the ended scheduled events read at the instant the test
+    gave `read_at/1`, not the run's, as a repository whose read disagrees
+    with the domain on which events ended would.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -50,8 +53,20 @@ defmodule Server.EventPlanning.FailingEventRepository do
     :ok
   end
 
+  @doc """
+  Makes this process's reads of the ended scheduled events read at
+  `instant`, whatever instant the run reads at.
+  """
+  @spec read_at(DateTime.t()) :: :ok
+  def read_at(instant) do
+    Process.put(:read_instant, instant)
+    :ok
+  end
+
   @impl true
-  def ended_scheduled(now, cursor, limit) do
+  def ended_scheduled(run_now, cursor, limit) do
+    now = Process.get(:read_instant, run_now)
+
     case Process.get(:reads_left) do
       nil ->
         EctoEventRepository.ended_scheduled(now, cursor, limit)
