@@ -72,12 +72,16 @@ expectTypeOf<Event["status"]>().toEqualTypeOf<
   | "cancelled"
 >();
 
+// How the event starts, chosen when it is drafted.
+expectTypeOf<Event["mode"]>().toEqualTypeOf<"fixed_date" | "call_for_interest">();
+
 export const calledForInterest: Event = {
   event_id: eventId,
   discord_server_id: discordServerId,
   status: "gauging_interest",
   title: "Picnic by the lake",
   description: "",
+  mode: "call_for_interest",
   schedule: null,
   place: null,
   forum_post: null,
@@ -101,13 +105,14 @@ export const unknownStatus: Event = {
 // The web app publishes with no Discord server: only the bot may state one.
 export const publishFromTheWebApp: PublishEventRequest = { acting_person_id: actingPersonId };
 
-// A draft states its start on the wall clock of a zone, and a key that makes
-// a retry draft once.
+// A draft states its mode, its start on the wall clock of a zone, and a key
+// that makes a retry draft once.
 export const draftFromTheBot: DraftEventRequest = {
   acting_person_id: actingPersonId,
   server: { discord_server_id: discordServerId, administrator: false },
   title: "Picnic by the lake",
   description: "",
+  mode: "fixed_date",
   schedule: {
     starts_at_local: "2027-06-12T18:00",
     time_zone: "Europe/Paris",
@@ -121,6 +126,7 @@ export const draftWithoutServer: DraftEventRequest = {
   acting_person_id: actingPersonId,
   title: "Picnic by the lake",
   description: "",
+  mode: "fixed_date",
   schedule: {
     starts_at_local: "2027-06-12T18:00",
     time_zone: "Europe/Paris",
