@@ -5,6 +5,7 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   storage only through it.
   """
 
+  alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.InterestDeclared
   alias Server.EventPlanning.Domain.Participation
@@ -39,4 +40,15 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
   """
   @callback add(Participation.t(), [InterestDeclared.t() | RosterChanged.t()]) ::
               :ok | {:error, :participation_exists | :no_longer_open}
+
+  @doc """
+  Stores the new status of a participation already stored, which it held
+  as `from` when the caller read it, and the domain events of the change
+  recorded, all or nothing.
+  """
+  @callback update(
+              Participation.t(),
+              from :: Participation.status(),
+              [InterestDeclared.t() | AttendanceConfirmed.t() | RosterChanged.t()]
+            ) :: :ok
 end

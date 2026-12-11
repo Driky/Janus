@@ -103,6 +103,26 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
     end
   end
 
+  @impl true
+  @spec update(Participation.t(), Participation.status(), [struct()]) :: :ok
+  def update(%Participation{} = participation, _from, events) do
+    {:ok, :stored, _published} =
+      DomainEvents.transact(fn ->
+        Repo.update_all(
+          from(stored in ParticipationRecord,
+            where:
+              stored.event_id == ^participation.event_id.value and
+                stored.person_id == ^participation.person_id.value
+          ),
+          set: [status: participation.status, updated_at: DateTime.utc_now()]
+        )
+
+        {:ok, :stored, events}
+      end)
+
+    :ok
+  end
+
   # The event's status, read in the transaction that stores the
   # participation, its row locked FOR SHARE until the transaction ends: a
   # cancel, which updates the row, waits for this transaction, or this one
