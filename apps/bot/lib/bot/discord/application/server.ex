@@ -294,6 +294,27 @@ defmodule Bot.Discord.Application.Server do
               {:ok, Event.t()} | {:error, set_place_failure()}
 
   @typedoc """
+  Who sets the date, and the date: the acting Person, and the schedule as
+  the Set date form reads it (`t:Bot.Discord.Domain.DraftEventForm.schedule/0`).
+  Only the event's organizers set it, whatever their role in its Discord
+  server, so the Discord server the member acts in does not go with it.
+  """
+  @type set_date_request :: %{person_id: String.t(), schedule: DraftEventForm.schedule()}
+
+  @typedoc """
+  Why the server did not set the date.
+  """
+  @type set_date_failure :: :not_found | :unavailable | :rejected
+
+  @doc """
+  Sets the date of the event `event_id`, fixing it for good: the event is
+  scheduled. Returns the event as the server stored it, or a coarse
+  reason, the implementation having logged the whole cause.
+  """
+  @callback set_date(event_id :: String.t(), set_date_request()) ::
+              {:ok, Event.t()} | {:error, set_date_failure()}
+
+  @typedoc """
   Why the server did not record the Person's interest: no event the
   Person may see (`:not_found`); the event is a draft its organizer sees
   (`:not_published`); it took place, is settling up, done or cancelled

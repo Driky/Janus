@@ -81,6 +81,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.RosterParticipant
   alias Janus.Client.SaveConsumerPositionRequest
   alias Janus.Client.SetForumChannelRequest
+  alias Janus.Client.SetDateRequest
   alias Janus.Client.SetPlaceConflict
   alias Janus.Client.SetPlaceRequest
   alias Janus.Client.StreamCrashResponse
@@ -670,6 +671,38 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   defp set_place_failure(reason, _details), do: read_failure(reason)
+
+  @impl true
+  def set_date(event_id, request), do: set_date(event_id, request, @timeout_ms)
+
+  @doc """
+  Sets the date of an event like `set_date/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec set_date(String.t(), Server.set_date_request(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.set_date_failure()}
+  def set_date(event_id, request, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    body = %SetDateRequest{
+      acting_person_id: request.person_id,
+      schedule: draft_schedule(request.schedule)
+    }
+
+    case Operations.set_date(event_id, body, options) do
+      {:ok, event} ->
+        {:ok, to_event(event)}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Setting the date of event #{event_id} for Person #{request.person_id}",
+          response: "Event"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, read_failure(reason)}
+    end
+  end
 
   @impl true
   def declare_interest(event_id, person_id),
