@@ -26,9 +26,32 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   again. A handler therefore must have the same effect when it gets the
   same domain event again; one that renders current state, as a status
   card does, already has.
+
+  **Critical:** a handler is critical when it has a one-time effect that
+  later handlers depend on, such as a direct message, a mention or a
+  confirm request: skipping it loses the effect for good, and handling the
+  Event's next domain events as if it had happened can be wrong. It says
+  so with `critical?/0`, returning true. When a critical handler fails on
+  a domain event about an Event, the stream freezes that Event: it holds
+  back that domain event and every later one about the Event, in order,
+  until the server's retry of the first succeeds, or a Janus admin settles
+  it (see `Bot.Discord.Infrastructure.DomainEventStream`). A handler that
+  converges, drawing current state as every handler of the bot does so far
+  (each handler for an Event makes sure its forum post exists before it
+  redraws the status card), is not critical: it leaves `critical?/0` out,
+  and its failure is logged and moved past, the next domain event about
+  the same thing repairing what it missed.
   """
 
   alias Janus.Client.DomainEvent
 
   @callback handle_event(DomainEvent.t()) :: :ok | {:error, term()}
+
+  @doc """
+  Whether the handler is critical (see the moduledoc). Optional: a handler
+  that leaves it out is not critical.
+  """
+  @callback critical?() :: boolean()
+
+  @optional_callbacks critical?: 0
 end

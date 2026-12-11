@@ -23,11 +23,15 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   `Bot.Discord.Infrastructure.Crash`), so no domain event's payload or
   Discord response body reaches the log.
 
-  A failed handler is not retried, and the domain event still counts as
-  handled: the stream moves past it. The handlers render current state, as
-  status cards do, so the next domain event about the same thing repairs
-  an edit a failure missed, while a retry would hold up every stream
-  message behind it.
+  A failed handler is not retried here. The dispatch returns `:ok` when
+  every critical handler (see `Bot.Discord.Infrastructure.DomainEventHandler`)
+  succeeded, whatever the others did: the domain event counts as handled,
+  and the stream moves past it, since those handlers render current state,
+  as status cards do, so the next domain event about the same thing repairs
+  an edit a failure missed. It returns `{:critical_failure, error}` when a
+  critical handler failed, `error` naming each failed critical handler and
+  why, one per line, as the log lines do (no payload): the stream then
+  holds back the Event's later domain events behind this one.
   """
 
   require Logger
@@ -55,13 +59,19 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
   @spec failure_telemetry_event() :: [:bot | :domain_events | :handler | :failure, ...]
   def failure_telemetry_event, do: @failure_telemetry_event
 
+  @typedoc """
+  How the dispatch went: `:ok`, or `{:critical_failure, error}` when a
+  critical handler failed, `error` naming each one and why.
+  """
+  @type result :: :ok | {:critical_failure, String.t()}
+
   @doc """
   Runs every handler on `event`, which the stream delivered at `position`
   (the SSE message's ID, an opaque token, `nil` for a message that carried
-  none), and
-  returns once all of them finished or were stopped.
+  none), and returns once all of them finished or were stopped, saying
+  whether a critical handler failed (`t:result/0`).
   """
-  @spec dispatch(DomainEvent.t(), String.t() | nil, [option()]) :: :ok
+  @spec dispatch(DomainEvent.t(), String.t() | nil, [option()]) :: result()
   def dispatch(event, position, options) do
     handlers = Keyword.fetch!(options, :handlers)
     timeout = Keyword.fetch!(options, :timeout)
@@ -78,7 +88,24 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
       ordered: false,
       zip_input_on_exit: true
     )
-    |> Enum.each(&report(&1, event, position, timeout, deadline))
+    |> Enum.map(&report(&1, event, position, timeout, deadline))
+    |> critical_failures()
+  end
+
+  # Each failed handler, critical or not, is logged already; only the
+  # critical ones hold back the Event.
+  defp critical_failures(reports) do
+    case for({:failed, handler, line} <- reports, critical?(handler), do: line) do
+      [] -> :ok
+      lines -> {:critical_failure, Enum.join(lines, "\n")}
+    end
+  end
+
+  # Asked of a failed handler only, in the stream's process: a handler
+  # that leaves the optional callback out is not critical.
+  defp critical?(handler) do
+    Code.ensure_loaded?(handler) and function_exported?(handler, :critical?, 0) and
+      handler.critical?() == true
   end
 
   # Inside the handler's task: a raise, throw or exit becomes a result, so
@@ -115,10 +142,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
     do: log_failure(handler, event, position, "it exited: #{Crash.shape(reason)}")
 
   defp log_failure(handler, event, position, why) do
-    Logger.error(
+    line =
       "The domain event handler #{inspect(handler)} failed on #{event.type} #{event.id} " <>
         "(position #{position}): #{why}"
-    )
+
+    Logger.error(line)
 
     :telemetry.execute(@failure_telemetry_event, %{count: 1}, %{
       handler: handler,
@@ -126,5 +154,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventDispatcher do
       event_id: event.id,
       position: position
     })
+
+    {:failed, handler, line}
   end
 end
