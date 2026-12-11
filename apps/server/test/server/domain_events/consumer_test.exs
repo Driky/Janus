@@ -541,6 +541,29 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       assert {outcome, log =~ expected_line} == {:database_away, true}
     end
+
+    # A checkout's exit carries the pool, the caller's pid and the pool's
+    # options: the warning says the call and the exit's reason, as a crash
+    # is formatted, and none of those terms.
+    test "warns of a checkout's exit by the call and the reason, without the pid or options it carries" do
+      consumer = new_consumer()
+      caller = self()
+      pool_options = [pool_size: 10, database: "janus_secret_name"]
+
+      :ok =
+        FailingFeed.exit_with({:noproc, {DBConnection.Holder, :checkout, [caller, pool_options]}})
+
+      expected_line =
+        "[warning] consumer #{consumer} could not catch up with the outbox, the database is " <>
+          "away; it tries again later: ** (exit) exited in: DBConnection.Holder.checkout/2\n" <>
+          "    ** (EXIT) no process"
+
+      {_outcome, log} =
+        with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy, feed: FailingFeed) end)
+
+      assert {log =~ expected_line, log =~ inspect(caller), log =~ "janus_secret_name"} ==
+               {true, false, false}
+    end
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
