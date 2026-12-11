@@ -1177,6 +1177,7 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
         title: "Picnic by the lake",
         description: "Bring something to share.",
         status: "scheduled",
+        mode: :fixed_date,
         schedule: %EventSchedule{
           starts_at: ~U[2026-12-12 18:00:00Z],
           ends_at: ~U[2026-12-12 21:00:00Z],

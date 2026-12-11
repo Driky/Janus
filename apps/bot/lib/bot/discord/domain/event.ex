@@ -2,17 +2,19 @@ defmodule Bot.Discord.Domain.Event do
   @moduledoc """
   An event as the server lets the reader see it, as plain data: its ID, a
   UUID, its title and description, its status in the lifecycle as the
-  server names it (`draft`, `scheduled`, ...), its schedule, nil while it
-  has no start yet, its place, nil while none is set, the Discord server
+  server names it (`draft`, `scheduled`, ...), its mode, `:fixed_date` or
+  `:call_for_interest`, its schedule, nil while it has no start yet (a
+  call for interest's schedule is a tentative date), its place, nil while none is set, the Discord server
   it belongs to, its forum post reference, nil for a draft, its
   organizers, in order, and how many participants are Interested in it.
   """
 
+  alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
 
-  @enforce_keys [:event_id, :title, :description, :status, :schedule]
+  @enforce_keys [:event_id, :title, :description, :status, :mode, :schedule]
   defstruct @enforce_keys ++
               [
                 place: nil,
@@ -27,6 +29,7 @@ defmodule Bot.Discord.Domain.Event do
           title: String.t(),
           description: String.t(),
           status: String.t(),
+          mode: DraftEventForm.mode(),
           schedule: EventSchedule.t() | nil,
           place: String.t() | nil,
           discord_server_id: String.t() | nil,

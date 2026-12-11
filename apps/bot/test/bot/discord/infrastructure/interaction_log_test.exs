@@ -304,6 +304,7 @@ defmodule Bot.Discord.Infrastructure.InteractionLogTest do
       title: "Picnic at Ada's place",
       description: "Bring something to share.",
       status: "draft",
+      mode: :fixed_date,
       schedule: %EventSchedule{
         starts_at: ~U[2099-06-12 16:00:00Z],
         ends_at: ~U[2099-06-12 19:00:00Z],

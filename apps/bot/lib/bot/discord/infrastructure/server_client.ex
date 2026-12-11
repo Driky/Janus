@@ -584,6 +584,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       title: event.title,
       description: event.description,
       status: event.status,
+      mode: to_mode(event.mode),
       schedule: to_schedule(event.schedule),
       place: event.place,
       discord_server_id: event.discord_server_id,
@@ -592,6 +593,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       interested_count: event.participation_counts.interested
     }
   end
+
+  defp to_mode("fixed_date"), do: :fixed_date
+  defp to_mode("call_for_interest"), do: :call_for_interest
 
   defp to_forum_post(nil), do: nil
 

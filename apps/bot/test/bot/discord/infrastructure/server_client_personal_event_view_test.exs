@@ -67,6 +67,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonalEventViewTest do
         title: "Picnic by the lake",
         description: "Bring something to share.",
         status: "gauging_interest",
+        mode: :call_for_interest,
         schedule: nil,
         place: nil,
         discord_server_id: "1100000000000000001",

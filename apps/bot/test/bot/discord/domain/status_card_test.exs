@@ -91,7 +91,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
       %{name: "Organizers", value: "<@80351110224678912>"}
     ]
 
-    card = StatusCard.card(event(%{schedule: nil, interested_count: 2}))
+    card = StatusCard.card(event(%{mode: :call_for_interest, schedule: nil, interested_count: 2}))
 
     assert card.fields == expected_fields
   end
@@ -150,7 +150,8 @@ defmodule Bot.Discord.Domain.StatusCardTest do
       %{name: "Organizers", value: "<@80351110224678912>"}
     ]
 
-    assert StatusCard.card(event(%{schedule: nil})).fields == expected_fields
+    assert StatusCard.card(event(%{mode: :call_for_interest, schedule: nil})).fields ==
+             expected_fields
   end
 
   # The server leaves out an organizer whose Person is gone (a merge of two
@@ -248,6 +249,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
         title: "Picnic by the lake",
         description: "Bring something to share.",
         status: "scheduled",
+        mode: :fixed_date,
         schedule: %EventSchedule{
           starts_at: ~U[2026-12-12 18:00:00Z],
           ends_at: ~U[2026-12-12 21:00:00Z],

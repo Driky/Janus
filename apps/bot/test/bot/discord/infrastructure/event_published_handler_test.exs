@@ -88,6 +88,7 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandlerTest do
       title: "Picnic by the lake",
       description: "",
       status: "gauging_interest",
+      mode: :call_for_interest,
       schedule: nil,
       discord_server_id: "1100000000000000001",
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}

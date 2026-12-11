@@ -230,6 +230,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
       title: "Picnic by the lake",
       description: "",
       status: "draft",
+      mode: :fixed_date,
       schedule: %EventSchedule{
         starts_at: ~U[2099-06-12 16:00:00Z],
         ends_at: ~U[2099-06-12 19:00:00Z],

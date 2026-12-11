@@ -212,6 +212,7 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButtonTest do
         title: "Picnic by the lake",
         description: "Bring something to share.",
         status: "gauging_interest",
+        mode: :call_for_interest,
         schedule: nil
       },
       participation_status: "interested",

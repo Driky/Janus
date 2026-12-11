@@ -103,7 +103,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
       %{name: "When", value: "No date yet: a call for interest, to see who would come."}
     ]
 
-    card = SetupCard.card(event(%{schedule: nil}), @drawn_at)
+    card = SetupCard.card(event(%{mode: :call_for_interest, schedule: nil}), @drawn_at)
 
     assert card.fields == expected_fields
   end
@@ -160,7 +160,11 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     ]
 
     controls =
-      for control <- SetupCard.card(event(%{schedule: nil}), long_after_any_start).controls,
+      for control <-
+            SetupCard.card(
+              event(%{mode: :call_for_interest, schedule: nil}),
+              long_after_any_start
+            ).controls,
           do: {control.label, ButtonId.encode(control.button_id)}
 
     assert controls == expected_controls
@@ -171,7 +175,11 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   test "says a published call for interest is gauging interest" do
     expected_footer = "Status: gauging interest."
 
-    card = SetupCard.card(event(%{status: "gauging_interest", schedule: nil}), @drawn_at)
+    card =
+      SetupCard.card(
+        event(%{status: "gauging_interest", mode: :call_for_interest, schedule: nil}),
+        @drawn_at
+      )
 
     assert card.footer == expected_footer
   end
@@ -260,6 +268,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
         title: "Picnic by the lake",
         description: "Bring something to share.",
         status: "draft",
+        mode: :fixed_date,
         schedule: %EventSchedule{
           starts_at: ~U[2026-12-12 18:00:00Z],
           ends_at: ~U[2026-12-12 21:00:00Z],

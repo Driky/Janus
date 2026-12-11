@@ -27,6 +27,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       title: "Picnic by the lake",
       description: "",
       status: "scheduled",
+      mode: :call_for_interest,
       schedule: nil,
       discord_server_id: "1100000000000000001",
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
@@ -51,6 +52,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       title: "Picnic by the lake",
       description: "",
       status: "scheduled",
+      mode: :call_for_interest,
       schedule: nil,
       discord_server_id: "1100000000000000001",
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
@@ -79,6 +81,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       title: "Picnic by the lake",
       description: "",
       status: "scheduled",
+      mode: :call_for_interest,
       schedule: nil,
       discord_server_id: "1100000000000000001",
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
@@ -108,6 +111,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       title: "Picnic by the lake",
       description: "",
       status: "scheduled",
+      mode: :call_for_interest,
       schedule: nil,
       discord_server_id: "1100000000000000001",
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
@@ -151,6 +155,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       title: "Picnic by the lake",
       description: "",
       status: "scheduled",
+      mode: :call_for_interest,
       schedule: nil,
       discord_server_id: discord_server_id,
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
@@ -174,6 +179,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       title: "Picnic by the lake",
       description: "",
       status: "scheduled",
+      mode: :call_for_interest,
       schedule: nil,
       discord_server_id: "1100000000000000001",
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}
@@ -226,6 +232,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       title: "Picnic by the lake",
       description: "",
       status: "took_place",
+      mode: :call_for_interest,
       schedule: nil,
       discord_server_id: "1100000000000000001",
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
@@ -291,6 +298,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       title: "Picnic by the lake",
       description: "",
       status: "took_place",
+      mode: :call_for_interest,
       schedule: nil,
       discord_server_id: "1100000000000000001",
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
