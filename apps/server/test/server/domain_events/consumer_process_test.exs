@@ -7,7 +7,7 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
   import ExUnit.CaptureLog
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed}
+  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed, Position, StreamCrashRow}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.ConsumerSpy
   alias Server.DomainEventsFixture.HeldBackOnceFeed
@@ -119,6 +119,41 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
       end)
   end
 
+  # Members clicking commit domain events all the time: were each commit
+  # to read again at once, a handler failing for a moment would crash
+  # three times in a row, and be parked, within moments.
+  test "waits out its backoff after a crash rather than read again when a command commits" do
+    consumer = new_consumer()
+    notebook = new_notebook_reported()
+    expected_crashes = 1
+    :ok = ConsumerPositions.save(consumer, Feed.last_position())
+
+    {:ok, _note_ids, [crashing]} =
+      DomainEvents.transact(Fixture.write_notes(notebook, ["crash"]))
+
+    {crashes, _log} =
+      with_log(fn ->
+        pid =
+          start_supervised!(
+            {Consumer,
+             consumer: consumer,
+             handler: ConsumerSpy,
+             poll_interval: @no_poll,
+             failure_backoff: @no_poll}
+          )
+
+        _state = :sys.get_state(pid)
+
+        {:ok, _note_ids, _published} =
+          DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the map"]))
+
+        _state = :sys.get_state(pid)
+        crashes_at(consumer, Position.of(crashing))
+      end)
+
+    assert crashes == expected_crashes
+  end
+
   # Committed rows wait behind an older transaction still open, and
   # nothing wakes the consumer when it ends unless it recorded domain
   # events: most are short, so the consumer reads again soon.
@@ -169,6 +204,19 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
   defp new_consumer, do: "test:consumer_#{System.unique_integer([:positive])}"
+
+  # The crashes in a row the consumer's crash record counts at position,
+  # 0 with no record there.
+  defp crashes_at(consumer, position) do
+    query =
+      from crash in StreamCrashRow,
+        where:
+          crash.consumer == ^consumer and crash.transaction_id == ^position.transaction_id and
+            crash.sequence == ^position.sequence,
+        select: crash.crashes
+
+    Repo.one(query) || 0
+  end
 
   defp new_notebook_reported do
     notebook = Fixture.create_notebook!()
