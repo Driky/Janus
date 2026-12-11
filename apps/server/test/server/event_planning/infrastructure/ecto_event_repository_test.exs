@@ -300,6 +300,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {{:error, :not_a_draft}, expected_outbox_count}
   end
 
+  test "advances the Event version by one with the EventArchived of an archiving" do
+    event_id = Uniq.UUID.uuid7()
+    took_place = took_place!(event_id)
+    {:ok, archived, event_archived} = Event.archive(took_place)
+    expected_versions = {4, [1, 2, 3, 4]}
+
+    :ok = EctoEventRepository.archive(archived, event_archived)
+
+    assert versions(event_id) == expected_versions
+  end
+
   # The outbox row is what the bot draws the post of a Done event from:
   # the status and its EventArchived commit together.
   test "stores an archived event as done, with its EventArchived after its EventTookPlace" do
