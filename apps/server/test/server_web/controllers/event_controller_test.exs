@@ -1441,6 +1441,32 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  for {label, acting_person_id} <- [
+        {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
+        {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
+      ] do
+    test "POST /api/events/:event_id/confirm-attendance answers the 422 the API spec describes to an acting Person ID that #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      expected_pointers = ["/acting_person_id"]
+      expected_confirmed_count = 0
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/confirm-attendance",
+          confirm_attendance_request(unquote(acting_person_id))
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+
+      assert {Enum.map(fields, & &1["pointer"]), confirmed_count()} ==
+               {expected_pointers, expected_confirmed_count}
+
+      assert_operation_response(conn, @confirm_attendance_operation_id)
+    end
+  end
+
   defp arrange_going(:own_draft, conn, discord_server_id) do
     organizer_id = register_person!()
 
