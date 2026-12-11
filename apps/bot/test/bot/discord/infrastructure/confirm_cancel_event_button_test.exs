@@ -168,6 +168,30 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
     assert ended == {:answer_failed, :done}
   end
 
+  # An exit is not Discord refusing: the confirmation may have been
+  # edited, and the event was cancelled, which the line must not hide
+  # behind a crash.
+  test "logs an edit of the confirmation whose call crashes and ends done, with whether its answer arrived unknown" do
+    interaction = button_interaction(@custom_id)
+
+    expected_line =
+      "[error] The call to Discord that edits the confirmation of the button interaction " <>
+        "1300000000000000002 after cancelling crashed, so whether Discord got it is unknown: " <>
+        "** (exit) time out"
+
+    stub(Bot.ServerMock, :cancel_event, fn @event_id, _request -> {:ok, cancelled()} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      exit(:timeout)
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    refute log =~ "The handler of"
+    assert ended == {:answer_unknown, :done}
+  end
+
   defp arrange(:person_unresolved),
     do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
 
