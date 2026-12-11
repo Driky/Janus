@@ -120,6 +120,40 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
     assert {result, log =~ expected_line, log =~ @discord_user_id} == {:ok, true, false}
   end
 
+  # Nothing to follow is no failure, so the Event is not frozen; the log
+  # says why nothing was done, naming the Person by PersonId alone.
+  for {label, event_read, account, expected_why} <- [
+        {"a Person with no Discord account", :published, {:ok, nil},
+         "the Person has no Discord account"},
+        {"a PersonId no Person has", :published, {:error, :not_found},
+         "no Person has the PersonId any more"},
+        {"an event a reader acting for no Person does not see", :not_found, nil,
+         "the event is not published, or gone"},
+        {"a cancelled event", :cancelled, nil, "the event is cancelled, its post closed"}
+      ] do
+    test "succeeds, logging why there is nothing to follow, for #{label}" do
+      expected_line =
+        "[info] Person #{@person_id}, who declared interest in event #{@event_id}, follows " <>
+          "nothing: #{unquote(expected_why)}."
+
+      stub(Bot.ServerMock, :get_event, fn @event_id, nil -> read(unquote(event_read)) end)
+
+      stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+        unquote(Macro.escape(account))
+      end)
+
+      {result, log} =
+        with_log(fn -> InterestDeclaredHandler.handle_event(interest_declared()) end)
+
+      assert {result, log =~ expected_line} == {:ok, true}
+    end
+  end
+
+  # The event as the server answers a reader acting for no Person.
+  defp read(:published), do: {:ok, event()}
+  defp read(:cancelled), do: {:ok, %{event() | status: "cancelled"}}
+  defp read(:not_found), do: {:error, :not_found}
+
   defp interest_declared do
     %InterestDeclared{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
