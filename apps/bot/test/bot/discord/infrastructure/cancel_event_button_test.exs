@@ -152,6 +152,48 @@ defmodule Bot.Discord.Infrastructure.CancelEventButtonTest do
     assert ended == {:refused, :crashed}
   end
 
+  # For example once the interaction's token has expired: the member sees
+  # the private reply still thinking, and nothing was cancelled.
+  test "logs a reply Discord refuses and ends done with its answer failed" do
+    interaction = button_interaction(@custom_id)
+
+    expected_line =
+      "[error] Could not edit the private reply of the button interaction " <>
+        "1300000000000000002 that asks to confirm a cancel: "
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, scheduled()} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      {:error, %Nostrum.Error.ApiError{status_code: 401, response: %{code: 50_027}}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    assert ended == {:answer_failed, :done}
+  end
+
+  test "logs a reply whose call crashes and ends done, with whether its answer arrived unknown" do
+    interaction = button_interaction(@custom_id)
+
+    expected_line =
+      "[error] The call to Discord that edits the private reply of the button interaction " <>
+        "1300000000000000002 that asks to confirm a cancel crashed, so whether Discord got " <>
+        "it is unknown: ** (exit) time out"
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, scheduled()} end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      exit(:timeout)
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    refute log =~ "The handler of"
+    assert ended == {:answer_unknown, :done}
+  end
+
   defp arrange(:server_unavailable),
     do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :unavailable} end)
 
