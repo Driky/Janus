@@ -31,11 +31,34 @@ defmodule Server.DomainEvents.OneTimeEffectsTest do
 
       assert claim == {:ok, :held}
     end
+
+    # A run claimed it and never completed it (killed at its timeout, or a
+    # bot stopped by a deploy) before its lease ended: it may have done
+    # part of the effect, which the new claimant looks for.
+    test "answers resumed once another claimant's lease is over and it never completed" do
+      consumer = unique_consumer()
+      key = key()
+      {:ok, :first} = OneTimeEffects.claim(consumer, key, Ecto.UUID.generate(), @lease_ms)
+      end_lease!(consumer, key)
+
+      claim = OneTimeEffects.claim(consumer, key, Ecto.UUID.generate(), @lease_ms)
+
+      assert claim == {:ok, :resumed}
+    end
   end
 
   # The one-time effect of the EventScheduled of an Event, at its Event
   # version.
   defp key, do: %{effect: @effect, event_id: Ecto.UUID.generate(), event_version: @event_version}
+
+  # The lease of the claim of `key` ended a second ago.
+  defp end_lease!(consumer, key) do
+    Repo.query!(
+      "UPDATE domain_events.one_time_effects SET lease_expires_at = now() - interval '1 second' " <>
+        "WHERE consumer = $1 AND effect = $2 AND event_id = $3::uuid AND event_version = $4",
+      [consumer, key.effect, Ecto.UUID.dump!(key.event_id), key.event_version]
+    )
+  end
 
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
 end
