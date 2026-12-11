@@ -5,7 +5,14 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   # themselves.
   @moduletag :capture_log
 
-  alias Server.DomainEvents.{FrozenEvents, Outbox, ParkedStreamMessageRow, Position}
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    FrozenEvents,
+    Outbox,
+    ParkedStreamMessageRow,
+    Position
+  }
+
   alias Server.DomainEventsFixture.WireEvent
 
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
@@ -27,6 +34,18 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert {frozen.status, frozen.event_id, Position.of(held), held.reason,
               held.frozen_event_id, held.status, held.error, held.event_id} ==
                {"frozen", gathering_id, position, "held", frozen.id, "open", @error, gathering_id}
+    end
+
+    # The consumer moves past the stream message once the server recorded
+    # it, so a restart resumes after it, as after a parking.
+    test "saves the consumer's checkpoint at the stream message's position" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      position = record!(gathering_id)
+
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, position, gathering_id, @error)
+
+      assert ConsumerPositions.fetch(consumer) == {:ok, position}
     end
   end
 
