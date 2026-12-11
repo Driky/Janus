@@ -38,9 +38,11 @@ defmodule Server.EventPlanning.Domain.EventRepository do
 
   @doc """
   Stores the cancelling of an event, its new status, and the domain events
-  cancelling it recorded, all or nothing.
+  cancelling it recorded, all or nothing, provided the stored event is
+  still before Took place and not cancelled. Refused when it is not, which
+  happens when two cancels of one event race: nothing is stored then.
   """
-  @callback cancel(Event.t(), [EventCancelled.t()]) :: :ok
+  @callback cancel(Event.t(), [EventCancelled.t()]) :: :ok | {:error, :not_cancellable}
 
   @doc """
   Stores `post_id` as the forum post of the published event with the ID,

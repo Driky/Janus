@@ -29,6 +29,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Infrastructure.EventRecord
   alias Server.Repo
 
+  # The statuses an event is cancelled from: every one before Took place.
+  @cancellable [:draft, :gauging_interest, :picking_a_date, :scheduled]
+
   # The one source of new EventIds: Postgres never makes one up.
   @impl true
   @spec next_id() :: EventId.t()
@@ -96,20 +99,31 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # The status changes only from a status before Took place, cancelled
+  # excluded, in one conditional statement: of two cancels of one event at
+  # once, the second waits for the first one's row lock, then finds the row
+  # cancelled, updates nothing and rolls back, so exactly one
+  # EventCancelled is recorded. Only the status changes: a draft cancelled
+  # keeps no forum channel, a published event the one fixed at publish.
   @impl true
-  @spec cancel(Event.t(), [struct()]) :: :ok
+  @spec cancel(Event.t(), [struct()]) :: :ok | {:error, :not_cancellable}
   def cancel(%Event{} = event, events) do
-    {:ok, :cancelled, _published} =
+    result =
       DomainEvents.transact(fn ->
-        query = from record in EventRecord, where: record.id == ^event.id.value
+        query =
+          from record in EventRecord,
+            where: record.id == ^event.id.value and record.status in ^@cancellable
 
-        {1, nil} =
-          Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()])
-
-        {:ok, :cancelled, events}
+        case Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()]) do
+          {1, nil} -> {:ok, :cancelled, events}
+          {0, nil} -> {:error, :not_cancellable}
+        end
       end)
 
-    :ok
+    case result do
+      {:ok, :cancelled, _published} -> :ok
+      {:error, :not_cancellable} -> {:error, :not_cancellable}
+    end
   end
 
   # First writer wins in the statement itself: a row that has a post keeps
