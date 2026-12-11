@@ -6,6 +6,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.Description
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventArchived
   alias Server.EventPlanning.Domain.EventCancelled
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventDuration
@@ -477,6 +478,18 @@ defmodule Server.EventPlanning.Domain.EventTest do
 
       assert Event.mark_took_place(not_scheduled, after_its_end) == {:error, :not_scheduled}
     end
+  end
+
+  # An event that took place with no expenses is over for good: no ledger
+  # exists yet, so every one has none. No Person acts.
+  test "archives an event that took place as done, recording EventArchived" do
+    expected = {:done, [%EventArchived{event_id: @event_id}]}
+    {event, _event_drafted} = draft()
+    took_place = %{event | status: :took_place}
+
+    {:ok, archived, recorded} = Event.archive(took_place)
+
+    assert {archived.status, recorded} == expected
   end
 
   # The invariants the table's checks hold too: a forum post reference
