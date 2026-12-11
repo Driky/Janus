@@ -15,7 +15,10 @@ defmodule Bot.Discord.Application.PostMessages do
   One page of the post's messages posted after the message `after_id`, a
   snowflake (any snowflake will do: Discord compares the IDs), at most
   100, oldest first, with each one's author and the footer of its embed.
-  A page shorter than 100 is the last.
+  A page shorter than 100 is the last. Discord gives an empty page,
+  not a refusal, to a bot without Read Message History in the post,
+  which the bot gives itself on the forum (see
+  `Bot.Discord.Domain.ForumLock.bot_permissions/0`).
   """
   @callback list_messages_after(post_id :: String.t(), after_id :: String.t()) ::
               {:ok, [WithdrawalNotice.posted_message()]} | {:error, ForumSetup.refusal()}
