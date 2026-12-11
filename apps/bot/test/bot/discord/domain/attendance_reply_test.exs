@@ -27,4 +27,13 @@ defmodule Bot.Discord.Domain.AttendanceReplyTest do
 
     assert AttendanceReply.not_confirmed() == expected
   end
+
+  # A refusal (a wrong API token, a Person gone, a conflict this bot does
+  # not know) does not pass with time, so the reply promises no retry.
+  test "says it could not record the attendance and to ask whoever runs the bot" do
+    expected =
+      "Janus could not record your attendance. Ask whoever runs the bot to check its log."
+
+    assert AttendanceReply.not_recorded() == expected
+  end
 end
