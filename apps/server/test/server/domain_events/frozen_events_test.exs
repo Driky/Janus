@@ -635,6 +635,28 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {2, third_retry_delay}
     end
 
+    # Four automatic retries failed, one short of the threshold: the failed
+    # replay of a retry asked for now does not count toward it, so
+    # repeated Refresh clicks never alert the Janus admin.
+    test "does not alert at the threshold once its replay failed" do
+      alert_event = [:server, :domain_events, :frozen_event, :alert]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [alert_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      :ok = fail_retries(consumer, head, frozen, 4)
+      now = DateTime.utc_now()
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+      1 = FrozenEvents.retry_due(now)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 5, {:failed, @error})
+
+      refute_received {^alert_event, ^telemetry_ref, _measurements, %{consumer: ^consumer}}
+      assert Repo.get!(FrozenEventRow, frozen.id).alerted_at == nil
+    end
+
     # The retry job is the one path that asks for replays: it finds the
     # retry due at its next tick.
     test "has the retry job ask for the head's replay at its next tick" do
