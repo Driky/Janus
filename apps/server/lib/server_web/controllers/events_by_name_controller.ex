@@ -10,6 +10,9 @@ defmodule ServerWeb.EventsByNameController do
   alias ServerWeb.Schemas.EventListEntry
   alias ServerWeb.Schemas.ValidationErrorResponse
 
+  # Before the cast: only the bot reads Discord interactions, so only it
+  # names members by their Discord ID, whatever the spec makes of them.
+  plug :require_bot
   plug OpenApiSpex.Plug.CastAndValidate, render_error: ServerWeb.RenderValidationErrors
 
   operation :index,
@@ -69,6 +72,16 @@ defmodule ServerWeb.EventsByNameController do
       })
 
     json(conn, Enum.map(entries, &entry_body/1))
+  end
+
+  # ServerWeb.RequireApiToken assigned the client.
+  defp require_bot(%{assigns: %{api_client: :bot}} = conn, _opts), do: conn
+
+  defp require_bot(conn, _opts) do
+    conn
+    |> put_status(:forbidden)
+    |> json(ServerWeb.ErrorJSON.render("403.json", %{}))
+    |> halt()
   end
 
   defp person_id(discord_user_id) do
