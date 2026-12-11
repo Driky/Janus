@@ -56,7 +56,7 @@ defmodule Server.DomainEvents.FrozenEvents do
     record behind the head is refused (`require_head/2`).
 
   Every write that touches a frozen Event (freeze, hold, outcome, retry,
-  dismissal, parking a crash) locks its frozen record first, so a hold
+  dismissal, parking a crash, `after_crash_parked/3`) locks its frozen record first, so a hold
   racing the last replay's outcome either lands before it, and is replayed
   next, or finds the Event resumed, and is answered `:not_frozen`.
 
@@ -579,6 +579,33 @@ defmodule Server.DomainEvents.FrozenEvents do
           lock: "FOR UPDATE"
       )
   end
+
+  @doc """
+  Follows a crash parked at the held stream message `parked` of `frozen`,
+  locked, in the caller's transaction, at `now`: parking it opened it
+  again and dropped a replay in flight, so when it is the head and the
+  frozen Event has no next retry, the next retry is set, as after a failed
+  one; or nothing would drive the frozen Event again. A crash parked at no
+  held stream message of a frozen Event (`frozen` nil) follows nothing.
+  """
+  @spec after_crash_parked(FrozenEventRow.t() | nil, ParkedStreamMessageRow.t(), DateTime.t()) ::
+          :ok
+  def after_crash_parked(nil, _parked, _now), do: :ok
+
+  def after_crash_parked(%FrozenEventRow{next_retry_at: nil} = frozen, parked, now) do
+    if head(frozen.id).id == parked.id do
+      frozen
+      |> Ecto.Changeset.change(
+        next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
+        updated_at: now
+      )
+      |> Repo.update!()
+    end
+
+    :ok
+  end
+
+  def after_crash_parked(%FrozenEventRow{}, _parked, _now), do: :ok
 
   @doc """
   Locks the frozen record of the held record of `consumer` at `position`,

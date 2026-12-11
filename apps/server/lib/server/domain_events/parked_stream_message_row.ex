@@ -8,9 +8,12 @@ defmodule Server.DomainEvents.ParkedStreamMessageRow do
   `reason` says why: `"crash"`, the consumer's stream process crashed on
   it too many times in a row, `crashes` of them, the last with `error`;
   `"held"`, the consumer holds it back because the Event it is about is
-  frozen (`frozen_event_id`, see `Server.DomainEvents.FrozenEvents`). A
-  held record crashed nothing, so it has no `crashes`, and only the one a
-  critical handler failed on has an `error`.
+  frozen (`frozen_event_id`, see `Server.DomainEvents.FrozenEvents`).
+  `crashes` is required on a crash record, and present on a held one only
+  when the consumer's stream crashed on it too many times in a row (it
+  stays held, in its frozen Event's queue), with the last crash's `error`;
+  otherwise only the held one a critical handler failed on has an
+  `error`.
 
   `status` is `"open"` once parked, `"replaying"` once a Janus admin asked
   for a replay, until the consumer reports its outcome, `"replayed"` once

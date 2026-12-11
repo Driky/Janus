@@ -17,7 +17,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     type, the envelope ID and the Event it is about, its payload's
     `event_id`), since the row can go once the record is closed, and the
     error and crash count that parked it. A position parked before opens
-    again. It returns the record and what is worth a warning about the
+    again. A held stream message stays held, in its frozen Event's queue,
+    with the crashes and their error; when it is the head and its frozen
+    Event has no next retry (its replay, which the parking drops, was in
+    flight), the next retry is set, as after a failed one. It returns the record and what is worth a warning about the
     parking (`t:notice/0`): `announce_parked/2`, once the transaction has
     committed, logs those warnings and an error, and emits
     `[:server, :domain_events, :stream_message, :parked]`.
@@ -118,10 +121,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   def park(consumer, %Position{} = position, error, crashes) do
     now = DateTime.utc_now()
     # A crash on a stream message held back already (the consumer crashed
-    # as it held it) touches its frozen Event, which is locked first, as
-    # every write touching one does. The record stays held, behind its
-    # head.
-    _frozen = FrozenEvents.lock_of_held(consumer, position)
+    # as it held it, or on its replay) touches its frozen Event, which is
+    # locked first, as every write touching one does. The record stays
+    # held, in its frozen Event's queue, with the crashes and their error.
+    frozen = FrozenEvents.lock_of_held(consumer, position)
     {copied, outbox_notices} = copy_outbox_row(position)
     parked_before = lock_parked(consumer, position)
     notices = outbox_notices ++ dropped_replay(parked_before)
@@ -147,6 +150,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         returning: true
       )
 
+    :ok = FrozenEvents.after_crash_parked(frozen, parked, now)
     {parked, notices}
   end
 

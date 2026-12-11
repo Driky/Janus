@@ -307,14 +307,18 @@ defmodule Server.Release do
       "#{parked.replays} replays; error: #{error_preview(parked.error)}"
   end
 
-  # A held record crashed nothing: it waits while its Event is frozen.
+  # A held stream message waits while its Event is frozen; the consumer's
+  # stream may have crashed on it too, which it keeps.
   defp why_parked(%ParkedStreamMessageRow{reason: "held"} = held) do
     "held back at #{DateTime.to_iso8601(held.parked_at)} while Event #{held.event_id} is " <>
-      "frozen for #{held.consumer}"
+      "frozen for #{held.consumer}#{crashed_too(held)}"
   end
 
   defp why_parked(%ParkedStreamMessageRow{} = parked),
     do: "parked at #{DateTime.to_iso8601(parked.parked_at)} after #{parked.crashes} crashes"
+
+  defp crashed_too(%ParkedStreamMessageRow{crashes: nil}), do: ""
+  defp crashed_too(%ParkedStreamMessageRow{crashes: crashes}), do: ", after #{crashes} crashes"
 
   defp status_text(%ParkedStreamMessageRow{status: "replaying"} = parked) do
     sent =
