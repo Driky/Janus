@@ -5,6 +5,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   # themselves.
   @moduletag :capture_log
 
+  import ExUnit.CaptureLog
+
   alias Server.DomainEvents.{
     ConsumerPositions,
     FrozenEvents,
@@ -77,6 +79,34 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert {again.id, Enum.map(held, & &1.frozen_event_id)} ==
                {frozen.id, [frozen.id, frozen.id]}
+    end
+
+    # Visible at once, but a warning: a failure that passes within minutes
+    # alerts nobody (see the alert of report_replay).
+    test "logs a warning naming the consumer, the Event, the stream message and the error, with the command that lists the frozen Events" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      position = record!(gathering_id)
+      token = Position.to_string(position)
+
+      log =
+        capture_log(fn ->
+          {:ok, _frozen} = FrozenEvents.freeze(consumer, position, gathering_id, @error)
+        end)
+
+      held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      expected_line =
+        "[warning] froze Event #{gathering_id} for consumer #{consumer}: a critical handler " <>
+          "failed on the stream message at position #{token} (RosterChanged, envelope ID " <>
+          "#{held.envelope_id}): #{@error}. The consumer holds back the Event's later stream " <>
+          "messages until this one is handled, retried from"
+
+      expected_command =
+        ~s|List the frozen Events with bin/server eval 'Server.Release.frozen_events("#{consumer}")'|
+
+      assert log =~ expected_line
+      assert log =~ expected_command
     end
   end
 
