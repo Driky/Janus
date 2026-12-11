@@ -29,6 +29,10 @@ defmodule Bot.Discord.Domain.EventCard do
   @max_description 4096
   @max_field_value 1024
 
+  # Discord's limit on an embed's title, description, field names and
+  # values, and footer, all counted together.
+  @max_embed 6000
+
   @doc """
   The card's title: the event's, cut to the 256 characters Discord takes
   in an embed's title; the server's 100 graphemes can be more.
@@ -70,6 +74,20 @@ defmodule Bot.Discord.Domain.EventCard do
   @spec place(String.t() | nil) :: String.t()
   def place(place) do
     if is_nil(place) or String.trim(place) == "", do: "No place set yet.", else: place
+  end
+
+  @doc """
+  How many characters an embed's description has room for beside
+  `parts`, the embed's other texts (its title, field names and values,
+  and footer): Discord refuses an embed whose texts add up to more than
+  6000 characters. It is at most the 4096 characters Discord takes in a
+  description, and at least one, for the ellipsis of a description cut
+  to nothing, which no card's bounded parts come near.
+  """
+  @spec description_room([String.t()]) :: pos_integer()
+  def description_room(parts) do
+    used = parts |> Enum.map(&DiscordText.character_count/1) |> Enum.sum()
+    max(min(@max_description, @max_embed - used), 1)
   end
 
   @doc "Whether `value` fits whole in a field: Discord takes 1024 characters."

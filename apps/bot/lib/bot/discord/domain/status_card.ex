@@ -6,14 +6,17 @@ defmodule Bot.Discord.Domain.StatusCard do
 
   In this version the card shows the event's title, its description, when
   it takes place in its own time zone and in each viewer's (Discord
-  timestamp markup), how long it lasts, how many participants are
-  Interested, as the server's participation counts give it (every
+  timestamp markup), how long it lasts, where it takes place (or that no
+  place is set yet), how many participants are Interested, as the server's participation counts give it (every
   participant, so it can briefly disagree with the Overview tab's count,
   taken from the roster), and its organizers. It never shows money. The Going and
   Declined counts come with the stories that add those statuses, and open
   tasks with tasks. A cancelled event's card leads its description with
   the line "Cancelled: this event is off.", the whole cut to what Discord
-  takes. Its buttons so far are Interested, then Details, which opens the
+  takes. Discord refuses an embed whose texts add up to more than 6000
+  characters, which a description at its longest beside a place and
+  organizers at a field's longest would pass, so the description gives
+  way: it is cut to the room the other parts leave. Its buttons so far are Interested, then Details, which opens the
   clicker's personal event view, on every status the post is drawn for
   but Cancelled, since the server says whether the event still takes
   interest; a cancelled event takes none, so its card offers Details
@@ -71,17 +74,25 @@ defmodule Bot.Discord.Domain.StatusCard do
   @doc "The status card of `event`, as the server says it is now."
   @spec card(Event.t()) :: t()
   def card(%Event{} = event) do
+    title = EventCard.title(event.title)
+    footer = post_marker(event.event_id)
+
+    fields =
+      schedule_fields(event.mode, event.schedule) ++
+        [
+          EventCard.field("Where", EventCard.place(event.place)),
+          EventCard.field("Interested", Integer.to_string(event.interested_count)),
+          EventCard.field("Organizers", organizers(event.organizers))
+        ]
+
+    room =
+      EventCard.description_room([title, footer | Enum.flat_map(fields, &[&1.name, &1.value])])
+
     %{
-      title: EventCard.title(event.title),
-      description: description(event),
-      fields:
-        schedule_fields(event.mode, event.schedule) ++
-          [
-            EventCard.field("Where", EventCard.place(event.place)),
-            EventCard.field("Interested", Integer.to_string(event.interested_count)),
-            EventCard.field("Organizers", organizers(event.organizers))
-          ],
-      footer: post_marker(event.event_id),
+      title: title,
+      description: event |> description() |> DiscordText.cut(room),
+      fields: fields,
+      footer: footer,
       controls: controls(event)
     }
   end
