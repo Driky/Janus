@@ -211,6 +211,9 @@ defmodule Server.EventPlanning.Domain.Event do
       event.status == :cancelled ->
         {:error, :already_cancelled}
 
+      event.place == place ->
+        {:ok, event, []}
+
       true ->
         {:ok, %{event | place: place},
          [%PlaceSet{event_id: event.id, person_id: acting_person_id, place: place}]}
