@@ -392,10 +392,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
 
   # The events of the Discord server the reader may see that meet
   # `condition`, which every read of a Discord server's events starts
-  # from, so they all apply one rule. The visibility comes last, after
-  # the condition: the planner weighs the filters in the order written,
-  # and in this one it reads the index of the events by Discord server and
-  # ID backward.
+  # from, so they all apply one rule. The index of the events by Discord
+  # server and ID, `(discord_server_id, id)`, serves the equality and the
+  # ordering; see the plan tests.
   defp visible_in(%DiscordServerId{value: discord_server_id}, reader, condition) do
     EventRecord
     |> where(^dynamic([event], event.discord_server_id == ^discord_server_id and ^condition))
