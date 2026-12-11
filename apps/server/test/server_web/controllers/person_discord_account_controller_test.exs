@@ -36,6 +36,18 @@ defmodule ServerWeb.PersonDiscordAccountControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  test "GET /api/persons/:person_id/discord-account answers the 422 the API spec describes, naming the PersonId, to one that is not a UUID",
+       %{conn: conn} do
+    person_id = "80351110224678912"
+    expected_pointers = ["/person_id"]
+
+    conn = get(conn, account_path(person_id))
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @operation_id)
+  end
+
   defp account_path(person_id), do: "/api/persons/#{person_id}/discord-account"
 
   defp register_person!(discord_user_id) do
