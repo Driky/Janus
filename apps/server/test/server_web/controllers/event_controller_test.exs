@@ -22,6 +22,7 @@ defmodule ServerWeb.EventControllerTest do
   @publish_operation_id "publishEvent"
   @record_post_operation_id "recordEventForumPost"
   @declare_interest_operation_id "declareInterest"
+  @cancel_operation_id "cancelEvent"
   @post_id "1578694137836732500"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   @acting_person_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -1437,6 +1438,29 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # Both clients may cancel, neither stating a Discord server: the web app
+  # for the Person of its session, the bot for the Person its interaction
+  # resolved.
+  for {label, client} <- [{"the web app", :web}, {"the bot", :bot}] do
+    test "POST /api/events/:event_id/cancel cancels an organizer's published event for #{label} and answers it, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      [organizer_id] = published["organizer_ids"]
+      expected_status = "cancelled"
+
+      conn =
+        conn
+        |> put_api_token(unquote(client))
+        |> post_json(
+          ~p"/api/events/#{published["event_id"]}/cancel",
+          cancel_request(organizer_id)
+        )
+
+      assert json_response(conn, 200)["status"] == expected_status
+      assert_operation_response(conn, @cancel_operation_id)
+    end
+  end
+
   defp put_json(conn, path, request) do
     conn
     |> put_req_header("content-type", "application/json")
@@ -1493,6 +1517,9 @@ defmodule ServerWeb.EventControllerTest do
 
   defp publish_request(acting_person_id, server),
     do: %{"acting_person_id" => acting_person_id, "server" => server}
+
+  # What a client sends to cancel: the acting Person alone.
+  defp cancel_request(acting_person_id), do: %{"acting_person_id" => acting_person_id}
 
   # What a client sends to declare interest: the acting Person alone.
   defp declare_interest_request(acting_person_id),
