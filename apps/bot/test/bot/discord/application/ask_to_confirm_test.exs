@@ -152,6 +152,37 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, :asked_already}
   end
 
+  # The lookup is bounded: it reads at most 5 pages, the 500 messages
+  # posted first after the domain event. A run posts its request seconds
+  # after the domain event occurred, in the first page, and a replay,
+  # however late, reads from the domain event on, not from the newest
+  # message, so chat posted since never hides it. Only a first run
+  # delayed while 500 messages were posted (an Event frozen for hours in
+  # a busy post) could post past it. Past the bound the run cannot tell
+  # whom it asked, and asks nobody rather than mention people twice.
+  test "asks nobody when 5 full pages of the post did not end its lookup" do
+    test_pid = self()
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+
+    first_page_after = "1578694137836760000"
+
+    stub(Bot.ForumPostsMock, :list_messages_after, fn
+      @post_id, @lookup_after ->
+        send(test_pid, :read)
+        {:ok, chat_page(1..100)}
+
+      @post_id, after_id ->
+        send(test_pid, :read)
+        from = String.to_integer(after_id) - String.to_integer(first_page_after)
+        {:ok, if(from < 1000, do: chat_page((from + 1)..(from + 100)), else: [])}
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, :lookup_cut}
+    assert received_in_order(5) == List.duplicate(:read, 5)
+    refute_received :read
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
