@@ -21,42 +21,67 @@ defmodule Bot.Discord.Application.AskToConfirm do
      asks for itself.
   3. It reads the roster for no Person (`get_event_roster`): nobody
      Interested with a Discord account asks nobody (`:nobody_to_ask`).
-  4. A replay of the same domain event must never ask twice. The request
-     carries the marker of the domain event's Event version, which
-     identifies exactly that domain event of the Event, so the run looks
-     in the post for the bot's own messages carrying it, and asks only
-     those they did not ask yet; everyone asked already asks nobody
-     (`:asked_already`). The lookup reads the post from a minute before the
-     domain event occurred (`ConfirmRequest.lookup_after/1`), a page of 100
-     at a time, on past a full page, and at most 5 pages, the 500 messages
-     posted first after the domain event. That suffices: a run posts its
-     request seconds after the domain event occurred, so in the first page,
-     and a replay, however late, reads from the domain event on, not from
-     the newest message, so chat posted since never hides the request. Only
-     a first run delayed while 500 messages were posted in the post (its
-     Event frozen for hours while members chat) could post past it. Past
-     the bound the run cannot tell whom it asked, and asks nobody rather
-     than mention people twice (`:lookup_cut`), which the caller logs. A
-     request a moderator deleted is not found, and a replay asks again
-     those it asked.
+  4. A replay of the same domain event must never ask twice, nor may two
+     runs at once (two bots of an overlapping deploy, both live on the
+     stream), so the server records each confirm request, a one-time
+     effect of the bot's consumer named by the domain event's Event and
+     Event version (`c:Bot.Discord.Application.ConfirmServer.claim_one_time_effect/3`).
+     The run claims it, as `claimant`, for `claim_lease`, and the server
+     answers in one statement, so two claims at once never both take it:
+     - `:first`: no run claimed it, so none posted any of it: the run asks
+       everyone, reading no message of the post.
+     - `:resumed`: a run claimed it and never completed it (killed at its
+       timeout, its bot stopped, a failure), its lease over, or the run is
+       this one trying once more: it may have posted part of the request,
+       so the run looks in the post for the bot's own messages carrying
+       the marker of the domain event's Event version and asks only those
+       they did not ask; everyone asked already asks nobody
+       (`:asked_already`). The lookup reads the post from a minute before
+       the domain event occurred (`ConfirmRequest.lookup_after/1`), a page
+       of 100 at a time, on past a full page, and at most 5 pages, the 500
+       messages posted first after the domain event. A run posts seconds
+       after the domain event, so in the first page, unless it was itself
+       delayed while 500 messages were posted (its Event frozen for hours
+       while members chat). Past the bound the run cannot tell whom it
+       asked, and asks everyone it did not find asked
+       (`{:asked_past_cut, count}`, which the caller logs): a mention twice
+       is better than a request lost for good. A request a moderator
+       deleted is not found, and those it asked are asked again.
+     - `:held`: another run holds it, its lease not over, and may be
+       posting it now: the run posts nothing and fails
+       (`{:claim_request, :held}`), which freezes the Event; the server's
+       retry comes after the lease is over, and finds the request
+       completed or resumes it.
+     - `:completed`: a run posted it whole: the run asks nobody
+       (`:asked_already`).
   5. It posts the request, split over as many messages as Discord's 2000
      characters need, each a whole request: `{:asked, count}`, how many it
      asked. Discord refuses a message in a post closed for quiet: the post
      is reopened, its lock left as a moderator set it, and the message
      posted once more, a second refusal failing the run. A post a moderator
-     deleted meanwhile asks nobody, failing nothing.
+     deleted meanwhile, met by the lookup or the posting, asks nobody,
+     failing nothing. Once the last message is posted, or the lookup found
+     everyone asked, the request is completed on the server, so no later
+     run posts any of it; a completion that fails fails the run, whose
+     retry completes it.
   6. A cancel or an archiving may have closed and locked the post after the
      run read the event, and its posting or reopening may have opened it
-     again: the event is read again once the request is posted, whatever
-     the posting answered, and the whole post of one cancelled or done since
-     is drawn, which closes and locks it.
+     again: the event is read again once the request is posted and
+     completed, whatever the posting answered, and the whole post of one
+     cancelled or done since is drawn, which closes and locks it. A read
+     that fails for good, or again after the one retry of a failure that
+     may pass, keeps the run's outcome: the request is asked, and only the
+     check is missing, which goes to the ports' `not_read_again`, for the
+     caller to warn.
 
   A step the server or Discord refuses fails the run with the step and why;
   one that may pass runs steps 2 to 6 once more, whole, after
-  `retry_delay` (`Bot.Discord.Application.Retry`), and the lookup makes
-  that retry post only what the first attempt did not. A run killed between
-  two messages leaves part of the request posted: the Event's retry, its
-  lookup finding that part, posts the rest. How each drawing ended goes to
+  `retry_delay` (`Bot.Discord.Application.Retry`): its claim, by the same
+  claimant, is resumed, and the lookup makes that retry post only what the
+  first attempt did not. A run killed between two messages leaves part of
+  the request posted, claimed and not completed: the Event's retry, once
+  the lease is over, resumes it, its lookup finding that part, and posts
+  the rest. How each drawing ended goes to
   the ports' `drawn`, for the caller to log what only the log can say.
   """
 
@@ -79,12 +104,16 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   @typedoc """
   The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
-  with a server that also reads the event's roster
-  (`Bot.Discord.Application.ConfirmServer`), and posts that also post a
-  reply and read a post's messages
+  with a server that also reads the event's roster and claims and
+  completes the request (`Bot.Discord.Application.ConfirmServer`), and
+  posts that also post a reply and read a post's messages
   (`c:Bot.Discord.Application.ForumPosts.post_message/2`,
-  `c:Bot.Discord.Application.ForumPosts.list_messages_after/2`); and
-  `drawn`, which gets how each drawing of the post ended.
+  `c:Bot.Discord.Application.ForumPosts.list_messages_after/2`);
+  `claimant`, the name this run claims the request under, its own, and
+  `claim_lease`, how long a claim holds it, in milliseconds; `drawn`,
+  which gets how each drawing of the post ended; and `not_read_again`,
+  which gets why the event could not be read again once the request was
+  posted.
   """
   @type ports :: %{
           server: module(),

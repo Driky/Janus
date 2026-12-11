@@ -17,17 +17,26 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
   as an error, with why, and returned: the dispatcher freezes the Event,
   and the server retries this domain event with a growing delay until it
   succeeds. A replay, a retry or a second bot of an overlapping deploy is
-  safe: the run re-checks the event as it is now, and looks in the post
-  for its own request of this domain event's Event version before it
-  posts, asking only those it did not ask yet.
+  safe: the run re-checks the event as it is now, and claims the request
+  on the server before it posts, which records it per domain event (its
+  Event and Event version). A run that claims it first posts it whole; a
+  run that resumes the claim of one stopped part way looks in the post
+  for its own request of this Event version and asks only those it did
+  not ask yet; a run that finds it completed asks nobody; and a run that
+  finds it held by another run, such as the other bot's, posts nothing
+  and fails, so the Event freezes until the server's retry, after that
+  run's lease, finds it completed or resumes it.
 
   What leaves nobody to ask is no failure, and never freezes the Event:
   nobody Interested with a Discord account, everyone asked already, an
   event no longer scheduled, a date moved since, logged at info; a post a
-  moderator deleted, which nobody can be asked in, and a lookup cut at
-  its bound, past which the bot cannot tell whom it asked and asks nobody
-  rather than mention people twice, each logged as a warning. The lines
-  name the event, the post and the Event version, never a member.
+  moderator deleted, which nobody can be asked in, logged as a warning.
+  A resumed request whose lookup was cut at its bound asks everyone it
+  did not find asked, and warns that some may be mentioned twice, rather
+  than lose the request. A read of the event after the request is posted
+  that fails keeps the success, and `Bot.Discord.Infrastructure.EventPosts`
+  warns. The lines name the event, the post and the Event version, never
+  a member.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler
