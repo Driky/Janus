@@ -169,6 +169,56 @@ defmodule Server.DomainEvents.FrozenEvents do
     })
   end
 
+  @typedoc """
+  A frozen Event as the listing gives it: its record, its head (nil only
+  for a frozen Event whose held records were all closed outside the
+  resume, which the resume never leaves) and how many stream messages it
+  holds back, open or replaying.
+  """
+  @type listed :: %{
+          frozen: FrozenEventRow.t(),
+          head: ParkedStreamMessageRow.t() | nil,
+          held: non_neg_integer()
+        }
+
+  @doc """
+  The frozen Events, in the order of their consumers and when they froze,
+  each with its head and how many stream messages it holds back, logged at
+  info with how many. Option `:consumer`: only that consumer's.
+  """
+  @spec list(keyword()) :: [listed()]
+  def list(options \\ []) do
+    query =
+      from frozen in FrozenEventRow,
+        where: frozen.status == "frozen",
+        order_by: [frozen.consumer, frozen.frozen_at, frozen.id]
+
+    {query, whose} =
+      case Keyword.fetch(options, :consumer) do
+        {:ok, consumer} ->
+          {where(query, [frozen], frozen.consumer == ^consumer), "of consumer #{consumer}"}
+
+        :error ->
+          {query, "of every consumer"}
+      end
+
+    listed =
+      for frozen <- Repo.all(query),
+          do: %{frozen: frozen, head: head(frozen.id), held: held_count(frozen.id)}
+
+    Logger.info("listed #{length(listed)} frozen Events #{whose}")
+    listed
+  end
+
+  defp held_count(frozen_id) do
+    Repo.aggregate(
+      from(parked in ParkedStreamMessageRow,
+        where: parked.frozen_event_id == ^frozen_id and parked.status in ["open", "replaying"]
+      ),
+      :count
+    )
+  end
+
   @doc """
   Whether the Event `event_id` is frozen for any consumer: a consumer
   holds back its domain events behind a failed critical handler, so its

@@ -30,6 +30,7 @@ defmodule Server.Release do
 
   alias Server.DomainEvents.{
     ConsumerPositions,
+    FrozenEvents,
     ParkedStreamMessageRow,
     ParkedStreamMessages,
     Position
@@ -195,6 +196,61 @@ defmodule Server.Release do
     end)
   end
 
+  @doc """
+  Prints the frozen Events of every consumer, one per line, and returns
+  them (see `Server.DomainEvents.FrozenEvents.list/1`):
+
+      bin/server eval "Server.Release.frozen_events()"
+
+  Each line names the consumer, the Event, when it froze, how many stream
+  messages it holds back, its head (the position to give
+  `replay_parked_stream_message/3` and `dismiss_parked_stream_message/4`,
+  its domain event type, envelope ID and status), the automatic retries
+  of the head so far, when the next is due, whether the Janus admin was
+  alerted, and the first line of the last error.
+  """
+  @spec frozen_events() :: [FrozenEvents.listed()]
+  def frozen_events, do: print_frozen([], "of every consumer")
+
+  @doc """
+  Prints the frozen Events of `consumer` alone, as `frozen_events/0` does:
+
+      bin/server eval 'Server.Release.frozen_events("bot")'
+  """
+  @spec frozen_events(String.t()) :: [FrozenEvents.listed()]
+  def frozen_events(consumer) when is_binary(consumer),
+    do: print_frozen([consumer: consumer], "of consumer #{consumer}")
+
+  defp print_frozen(options, whose) do
+    listed = with_repo(fn -> FrozenEvents.list(options) end)
+    IO.puts("#{length(listed)} frozen Events #{whose}:")
+    Enum.each(listed, &IO.puts(frozen_line(&1)))
+    listed
+  end
+
+  defp frozen_line(%{frozen: frozen, head: head, held: held}) do
+    "- #{frozen.consumer} Event #{frozen.event_id}: frozen since " <>
+      "#{DateTime.to_iso8601(frozen.frozen_at)}, holds back #{held} stream messages; " <>
+      "#{head_text(head)}; #{frozen.retries} retries, #{next_retry(frozen.next_retry_at)}, " <>
+      "#{alerted(frozen.alerted_at)}; error: #{error_preview(frozen.last_error || head_error(head))}"
+  end
+
+  defp head_text(nil), do: "no head"
+
+  defp head_text(%ParkedStreamMessageRow{} = head) do
+    "head #{Position.to_string(Position.of(head))}: #{head.type}, envelope ID " <>
+      "#{head.envelope_id}, #{status_text(head)}"
+  end
+
+  defp head_error(nil), do: nil
+  defp head_error(%ParkedStreamMessageRow{error: error}), do: error
+
+  defp next_retry(nil), do: "no retry due while its replay has no outcome"
+  defp next_retry(at), do: "next retry at #{DateTime.to_iso8601(at)}"
+
+  defp alerted(nil), do: "not alerted"
+  defp alerted(at), do: "alerted at #{DateTime.to_iso8601(at)}"
+
   # Asked again while the replay sent before has no outcome: the consumer
   # may still be handling it.
   defp unanswered(%ParkedStreamMessageRow{unanswered_replay_sent_at: nil}), do: ""
@@ -271,6 +327,8 @@ defmodule Server.Release do
        do: " (dismissed before by #{janus_admin}: #{parked.dismissal_reason})"
 
   defp dismissed_before(_parked), do: ""
+
+  defp error_preview(nil), do: "none"
 
   defp error_preview(error) do
     [first_line | _rest] = String.split(error, "\n", parts: 2)
