@@ -10,6 +10,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
 
   require Logger
 
@@ -71,7 +72,9 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   end
 
   defp edit_reply(interaction, content, answer) do
-    case discord_api().edit_interaction_response(interaction, %{content: content}) do
+    case DiscordCall.guarded(fn ->
+           discord_api().edit_interaction_response(interaction, %{content: content})
+         end) do
       {:ok, _message} ->
         answer
 
@@ -82,6 +85,15 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
         )
 
         {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that edits the private reply of the button interaction " <>
+            "#{interaction.id} after confirming attendance crashed, so whether Discord got it " <>
+            "is unknown: " <> crash
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
