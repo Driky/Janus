@@ -176,6 +176,15 @@ defmodule Bot.Discord.Application.Server do
             ) :: {:ok, claim()} | {:error, :unavailable | :rejected}
 
   @doc """
+  Records the one-time `effect` the run claimed as done whole, under the
+  bot's consumer, so that every later claim of it answers `:completed`.
+  Returns `:ok`, or a coarse reason, as for `c:claim_one_time_effect/3`,
+  the implementation having logged the whole cause.
+  """
+  @callback complete_one_time_effect(effect :: one_time_effect()) ::
+              :ok | {:error, :unavailable | :rejected}
+
+  @doc """
   Finds at most 25 events of the Discord server `server_id` whose title
   contains `name`, as the Discord user `user_id` may see them, newest
   drafted first, each with their own participation status in it. The

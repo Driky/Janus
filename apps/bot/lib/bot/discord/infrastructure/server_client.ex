@@ -45,6 +45,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.CancelEventRequest
   alias Janus.Client.ClaimOneTimeEffectRequest
   alias Janus.Client.ClaimOneTimeEffectResponse
+  alias Janus.Client.CompleteOneTimeEffectRequest
   alias Janus.Client.ConfirmAttendanceConflict
   alias Janus.Client.ConfirmAttendanceRequest
   alias Janus.Client.ConsumerPositionResponse
@@ -440,6 +441,29 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
         failed_effect_call(call, error, options, timeout_ms)
     end
+  end
+
+  @impl true
+  def complete_one_time_effect(effect), do: complete_one_time_effect(effect, @timeout_ms)
+
+  @doc """
+  Completes a one-time effect like `complete_one_time_effect/1`, giving
+  up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`, under the consumer it was claimed under.
+  """
+  @spec complete_one_time_effect(Server.one_time_effect(), pos_integer(), keyword()) ::
+          :ok | {:error, :unavailable | :rejected}
+  def complete_one_time_effect(effect, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    request = %CompleteOneTimeEffectRequest{
+      effect: effect.effect,
+      event_id: effect.event_id,
+      event_version: effect.event_version
+    }
+
+    _no_content = Operations.complete_one_time_effect(stream_consumer(), request, options)
+    :ok
   end
 
   # A claim or a completion the server did not answer: the line names the
