@@ -128,7 +128,8 @@ defmodule Bot.Discord.Domain.SetupCard do
     do:
       "Could not publish this event: its start has passed. A draft's start cannot be " <>
         "changed yet: draft it again with a later start, from the Draft again button " <>
-        "below, which opens the New event form filled in from this draft."
+        "below, which opens this draft's form, a fixed date's or a call for interest's, " <>
+        "filled in from it."
 
   def publish_failure(:no_forum_channel),
     do:
@@ -207,8 +208,9 @@ defmodule Bot.Discord.Domain.SetupCard do
   defp forum_post_fields(%EventForumPost{post_id: post_id}),
     do: [EventCard.field("Forum post", "<##{post_id}>")]
 
-  # An event with no start yet, a call for interest, has nothing to show
-  # in either zone, nor a duration: the card says what it is instead. The
+  # An event with no start yet, a call for interest with no date, has
+  # nothing to show in either zone, nor a duration: the card says what it
+  # is instead. The
   # date poll, which will have no start either until its date is chosen,
   # must revisit this.
   defp schedule_fields(_mode, nil),
