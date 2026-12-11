@@ -570,6 +570,39 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # The status card and the setup card say so while the bot holds back
+  # the event's domain events behind a failed critical handler. Frozen for
+  # a consumer of its own, so no other test's checkpoint is touched.
+  @tag :capture_log
+  test "GET /api/events/:event_id says the event is frozen while a consumer holds back its domain events, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    consumer = "consumer_#{System.unique_integer([:positive])}"
+    published = publish!(conn, discord_server_id)
+    event_id = published["event_id"]
+    error = "The domain event handler Bot.Notify failed: it returned :error"
+
+    {:ok, [recorded]} =
+      Server.Repo.transact(fn ->
+        {:ok,
+         Server.DomainEvents.Outbox.append([
+           Server.DomainEventsFixture.WireEvent.new("RosterChanged", %{"event_id" => event_id})
+         ])}
+      end)
+
+    {:ok, _frozen} =
+      Server.DomainEvents.FrozenEvents.freeze(
+        consumer,
+        Server.DomainEvents.Position.of(recorded),
+        event_id,
+        error
+      )
+
+    conn = get(conn, ~p"/api/events/#{event_id}")
+
+    assert json_response(conn, 200)["frozen"] == true
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   # The status card shows the count, redrawn from this read.
   test "GET /api/events/:event_id counts the participants Interested in the event, as the API spec describes",
        %{conn: conn, discord_server_id: discord_server_id} do
