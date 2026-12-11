@@ -17,10 +17,11 @@ defmodule Server.EventPlanning.Domain.Event do
   its end has passed, by the scheduler; cancelling it is refused from
   then on.
 
-  Its place, where it takes place as its organizers write it, is nil while
-  none is set, and nothing sets one yet: the story that lets the
-  organizers set it gives it its rules. The commitment deadline, settings
-  and invite links join it with the stories that use them.
+  Its place, where it takes place as its organizers write it
+  (`Server.EventPlanning.Domain.Place`), is nil while none is set; its
+  organizers set, change or clear it (`set_place/3`) until it took place
+  or was cancelled. The commitment deadline, settings and invite links
+  join it with the stories that use them.
   """
 
   alias Server.EventPlanning.Domain.ChannelId
@@ -195,7 +196,16 @@ defmodule Server.EventPlanning.Domain.Event do
 
   @doc """
   Sets the place of `event` to `place`, nil to clear it, for
-  `acting_person_id`, and the `PlaceSet` it records.
+  `acting_person_id`, and the `PlaceSet` it records. The place can be set,
+  changed or cleared before the event took place: a draft, an event
+  gauging interest, picking a date or scheduled. Refused, recording
+  nothing, in this order: to a Person who is not one of its organizers
+  (`:not_an_organizer`), whatever their role in its Discord server; then
+  once the event took place, is settling up or done
+  (`:already_took_place`); then once it is cancelled
+  (`:already_cancelled`). The place it already has, none included, is
+  answered as it is, with nothing recorded, so a retried submission is
+  harmless.
   """
   @spec set_place(t(), Place.t() | nil, PersonId.t()) ::
           {:ok, t(), [PlaceSet.t()]}
