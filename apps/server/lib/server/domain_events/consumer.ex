@@ -372,8 +372,13 @@ defmodule Server.DomainEvents.Consumer do
   end
 
   defp report_replay(consumer, event, replay, outcome, rest, handler, replays) do
-    _reported = replays.parked.report_replay(consumer, Position.of(event), replay, outcome)
-    replay_each(consumer, handler, rest, replays)
+    try do
+      replays.parked.report_replay(consumer, Position.of(event), replay, outcome)
+    catch
+      kind, reason -> give_back(consumer, rest, replays, cause(kind, reason))
+    else
+      _reported -> replay_each(consumer, handler, rest, replays)
+    end
   end
 
   # The database away is no outcome of a replay: the replays claimed and
