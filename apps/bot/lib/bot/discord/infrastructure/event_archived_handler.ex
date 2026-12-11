@@ -15,4 +15,6 @@ defmodule Bot.Discord.Infrastructure.EventArchivedHandler do
 
   @impl true
   def handle_event(%EventArchived{data: %{event_id: event_id}}), do: EventPosts.draw(event_id)
+
+  def handle_event(_domain_event), do: :ok
 end
