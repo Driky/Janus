@@ -13,6 +13,9 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   alias Janus.Client.InterestDeclared
 
   @impl true
+  def critical?, do: true
+
+  @impl true
   def handle_event(%InterestDeclared{data: %{event_id: event_id, person_id: person_id}}) do
     {:ok, _outcome} = EventPosts.follow(event_id, person_id)
     :ok
