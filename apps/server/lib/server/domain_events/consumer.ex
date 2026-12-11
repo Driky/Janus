@@ -24,6 +24,10 @@ defmodule Server.DomainEvents.Consumer do
       end
 
     {events, _horizon} = Feed.list_after(position, batch_size)
-    Enum.each(events, &(:ok = handler.handle(&1)))
+
+    Enum.each(events, fn event ->
+      :ok = handler.handle(event)
+      :ok = ConsumerPositions.save(consumer, Position.of(event))
+    end)
   end
 end
