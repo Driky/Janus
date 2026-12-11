@@ -46,6 +46,19 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
              {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
   end
 
+  # A repeat click is answered as the first one was, and the bot hears of
+  # the participant Going, and of the roster change, once.
+  test "answers a participant who confirms Going again with their participation, recording nothing more" do
+    event_id = publish!()
+    declare!(event_id, @person_id)
+    {:ok, first} = confirm(event_id, @person_id)
+    expected_recorded_count = 4
+
+    result = confirm(event_id, @person_id)
+
+    assert {result, length(recorded())} == {{:ok, first}, expected_recorded_count}
+  end
+
   # Anyone joins as Interested first: Going is for a participant on the
   # roster.
   test "refuses Going to a Person who never declared interest as not on the roster, recording nothing" do
