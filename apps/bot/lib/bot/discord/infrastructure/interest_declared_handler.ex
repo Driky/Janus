@@ -26,7 +26,8 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   recorded that failed, a server that does not know the read of a
   Person's Discord account yet, too little time left). Everything else
   succeeds: nothing to follow (an event a reader acting for no Person
-  does not see, a cancelled event, whose post is closed and locked, an
+  does not see, a cancelled event, whose post is closed and locked (and
+  closed and locked again when an earlier follow left it reopened), an
   event that took place, is settling up or done, no Person under the
   PersonId, a Person with no Discord account, or one no longer on the
   roster) is logged at info, naming the Person by PersonId alone; a post

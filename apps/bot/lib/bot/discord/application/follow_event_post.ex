@@ -16,7 +16,12 @@ defmodule Bot.Discord.Application.FollowEventPost do
   1. It reads the event as a reader acting for no Person. One it does not
      see (a draft, or gone) has no post: nothing to follow. A cancelled
      event's post is closed and locked, and reopening it so someone
-     follows an event that is off would be wrong: nothing to follow. An
+     follows an event that is off would be wrong: nothing to follow. Its
+     recorded post is read all the same, one Discord request, since an
+     earlier follow may have reopened it and stopped before it closed it
+     again: found open, it has its whole post drawn by
+     `Bot.Discord.Application.DrawEventPost`, which closes and locks it;
+     found gone, a moderator deleted it, which is reported. An
      event that took place, is settling up or done takes no more
      interest, and its post was likely closed for quiet long ago: nothing
      to follow either.
@@ -52,14 +57,11 @@ defmodule Bot.Discord.Application.FollowEventPost do
      which closes and locks it, as `Bot.Discord.Application.UpdateStatusCard`
      does; a follow that failed on an event cancelled since then has
      nothing left to follow and ends as `:cancelled`. An event gone by
-     then has no post left to close. The retry knows whether the first
-     attempt reopened the post, and closes and locks again that of an
-     event it finds cancelled. One case is left: when that read fails on
-     the retry too, the follow fails, and a later run knows nothing of
-     the reopen, so it reads the event cancelled and leaves the post as
-     it is; the `EventCancelled` held behind the frozen event closes it,
-     unless a second bot of an overlapping deploy handled that one
-     before.
+     then has no post left to close. Should that read fail, the follow
+     fails, and whichever run comes next, its own retry or the server's
+     retry of the frozen event, reads the event cancelled and so reads
+     its post and closes it as in 1, so a cancelled event's post a follow
+     reopened never stays open.
 
   Any read the follow needs that the server refuses, and a mention or
   reopen Discord refuses, fail the follow with the step and why. Each
@@ -193,26 +195,13 @@ defmodule Bot.Discord.Application.FollowEventPost do
   defp cancelled_result({:error, _failure}), do: {:ok, :cancelled}
 
   # A failure that may pass runs the follow once more, whole: every step
-  # is idempotent. The retry knows whether the first attempt reopened the
-  # post, so it closes and locks again that of an event it finds
-  # cancelled.
+  # is idempotent. A retry that finds the event cancelled since reads its
+  # post, and closes and locks it again when the first attempt left it
+  # reopened.
   defp follow_with_retry(ports, event_id, person_id) do
-    {first, reopened?} = attempt(ports, event_id, person_id, false)
-
-    Retry.once(ports, first, fn ->
-      {retried, _reopened?} = attempt(ports, event_id, person_id, reopened?)
-      retried
+    Retry.once(ports, follow(ports, event_id, person_id), fn ->
+      follow(ports, event_id, person_id)
     end)
-  end
-
-  # An attempt's result, and whether this attempt or an earlier one
-  # reopened the post.
-  defp attempt(ports, event_id, person_id, reopened_before?) do
-    case follow(ports, event_id, person_id) do
-      {:reopened, result} -> {result, true}
-      {:ok, :cancelled} when reopened_before? -> {{:cancelled_since, {:ok, :cancelled}}, true}
-      result -> {result, reopened_before?}
-    end
   end
 
   # The stream kills the handler at the deadline, maybe between the
@@ -299,7 +288,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
       # The post it reopened may be the one a cancel's run closed and
       # locked: whatever stopped the follow, the event is read again.
       {stopped, true = _reopened?} ->
-        {:reopened, read_again(ports, event, stopped)}
+        read_again(ports, event, stopped)
 
       {stopped, false = _reopened?} ->
         stopped
