@@ -294,6 +294,26 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert EctoEventRepository.fetch(scheduled.id) == {:ok, scheduled}
   end
 
+  # A set date that read the event gauging interest, while another set
+  # date or a cancel committed since: its EventScheduled may not stay
+  # behind, and the other write is not overwritten.
+  for {label, competing} <- [{"set a date first", :set_date}, {"cancelled it", :cancel}] do
+    test "refuses to set the date of an event once another write #{label}, storing nothing of it" do
+      gauging_interest = gauging_interest!(Uniq.UUID.uuid7())
+      competed = compete!(unquote(competing), gauging_interest)
+      outbox_count = Repo.aggregate(OutboxRow, :count)
+
+      {:ok, scheduled, event_scheduled} =
+        Event.set_date(gauging_interest, @set_schedule, @drafter)
+
+      result = EctoEventRepository.set_date(scheduled, event_scheduled)
+
+      assert {result, Repo.aggregate(OutboxRow, :count),
+              EctoEventRepository.fetch(gauging_interest.id)} ==
+               {{:error, :date_not_settable}, outbox_count, {:ok, competed}}
+    end
+  end
+
   test "advances the Event version by one with the EventScheduled of a date set" do
     event_id = Uniq.UUID.uuid7()
     gauging_interest = gauging_interest!(event_id)
@@ -1032,6 +1052,24 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
     {:ok, published, event_published} = Event.publish(event, @forum_channel_id, @now)
     {published, event_published}
+  end
+
+  # The write that commits between another one's read of `event` and its
+  # store, and the event as it then stands.
+  defp compete!(:set_date, event) do
+    other_schedule = %{@set_schedule | duration: EventDuration.new!(60)}
+    {:ok, scheduled, event_scheduled} = Event.set_date(event, other_schedule, @drafter)
+    {:ok, stored} = EctoEventRepository.set_date(scheduled, event_scheduled)
+    stored
+  end
+
+  defp compete!(:cancel, event) do
+    {:ok, cancelled, event_cancelled} = Event.cancel(event, @drafter)
+
+    {:ok, stored} =
+      EctoEventRepository.cancel(cancelled, event_cancelled, only_while_draft: false)
+
+    stored
   end
 
   # A call for interest with a tentative date, stored as published: it
