@@ -61,9 +61,22 @@ defmodule Server.DomainEvents.FrozenEvents do
     record behind the head is refused (`require_head/2`).
 
   Every write that touches a frozen Event (freeze, hold, outcome, retry,
-  dismissal, parking a crash, `after_crash_parked/3`) locks its frozen record first, so a hold
-  racing the last replay's outcome either lands before it, and is replayed
-  next, or finds the Event resumed, and is answered `:not_frozen`.
+  dismissal, replay, parking a crash) takes its locks in one order: the
+  frozen record first, then the consumer's checkpoint, then its crash
+  record, then the parked record. A freeze and a hold save the checkpoint
+  before they park; a crash report
+  (`Server.DomainEvents.StreamCrashes`) locks the frozen record of a held
+  position and the checkpoint before it counts the crash. So two
+  overlapping consumers never wait on each other in a circle, but for a
+  consumer with no checkpoint yet, which has no row to lock: its first
+  save can meet a crash report the other way round, which Postgres
+  aborts. Which frozen Event a parked record is held for is read before
+  that frozen record is locked, so `lock_of_held/2` reads it again once it
+  is, and starts over when a hold changed it in between; a write that then
+  locks a record held for a frozen Event it did not lock starts its
+  transaction over. So a hold racing the last replay's outcome either
+  lands before it, and is replayed next, or finds the Event resumed, and
+  is answered `:not_frozen`.
 
   The retry schedule is set in `config/config.exs`
   (`config :janus_server, Server.DomainEvents.FrozenEvents`):

@@ -80,7 +80,8 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   no domain event the stream sends (an internal row, at the position of a
   message with an `id` and no data); `{:not_head, head}`, a held record
   waiting behind the head of its frozen Event, at the position `head`:
-  only the head is replayed or dismissed.
+  only the head is replayed or dismissed; `:changed`, a consumer held the
+  stream message back for a frozen Event each time the action read it.
   """
   @type refusal ::
           {:not_head, Position.t()}
@@ -90,6 +91,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
           | :no_reason
           | :outbox_row_gone
           | :not_a_domain_event
+          | :changed
 
   @typedoc "How a consumer's replay went: handled, or failed with an error."
   @type replay_outcome :: :handled | {:failed, String.t()}
@@ -106,6 +108,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   @closed ["replayed", "dismissed"]
 
+  # How many times an action starts over when the parked record it locked
+  # turned held for a frozen Event it did not lock first.
+  @attempts 3
+
   # Emitted once per stream message parked; ServerWeb.Telemetry counts it,
   # and it is the one to alert on.
   @parked_event [:server, :domain_events, :stream_message, :parked]
@@ -114,7 +120,11 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   Parks the stream message at `position` for `consumer`, with the `error`
   and the number of `crashes` that parked it. It runs in the caller's
   transaction and logs nothing: it returns the record and the notices to
-  hand to `announce_parked/2` once the transaction committed.
+  hand to `announce_parked/2` once the transaction committed. It rolls the
+  transaction back with `:changed` when the record turned held for a
+  frozen Event after `Server.DomainEvents.FrozenEvents.lock_of_held/2`
+  found it held for none: the caller starts over, locking that frozen
+  record first.
   """
   @spec park(String.t(), Position.t(), String.t(), pos_integer()) ::
           {ParkedStreamMessageRow.t(), [notice()]}
@@ -127,6 +137,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     frozen = FrozenEvents.lock_of_held(consumer, position)
     {copied, outbox_notices} = copy_outbox_row(position)
     parked_before = lock_parked(consumer, position)
+    if changed?(parked_before, frozen), do: Repo.rollback(:changed)
     notices = outbox_notices ++ dropped_replay(parked_before)
 
     row = %ParkedStreamMessageRow{
@@ -391,7 +402,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   def replay(consumer, %Position{} = position, janus_admin, options \\ []) do
     with :ok <- require_text(janus_admin, :no_janus_admin),
          {:ok, replaying} <-
-           Repo.transact(fn -> request_replay(consumer, position, janus_admin) end) do
+           transact_unchanged(fn -> request_replay(consumer, position, janus_admin) end) do
       Logger.info(
         "Janus admin #{janus_admin} asked for replay #{replaying.replays} of the parked " <>
           "stream message at position #{Position.to_string(position)} of consumer #{consumer}"
@@ -425,15 +436,18 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp request_replay(consumer, position, janus_admin) do
     now = DateTime.utc_now()
 
-    with {:ok, _frozen} <- FrozenEvents.require_head(consumer, position) do
-      request_parked_replay(consumer, position, janus_admin, now)
+    with {:ok, frozen} <- FrozenEvents.require_head(consumer, position) do
+      request_parked_replay(consumer, position, janus_admin, now, frozen)
     end
   end
 
-  defp request_parked_replay(consumer, position, janus_admin, now) do
+  defp request_parked_replay(consumer, position, janus_admin, now, frozen) do
     case Repo.one(at(consumer, position) |> lock("FOR UPDATE")) do
       nil ->
         {:error, :not_parked}
+
+      parked when frozen == nil and parked.reason == "held" and parked.status not in @closed ->
+        {:error, :changed}
 
       %ParkedStreamMessageRow{status: status} when status in @closed ->
         {:error, {:closed, status}}
@@ -704,13 +718,18 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   def report_replay(consumer, %Position{} = position, replay, outcome, options \\ []) do
     now = DateTime.utc_now()
 
-    case Repo.transact(fn -> settle_replay(consumer, position, replay, outcome, now) end) do
+    case transact_unchanged(fn -> settle_replay(consumer, position, replay, outcome, now) end) do
       {:ok, followup} ->
         :ok = log_outcome(consumer, position, outcome)
         FrozenEvents.announce_followup(followup, options)
 
       {:error, :unsettled} ->
         unsettled(consumer, position, replay)
+
+      {:error, :changed} ->
+        raise "the parked stream message at position #{Position.to_string(position)} of " <>
+                "consumer #{consumer} turned held for a frozen Event each time its outcome " <>
+                "was settled: report it again"
     end
   end
 
@@ -720,6 +739,12 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp settle_replay(consumer, position, replay, outcome, now) do
     frozen = FrozenEvents.lock_of_held(consumer, position)
 
+    if changed?(lock_parked(consumer, position), frozen),
+      do: {:error, :changed},
+      else: settle_locked(consumer, position, replay, outcome, now, frozen)
+  end
+
+  defp settle_locked(consumer, position, replay, outcome, now, frozen) do
     replaying =
       where(
         at(consumer, position),
@@ -798,7 +823,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     with :ok <- require_text(janus_admin, :no_janus_admin),
          :ok <- require_text(reason, :no_reason),
          {:ok, {dismissed, followup}} <-
-           Repo.transact(fn -> close_dismissed(consumer, position, janus_admin, reason) end) do
+           transact_unchanged(fn -> close_dismissed(consumer, position, janus_admin, reason) end) do
       Logger.info(
         "Janus admin #{janus_admin} dismissed the parked stream message at position " <>
           "#{Position.to_string(position)} of consumer #{consumer}: #{reason}"
@@ -855,6 +880,10 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
   def why_refused(:outbox_row_gone), do: "its outbox row is gone, so there is nothing to hand on"
 
+  def why_refused(:changed) do
+    "a consumer held it back for a frozen Event each time the action read it, so try again"
+  end
+
   def why_refused(:not_a_domain_event),
     do: "its outbox row is no domain event the stream sends, so there is nothing to hand on"
 
@@ -862,15 +891,19 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     now = DateTime.utc_now()
 
     with {:ok, frozen} <- FrozenEvents.require_head(consumer, position),
-         {:ok, dismissed} <- close_parked_dismissed(consumer, position, janus_admin, reason, now) do
+         {:ok, dismissed} <-
+           close_parked_dismissed(consumer, position, janus_admin, reason, now, frozen) do
       {:ok, {dismissed, FrozenEvents.after_closed(frozen, now)}}
     end
   end
 
-  defp close_parked_dismissed(consumer, position, janus_admin, reason, now) do
+  defp close_parked_dismissed(consumer, position, janus_admin, reason, now, frozen) do
     case Repo.one(at(consumer, position) |> lock("FOR UPDATE")) do
       %ParkedStreamMessageRow{status: status} when status in @closed ->
         {:error, {:closed, status}}
+
+      parked when frozen == nil and parked.reason == "held" ->
+        {:error, :changed}
 
       %ParkedStreamMessageRow{} = parked ->
         parked
@@ -885,6 +918,25 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
 
       nil ->
         {:error, :not_parked}
+    end
+  end
+
+  # A record found held for no frozen Event, so with none locked, that is
+  # held now, open or replaying: a hold committed after
+  # FrozenEvents.lock_of_held/2 read it. Its frozen record must be locked
+  # first, so the action starts over.
+  defp changed?(%ParkedStreamMessageRow{reason: "held", status: status}, nil = _frozen)
+       when status not in @closed,
+       do: true
+
+  defp changed?(_parked, _frozen), do: false
+
+  # Runs `fun` in a transaction, and again, up to @attempts times, while it
+  # answers `{:error, :changed}`.
+  defp transact_unchanged(fun, attempts_left \\ @attempts) do
+    case Repo.transact(fun) do
+      {:error, :changed} when attempts_left > 1 -> transact_unchanged(fun, attempts_left - 1)
+      result -> result
     end
   end
 

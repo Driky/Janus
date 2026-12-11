@@ -36,6 +36,10 @@ defmodule Server.DomainEvents.StreamCrashes do
 
   @default_park_after_crashes 3
 
+  # How many times a report starts over when the stream message turned
+  # held for a frozen Event while it was counted.
+  @attempts 3
+
   @typedoc "What a report did: the crashes counted in a row at the position, and whether it parked it."
   @type report :: %{crashes: pos_integer(), parked: boolean()}
 
@@ -50,7 +54,7 @@ defmodule Server.DomainEvents.StreamCrashes do
   @spec report(String.t(), Position.t(), String.t()) :: {:ok, report()}
   def report(consumer, %Position{} = position, error)
       when is_binary(consumer) and is_binary(error) do
-    case Repo.transact(fn -> {:ok, record(consumer, position, error)} end) do
+    case transact_record(consumer, position, error, @attempts) do
       # Announced once the transaction committed, never inside it: a
       # rollback would leave an alert about a stream message never parked.
       {:ok, {:parked, parked, notices}} ->
@@ -68,6 +72,24 @@ defmodule Server.DomainEvents.StreamCrashes do
   # record, then the parked record, so a crash report never waits in a
   # circle with a freeze, a hold or a checkpoint save of an overlapping
   # consumer.
+  # The parking rolls back with :changed when the stream message turned
+  # held for a frozen Event the report did not lock first: it starts over,
+  # locking it first.
+  defp transact_record(consumer, position, error, attempts_left) do
+    case Repo.transact(fn -> {:ok, record(consumer, position, error)} end) do
+      {:error, :changed} when attempts_left > 1 ->
+        transact_record(consumer, position, error, attempts_left - 1)
+
+      {:error, :changed} ->
+        raise "the stream message at position #{Position.to_string(position)} of consumer " <>
+                "#{consumer} turned held for a frozen Event each time its crash was counted: " <>
+                "report it again"
+
+      {:ok, recorded} ->
+        {:ok, recorded}
+    end
+  end
+
   defp record(consumer, position, error) do
     _frozen = FrozenEvents.lock_of_held(consumer, position)
     :ok = ConsumerPositions.lock(consumer)
