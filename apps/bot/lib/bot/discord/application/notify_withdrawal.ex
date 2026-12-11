@@ -30,7 +30,16 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
     end)
   end
 
-  defp attempt(%{server: server} = ports, envelope_id, event_id, person_id) do
+  # The stream kills the handler at the deadline, maybe between the
+  # search for the notice and its posting: an attempt starts only with an
+  # attempt's time left, as a drawing of the post does.
+  defp attempt(ports, envelope_id, event_id, person_id) do
+    if Retry.time_left(ports) >= ports.attempt_time,
+      do: notify_event(ports, envelope_id, event_id, person_id),
+      else: {:error, :no_time_to_notify}
+  end
+
+  defp notify_event(%{server: server} = ports, envelope_id, event_id, person_id) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{status: status}} when status in @no_longer_open -> {:ok, :no_longer_open}
       {:ok, %Event{} = event} -> name_participant(ports, envelope_id, event, person_id)
