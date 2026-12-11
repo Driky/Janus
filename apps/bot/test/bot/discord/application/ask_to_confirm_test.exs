@@ -265,6 +265,35 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, {:post_gone, @post_id}}
   end
 
+  # A cancel racing the request: its run closed and locked the post
+  # between this run's reads and its posting, which reopened it to post,
+  # or will draw it after. The event is read again once the request is
+  # posted, and the whole post of one cancelled since is drawn, which
+  # closes and locks it, as every run that may reopen a post does.
+  test "draws the whole post again, closing it, when the event was cancelled while the request was posted" do
+    test_pid = self()
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
+
+    # The drawing reads the event twice and the request once before it
+    # posts: the cancel commits after.
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      reads = Process.get(:event_reads, 0) + 1
+      Process.put(:event_reads, reads)
+      if reads > 3, do: {:ok, event(%{status: "cancelled"})}, else: {:ok, event(%{})}
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
+    assert_received :closed_and_locked
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
