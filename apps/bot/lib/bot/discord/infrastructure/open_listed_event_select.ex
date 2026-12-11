@@ -26,18 +26,16 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   alias Bot.Discord.Domain.EventId
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Infrastructure.ActingMember
-  alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.EventViewReply
 
   @impl Bot.Discord.Infrastructure.SelectHandler
-  def acknowledgement(_interaction, _button_id),
-    do: {:answer_later, CommandHandler.deferred_private_response()}
+  def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
 
   @impl Bot.Discord.Infrastructure.SelectHandler
   def handle(interaction, _button_id, resolution) do
     %{server_id: server_id} = ActingMember.ids(interaction)
 
-    EventViewReply.show(
+    EventViewReply.follow_up(
       interaction,
       "dropdown interaction #{interaction.id}",
       resolution,

@@ -58,6 +58,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub_guild_without_admin_rights()
     stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
     stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _ -> {:ok, %{}} end)
+    stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _ -> {:ok} end)
 
     stub(Bot.ServerMock, :resolve_person, fn _member ->
       {:ok, %{person_id: @person_id, created?: false, roles: []}}

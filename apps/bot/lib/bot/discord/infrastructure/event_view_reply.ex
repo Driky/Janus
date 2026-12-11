@@ -1,14 +1,17 @@
 defmodule Bot.Discord.Infrastructure.EventViewReply do
   @moduledoc """
   Shows a Person their personal event view on its Overview tab
-  (`Bot.Discord.Domain.OverviewTab`) by editing an interaction's deferred
-  private reply, through the edit the tab's Refresh redraws it with
-  (`Bot.Discord.Infrastructure.OverviewTabMessage`), so the tab carries
-  its Refresh from the start. The Details button
+  (`Bot.Discord.Domain.OverviewTab`), drawn as the tab's Refresh redraws
+  it (`Bot.Discord.Infrastructure.OverviewTabMessage`), so the tab carries
+  its Refresh from the start. `show/5` edits an interaction's deferred
+  private reply into it: the Details button
   (`Bot.Discord.Infrastructure.OpenEventViewButton`) answers its click
-  with it, `/event view` (`Bot.Discord.Infrastructure.EventCommand`) its
-  command, and the event list's dropdown
-  (`Bot.Discord.Infrastructure.OpenListedEventSelect`) its pick.
+  with it, and `/event view` (`Bot.Discord.Infrastructure.EventCommand`)
+  its command. `follow_up/5` sends it in a new private follow-up instead,
+  for an interaction acknowledged as a deferred update of the message it
+  came from, which is left for its handler: the event list's dropdown
+  (`Bot.Discord.Infrastructure.OpenListedEventSelect`) answers its pick
+  with it.
 
   The caller gives how the view is read for the resolved Person, and
   what the reply says when that read finds no event the Person may see,
@@ -18,7 +21,8 @@ defmodule Bot.Discord.Infrastructure.EventViewReply do
   not be reached or failed or the Person could not be resolved
   (`:unavailable`), the server refused (`:rejected`), or the bot crashed
   reading the view or drawing the tab (`:crashed`, logged without its
-  arguments). A reply Discord refuses, or whose call crashes, is logged.
+  arguments). Whichever way it is sent, the answer is the same. A reply
+  or follow-up Discord refuses, or whose call crashes, is logged.
   """
 
   alias Bot.Discord.Application.Server
@@ -54,27 +58,48 @@ defmodule Bot.Discord.Infrastructure.EventViewReply do
   """
   @spec show(Interaction.t(), String.t(), ActingPerson.resolution(), read(), not_found()) ::
           InteractionOutcome.work()
-  def show(interaction, subject, {:resolved, _member, person}, read, {not_found, reason}) do
+  def show(interaction, subject, resolution, read, not_found),
+    do: answer(:edit, interaction, subject, resolution, read, not_found)
+
+  @doc """
+  Like `show/5`, but sends the answer in a new private follow-up (flag
+  64) to `interaction`, already acknowledged, leaving the message it came
+  from as it is.
+  """
+  @spec follow_up(Interaction.t(), String.t(), ActingPerson.resolution(), read(), not_found()) ::
+          InteractionOutcome.work()
+  def follow_up(interaction, subject, resolution, read, not_found),
+    do: answer(:follow_up, interaction, subject, resolution, read, not_found)
+
+  defp answer(delivery, interaction, subject, {:resolved, _member, person}, read, not_found) do
+    {not_found_content, not_found_reason} = not_found
+
     case shown(subject, read, person) do
-      {:ok, edit} ->
-        edit_reply(interaction, subject, edit, :done)
+      {:ok, message} ->
+        send_answer(delivery, interaction, subject, message, :done)
 
       {:error, :not_found} ->
-        edit_reply(interaction, subject, %{content: not_found}, {:refused, reason})
+        send_answer(
+          delivery,
+          interaction,
+          subject,
+          %{content: not_found_content},
+          {:refused, not_found_reason}
+        )
 
       {:error, failure} when failure in [:unavailable, :rejected, :crashed] ->
-        say_not_shown(interaction, subject, failure)
+        say_not_shown(delivery, interaction, subject, failure)
     end
   end
 
   # Without the Person, there is no view to read for them; the server
   # client and ActingPerson logged why. An unresolved Person is the
   # server's failure, and `:error` a crash of the resolution in the bot.
-  def show(interaction, subject, {:unresolved, _member}, _read, _not_found),
-    do: say_not_shown(interaction, subject, :unavailable)
+  defp answer(delivery, interaction, subject, {:unresolved, _member}, _read, _not_found),
+    do: say_not_shown(delivery, interaction, subject, :unavailable)
 
-  def show(interaction, subject, :error, _read, _not_found),
-    do: say_not_shown(interaction, subject, :crashed)
+  defp answer(delivery, interaction, subject, :error, _read, _not_found),
+    do: say_not_shown(delivery, interaction, subject, :crashed)
 
   # Reading the view and drawing its tab are the risky steps: a crash of
   # either still gets the member an answer, and is logged without the
@@ -89,23 +114,28 @@ defmodule Bot.Discord.Infrastructure.EventViewReply do
       {:error, :crashed}
   end
 
-  defp say_not_shown(interaction, subject, reason),
+  defp say_not_shown(delivery, interaction, subject, reason),
     do:
-      edit_reply(
+      send_answer(
+        delivery,
         interaction,
         subject,
         %{content: OverviewTab.not_shown(reason)},
         {:refused, reason}
       )
 
-  defp edit_reply(interaction, subject, edit, answer) do
-    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
+  defp send_answer(delivery, interaction, subject, message, answer) do
+    case DiscordCall.guarded(fn -> deliver(delivery, interaction, message) end) do
+      # Nostrum answers {:ok} when it does not wait for the created message.
+      {:ok} ->
+        answer
+
       {:ok, _message} ->
         answer
 
       {:error, why} ->
         Logger.error(
-          "Could not edit the private reply of the #{subject} with the personal event view: " <>
+          "Could not #{action(delivery)} of the #{subject} with the personal event view: " <>
             inspect(why)
         )
 
@@ -113,13 +143,25 @@ defmodule Bot.Discord.Infrastructure.EventViewReply do
 
       {:crashed, crash} ->
         Logger.error(
-          "The call to Discord that edits the private reply of the #{subject} with the " <>
+          "The call to Discord that #{call(delivery)} of the #{subject} with the " <>
             "personal event view crashed, so whether Discord got it is unknown: " <> crash
         )
 
         {:answer_unknown, answer}
     end
   end
+
+  defp deliver(:edit, interaction, message),
+    do: discord_api().edit_interaction_response(interaction, message)
+
+  defp deliver(:follow_up, interaction, message),
+    do: discord_api().create_followup_message(interaction, Map.put(message, :flags, 64))
+
+  defp action(:edit), do: "edit the private reply"
+  defp action(:follow_up), do: "send the private follow-up"
+
+  defp call(:edit), do: "edits the private reply"
+  defp call(:follow_up), do: "sends the private follow-up"
 
   defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end
