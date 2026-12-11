@@ -596,10 +596,10 @@ defmodule Server.DomainEvents.FrozenEvents do
     token = Position.to_string(Position.of(head))
 
     Logger.warning(
-      "cannot replay the head of Event #{frozen.event_id} of consumer #{frozen.consumer}, the " <>
-        "stream message at position #{token}: " <>
-        "#{why}. The Event stays frozen: dismiss the " <>
-        "head with bin/server eval " <>
+      "cannot replay the held stream message at position #{token} of Event " <>
+        "#{frozen.event_id} of consumer #{frozen.consumer}: #{why}. It is open again, and the " <>
+        "Event stays frozen, retried on the schedule. It is the head: dismiss it with " <>
+        "bin/server eval " <>
         ~s|'Server.Release.dismiss_parked_stream_message("#{frozen.consumer}", "#{token}", | <>
         ~s|"<Janus admin>", "<reason>")'|
     )
