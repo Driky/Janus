@@ -18,6 +18,9 @@ defmodule Server.DomainEvents.Consumer do
 
   @default_batch_size 100
 
+  # Emitted once per crash of a handler; ServerWeb.Telemetry counts it.
+  @crash_event [:server, :domain_events, :consumer, :crash]
+
   @typedoc """
   How a catch-up ended: every domain event read, or stopped at a crash of
   the handler, at its position, or at the database away.
@@ -95,6 +98,13 @@ defmodule Server.DomainEvents.Consumer do
         "#{Position.to_string(position)}, #{event.type}, envelope ID #{event.event_id}, " <>
         "crash #{report.crashes} in a row, #{what_next(report)}: " <> error
     )
+
+    :telemetry.execute(@crash_event, %{count: 1, crashes: report.crashes}, %{
+      consumer: consumer,
+      position: Position.to_string(position),
+      type: event.type,
+      parked: report.parked
+    })
 
     if report.parked, do: :parked, else: {:crashed, position}
   end
