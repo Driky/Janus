@@ -226,6 +226,50 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received {:swept, :swept}
   end
 
+  # The window takes in a duplicate created the whole handler timeout
+  # after the oldest notice, the latest an overlapping run can post: it
+  # is deleted, though the page ends past the window.
+  test "deletes a duplicate created the handler timeout after the oldest notice" do
+    handler_timeout = 15_000
+    notice_id = 1_320_598_918_551_044_100
+
+    notice = %{
+      id: Integer.to_string(notice_id),
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
+    duplicate = %{notice | id: Integer.to_string(notice_id + Bitwise.bsl(handler_timeout, 22))}
+
+    beyond_window = %{
+      id: Integer.to_string(notice_id + Bitwise.bsl(handler_timeout + 1, 22)),
+      author_id: "901",
+      footer: nil
+    }
+
+    duplicate_id = duplicate.id
+    test_pid = self()
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      {:ok, [notice, duplicate, beyond_window]}
+    end)
+
+    expect(Bot.PostMessagesMock, :delete_message, fn @post_id, message_id ->
+      send(test_pid, {:deleted, message_id})
+      :ok
+    end)
+
+    timed = ports(%{handler_timeout: handler_timeout})
+
+    assert NotifyWithdrawal.run(timed, @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received {:deleted, ^duplicate_id}
+  end
+
   # A run that finds a notice posted already may meet a second one, from
   # a bot of an overlapping deploy whose search came before either post:
   # it sweeps as a run that posted does, keeping the oldest.
