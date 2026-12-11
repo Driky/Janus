@@ -64,7 +64,7 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
     with {:error, failure} = failed <- drawn do
       Logger.error(
         "Drawing the forum post of event #{event_id} failed: #{EventPosts.describe(failure)}. " <>
-          "The organizer's Refresh on the setup card draws it again."
+          "Meanwhile the organizer's Refresh on the setup card draws it."
       )
 
       failed
