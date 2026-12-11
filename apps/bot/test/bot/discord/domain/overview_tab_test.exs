@@ -14,7 +14,8 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
 
   # Paris is on UTC+1 in December. The roster lists the viewer too, in
   # the order its participants joined.
-  test "shows the event's title, when, duration, place, who is Going, who is Interested and the viewer's status, with Refresh" do
+  test "shows the event's title, when, duration, place, who is Going, who is Interested and the viewer's status, with Withdraw and Refresh" do
+    {:ok, withdraw_button_id} = ButtonId.new(OverviewTab.withdraw_action(), @event_id)
     {:ok, refresh_button_id} = ButtonId.new(OverviewTab.refresh_action(), @event_id)
 
     roster = [
@@ -38,7 +39,10 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
         %{name: "Your status", value: "Interested"}
       ],
       footer: "Overview",
-      controls: [%{label: "Refresh", button_id: refresh_button_id}]
+      controls: [
+        %{label: "Withdraw", button_id: withdraw_button_id, style: :danger},
+        %{label: "Refresh", button_id: refresh_button_id}
+      ]
     }
 
     card = OverviewTab.card(view(%{roster: roster}))
@@ -243,14 +247,22 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
   # The tab is a private card, a snapshot, so it offers Refresh, which
   # reads the view again and redraws it in place, on every status: a
   # cancelled event's view is still readable. The custom ID is posted on
-  # the tab and kept by Discord, so this pins it.
+  # the tab and kept by Discord, so this pins it. The viewer is not on the
+  # roster, so Refresh is all there is.
   for status <-
         ~w(draft gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
     test "offers Refresh, refresh_event_view:<event_id>, while the event is #{status}" do
       {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
       expected_controls = [%{label: "Refresh", button_id: refresh_button_id}]
 
-      card = OverviewTab.card(view(%{event: %{event() | status: unquote(status)}}))
+      card =
+        OverviewTab.card(
+          view(%{
+            event: %{event() | status: unquote(status)},
+            participation_status: nil,
+            roster: []
+          })
+        )
 
       assert card.controls == expected_controls
     end

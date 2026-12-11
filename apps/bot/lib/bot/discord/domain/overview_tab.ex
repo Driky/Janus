@@ -34,12 +34,20 @@ defmodule Bot.Discord.Domain.OverviewTab do
   # this order: the attendees first.
   @roster_statuses ["going", "interested"]
 
-  # Never renamed: the tabs already shown carry it (see the README's
+  # Never renamed: the tabs already shown carry them (see the README's
   # "Buttons").
   @refresh "refresh_event_view"
+  @withdraw "withdraw"
 
-  @typedoc "A button under the tab: its label and the ID it carries."
-  @type control :: %{label: String.t(), button_id: ButtonId.t()}
+  @typedoc """
+  A button under the tab: its label, the ID it carries, and the danger
+  style for one whose effect is public and is not taken back.
+  """
+  @type control :: %{
+          required(:label) => String.t(),
+          required(:button_id) => ButtonId.t(),
+          optional(:style) => :danger
+        }
 
   @typedoc "The tab as an embed's parts (title, fields and footer) and the buttons under it, in order."
   @type t :: %{
@@ -55,6 +63,14 @@ defmodule Bot.Discord.Domain.OverviewTab do
   """
   @spec refresh_action() :: String.t()
   def refresh_action, do: @refresh
+
+  @doc """
+  The action of the tab's Withdraw button, tied to the event, which
+  withdraws the viewer from it and redraws the tab in place. Never
+  renamed.
+  """
+  @spec withdraw_action() :: String.t()
+  def withdraw_action, do: @withdraw
 
   # Discord refuses an embed whose title, field names, field values and
   # footer add up to more than 6000 characters, and nothing here checks
@@ -77,7 +93,9 @@ defmodule Bot.Discord.Domain.OverviewTab do
           roster_fields(view.roster) ++
           [EventCard.field("Your status", your_status(view.participation_status))],
       footer: "Overview",
-      controls: [control("Refresh", @refresh, event.event_id)]
+      controls:
+        withdraw_controls(view.participation_status, event.event_id) ++
+          [control("Refresh", @refresh, event.event_id)]
     }
   end
 
@@ -169,6 +187,14 @@ defmodule Bot.Discord.Domain.OverviewTab do
   defp your_status(nil), do: "You are not on the roster yet."
   defp your_status("declined"), do: "You can't make it."
   defp your_status(status), do: in_words(status)
+
+  # Withdraw is for a viewer on the roster: one who is not has nothing to
+  # withdraw from. The notice it posts in the event post is public and is
+  # not taken back, so it is drawn in the danger style.
+  defp withdraw_controls(status, event_id) when status in @roster_statuses,
+    do: [Map.put(control("Withdraw", @withdraw, event_id), :style, :danger)]
+
+  defp withdraw_controls(_status, _event_id), do: []
 
   # Each button is tied to the event, so the click says which event it is
   # about.
