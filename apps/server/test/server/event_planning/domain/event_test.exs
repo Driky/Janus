@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
+  alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
@@ -351,6 +352,17 @@ defmodule Server.EventPlanning.Domain.EventTest do
     {:ok, took_place, _recorded} = Event.mark_took_place(scheduled, after_its_end)
 
     assert took_place.status == :took_place
+  end
+
+  test "records that the event took place, naming it by its ID" do
+    expected_recorded = [%EventTookPlace{event_id: @event_id}]
+    {event, _event_drafted} = draft()
+    scheduled = %{event | status: :scheduled}
+    after_its_end = DateTime.add(Schedule.ends_at(@schedule), 1, :second)
+
+    {:ok, _took_place, recorded} = Event.mark_took_place(scheduled, after_its_end)
+
+    assert recorded == expected_recorded
   end
 
   # The invariants the table's checks hold too: a forum post reference
