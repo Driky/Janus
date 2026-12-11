@@ -100,8 +100,8 @@ defmodule Server.EventPlanning.FailingEventRepository do
   def fetch(event_id), do: EctoEventRepository.fetch(event_id)
 
   @impl true
-  def find_by_title(discord_server_id, reader, name),
-    do: EctoEventRepository.find_by_title(discord_server_id, reader, name)
+  def find_by_title(discord_server_id, reader, name, limit),
+    do: EctoEventRepository.find_by_title(discord_server_id, reader, name, limit)
 
   @impl true
   def latest_time_zone(discord_server_id),

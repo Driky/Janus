@@ -282,15 +282,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   @impl true
-  @spec find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t()) :: [Event.t()]
-  def find_by_title(%DiscordServerId{value: discord_server_id}, reader, name) do
+  @spec find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t(), pos_integer()) ::
+          [Event.t()]
+  def find_by_title(%DiscordServerId{value: discord_server_id}, reader, name, limit) do
     contains_name = "%" <> escape_like(name) <> "%"
 
     from(event in EventRecord,
       where:
         event.discord_server_id == ^discord_server_id and
           ilike(event.title, ^contains_name),
-      order_by: [desc: event.id]
+      order_by: [desc: event.id],
+      limit: ^limit
     )
     |> where(^visible_to(reader))
     |> Repo.all()

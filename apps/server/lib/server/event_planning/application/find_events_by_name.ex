@@ -2,7 +2,8 @@ defmodule Server.EventPlanning.Application.FindEventsByName do
   @moduledoc """
   Finds the events of a Discord server whose title contains a name, as a
   reader may see them: what the bot suggests as a member types an
-  event's name in `/event view`. The name is matched whatever its case,
+  event's name in `/event view`, so at most 25, the newest drafted, as
+  Discord takes at most 25 suggestions. The name is matched whatever its case,
   without the whitespace around it, which a member types as it comes.
 
   Whether the acting Person exists is not checked here: the web layer asks
@@ -14,6 +15,9 @@ defmodule Server.EventPlanning.Application.FindEventsByName do
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
+
+  # Discord takes at most 25 choices in an autocomplete's answer.
+  @limit 25
 
   @typedoc """
   The Discord server whose events to find, the reader, a Person or nil
@@ -38,7 +42,7 @@ defmodule Server.EventPlanning.Application.FindEventsByName do
   def run(events, _participations, %{discord_server_id: discord_server_id} = input) do
     reader = if input.acting_person_id, do: PersonId.new!(input.acting_person_id)
     name = String.trim(input.name || "")
-    found = events.find_by_title(DiscordServerId.new!(discord_server_id), reader, name)
+    found = events.find_by_title(DiscordServerId.new!(discord_server_id), reader, name, @limit)
 
     {:ok, Enum.map(found, &%{event: &1, participation: nil})}
   end

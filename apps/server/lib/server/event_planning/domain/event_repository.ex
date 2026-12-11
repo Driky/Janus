@@ -102,12 +102,13 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   @callback fetch(EventId.t()) :: {:ok, Event.t()} | {:error, :not_found}
 
   @doc """
-  The events of the Discord server that `reader`, a Person or nil for a
+  At most `limit` of the events of the Discord server that `reader`, a Person or nil for a
   reader acting for no Person, may see, whose title contains `name`, whatever its case, newest drafted
   first (by EventId, a UUIDv7, which orders them by when they were
   drafted).
   """
-  @callback find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t()) :: [Event.t()]
+  @callback find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t(), pos_integer()) ::
+              [Event.t()]
 
   @doc "The request the acting Person made under the idempotency key, if any."
   @callback find_draft_request(PersonId.t(), IdempotencyKey.t()) ::
