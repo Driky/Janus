@@ -85,6 +85,25 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert field.value == expected_value
   end
 
+  # A call for interest whose date was set is scheduled with its date
+  # fixed for good: the server says it is no longer tentative.
+  test "draws the start of a call for interest whose date was set unmarked" do
+    expected_value =
+      "<t:1797098400:F> (<t:1797098400:R>)\n" <>
+        "Scheduled · Your status: Interested"
+
+    date_set =
+      entry(%{
+        status: "scheduled",
+        mode: :call_for_interest,
+        participation_status: "interested"
+      })
+
+    [field] = EventList.card(page([date_set]), :first).fields
+
+    assert field.value == expected_value
+  end
+
   # A Declined viewer is told in the words of the Can't make it button.
   for {status, in_words} <- [{"going", "Going"}, {"declined", "Can't make it"}] do
     test "says the viewer's status in an event they are #{status} in" do
