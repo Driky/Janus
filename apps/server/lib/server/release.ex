@@ -203,10 +203,13 @@ defmodule Server.Release do
 
       bin/server eval "Server.Release.frozen_events()"
 
-  Each line names the consumer, the Event, when it froze, how many stream
-  messages it holds back, its head (the position to give
+  Each line names the consumer, the Event, when it froze, its cause
+  (`critical_failure`, a critical handler failed, or `out_of_order`, held
+  back until the consumer reached its lower Event versions), how many
+  stream messages it holds back, its head (the position to give
   `replay_parked_stream_message/3` and `dismiss_parked_stream_message/4`,
-  its domain event type, envelope ID and status), the automatic retries
+  its domain event type, Event version, envelope ID and status), the
+  automatic retries
   of the head so far, when the next is due, whether the Janus admin was
   alerted, and the first line of the last error.
   """
@@ -231,7 +234,8 @@ defmodule Server.Release do
 
   defp frozen_line(%{frozen: frozen, head: head, held: held}) do
     "- #{frozen.consumer} Event #{frozen.event_id}: frozen since " <>
-      "#{DateTime.to_iso8601(frozen.frozen_at)}, holds back #{held} stream messages; " <>
+      "#{DateTime.to_iso8601(frozen.frozen_at)}, cause #{frozen.cause}, holds back #{held} " <>
+      "stream messages; " <>
       "#{head_text(head)}; #{frozen.retries} retries, #{next_retry(frozen.next_retry_at)}, " <>
       "#{alerted(frozen.alerted_at)}; error: #{error_preview(frozen.last_error || head_error(head))}"
   end
@@ -239,9 +243,13 @@ defmodule Server.Release do
   defp head_text(nil), do: "no head"
 
   defp head_text(%ParkedStreamMessageRow{} = head) do
-    "head #{Position.to_string(Position.of(head))}: #{head.type}, envelope ID " <>
-      "#{head.envelope_id}, #{status_text(head)}"
+    "head #{Position.to_string(Position.of(head))}: #{head.type}, " <>
+      "#{event_version_text(head.event_version)}, envelope ID #{head.envelope_id}, " <>
+      status_text(head)
   end
+
+  defp event_version_text(nil), do: "no Event version"
+  defp event_version_text(event_version), do: "Event version #{event_version}"
 
   defp head_error(nil), do: nil
   defp head_error(%ParkedStreamMessageRow{error: error}), do: error
