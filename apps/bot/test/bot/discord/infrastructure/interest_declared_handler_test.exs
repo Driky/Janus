@@ -152,7 +152,9 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
          "no Person has the PersonId any more"},
         {"an event a reader acting for no Person does not see", :not_found, nil,
          "the event is not published, or gone"},
-        {"a cancelled event", :cancelled, nil, "the event is cancelled, its post closed"}
+        {"a cancelled event", :cancelled, nil, "the event is cancelled, its post closed"},
+        {"an event that took place", :took_place, nil,
+         "the event takes no more interest, as it took place, is settling up or done"}
       ] do
     test "succeeds, logging why there is nothing to follow, for #{label}" do
       expected_line =
@@ -175,6 +177,7 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
   # The event as the server answers a reader acting for no Person.
   defp read(:published), do: {:ok, event()}
   defp read(:cancelled), do: {:ok, %{event() | status: "cancelled"}}
+  defp read(:took_place), do: {:ok, %{event() | status: "took_place"}}
   defp read(:not_found), do: {:error, :not_found}
 
   defp interest_declared do
