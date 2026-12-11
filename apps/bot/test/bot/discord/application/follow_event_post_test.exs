@@ -67,6 +67,15 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :cancelled}
   end
 
+  # A merge of two Persons will leave one gone, while the domain events
+  # recorded before it keep its PersonId: there is nobody to follow.
+  test "follows nothing, touching no post, when no Person has the PersonId" do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    expect(Bot.ServerMock, :get_person_discord_account, fn @person_id -> {:error, :not_found} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :no_person}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
