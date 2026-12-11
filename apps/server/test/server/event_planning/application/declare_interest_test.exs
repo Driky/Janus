@@ -4,6 +4,7 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
@@ -55,6 +56,31 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
 
     assert {result, length(recorded())} ==
              {{:ok, first}, expected_recorded_count}
+  end
+
+  # Interested is an RSVP answer: a Going participant who clicks it goes
+  # back to Interested, a change of their status on the roster.
+  test "stores a Going participant Interested again and records InterestDeclared, then RosterChanged" do
+    event_id = publish!()
+    {:ok, interested} = declare(event_id, @person_id)
+
+    {:ok, _going} =
+      ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
+        event_id: event_id,
+        acting_person_id: @person_id
+      })
+
+    expected_recorded = [
+      {"InterestDeclared", %{"event_id" => event_id, "person_id" => @person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
+    ]
+
+    result = declare(event_id, @person_id)
+
+    assert {result,
+            EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
+            recorded() |> Enum.take(-2)} ==
+             {{:ok, interested}, {:ok, interested}, expected_recorded}
   end
 
   # A draft is private to its organizers, as for publishing: anyone else
