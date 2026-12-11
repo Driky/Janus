@@ -197,6 +197,67 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
              {:error, {:edit_status_card, :post_closed}}
   end
 
+  # The update read the event before the cancel committed; the cancel's
+  # run then closed and locked the post, so the edit was refused, and the
+  # update reopened it. Whatever its edit then answered, the event read
+  # again says it is cancelled: its whole post is drawn, which closes and
+  # locks it again, so a roster change never leaves it open.
+  for {label, second_answer} <- [
+        {"edited", :ok},
+        {"refused again", {:error, :post_closed}},
+        {"with its status card gone", {:error, :unknown_message}}
+      ] do
+    test "draws the whole post of an event cancelled since it read it once it reopened the post, #{label}" do
+      stale = event(%{})
+      cancelled = %{stale | status: "cancelled"}
+
+      reopened = %ForumPost{
+        id: @post_id,
+        owner_id: @bot_user_id,
+        name: stale.title,
+        applied_tag_ids: [@scheduled_tag_id],
+        flags: 0,
+        archived?: false,
+        locked?: true
+      }
+
+      expected_last_card = %{embed: StatusCard.card(cancelled)}
+      test_pid = self()
+
+      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+      stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+      stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+      stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+      stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+      stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+      stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, reopened} end)
+      stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
+
+      expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+        {:error, :post_closed}
+      end)
+
+      expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+      expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+        unquote(second_answer)
+      end)
+
+      expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+        send(test_pid, {:card_redrawn, message})
+        :ok
+      end)
+
+      expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+        send(test_pid, :closed_and_locked)
+        :ok
+      end)
+
+      assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+      assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
+    end
+  end
+
   test "fails with the reopen's step when Discord refuses to reopen the post it closed" do
     refusal = :missing_permissions
 
