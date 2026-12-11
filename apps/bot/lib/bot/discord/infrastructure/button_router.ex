@@ -25,6 +25,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Domain.StatusCard
   alias Bot.Discord.Infrastructure.ButtonHandler
   alias Bot.Discord.Infrastructure.CancelEventButton
+  alias Bot.Discord.Infrastructure.ConfirmCancelEventButton
   alias Bot.Discord.Infrastructure.CustomIdRouting
   alias Bot.Discord.Infrastructure.DeclareInterestButton
   alias Bot.Discord.Infrastructure.DraftAgainButton
@@ -67,6 +68,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     SetupCard.publish_action() => {PublishEventButton, :event},
     SetupCard.draft_again_action() => {DraftAgainButton, :event},
     SetupCard.cancel_action() => {CancelEventButton, :event},
+    SetupCard.confirm_cancel_action() => {ConfirmCancelEventButton, :event},
     SetupCard.keep_action() => {KeepEventButton, :event},
     StatusCard.declare_interest_action() => {DeclareInterestButton, :event},
     StatusCard.open_event_view_action() => {OpenEventViewButton, :event}
