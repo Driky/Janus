@@ -150,6 +150,29 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
     assert {result, declined()} == {{:error, :no_longer_open}, expected_declined}
   end
 
+  # The same for a Person with no participation: their Declined
+  # participation is inserted only while the event, locked, still takes a
+  # decline.
+  test "refuses a first decline in an event cancelled between its read and the insert as no longer open, storing and recording nothing" do
+    event_id = publish!()
+    expected_declined = []
+
+    LateParticipationRepository.compete_before_add(fn ->
+      {:ok, _cancelled} =
+        CancelEvent.run(EctoEventRepository, %{
+          event_id: event_id,
+          acting_person_id: @organizer_id
+        })
+    end)
+
+    result = decline_late(event_id, @person_id)
+
+    assert {result,
+            EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
+            declined()} ==
+             {{:error, :no_longer_open}, {:error, :not_found}, expected_declined}
+  end
+
   # Two declines of one participant race: the other stores Declined
   # between this one's read of the participation, Interested, and its
   # write, which then changes nothing. Decided again from the participation
