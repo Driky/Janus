@@ -27,6 +27,7 @@ defmodule Server.EventPlanning.Domain.Event do
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
   alias Server.EventPlanning.Domain.EventStatus
+  alias Server.EventPlanning.Domain.EventTookPlace
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.Schedule
@@ -189,9 +190,9 @@ defmodule Server.EventPlanning.Domain.Event do
   @doc """
   Marks `event` as took place at `now`, the current instant.
   """
-  @spec mark_took_place(t(), DateTime.t()) :: {:ok, t(), []}
+  @spec mark_took_place(t(), DateTime.t()) :: {:ok, t(), [EventTookPlace.t()]}
   def mark_took_place(%__MODULE__{} = event, %DateTime{} = _now),
-    do: {:ok, %{event | status: :took_place}, []}
+    do: {:ok, %{event | status: :took_place}, [%EventTookPlace{event_id: event.id}]}
 
   @doc """
   Records `post_id`, the forum post the bot created for the published

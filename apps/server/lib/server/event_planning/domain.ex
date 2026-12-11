@@ -19,6 +19,7 @@ defmodule Server.EventPlanning.Domain do
       EventId,
       EventRepository,
       EventStatus,
+      EventTookPlace,
       ForumChannels,
       ForumPostReference,
       IdempotencyKey,
