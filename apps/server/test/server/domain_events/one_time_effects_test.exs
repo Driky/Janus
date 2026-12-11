@@ -61,6 +61,22 @@ defmodule Server.DomainEvents.OneTimeEffectsTest do
     end
   end
 
+  describe "complete/2" do
+    # The effect is done whole: no run does it again, whoever claims it,
+    # however late.
+    test "makes every later claim answer completed" do
+      consumer = unique_consumer()
+      key = key()
+      {:ok, :first} = OneTimeEffects.claim(consumer, key, Ecto.UUID.generate(), @lease_ms)
+      :ok = OneTimeEffects.complete(consumer, key)
+      end_lease!(consumer, key)
+
+      claim = OneTimeEffects.claim(consumer, key, Ecto.UUID.generate(), @lease_ms)
+
+      assert claim == {:ok, :completed}
+    end
+  end
+
   # The one-time effect of the EventScheduled of an Event, at its Event
   # version.
   defp key, do: %{effect: @effect, event_id: Ecto.UUID.generate(), event_version: @event_version}
