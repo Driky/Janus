@@ -13,6 +13,15 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace do
   root. The story that records
   expenses adds the condition, an event with expenses going on to Settling
   up instead.
+
+  An event the domain refuses to archive (one no event has, or one that
+  did not take place, which only a row written past the repository, or a
+  later status, could make it) is logged as an error and left as it is:
+  handling it again would be refused the same way, so the consumer moves
+  past it. Each event archived is logged at info and emits
+  `[:server, :event_planning, :archiving, :archived]`. Anything that
+  raises goes to the consumer, which tells the database away from a crash
+  (`Server.DomainEvents.Consumer`).
   """
 
   @behaviour Server.DomainEvents.ConsumerHandler
@@ -33,10 +42,20 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace do
       # Delivered again (a crash before the checkpoint's save, a replay):
       # nothing more to do.
       {:ok, :already_done} -> :ok
+      {:error, reason} -> report_refused(event_id, reason)
     end
   end
 
   def handle(%StoredEvent{}), do: :ok
+
+  # Handling it again would be refused the same way, so the consumer moves
+  # past it, and the log says why the event was left as it is.
+  defp report_refused(event_id, reason) do
+    Logger.error(
+      "archiving event #{event_id}, which an EventTookPlace names, was refused, " <>
+        "#{reason}: it is left as it is"
+    )
+  end
 
   defp report_archived(event_id) do
     Logger.info("archived event #{event_id}, which took place with no expenses: it is done")
