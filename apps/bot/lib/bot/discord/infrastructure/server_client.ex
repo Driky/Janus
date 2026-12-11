@@ -368,7 +368,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           response: "EventListEntry list"
         }
 
-        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        Logger.warning(
+          failure_line(call, options[:base_url], without_arguments(error), timeout_ms)
+        )
+
         {:error, if(may_pass?(reason), do: :unavailable, else: :rejected)}
     end
   end
@@ -680,6 +683,12 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     }
   end
 
+  # A crashed request's details are the crash formatted with its
+  # arguments, the query holding the name among them: the line says it
+  # crashed and nothing more.
+  defp without_arguments(%Error{reason: :request_crashed} = error), do: %{error | details: nil}
+  defp without_arguments(error), do: error
+
   defp to_event_list_entry(%EventListEntry{} = entry) do
     %Bot.Discord.Domain.EventListEntry{
       event_id: entry.event_id,
@@ -957,6 +966,9 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp cause(_call, %Error{reason: :unreachable, details: exception}, _timeout_ms),
     do: "the server is unreachable (#{Exception.message(exception)})"
+
+  defp cause(_call, %Error{reason: :request_crashed, details: nil}, _timeout_ms),
+    do: "the request crashed"
 
   defp cause(_call, %Error{reason: :request_crashed, details: details}, _timeout_ms),
     do: "the request crashed: #{details}"
