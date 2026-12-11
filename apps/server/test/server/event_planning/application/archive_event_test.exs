@@ -45,6 +45,19 @@ defmodule Server.EventPlanning.Application.ArchiveEventTest do
              {{:ok, :already_done}, expected_recorded_count}
   end
 
+  # EventTookPlace says the event took place when it was recorded; only a
+  # row written past the repository, or a later status, makes it anything
+  # but Took place or Done when the policy reads it. A scheduled event
+  # stands for one here.
+  test "refuses to archive an event that did not take place, recording nothing" do
+    event = publish!()
+
+    result = archive(event.id.value)
+
+    assert {result, stored_status(event), recorded("EventArchived")} ==
+             {{:error, :not_took_place}, :scheduled, []}
+  end
+
   defp archive(event_id), do: ArchiveEvent.run(EctoEventRepository, %{event_id: event_id})
 
   defp stored_status(event) do
