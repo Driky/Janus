@@ -65,6 +65,14 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     assert EventScheduledHandler.handle_event(roster_changed) == :ok
   end
 
+  # Asking to confirm is a one-time effect later handlers depend on, a
+  # mention of everyone Interested, and the drawing it runs first is one
+  # no later domain event repairs (the tag): skipping a failure loses it
+  # for good, so a failure freezes the Event.
+  test "is critical" do
+    assert EventScheduledHandler.critical?()
+  end
+
   defp event_scheduled do
     %EventScheduled{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
