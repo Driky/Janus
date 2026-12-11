@@ -460,6 +460,46 @@ defmodule Server.DomainEvents.ConsumerTest do
       assert {outcome, log =~ expected_line} == {:failed, true}
     end
 
+    # The replays behind the one whose report failed were never handed to
+    # the handler: the warning of their give back says why, which is not
+    # the database away here.
+    test "warns that it gives back the replays behind one whose outcome it could not report, as it stopped there" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+
+      {:ok, :recorded, [first]} =
+        record_sent(%{"notebook" => notebook, "body" => "Bring the tent"})
+
+      {:ok, :recorded, [second]} =
+        record_sent(%{"notebook" => notebook, "body" => "Bring the map"})
+
+      failure = %Postgrex.Error{
+        postgres: %{code: :insufficient_privilege, pg_code: "42501", message: "permission denied"}
+      }
+
+      :ok = ReportReplayFails.fail_with(failure)
+
+      expected_line =
+        "[warning] consumer #{consumer} did not hand the replays at positions " <>
+          "#{Position.to_string(Position.of(second))} to its handler, as it stopped at " <>
+          "the replay before them; they are given back and handed on again later"
+
+      {_parked, _log} =
+        with_log(fn ->
+          for parked <- [first, second], position = Position.of(parked) do
+            for _crash <- 1..3, do: StreamCrashes.report(consumer, position, "an earlier crash")
+            ParkedStreamMessages.replay(consumer, position, "ada", wake: false)
+          end
+        end)
+
+      {_outcome, log} =
+        with_log(fn ->
+          Consumer.catch_up(consumer, ConsumerSpy, parked_stream_messages: ReportReplayFails)
+        end)
+
+      assert log =~ expected_line
+    end
+
     # A missing table or grant fails every read the same way: the consumer
     # says so as an error and lives on, rather than crash its process,
     # which would only restart it to fail the same way. Postgres's error
