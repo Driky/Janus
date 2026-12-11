@@ -117,6 +117,10 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
          "[info] Nobody is told that Person 01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10 withdrew from event 0193f1a2-7b3c-7def-8123-456789abcdef: no organizer is left to mention."},
         {"a participant who came back", :came_back,
          "[info] Nobody is told that Person 01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10 withdrew from event 0193f1a2-7b3c-7def-8123-456789abcdef: the Person is no longer Withdrawn, having come back since."},
+        {"a duplicate notice Discord refused to delete", :duplicate_left,
+         "[warning] The forum post 1578694137836750001 of event 0193f1a2-7b3c-7def-8123-456789abcdef keeps a duplicate withdrawal notice, message 1320598918551044101, that Discord refused to delete: :missing_permissions. The notice is posted; the duplicate stays until a moderator deletes it."},
+        {"a sweep for duplicate notices that stopped", :sweep_stopped,
+         "[warning] The sweep for duplicate withdrawal notices in the forum post 1578694137836750001 of event 0193f1a2-7b3c-7def-8123-456789abcdef stopped: Discord refused at read_messages: :missing_access. The notice is posted; a duplicate it left stays until a moderator deletes it."},
         {"a post a moderator deleted", :post_gone,
          "[warning] Nobody is told that Person 01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10 withdrew from event 0193f1a2-7b3c-7def-8123-456789abcdef: its forum post 1578694137836750001 is gone from Discord (a moderator deleted it), and no other post can be recorded for the event."}
       ] do
@@ -161,6 +165,38 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandlerTest do
       stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
         {:ok, %PersonalEventView{event: event(), participation_status: "going", roster: []}}
       end)
+
+  # Two bots of an overlapping deploy both posted; this run's sweep finds
+  # both notices, and Discord refuses to delete the newer.
+  defp arrange(:duplicate_left) do
+    older_notice = %{
+      id: "1320598918551044100",
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
+    newer_notice = %{older_notice | id: "1320598918551044101"}
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id ->
+      {:ok, [older_notice, newer_notice]}
+    end)
+
+    stub(Bot.PostMessagesMock, :delete_message, fn @post_id, _message_id ->
+      {:error, :missing_permissions}
+    end)
+  end
+
+  defp arrange(:sweep_stopped) do
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+    stub(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id ->
+      {:error, :missing_access}
+    end)
+  end
 
   defp arrange(:post_gone),
     do:
