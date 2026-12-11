@@ -28,14 +28,27 @@ defmodule Bot.Discord.Infrastructure.CancelEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    {:ok, event} = ReadEvent.run(server(), ButtonId.event_id(button_id), person)
-    confirmation = SetupCard.cancel_confirmation(event)
+    case ReadEvent.run(server(), ButtonId.event_id(button_id), person) do
+      {:ok, event} ->
+        confirmation = SetupCard.cancel_confirmation(event)
 
-    edit_reply(
-      interaction,
-      %{content: confirmation.content, components: ButtonRow.components(confirmation.controls)},
-      :done
-    )
+        edit_reply(
+          interaction,
+          %{
+            content: confirmation.content,
+            components: ButtonRow.components(confirmation.controls)
+          },
+          :done
+        )
+
+      # A draft the Person no longer organizes, or an event gone.
+      {:error, :not_found} ->
+        edit_reply(
+          interaction,
+          %{content: SetupCard.no_longer_available()},
+          {:refused, :not_found}
+        )
+    end
   end
 
   defp edit_reply(interaction, edit, answer) do
