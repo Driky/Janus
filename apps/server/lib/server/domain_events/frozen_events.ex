@@ -229,8 +229,9 @@ defmodule Server.DomainEvents.FrozenEvents do
       {:ok, answer} = Repo.transact(fn -> hold_if_frozen(consumer, position, event_id) end)
 
       case answer do
-        {:held, held, notices} ->
+        {:held, held, notices, frozen_for_order} ->
           :ok = ParkedStreamMessages.announce_notices(held, notices)
+          :ok = announce_frozen_for_order(frozen_for_order, held)
           {:ok, :held}
 
         :not_frozen ->
@@ -241,8 +242,12 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   defp hold_if_frozen(consumer, position, event_id) do
     case lock_frozen(consumer, event_id) do
-      nil -> hold_if_early(consumer, position, event_id)
-      %FrozenEventRow{} = frozen -> {:ok, hold_locked(consumer, position, frozen)}
+      nil ->
+        hold_if_early(consumer, position, event_id)
+
+      %FrozenEventRow{} = frozen ->
+        {held, notices} = hold_locked(consumer, position, frozen)
+        {:ok, {:held, held, notices, :none}}
     end
   end
 
@@ -251,9 +256,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   # the consumer's word.
   defp hold_if_early(consumer, position, event_id) do
     case Feed.early(position) do
-      {:early, _event_version, _awaited} ->
+      {:early, event_version, awaited} ->
         frozen = lock_or_create(consumer, event_id, DateTime.utc_now(), @out_of_order)
-        {:ok, hold_locked(consumer, position, frozen)}
+        {held, notices} = hold_locked(consumer, position, frozen)
+        {:ok, {:held, held, notices, {frozen, event_version, awaited}}}
 
       :in_order ->
         {:ok, :not_frozen}
@@ -262,8 +268,23 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   defp hold_locked(consumer, position, frozen) do
     :ok = ConsumerPositions.save(consumer, position)
-    {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
-    {:held, held, notices}
+    ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
+  end
+
+  # After the commit, as a freeze's warning. Expected whenever two commands
+  # on one Event raced, so at info.
+  defp announce_frozen_for_order(:none, _held), do: :ok
+
+  defp announce_frozen_for_order({frozen, event_version, awaited}, held) do
+    token = Position.to_string(Position.of(held))
+
+    Logger.info(
+      "froze Event #{frozen.event_id} for order for consumer #{frozen.consumer}: the stream " <>
+        "message at position #{token} carries Event version #{event_version}, read before " <>
+        "Event version #{awaited}, which comes later in the stream. The consumer holds back " <>
+        "the Event's stream messages until the lower versions are dealt with, then they are " <>
+        "replayed in the Event's order"
+    )
   end
 
   # The Event's frozen record for the consumer, locked, so that a hold, a
