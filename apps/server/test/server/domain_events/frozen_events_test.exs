@@ -346,6 +346,26 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "retry_due/2, for an Event frozen for order" do
+    # Nothing failed: the lower version is handled as soon as the consumer
+    # has reached it, not after the delay a failure waits.
+    test "asks at once for the replay of its head once the consumer has reached the lower versions" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      {:ok, :held} = FrozenEvents.hold(consumer, awaited, gathering_id)
+      [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
+
+      requested = FrozenEvents.retry_due(frozen.frozen_at)
+
+      replaying = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, status: "replaying")
+
+      assert {requested, Position.of(replaying)} == {1, awaited}
+    end
+  end
+
   describe "retry_due/2" do
     # The retry reuses the replay of a parked stream message: the
     # consumer's stream claims it once and sends it as event: replay.
