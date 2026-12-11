@@ -7,6 +7,7 @@ defmodule Bot.Discord.Infrastructure.KeepEventButtonTest do
   import Mox
 
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRouter
 
   setup :set_mox_private
@@ -86,6 +87,26 @@ defmodule Bot.Discord.Infrastructure.KeepEventButtonTest do
       assert_received {:edited, ^expected_edit}
       assert ended == :done
     end
+  end
+
+  # A draft the Person no longer organizes, or an event gone, which the
+  # server does not tell apart.
+  test "says the event is no longer available in place of the confirmation, and ends refused as not found" do
+    interaction = button_interaction(@custom_id)
+    expected_edit = %{content: SetupCard.no_longer_available(), components: []}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:error, :not_found} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :not_found}
   end
 
   defp event(status) do
