@@ -85,6 +85,28 @@ defmodule ServerWeb.EventControllerSetDateTest do
     assert_operation_response(conn, @set_date_operation_id)
   end
 
+  # Every reader sees a published event, but only its organizers set its
+  # date, whatever their role in its Discord server.
+  test "PUT /api/events/:event_id/date answers the 403 the API spec describes to a Person who does not organize the published event, setting no date",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    published = publish_call_for_interest!(conn, discord_server_id)
+    other_person_id = register_person!()
+
+    expected_body = %{
+      "errors" => %{"detail" => "Only the event's organizers may set its date."}
+    }
+
+    conn =
+      put_json(
+        conn,
+        ~p"/api/events/#{published["event_id"]}/date",
+        set_date_request(other_person_id, @set_date_schedule)
+      )
+
+    assert {json_response(conn, 403), scheduled_count()} == {expected_body, 0}
+    assert_operation_response(conn, @set_date_operation_id)
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp put_json(conn, path, request) do
     conn
