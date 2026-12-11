@@ -413,6 +413,32 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {"open", why, 2, why, third_retry_delay}
     end
 
+    # A lagging overlapping bot held a stream message below the stuck one,
+    # which cannot be replayed: once it opened again, the head below is
+    # retried on the schedule, rather than starved by the stuck one.
+    test "retries the head below a stuck replay that cannot be replayed once it opened again" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      below = record!(gathering_id)
+      stuck = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, stuck, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      sent_at = DateTime.add(frozen.next_retry_at, 1, :second)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer, sent_at)
+      {:ok, :held} = FrozenEvents.hold(consumer, below, gathering_id)
+      :ok = delete_outbox_row!(stuck)
+      stuck_at = DateTime.add(sent_at, 10 * 60 + 1, :second)
+      0 = FrozenEvents.retry_due(stuck_at)
+      due_at = Repo.get!(FrozenEventRow, frozen.id).next_retry_at
+
+      requested = FrozenEvents.retry_due(due_at)
+
+      head = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: below.sequence)
+
+      assert {requested, head.status, head.replay_requested_by} ==
+               {1, "replaying", FrozenEvents.automatic_retry()}
+    end
+
     # Retention keeps a held stream message's row, but a Janus admin can delete it
     # by hand: the head cannot be replayed, and must not stop the retries
     # of the other frozen Events.
