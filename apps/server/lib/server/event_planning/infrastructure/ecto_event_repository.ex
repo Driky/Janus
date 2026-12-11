@@ -329,7 +329,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       {events, has_older} =
         read_page(discord_server_id, reader, dynamic([event], event.id < ^cursor), :desc, limit)
 
-      has_newer = any_visible?(discord_server_id, reader, dynamic([event], event.id >= ^cursor))
+      has_newer =
+        any_visible?(discord_server_id, reader, dynamic([event], event.id >= ^cursor), :asc)
+
       %{events: events, has_older: has_older, has_newer: has_newer}
     end)
   end
@@ -341,7 +343,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       {events, has_newer} =
         read_page(discord_server_id, reader, dynamic([event], event.id > ^cursor), :asc, limit)
 
-      has_older = any_visible?(discord_server_id, reader, dynamic([event], event.id <= ^cursor))
+      has_older =
+        any_visible?(discord_server_id, reader, dynamic([event], event.id <= ^cursor), :desc)
+
       %{events: Enum.reverse(events), has_older: has_older, has_newer: has_newer}
     end)
   end
@@ -374,8 +378,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     {events, beyond != []}
   end
 
-  defp any_visible?(discord_server_id, reader, condition),
-    do: discord_server_id |> visible_in(reader, condition) |> Repo.exists?()
+  # Read from the cursor outward, by ID in `direction`, so the index of
+  # the events by Discord server and ID serves the check and it stops at
+  # the first event the reader may see; unordered, the planner may scan
+  # the Discord server's events in another index's order instead,
+  # reaching those beyond the cursor last.
+  defp any_visible?(discord_server_id, reader, condition, direction) do
+    discord_server_id
+    |> visible_in(reader, condition)
+    |> order_by([event], [{^direction, event.id}])
+    |> Repo.exists?()
+  end
 
   # The events of the Discord server the reader may see that meet
   # `condition`, which every read of a Discord server's events starts
