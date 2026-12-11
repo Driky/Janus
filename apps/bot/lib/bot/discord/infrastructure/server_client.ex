@@ -392,8 +392,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
           pos_integer(),
           keyword()
         ) :: {:ok, Bot.Discord.Domain.EventListPage.t()} | {:error, :unavailable | :rejected}
-  def list_events(server_id, person_id, :first, timeout_ms, client_options \\ []) do
-    options = [acting_person_id: person_id] ++ operation_options(timeout_ms, client_options)
+  def list_events(server_id, person_id, page, timeout_ms, client_options \\ []) do
+    options =
+      [acting_person_id: person_id] ++
+        cursor(page) ++ operation_options(timeout_ms, client_options)
 
     {:ok, page} = Operations.list_events(server_id, options)
 
@@ -404,6 +406,10 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
        has_newer: page.has_newer
      }}
   end
+
+  # The page's cursor, as listEvents takes it: none for the first page.
+  defp cursor(:first), do: []
+  defp cursor({side, event_id}) when side in [:older_than, :newer_than], do: [{side, event_id}]
 
   defp reader(nil), do: "for a reader acting for no Person"
   defp reader(person_id), do: "for Person #{person_id}"
