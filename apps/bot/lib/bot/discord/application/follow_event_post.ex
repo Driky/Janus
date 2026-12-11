@@ -7,6 +7,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   """
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Application.Retry
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.Following
@@ -27,7 +28,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
              {:read_event | :read_discord_account | :mention | :reopen_post, term()}
              | {:post_gone, String.t()}}
   def run(ports, event_id, person_id) do
-    case follow(ports, event_id, person_id) do
+    case follow_with_retry(ports, event_id, person_id) do
       :draw_post -> draw_then_follow(ports, event_id, person_id)
       result -> result
     end
@@ -38,7 +39,15 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # it and records it, before the Person follows it.
   defp draw_then_follow(ports, event_id, person_id) do
     {:ok, _drawn} = DrawEventPost.run(ports, event_id)
-    follow(ports, event_id, person_id)
+    follow_with_retry(ports, event_id, person_id)
+  end
+
+  # A failure that may pass runs the follow once more, whole: every step
+  # is idempotent.
+  defp follow_with_retry(ports, event_id, person_id) do
+    Retry.once(ports, follow(ports, event_id, person_id), fn ->
+      follow(ports, event_id, person_id)
+    end)
   end
 
   defp follow(%{server: server} = ports, event_id, person_id) do
