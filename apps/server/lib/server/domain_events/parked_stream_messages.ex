@@ -71,10 +71,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   a replay of a stream message whose outbox row is gone;
   `:not_a_domain_event`, a replay of a stream message whose outbox row is
   no domain event the stream sends (an internal row, at the position of a
-  message with an `id` and no data).
+  message with an `id` and no data); `{:not_head, head}`, a held record
+  waiting behind the head of its frozen Event, at the position `head`:
+  only the head is replayed or dismissed.
   """
   @type refusal ::
-          :not_parked
+          {:not_head, Position.t()}
+          | :not_parked
           | {:closed, String.t()}
           | :no_janus_admin
           | :no_reason
@@ -409,6 +412,12 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp request_replay(consumer, position, janus_admin) do
     now = DateTime.utc_now()
 
+    with :ok <- FrozenEvents.require_head(consumer, position) do
+      request_parked_replay(consumer, position, janus_admin, now)
+    end
+  end
+
+  defp request_parked_replay(consumer, position, janus_admin, now) do
     case Repo.one(at(consumer, position) |> lock("FOR UPDATE")) do
       nil ->
         {:error, :not_parked}
@@ -809,6 +818,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   def why_refused({:closed, status}), do: "it is closed already, #{status}"
   def why_refused(:no_janus_admin), do: "no Janus admin's name was given"
   def why_refused(:no_reason), do: "no reason was given"
+
+  def why_refused({:not_head, head}) do
+    "it is held back behind the head of its frozen Event, the stream message at position " <>
+      "#{Position.to_string(head)}: only the head is replayed or dismissed, so replay or " <>
+      "dismiss that one first"
+  end
+
   def why_refused(:outbox_row_gone), do: "its outbox row is gone, so there is nothing to hand on"
 
   def why_refused(:not_a_domain_event),
@@ -817,6 +833,12 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp close_dismissed(consumer, position, janus_admin, reason) do
     now = DateTime.utc_now()
 
+    with :ok <- FrozenEvents.require_head(consumer, position) do
+      close_parked_dismissed(consumer, position, janus_admin, reason, now)
+    end
+  end
+
+  defp close_parked_dismissed(consumer, position, janus_admin, reason, now) do
     case Repo.one(at(consumer, position) |> lock("FOR UPDATE")) do
       %ParkedStreamMessageRow{status: status} when status in @closed ->
         {:error, {:closed, status}}

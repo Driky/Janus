@@ -357,6 +357,25 @@ defmodule Server.DomainEvents.FrozenEvents do
       )
   end
 
+  @doc """
+  Locks the frozen record of the held record of `consumer` at `position`,
+  in the caller's transaction, and answers `:ok` when that record is its
+  frozen Event's head, or is no held record of a frozen Event, and
+  `{:error, {:not_head, head}}`, with the head's position, otherwise: only
+  the head is ever replayed or dismissed.
+  """
+  @spec require_head(String.t(), Position.t()) :: :ok | {:error, {:not_head, Position.t()}}
+  def require_head(consumer, %Position{} = position) do
+    with %FrozenEventRow{} = frozen <- lock_of_held(consumer, position),
+         %ParkedStreamMessageRow{} = head <- head(frozen.id),
+         head_position = Position.of(head),
+         false <- head_position == position do
+      {:error, {:not_head, head_position}}
+    else
+      _head_or_not_held -> :ok
+    end
+  end
+
   @typedoc """
   What a frozen Event did after a held record's outcome, for
   `announce_followup/2` once the transaction committed.
