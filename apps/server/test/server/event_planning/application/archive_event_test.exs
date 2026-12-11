@@ -32,6 +32,19 @@ defmodule Server.EventPlanning.Application.ArchiveEventTest do
              {{:ok, :archived}, :done, expected_recorded}
   end
 
+  # The policy runs again after a crash, a replay or a reset checkpoint:
+  # an event archived already is answered so, and nothing more is stored.
+  test "answers the archiving of an event done already so, recording nothing more" do
+    event = took_place!()
+    {:ok, :archived} = archive(event.id.value)
+    expected_recorded_count = 1
+
+    result = archive(event.id.value)
+
+    assert {result, length(recorded("EventArchived"))} ==
+             {{:ok, :already_done}, expected_recorded_count}
+  end
+
   defp archive(event_id), do: ArchiveEvent.run(EctoEventRepository, %{event_id: event_id})
 
   defp stored_status(event) do
