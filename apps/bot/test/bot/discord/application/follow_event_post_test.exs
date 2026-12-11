@@ -794,6 +794,19 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :cancelled}
   end
 
+  # The read that says whether a cancelled event's post is still closed
+  # and locked fails as the follow's other reads do: refused for good,
+  # the follow fails with its step.
+  test "fails with the read's step when Discord refuses to read the post of a cancelled event" do
+    refusal = :missing_access
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, refusal} end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:error, {:read_post, refusal}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
