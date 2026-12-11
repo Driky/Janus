@@ -174,6 +174,42 @@ defmodule Bot.Discord.Infrastructure.KeepEventButtonTest do
     assert ended == {:refused, :crashed}
   end
 
+  # For example once the interaction's token has expired; nothing can
+  # answer then, so the bot logs it. An exit is not Discord refusing: the
+  # edit may have reached it, so whether the member saw it is not known.
+  for {label, edit_answer, expected_line, expected_outcome} <- [
+        {"Discord refuses",
+         {:error, %Nostrum.Error.ApiError{status_code: 401, response: %{code: 50_027}}},
+         "[error] Could not edit the confirmation of the button interaction 1300000000000000002 after keeping the event: ",
+         {:answer_failed, :done}},
+        {"the call crashes", :exit,
+         "[error] The call to Discord that edits the confirmation of the button interaction 1300000000000000002 after keeping the event crashed, so whether Discord got it is unknown: ** (exit) time out",
+         {:answer_unknown, :done}}
+      ] do
+    test "logs an edit of the confirmation #{label} and ends with how its answer went" do
+      interaction = button_interaction(@custom_id)
+
+      stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, event("scheduled")} end)
+      arrange_edit(unquote(Macro.escape(edit_answer)))
+
+      {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert log =~ unquote(expected_line)
+      refute log =~ "The handler of"
+      assert ended == unquote(Macro.escape(expected_outcome))
+    end
+  end
+
+  defp arrange_edit(:exit),
+    do:
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+        exit(:timeout)
+      end)
+
+  defp arrange_edit(refusal),
+    do:
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> refusal end)
+
   defp arrange(:server_unavailable),
     do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :unavailable} end)
 
