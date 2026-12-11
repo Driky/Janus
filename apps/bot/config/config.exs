@@ -174,7 +174,11 @@ config :bot, :status_card_edits,
 # a click costs at most one redraw. Every draw of an event's post draws it again
 # (Bot.Discord.Application.DrawEventPost), and every redraw of its card
 # edits it again (Bot.Discord.Application.UpdateStatusCard), so they
-# converge.
+# converge. None is critical (see Bot.Discord.Infrastructure.
+# DomainEventHandler): each converges, so a failure is logged and moved
+# past. A handler with a one-time effect that later handlers depend on, such
+# as a direct message, a mention or a confirm request, says it is critical
+# with critical?/0, and its failure then freezes the Event.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,

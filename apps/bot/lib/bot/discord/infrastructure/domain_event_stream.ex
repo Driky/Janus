@@ -21,7 +21,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   bot sends back as it got it, never parsing or comparing it. A message
   moves it once it is fully dealt with, whatever happened to it:
 
-  - a domain event, once its handlers ran, whether they succeeded or not;
+  - a domain event, once its handlers ran, whether they succeeded or not,
+    unless a critical handler failed (see "Frozen Events");
+  - a domain event about a frozen Event, once the server held it back (see
+    "Frozen Events");
   - a domain event skipped as already handled (see below);
   - a message with an `id` and no data, which the server sends after rows
     it skipped for good: it is never dispatched;
@@ -178,14 +181,56 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   The process dispatches it as any stream message, whatever envelope IDs
   it remembers (a Janus admin asked for it), moves no position and saves
   no checkpoint (it is out of the stream's order), and reports the outcome
-  through the same port: handled (a handler failure, which the dispatcher
-  catches, included), or failed with why when it cannot be decoded or the
-  replay crashed. A replay never crashes the process; a report that fails
+  through the same port: handled (a failure of a handler that is not
+  critical, which the dispatcher catches, included), or failed with why
+  when a critical handler failed on it, it cannot be decoded or the replay
+  crashed. A replay never crashes the process; a report that fails
   is logged and not tried again; a replay with no data, which the server
   never sends, is skipped with a warning saying so. A message whose SSE
   `event` field is empty, or `message`, is the SSE default message,
-  handled as a stream message; a message with any other `event` field is
+  handled as a stream message; `held` and `resumed` concern frozen Events
+  (see "Frozen Events"); a message with any other `event` field is
   skipped with a warning.
+
+  ## Frozen Events
+
+  A critical handler (see `Bot.Discord.Infrastructure.DomainEventHandler`)
+  has a one-time effect that later handlers depend on, so a failure of one
+  must not be moved past: when the dispatcher returns
+  `{:critical_failure, error}` for a domain event about an Event (its
+  envelope's `event_id`), the process asks the server to freeze that Event
+  through `:frozen_events` (`Bot.Discord.Infrastructure.FrozenEvents`,
+  which `ServerClient` implements). The server holds the stream message
+  back as the head of the frozen Event and saves the checkpoint at it, so
+  the process moves its position in memory without saving it again, keeps
+  the Event in its memory of frozen Events, and has its status card redrawn
+  through the status card edits, as a roster change does, so its
+  organizers see its updates are paused. A critical failure on a domain
+  event about no Event (no variant is, so far) cannot freeze anything: it
+  is logged as an error and moved past.
+
+  A later stream message about an Event in that memory, or one the server
+  sent as `event: held` (an Event frozen for the bot, which a restarted or
+  an overlapping bot does not know is frozen; the Event joins the memory),
+  goes to no handler: the process asks the server to hold it back, behind
+  the head, in order, and the server saves the checkpoint at it. When the
+  server answers that the Event is not frozen any more (it resumed
+  meanwhile), the process forgets it and handles the stream message as any
+  other. A freeze or a hold that fails, however, raises inside the
+  stream message's catch: it is a crash on that stream message, reported,
+  counted and parked at the third, as any other, since the stream must
+  never move past a stream message the server did not record.
+
+  The server, not the bot, retries the head with a growing delay, through
+  the replays above, one in flight per frozen Event, so overlapping bots
+  never both retry or resume one: a replay a critical handler failed on is
+  reported failed, with the error, and the Event stays frozen. Once every
+  stream message held back for the Event was handled, or dismissed by a
+  Janus admin, the server sends `event: resumed`, with no `id` and data
+  naming the Event: the process forgets it was frozen and has its status
+  card redrawn, which nothing else would do, moving no position and
+  reporting nothing. The memory of frozen Events is lost on a restart,
+  which the server's `event: held` covers.
 
   ## Reconnecting
 
