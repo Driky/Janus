@@ -187,6 +187,17 @@ defmodule Bot.Discord.Application.FollowEventPost do
     with {:ok, _drawn} <- DrawEventPost.run(ports, event_id), do: cancelled_result(result)
   end
 
+  # A cancelled event's post found open, which this run did not reopen:
+  # drawn, which closes and locks it, but a drawing that fails does not
+  # hold the event back, since closing it is the EventCancelled handler's
+  # job; it is reported.
+  defp cancelled_since({:close_cancelled, post_id}, ports, event_id) do
+    case DrawEventPost.run(ports, event_id) do
+      {:ok, _drawn} -> {:ok, :cancelled}
+      {:error, failure} -> {:ok, {:cancelled_post_not_closed, post_id, failure}}
+    end
+  end
+
   defp cancelled_since(result, _ports, _event_id), do: result
 
   # A follow that failed on an event cancelled since has nothing left to
@@ -233,7 +244,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   defp cancelled(%{posts: posts}, %Event{forum_post: %EventForumPost{post_id: post_id}}) do
     case posts.fetch_post(post_id) do
       {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, :cancelled}
-      {:ok, %ForumPost{}} -> {:cancelled_since, {:ok, :cancelled}}
+      {:ok, %ForumPost{}} -> {:close_cancelled, post_id}
       # A moderator deleted it: nothing to close.
       {:error, :unknown_channel} -> {:ok, :cancelled}
       # This run did not reopen the post: closing a cancelled event's post
