@@ -33,8 +33,32 @@ defmodule Server.EventPlanning.Application.SetPlace do
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
          {:ok, with_place, recorded} <- Event.set_place(event, place, acting_person_id) do
-      :ok = events.set_place(with_place, recorded)
-      {:ok, with_place}
+      store(events, with_place, recorded, acting_person_id)
+    end
+  end
+
+  defp store(events, with_place, recorded, acting_person_id) do
+    case events.set_place(with_place, recorded) do
+      :ok -> {:ok, with_place}
+      {:error, :place_not_settable} -> as_it_is(events, with_place, acting_person_id)
+    end
+  end
+
+  # A cancel or the marking as took place committed between the read
+  # above and the write: read again, the set is refused as the event now
+  # says. An event never leaves Cancelled or the statuses from Took place
+  # on, so the domain refuses it. Events are never deleted, so it is
+  # found; a repository that answered it missing would find no event to
+  # set the place of either.
+  defp as_it_is(events, with_place, acting_person_id) do
+    case events.fetch(with_place.id) do
+      {:ok, event} ->
+        case Event.set_place(event, with_place.place, acting_person_id) do
+          {:error, reason} -> {:error, reason}
+        end
+
+      {:error, :not_found} ->
+        {:error, :not_found}
     end
   end
 

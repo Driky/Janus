@@ -50,6 +50,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # The statuses an event is cancelled from: every one before Took place.
   @cancellable [:draft, :gauging_interest, :picking_a_date, :scheduled]
 
+  # The statuses an event takes a place in: every one before Took place,
+  # cancelled excluded.
+  @takes_a_place [:draft, :gauging_interest, :picking_a_date, :scheduled]
+
   # The one source of new EventIds: Postgres never makes one up.
   @impl true
   @spec next_id() :: EventId.t()
@@ -148,22 +152,32 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # The place changes only while the stored event takes one, before Took
+  # place and not cancelled, in one conditional statement: a cancel or a
+  # marking as took place that committed since the caller read the event
+  # leaves the row out, so the place is not written and the transaction
+  # rolls back, recording no PlaceSet.
   @impl true
-  @spec set_place(Event.t(), [struct()]) :: :ok
+  @spec set_place(Event.t(), [struct()]) :: :ok | {:error, :place_not_settable}
   def set_place(%Event{} = event, events) do
-    {:ok, :stored, _published} =
+    result =
       DomainEvents.transact(fn ->
-        query = from record in EventRecord, where: record.id == ^event.id.value
+        query =
+          from record in EventRecord,
+            where: record.id == ^event.id.value and record.status in ^@takes_a_place
 
-        {1, nil} =
-          Repo.update_all(query,
-            set: [place: event.place && event.place.value, updated_at: DateTime.utc_now()]
-          )
-
-        {:ok, :stored, events}
+        case Repo.update_all(query,
+               set: [place: event.place && event.place.value, updated_at: DateTime.utc_now()]
+             ) do
+          {1, nil} -> {:ok, :stored, events}
+          {0, nil} -> {:error, :place_not_settable}
+        end
       end)
 
-    :ok
+    case result do
+      {:ok, :stored, _published} -> :ok
+      {:error, :place_not_settable} -> {:error, :place_not_settable}
+    end
   end
 
   # The partial index events_scheduled_by_end_index serves it: the
