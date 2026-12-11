@@ -376,6 +376,35 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     end
   end
 
+  @impl true
+  def list_events(server_id, person_id, page),
+    do: list_events(server_id, person_id, page, @timeout_ms)
+
+  @doc """
+  Reads a page of a Discord server's events like `list_events/3`, giving
+  up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`.
+  """
+  @spec list_events(
+          String.t(),
+          String.t(),
+          Server.event_list_page(),
+          pos_integer(),
+          keyword()
+        ) :: {:ok, Bot.Discord.Domain.EventListPage.t()} | {:error, :unavailable | :rejected}
+  def list_events(server_id, person_id, :first, timeout_ms, client_options \\ []) do
+    options = [acting_person_id: person_id] ++ operation_options(timeout_ms, client_options)
+
+    {:ok, page} = Operations.list_events(server_id, options)
+
+    {:ok,
+     %Bot.Discord.Domain.EventListPage{
+       entries: Enum.map(page.events, &to_event_list_entry/1),
+       has_older: page.has_older,
+       has_newer: page.has_newer
+     }}
+  end
+
   defp reader(nil), do: "for a reader acting for no Person"
   defp reader(person_id), do: "for Person #{person_id}"
 

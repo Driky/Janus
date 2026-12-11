@@ -8,6 +8,7 @@ defmodule Bot.Discord.Application.Server do
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventListEntry
+  alias Bot.Discord.Domain.EventListPage
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.PersonalEventView
 
@@ -130,6 +131,28 @@ defmodule Bot.Discord.Application.Server do
               server_id :: String.t(),
               name :: String.t()
             ) :: {:ok, [EventListEntry.t()]} | {:error, :unavailable | :rejected}
+
+  @typedoc """
+  Which page of a Discord server's events to read, newest drafted first:
+  the first, or the events drafted right before the event with the ID
+  (`{:older_than, event_id}`, the page an Older button carries the oldest
+  event of) or right after it (`{:newer_than, event_id}`, a Newer
+  button's newest).
+  """
+  @type event_list_page :: :first | {:older_than, String.t()} | {:newer_than, String.t()}
+
+  @doc """
+  Reads the page `page` of the events of the Discord server `server_id`
+  as the Person `person_id` may see them: at most 25, newest drafted
+  first, each with their own participation status in it, and whether
+  events lie beyond the page on either side. Returns the page, or a
+  coarse reason, the implementation having logged the whole cause.
+  """
+  @callback list_events(
+              server_id :: String.t(),
+              person_id :: String.t(),
+              page :: event_list_page()
+            ) :: {:ok, EventListPage.t()} | {:error, :unavailable | :rejected}
 
   @typedoc """
   Who publishes: the acting Person. Only the event's organizers publish
