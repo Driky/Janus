@@ -22,6 +22,13 @@ defmodule Bot.Discord.Domain.EventList do
   # "Buttons").
   @open "open_listed_event"
 
+  @newer "list_newer_events"
+  @older "list_older_events"
+  @refresh "refresh_event_list"
+
+  @typedoc "A button under the list: its label and the ID it carries."
+  @type control :: %{label: String.t(), button_id: ButtonId.t()}
+
   @typedoc "An option of the dropdown: what it shows and the event's ID it sends."
   @type option :: %{label: String.t(), description: String.t(), value: String.t()}
 
@@ -36,7 +43,12 @@ defmodule Bot.Discord.Domain.EventList do
   @max_option 100
 
   @typedoc "The card as an embed's parts (title and fields) and the dropdown under it."
-  @type t :: %{title: String.t(), fields: [EventCard.field()], picker: picker()}
+  @type t :: %{
+          title: String.t(),
+          fields: [EventCard.field()],
+          picker: picker(),
+          controls: [control(), ...]
+        }
 
   @doc """
   The action of the dropdown that opens an event of the list, tied to no
@@ -46,11 +58,34 @@ defmodule Bot.Discord.Domain.EventList do
   def open_action, do: @open
 
   @doc """
+  The action of the Newer button, tied to the newest event of the page
+  it sits under: a click shows the events drafted right after it. Never
+  renamed.
+  """
+  @spec newer_action() :: String.t()
+  def newer_action, do: @newer
+
+  @doc """
+  The action of the Older button, tied to the oldest event of the page
+  it sits under: a click shows the events drafted right before it. Never
+  renamed.
+  """
+  @spec older_action() :: String.t()
+  def older_action, do: @older
+
+  @doc """
+  The action of the list's Refresh button, tied to no event: a click
+  shows the first page again, read anew. Never renamed.
+  """
+  @spec refresh_action() :: String.t()
+  def refresh_action, do: @refresh
+
+  @doc """
   The card of `page`, the first page of the list (`:first`) or one paged
   to (`:paged`).
   """
   @spec card(EventListPage.t(), :first | :paged) :: t()
-  def card(%EventListPage{entries: entries}, _which) do
+  def card(%EventListPage{entries: entries} = page, _which) do
     {:ok, open_id} = ButtonId.new(@open)
 
     %{
@@ -60,8 +95,23 @@ defmodule Bot.Discord.Domain.EventList do
         button_id: open_id,
         placeholder: "Open an event",
         options: Enum.map(entries, &option/1)
-      }
+      },
+      controls: [
+        control("Newer", @newer, List.first(entries).event_id),
+        control("Older", @older, List.last(entries).event_id),
+        control("Refresh", @refresh)
+      ]
     }
+  end
+
+  defp control(label, action) do
+    {:ok, button_id} = ButtonId.new(action)
+    %{label: label, button_id: button_id}
+  end
+
+  defp control(label, action, event_id) do
+    {:ok, button_id} = ButtonId.new(action, event_id)
+    %{label: label, button_id: button_id}
   end
 
   # An option renders no timestamp markup, so the date is written in the
