@@ -12,6 +12,8 @@ defmodule Server.DomainEvents.Consumer do
   it.
   """
 
+  use GenServer
+
   require Logger
 
   alias Server.DomainEvents.{
@@ -34,6 +36,25 @@ defmodule Server.DomainEvents.Consumer do
   the handler, at its position, or at the database away.
   """
   @type outcome :: :caught_up | {:crashed, Position.t()} | :database_away
+
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(options), do: GenServer.start_link(__MODULE__, options)
+
+  @impl GenServer
+  def init(options) do
+    state = %{
+      consumer: Keyword.fetch!(options, :consumer),
+      handler: Keyword.fetch!(options, :handler)
+    }
+
+    {:ok, state, {:continue, :read}}
+  end
+
+  @impl GenServer
+  def handle_continue(:read, state) do
+    _outcome = catch_up(state.consumer, state.handler)
+    {:noreply, state}
+  end
 
   @doc """
   Hands every domain event past the checkpoint of `consumer` to `handler`,
