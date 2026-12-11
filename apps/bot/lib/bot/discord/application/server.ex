@@ -183,6 +183,23 @@ defmodule Bot.Discord.Application.Server do
               {:ok, discord_user_id :: String.t() | nil} | {:error, read_failure()}
 
   @typedoc """
+  How a Person is named in Discord: the Discord user ID of their Discord
+  account, nil for a Person with none (a web-only Person), and the
+  display name they go by, which names one who cannot be mentioned.
+  """
+  @type person_naming :: %{discord_user_id: String.t() | nil, display_name: String.t()}
+
+  @doc """
+  Reads the Discord account of the Person `person_id`, as
+  `c:get_person_discord_account/1` does, with the display name they go
+  by, so the bot can name a Person it cannot mention, such as a
+  participant who withdrew, named to the organizers. Fails as
+  `c:get_person_discord_account/1` does.
+  """
+  @callback get_person_discord_account_and_name(person_id :: String.t()) ::
+              {:ok, person_naming()} | {:error, read_failure()}
+
+  @typedoc """
   Who publishes: the acting Person. Only the event's organizers publish
   it, whatever their role in its Discord server, so the Discord server
   the member acts in does not go with it.

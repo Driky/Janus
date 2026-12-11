@@ -454,11 +454,28 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @spec get_person_discord_account(String.t(), pos_integer(), keyword()) ::
           {:ok, String.t() | nil} | {:error, Server.read_failure()}
   def get_person_discord_account(person_id, timeout_ms, client_options \\ []) do
+    with {:ok, account} <-
+           get_person_discord_account_and_name(person_id, timeout_ms, client_options),
+         do: {:ok, account.discord_user_id}
+  end
+
+  @impl true
+  def get_person_discord_account_and_name(person_id),
+    do: get_person_discord_account_and_name(person_id, @timeout_ms)
+
+  @doc """
+  Reads a Person's Discord account and display name like
+  `get_person_discord_account_and_name/1`, giving up after `timeout_ms`
+  milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec get_person_discord_account_and_name(String.t(), pos_integer(), keyword()) ::
+          {:ok, Server.person_naming()} | {:error, Server.read_failure()}
+  def get_person_discord_account_and_name(person_id, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
 
     case Operations.get_person_discord_account(person_id, options) do
-      {:ok, %PersonDiscordAccount{discord_user_id: discord_user_id}} ->
-        {:ok, discord_user_id}
+      {:ok, %PersonDiscordAccount{discord_user_id: discord_user_id, display_name: display_name}} ->
+        {:ok, %{discord_user_id: discord_user_id, display_name: display_name}}
 
       {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
