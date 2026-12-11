@@ -51,6 +51,20 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     assert_received {:asked, [@interested_user_id]}
   end
 
+  # The stream hands every domain event to every handler. Any server or
+  # Discord call fails the test, since the mocks have no expectation.
+  test "leaves every other domain event alone, asking nobody" do
+    roster_changed = %Janus.Client.RosterChanged{
+      id: "0193f1a2-7b3c-7def-8123-000000000002",
+      event_id: @event_id,
+      type: "RosterChanged",
+      occurred_at: ~U[2026-12-01 18:30:00Z],
+      data: %Janus.Client.RosterChangedData{event_id: @event_id}
+    }
+
+    assert EventScheduledHandler.handle_event(roster_changed) == :ok
+  end
+
   defp event_scheduled do
     %EventScheduled{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
