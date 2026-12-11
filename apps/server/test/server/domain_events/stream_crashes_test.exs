@@ -155,22 +155,35 @@ defmodule Server.DomainEvents.StreamCrashesTest do
   end
 
   describe "report/3, once it parks, with a checkpoint saved at once" do
-    # A server parking a domain event while the other saves the
-    # checkpoint at or past it, having handled it, takes the same two row
-    # locks: in opposite orders, each would wait on the other, and
-    # Postgres would abort one of the two transactions.
-    test "writes the crash record before the checkpoint, as a checkpoint's save does" do
-      consumer = "server:" <> unique_consumer()
-      position = record_stream_message!()
-      error = "** (RuntimeError) the stream could not get past it"
-      expected_order = ["stream_crashes", "consumer_positions"]
-      {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
-      {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
+    # A server parking a domain event while the other saves the checkpoint
+    # at or past it, having handled it, writes the same checkpoint and
+    # crash record, as does a client's stream saving its checkpoint while
+    # its crash is counted. Every one of these writes takes the consumer's
+    # advisory lock first, then the checkpoint, then the crash record, the
+    # one order every write touching a frozen Event takes too, so none
+    # waits on another in a circle.
+    for {label, consumer_prefix, save} <- [
+          {"a consumer that runs in the server, saving forward only", "server:", :advance},
+          {"an API client's stream, replacing its checkpoint", "", :save}
+        ] do
+      test "takes the consumer's lock, then the checkpoint, then the crash record, as a checkpoint's save does, for #{label}" do
+        consumer = unquote(consumer_prefix) <> unique_consumer()
+        position = record_stream_message!()
+        error = "** (RuntimeError) the stream could not get past it"
+        expected_order = ["pg_advisory_xact_lock", "consumer_positions", "stream_crashes"]
+        {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
+        {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
 
-      parking_order = tables_written(fn -> StreamCrashes.report(consumer, position, error) end)
-      saving_order = tables_written(fn -> ConsumerPositions.advance(consumer, position) end)
+        parking_order =
+          tables_written(fn -> StreamCrashes.report(consumer, position, error) end)
 
-      assert {parking_order, saving_order} == {expected_order, expected_order}
+        saving_order =
+          tables_written(fn ->
+            apply(ConsumerPositions, unquote(save), [consumer, position])
+          end)
+
+        assert {parking_order, saving_order} == {expected_order, expected_order}
+      end
     end
   end
 
@@ -183,8 +196,8 @@ defmodule Server.DomainEvents.StreamCrashesTest do
 
   def forward_own_statement(_event, _measurements, _metadata, _test_pid), do: :ok
 
-  # The checkpoint's and the crash record's tables, in the order `run`'s
-  # statements first name them.
+  # The consumer's advisory lock and the checkpoint's and the crash
+  # record's tables, in the order `run`'s statements first name them.
   defp tables_written(run) do
     handler_id = {__MODULE__, make_ref()}
 
@@ -200,7 +213,7 @@ defmodule Server.DomainEvents.StreamCrashesTest do
     :ok = :telemetry.detach(handler_id)
 
     statements()
-    |> Enum.flat_map(&Regex.scan(~r/consumer_positions|stream_crashes/, &1))
+    |> Enum.flat_map(&Regex.scan(~r/pg_advisory_xact_lock|consumer_positions|stream_crashes/, &1))
     |> List.flatten()
     |> Enum.uniq()
   end
