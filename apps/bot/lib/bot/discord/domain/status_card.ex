@@ -7,24 +7,25 @@ defmodule Bot.Discord.Domain.StatusCard do
   In this version the card shows the event's title, its description, when
   it takes place in its own time zone and in each viewer's (Discord
   timestamp markup), how long it lasts, how many participants are Going,
-  then how many are Interested, as the server's participation counts give
-  them (every participant, so they can briefly disagree with the Overview
-  tab's counts, taken from the roster), and its organizers. The Going
-  count is the attendees, the headcount while plus-ones do not exist. It
-  never shows money. The Declined count comes with the story that adds
-  that status, and open tasks with tasks. A cancelled event's card leads
-  its description with the line "Cancelled: this event is off.", the
-  whole cut to what Discord takes. Its buttons so far are Interested, then
-  Details, which opens the clicker's personal event view, on every status
-  the post is drawn for but Cancelled, since the server says whether the
-  event still takes interest; a cancelled event takes none, so its card
-  offers Details alone. A scheduled event's card also offers Going,
-  between Interested and Details: Going is open once the date is fixed for
-  good, so a card of an event gauging interest, picking a date or past
-  Scheduled does not offer it, and the server refuses a click on a card
-  drawn before the event moved on. Each other control comes with the
-  feature that adds it, since a button with no handler would answer that
-  it no longer works.
+  then how many are Interested, then how many are Declined, as the
+  server's participation counts give them (every participant, so they can
+  briefly disagree with the Overview tab's counts, taken from the roster),
+  and its organizers. The Going count is the attendees, the headcount
+  while plus-ones do not exist; the Declined count holds those who
+  answered Can't make it, whether or not they were on the roster before.
+  It never shows money. Open tasks come with tasks. A cancelled event's
+  card leads its description with the line "Cancelled: this event is
+  off.", the whole cut to what Discord takes. Its buttons so far are
+  Interested, then Can't make it, then Details, which opens the clicker's
+  personal event view, on every status the post is drawn for but
+  Cancelled, since the server says whether the event still takes either
+  answer; a cancelled event takes none, so its card offers Details alone.
+  A scheduled event's card also offers Going, between Interested and
+  Can't make it: Going is open once the date is fixed for good, so a card
+  of an event gauging interest, picking a date or past Scheduled does not
+  offer it, and the server refuses a click on a card drawn before the
+  event moved on. Each other control comes with the feature that adds it,
+  since a button with no handler would answer that it no longer works.
 
   Its footer is the post marker, `Event ID <event_id>`, which says which
   event the post is about: the bot holds no state, so it finds a post it
@@ -109,13 +110,13 @@ defmodule Bot.Discord.Domain.StatusCard do
     }
   end
 
-  # A cancelled event takes no more interest; Details still shows what it
+  # A cancelled event takes no more answers; Details still shows what it
   # was.
   defp controls(%Event{status: "cancelled", event_id: event_id}),
     do: [control("Details", @open_event_view, event_id)]
 
   # Going is offered once the date is fixed for good, while the event is
-  # scheduled.
+  # scheduled, between Interested and Can't make it.
   defp controls(%Event{status: "scheduled", event_id: event_id}),
     do: [
       control("Interested", @declare_interest, event_id),

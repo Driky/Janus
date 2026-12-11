@@ -22,6 +22,11 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   records a `RosterChanged` after each, in the same transaction, and this
   handler has the card redrawn on that one, so a click on Interested or
   Going costs at most one redraw of the card, not two.
+  `ParticipationDeclined` has a handler of its own,
+  `Bot.Discord.Infrastructure.ParticipationDeclinedHandler`, which marks
+  the card the same way, since a decline by a Person who had no
+  participation records no `RosterChanged` yet changes the Declined
+  count.
 
   Marking a card is idempotent, and a redraw counts every change marked
   before it started. A redraw that fails is logged by the status card

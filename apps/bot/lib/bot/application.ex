@@ -46,8 +46,8 @@ defmodule Bot.Application do
 
   defp discord_children(false = _connect_to_discord), do: []
 
-  # The status card edits, which the RosterChanged handler marks a card
-  # changed in, run before the stream that calls the handler, under a
+  # The status card edits, which the RosterChanged and ParticipationDeclined
+  # handlers mark a card changed in, run before the stream that calls the handler, under a
   # supervisor of their own with the task supervisor of their redraws (see
   # StatusCardEditsSupervisor), beside the stream's supervisor rather than
   # under it: a crash of the stream, which restarts from its checkpoint,

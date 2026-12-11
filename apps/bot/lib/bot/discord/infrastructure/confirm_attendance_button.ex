@@ -18,7 +18,8 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   settling up, done or cancelled; that its date is not fixed yet, for an
   event gauging interest or picking a date, from a card drawn before the
   event moved on; that the member is not on the roster and should click
-  Interested first, for a Person with no participation; that Janus could
+  Interested first, for a Person with no participation or one who
+  declined; that Janus could
   not record their attendance and to ask whoever runs the bot, when the
   server refused it in a way that does not pass with time; and otherwise,
   when the server could not be reached or failed, the Person could not be

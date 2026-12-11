@@ -189,8 +189,9 @@ defmodule Bot.Discord.Application.Server do
 
   @doc """
   Declares the interest of the Person `person_id` in the event
-  `event_id`, which puts them on its roster, Interested. A Person already
-  Interested is answered the same, the server recording nothing. Returns
+  `event_id`, which puts them on its roster, Interested, a Going or
+  Declined participant included. A Person already Interested is answered
+  the same, the server recording nothing. Returns
   `:ok`, or a coarse reason, the implementation having logged the whole
   cause. Interest is the Person's own, whatever their role in the event's
   Discord server, so the Discord server the member acts in does not go
@@ -204,8 +205,8 @@ defmodule Bot.Discord.Application.Server do
   Person may see (`:not_found`); the event is a draft its organizer sees
   (`:not_published`); it took place, is settling up, done or cancelled
   (`:no_longer_open`); it gauges interest or picks a date, not scheduled
-  yet (`:not_scheduled`); the Person has no participation in it, never
-  having clicked Interested (`:not_on_roster`); the server could not be
+  yet (`:not_scheduled`); the Person is not on its roster, never having
+  clicked Interested or having declined since (`:not_on_roster`); the server could not be
   reached, timed out, failed, gave up waiting for the request or limited
   the bot's rate (`:unavailable`); or it refused the request otherwise
   (`:rejected`).

@@ -32,8 +32,9 @@ defmodule Bot.Discord.Domain.AttendanceReply do
   def no_longer_open, do: "This event took place or was cancelled: Going is closed."
 
   @doc """
-  What a member is told, privately, when they have no participation in
-  the event: anyone joins its roster with Interested, then confirms Going.
+  What a member is told, privately, when they are not on the event's
+  roster, having no participation in it or having declined: anyone joins
+  it with Interested, then confirms Going, one who declined included.
   """
   @spec not_on_roster() :: String.t()
   def not_on_roster,
