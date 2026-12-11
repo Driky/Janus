@@ -148,6 +148,27 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert option.label == expected_label
   end
 
+  # Newer carries the newest event of the page, Older its oldest, and
+  # Refresh, tied to no event, redraws the first page.
+  test "offers Newer and Older when events lie beyond the page on each side, then Refresh" do
+    newest_id = "0193f1a2-7b3c-7def-8123-456789abcdf0"
+    oldest_id = @event_id
+    {:ok, newer_id} = ButtonId.new(EventList.newer_action(), newest_id)
+    {:ok, older_id} = ButtonId.new(EventList.older_action(), oldest_id)
+    {:ok, refresh_id} = ButtonId.new(EventList.refresh_action())
+
+    expected_controls = [
+      %{label: "Newer", button_id: newer_id},
+      %{label: "Older", button_id: older_id},
+      %{label: "Refresh", button_id: refresh_id}
+    ]
+
+    entries = [entry(%{event_id: newest_id}), entry(%{event_id: oldest_id})]
+    card = EventList.card(page(entries, %{has_older: true, has_newer: true}), :paged)
+
+    assert card.controls == expected_controls
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
