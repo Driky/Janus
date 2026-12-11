@@ -104,6 +104,22 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
     assert ConfirmRequest.asked(posted, @event_version) == MapSet.new(["111111111111111111"])
   end
 
+  # Whatever the bot posts, it reads back whom it asked: the format is
+  # written and read in one place.
+  property "reads back exactly whom its messages ask" do
+    user_id =
+      map(integer(10_000_000_000_000_000..18_446_744_073_709_551_615), &Integer.to_string/1)
+
+    check all user_ids <- uniq_list_of(user_id, min_length: 1, max_length: 200) do
+      posted =
+        @event_id
+        |> ConfirmRequest.messages(@schedule, @event_version, user_ids)
+        |> Enum.map(&posted(&1, true))
+
+      assert ConfirmRequest.asked(posted, @event_version) == MapSet.new(user_ids)
+    end
+  end
+
   # A message as Discord gives it back once posted, by the bot or not.
   defp posted(message, own?),
     do: %PostMessage{id: "1", own?: own?, content: message.content, footer: message.embed.footer}
