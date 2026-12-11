@@ -435,6 +435,12 @@ defmodule ServerWeb.EventController do
     |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
   end
 
+  defp not_cancelled(conn, :not_an_organizer) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{errors: %{detail: "Only the event's organizers may cancel it."}})
+  end
+
   operation :record_forum_post,
     operation_id: "recordEventForumPost",
     summary: "Record the forum post the bot created for a published event",
