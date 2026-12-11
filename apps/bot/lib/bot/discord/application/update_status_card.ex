@@ -49,14 +49,15 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
           {:ok, DrawEventPost.outcome()} | {:error, DrawEventPost.failure()}
   def run(ports, event_id) do
     case Retry.once(ports, attempt(ports, event_id), fn -> attempt(ports, event_id) end) do
-      :no_post_recorded -> DrawEventPost.run(ports, event_id)
+      :whole_post -> DrawEventPost.run(ports, event_id)
       result -> result
     end
   end
 
   defp attempt(%{server: server} = ports, event_id) do
     case server.get_event(event_id, nil) do
-      {:ok, %Event{forum_post: %EventForumPost{post_id: nil}}} -> :no_post_recorded
+      {:ok, %Event{forum_post: %EventForumPost{post_id: nil}}} -> :whole_post
+      {:ok, %Event{status: "cancelled"}} -> :whole_post
       {:ok, %Event{} = event} -> edit(ports, event)
       {:error, :not_found} -> {:ok, :not_published}
       {:error, reason} -> {:error, {:read_event, reason}}
