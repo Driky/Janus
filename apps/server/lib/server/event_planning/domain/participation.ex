@@ -219,16 +219,20 @@ defmodule Server.EventPlanning.Domain.Participation do
   Withdraws `person_id` from `event`, given their participation in it:
   the participation it leaves them with, Withdrawn, and the domain events
   it records: `ParticipantWithdrew`, then `RosterChanged`, since they leave
-  the roster.
+  the roster. A participant already Withdrawn stays so and records
+  nothing, so a repeat click is answered as the first one was.
   """
   @spec withdraw_participation(Event.t(), PersonId.t(), t()) ::
           {:ok, t(), [ParticipantWithdrew.t() | RosterChanged.t()]}
-  def withdraw_participation(
-        %Event{id: event_id},
-        %PersonId{} = person_id,
-        %__MODULE__{event_id: event_id, person_id: person_id, status: status} = participation
-      )
-      when status in @roster_statuses do
+  def withdraw_participation(%Event{} = event, %PersonId{} = person_id, participation),
+    do: withdrawn(event.id, person_id, participation)
+
+  defp withdrawn(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: status} = participation
+       )
+       when status in @roster_statuses do
     recorded = [
       %ParticipantWithdrew{event_id: event_id, person_id: person_id},
       %RosterChanged{event_id: event_id}
@@ -236,4 +240,12 @@ defmodule Server.EventPlanning.Domain.Participation do
 
     {:ok, %{participation | status: :withdrawn}, recorded}
   end
+
+  defp withdrawn(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :withdrawn} =
+           participation
+       ),
+       do: {:ok, participation, []}
 end
