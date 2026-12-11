@@ -108,6 +108,27 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     assert EctoEventRepository.fetch(event.id) == {:ok, event}
   end
 
+  # A client older than the mode states it by the schedule alone, as the
+  # server took it before: a schedule is a fixed date, no schedule a call
+  # for interest.
+  for {label, schedule_changes, expected_mode} <- [
+        {"a schedule", %{}, :fixed_date},
+        {"no schedule", nil, :call_for_interest}
+      ] do
+    test "drafts a request with #{label} and no mode as a #{expected_mode}",
+         %{idempotency_key: idempotency_key} do
+      input =
+        idempotency_key
+        |> request(%{schedule: unquote(Macro.escape(schedule_changes))})
+        |> Map.put(:mode, nil)
+
+      {:ok, event, :drafted} =
+        DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, input, @now)
+
+      assert event.mode == unquote(expected_mode)
+    end
+  end
+
   # A client that got no answer, as after a timeout once the first request
   # committed, sends the same request again with the same key.
   test "answers a retried request with the event the first one drafted, drafting nothing more", %{
