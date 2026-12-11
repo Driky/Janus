@@ -728,6 +728,26 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert log =~ expected_warning
       finish(context)
     end
+
+    # A later critical handler reads the order the Event changed in from
+    # the envelope it gets.
+    test "hands the handlers the envelope with its Event version as the server sent it",
+         context do
+      event_version = 7
+      event = roster_changed("0193f1a2-0000-7000-8000-000000003141", event_version)
+      expect_handled(Bot.DomainEventHandlerMock)
+
+      serve_script(context, [
+        {:last, [message("7431-41", roster_changed_json(event.id, event_version))]}
+      ])
+
+      start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+      assert_receive {:handled, Bot.DomainEventHandlerMock, %{event_version: ^event_version}},
+                     @network_wait
+
+      finish(context)
+    end
   end
 
   describe "a replay of a parked stream message" do
