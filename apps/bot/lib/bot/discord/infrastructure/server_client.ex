@@ -446,8 +446,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       {:ok, event} ->
         {:ok, to_event(event)}
 
-      # The line names the event and the Person, never the place, which the
-      # member typed.
+      # The line names the event and the Person, never the place the
+      # request carried, which the member typed. Like any call's, its cause
+      # quotes the start of an error answer's body, or of an answer it
+      # cannot decode: the server's own never repeat the place, but a
+      # malformed answer, holding the event, or a proxy's could.
       {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
           action: "Setting the place of event #{event_id} for Person #{request.person_id}",

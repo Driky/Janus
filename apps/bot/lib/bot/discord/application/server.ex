@@ -203,9 +203,12 @@ defmodule Bot.Discord.Application.Server do
 
   @doc """
   Sets the place of the event `event_id`, or clears it. The place it
-  already has is answered with the event as it is, the server recording
-  nothing. Returns the event as the server stored it, or a coarse reason,
-  the implementation having logged the whole cause, never the place.
+  already has is answered with the event as the server stores it, the
+  server recording nothing. Returns the event as the server stored it, or
+  a coarse reason, the implementation having logged the whole cause,
+  naming the event and the Person, never the place the request carried;
+  like any call's, it quotes the start of an error answer's body, or of
+  an answer it cannot decode, which could hold the place.
   """
   @callback set_place(event_id :: String.t(), set_place_request()) ::
               {:ok, Event.t()} | {:error, set_place_failure()}
