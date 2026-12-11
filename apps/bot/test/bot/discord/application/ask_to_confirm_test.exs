@@ -12,6 +12,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   alias Bot.Discord.Domain.Forum
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumTag
+  alias Bot.Discord.Domain.PostMessage
   alias Bot.Discord.Domain.RosterParticipant
 
   setup :set_mox_private
@@ -114,6 +115,22 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, :date_moved}
   end
 
+  # A replay of the same domain event (at least once delivery, the retry
+  # of a frozen Event, a Janus admin's replay) never asks twice: the
+  # bot's own request of this Event version is found in the post, read
+  # from a minute before the domain event occurred, and everyone it asked
+  # is asked already.
+  test "asks nobody again on a replay that finds its request posted" do
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after ->
+      {:ok, [posted_request([@interested_user_id], @event_version)]}
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, :asked_already}
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
@@ -126,6 +143,27 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
         duration_minutes: @schedule.duration_minutes
       }
     }
+  end
+
+  # The roster: the Discord users `user_ids`, all Interested.
+  defp stub_roster(user_ids) do
+    stub(Bot.ServerMock, :get_event_roster, fn @event_id ->
+      {:ok,
+       for {user_id, index} <- Enum.with_index(user_ids) do
+         participant(
+           "01937f2c-6a1b-7c3d-8e4f-#{1_000_000_000_000 + index}",
+           user_id,
+           "interested"
+         )
+       end}
+    end)
+  end
+
+  # A message of the bot's confirm request of `event_version` asking
+  # `user_ids`, as Discord gives it back once posted.
+  defp posted_request(user_ids, event_version, id \\ "1578694137836760001") do
+    [message] = ConfirmRequest.messages(@event_id, @schedule, event_version, user_ids)
+    %PostMessage{id: id, own?: true, content: message.content, footer: message.embed.footer}
   end
 
   defp participant(person_id, discord_user_id, status),
