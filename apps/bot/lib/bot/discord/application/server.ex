@@ -163,12 +163,19 @@ defmodule Bot.Discord.Application.Server do
   Why the server did not cancel: no event the Person may see
   (`:not_found`); the Person does not organize the event
   (`:not_an_organizer`); the event took place, is settling up or done
-  (`:already_took_place`); the server could not be reached, timed out,
-  failed, gave up waiting for the request or limited the bot's rate
-  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  (`:already_took_place`); the cancel was given only while a draft and
+  the event was published since (`:no_longer_a_draft`); the server could
+  not be reached, timed out, failed, gave up waiting for the request or
+  limited the bot's rate (`:unavailable`); or it refused the request
+  otherwise (`:rejected`).
   """
   @type cancel_failure ::
-          :not_found | :not_an_organizer | :already_took_place | :unavailable | :rejected
+          :not_found
+          | :not_an_organizer
+          | :already_took_place
+          | :no_longer_a_draft
+          | :unavailable
+          | :rejected
 
   @doc """
   Cancels the event `event_id`, before it took place: it is off. An event

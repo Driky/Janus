@@ -429,6 +429,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
        }),
        do: :already_took_place
 
+  defp cancel_failure({:error_response, 409}, %CancelEventConflict{
+         errors: %{reason: "no_longer_a_draft"}
+       }),
+       do: :no_longer_a_draft
+
   defp cancel_failure(reason, _details), do: read_failure(reason)
 
   @impl true
