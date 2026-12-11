@@ -1656,6 +1656,34 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @set_place_operation_id)
   end
 
+  # The place is set only before Took place, and not once the event is
+  # off: the conflict names which.
+  for {label, reason, detail} <- [
+        {"took place", "already_took_place",
+         "The event already took place: its place can no longer be set."},
+        {"is cancelled", "already_cancelled",
+         "The event is cancelled: its place can no longer be set."}
+      ] do
+    test "PUT /api/events/:event_id/place answers the 409 the API spec describes, saying the event #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      [organizer_id] = published["organizer_ids"]
+      move_on!(conn, published["event_id"], organizer_id, unquote(reason))
+
+      expected_body = %{"errors" => %{"detail" => unquote(detail), "reason" => unquote(reason)}}
+
+      conn =
+        put_json(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/place",
+          set_place_request(organizer_id, "The lakeside pavilion")
+        )
+
+      assert {json_response(conn, 409), place_set_count()} == {expected_body, 0}
+      assert_operation_response(conn, @set_place_operation_id)
+    end
+  end
+
   defp put_json(conn, path, request) do
     conn
     |> put_req_header("content-type", "application/json")
@@ -1786,6 +1814,25 @@ defmodule ServerWeb.EventControllerTest do
         ),
         set: [place: place]
       )
+  end
+
+  # Moves the published event on past where its place can be set.
+  defp move_on!(_conn, event_id, _organizer_id, "already_took_place"), do: took_place!(event_id)
+
+  defp move_on!(conn, event_id, organizer_id, "already_cancelled") do
+    conn
+    |> post_json(~p"/api/events/#{event_id}/cancel", cancel_request(organizer_id))
+    |> json_response(200)
+  end
+
+  # How many PlaceSet the outbox holds.
+  defp place_set_count do
+    import Ecto.Query
+
+    Server.Repo.aggregate(
+      from(row in Server.DomainEvents.OutboxRow, where: row.type == "PlaceSet"),
+      :count
+    )
   end
 
   # How many EventCancelled the outbox holds.
