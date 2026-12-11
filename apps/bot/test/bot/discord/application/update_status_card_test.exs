@@ -24,6 +24,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
   @cancelled_tag_id "1578694137836731006"
+  @done_tag_id "1578694137836731005"
 
   # A change to the roster changes only the counts on the card: the title
   # and the tag follow the event's title and status, and duplicates arise
@@ -106,6 +107,50 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     test_pid = self()
 
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id ->
+      send(test_pid, :reopened)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      send(test_pid, :card_redrawn)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert UpdateStatusCard.run(ports(), @event_id, :draw) == {:ok, :drawn}
+    assert received_in_order(3) == [:reopened, :card_redrawn, :closed_and_locked]
+  end
+
+  # A change to the place or the roster can land after the archiving, as
+  # after a cancel: a done event's post is drawn whole too, so it ends
+  # closed and locked.
+  test "draws the whole post of a done event, so that it ends closed and locked" do
+    done = event(%{status: "done"})
+
+    closed = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: done.title,
+      applied_tag_ids: [@done_tag_id],
+      flags: 0,
+      archived?: true,
+      locked?: true
+    }
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, done} end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
     stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
@@ -549,6 +594,13 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
         %ForumTag{
           id: @scheduled_tag_id,
           name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
+        %ForumTag{
+          id: @done_tag_id,
+          name: "Done",
           moderated: true,
           emoji_id: nil,
           emoji_name: nil
