@@ -11,6 +11,9 @@ defmodule Server.EventPlanning.LateEventRepository do
     `compete_before_cancel/1`, as if the other request committed between
     the use case's read of the event and its cancel. Later cancels, and a
     process that gave none, cancel at once.
+  - a process's first set of a place first runs the competing write the
+    test gave `compete_before_set_place/1`, as if the other request
+    committed between the use case's read of the event and its set.
   - a process's first marking of an event as took place first runs the
     competing write the test gave `compete_before_mark/1`, as if the other
     request committed between the run's read of the event and its mark.
@@ -70,8 +73,22 @@ defmodule Server.EventPlanning.LateEventRepository do
     EctoEventRepository.mark_took_place(event, events)
   end
 
+  @doc "Commits `write` before this process's next set of a place, once."
+  @spec compete_before_set_place((-> term())) :: :ok
+  def compete_before_set_place(write) do
+    Process.put(:competing_set_place_write, write)
+    :ok
+  end
+
   @impl true
-  def set_place(event, events), do: EctoEventRepository.set_place(event, events)
+  def set_place(event, events) do
+    case Process.delete(:competing_set_place_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoEventRepository.set_place(event, events)
+  end
 
   @impl true
   def record_forum_post(event_id, post_id),
