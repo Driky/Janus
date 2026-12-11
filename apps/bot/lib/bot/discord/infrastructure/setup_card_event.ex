@@ -78,6 +78,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   defp repair(%Event{event_id: event_id} = event, person) do
     case EventPosts.draw(event_id) do
       :ok ->
+        :ok = retry_now(event)
         ReadEvent.run(server(), event_id, person)
 
       {:error, failure} ->
@@ -95,6 +96,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   defp redraw(%Event{event_id: event_id, forum_post: %EventForumPost{post_id: post_id}} = event) do
     case EventPosts.draw(event_id) do
       :ok ->
+        :ok = retry_now(event)
         {:ok, event}
 
       {:error, failure} ->
@@ -107,6 +109,15 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
         {:ok, event}
     end
   end
+
+  # The draw repaired what the frozen Event's head failed on: the server
+  # retries it now rather than on its schedule.
+  defp retry_now(%Event{frozen: true, event_id: event_id}) do
+    _asked = server().retry_frozen_event(event_id)
+    :ok
+  end
+
+  defp retry_now(%Event{}), do: :ok
 
   defp server, do: Application.fetch_env!(:bot, :server)
 end
