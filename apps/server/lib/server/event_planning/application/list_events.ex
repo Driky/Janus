@@ -12,6 +12,7 @@ defmodule Server.EventPlanning.Application.ListEvents do
 
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
 
@@ -48,7 +49,7 @@ defmodule Server.EventPlanning.Application.ListEvents do
       events.list_page(
         DiscordServerId.new!(input.discord_server_id),
         PersonId.new!(input.acting_person_id),
-        input.page,
+        page(input.page),
         @limit
       )
 
@@ -59,4 +60,7 @@ defmodule Server.EventPlanning.Application.ListEvents do
        has_newer: page.has_newer
      }}
   end
+
+  defp page(:first), do: :first
+  defp page({:older_than, event_id}), do: {:older_than, EventId.new!(event_id)}
 end
