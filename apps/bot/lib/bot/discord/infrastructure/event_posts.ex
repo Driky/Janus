@@ -273,6 +273,16 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
       "too little time was left before the handler timeout to start telling the organizers; " <>
         "the retry of the frozen event tells them"
 
+  # A search that read no page did not run out of time for the post's
+  # size: the drawing of the post or the reads before it used the time,
+  # as on the retry within a run, which starts with little more than an
+  # attempt's time.
+  def describe_notify({:search_out_of_time, 0}),
+    do:
+      "too little time was left before the handler timeout to read the first page of the " <>
+        "post's messages, the drawing of the post or the reads before it having used the " <>
+        "time; the retry of the frozen event searches again"
+
   # Each run reads pages only while an attempt's time is left, so the
   # search covers about the messages it can page through in that time: a
   # post with more since the withdrawal ends every run so, the event
