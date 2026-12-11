@@ -89,10 +89,16 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
   def autocomplete(%{data: %{options: [%{name: "view", options: options}]}} = interaction) do
     %{value: typed} = Enum.find(options, & &1.focused)
     %{user_id: user_id, server_id: server_id} = ActingMember.ids(interaction)
-    {:ok, entries} = server().find_events_by_name(user_id, server_id, typed)
-    choices = Enum.map(entries, &EventChoice.choice/1)
-    {:answered, %{type: 8, data: %{choices: choices}}, :done}
+
+    case server().find_events_by_name(user_id, server_id, typed) do
+      {:ok, entries} -> suggest(Enum.map(entries, &EventChoice.choice/1), :done)
+      {:error, reason} -> suggest([], {:refused, reason})
+    end
   end
+
+  # The autocomplete's one response: no choice at all, rather than no
+  # response, which Discord shows as an error.
+  defp suggest(choices, answer), do: {:answered, %{type: 8, data: %{choices: choices}}, answer}
 
   # The command opens an event of the Discord server it runs in only: one
   # of another, which the member may see as anyone sees a published
