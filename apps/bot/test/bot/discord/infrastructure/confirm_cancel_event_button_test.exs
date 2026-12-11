@@ -154,7 +154,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
 
     expected_line =
       "[error] Could not edit the confirmation of the button interaction " <>
-        "1300000000000000002 after cancelling: "
+        "1300000000000000002 after asking to cancel: "
 
     stub(Bot.ServerMock, :cancel_event, fn @event_id, _request -> {:ok, cancelled()} end)
 
@@ -176,7 +176,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButtonTest do
 
     expected_line =
       "[error] The call to Discord that edits the confirmation of the button interaction " <>
-        "1300000000000000002 after cancelling crashed, so whether Discord got it is unknown: " <>
+        "1300000000000000002 after asking to cancel crashed, so whether Discord got it is unknown: " <>
         "** (exit) time out"
 
     stub(Bot.ServerMock, :cancel_event, fn @event_id, _request -> {:ok, cancelled()} end)

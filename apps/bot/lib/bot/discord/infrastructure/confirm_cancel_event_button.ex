@@ -10,7 +10,20 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   line saying the event is cancelled, with no button left
   (`Bot.Discord.Domain.SetupCard.cancelled/1`). The server records
   `EventCancelled`, from which the bot draws the forum post
-  (`Bot.Discord.Infrastructure.EventCancelledHandler`).
+  (`Bot.Discord.Infrastructure.EventCancelledHandler`); the setup card
+  shows it once refreshed.
+
+  The confirmation says instead, with no button left, that the event is
+  no longer available when there is no event the Person may see, and why
+  it was not cancelled (`Bot.Discord.Domain.SetupCard.cancel_failure/1`)
+  when the Person is not one of its organizers, the event already took
+  place, the server could not be reached or failed or the Person could
+  not be resolved (`:unavailable`), the server refused (`:rejected`), or
+  the bot crashed cancelling or drawing the answer (`:crashed`, logged
+  without its arguments). The Cancel event button on the setup card asks
+  again. Clicking twice is safe: the server cancels an event once, and
+  answers a second cancel with the event as it is. An edit Discord
+  refuses, or whose call crashes, is logged.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
@@ -86,7 +99,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
       {:error, why} ->
         Logger.error(
           "Could not edit the confirmation of the button interaction #{interaction.id} " <>
-            "after cancelling: #{inspect(why)}"
+            "after asking to cancel: #{inspect(why)}"
         )
 
         {:answer_failed, answer}
@@ -94,7 +107,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
       {:crashed, crash} ->
         Logger.error(
           "The call to Discord that edits the confirmation of the button interaction " <>
-            "#{interaction.id} after cancelling crashed, so whether Discord got it is unknown: " <>
+            "#{interaction.id} after asking to cancel crashed, so whether Discord got it is unknown: " <>
             crash
         )
 
