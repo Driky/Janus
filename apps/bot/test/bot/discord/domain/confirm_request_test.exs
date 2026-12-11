@@ -120,6 +120,17 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
     end
   end
 
+  # The request is posted after its domain event occurred, so the lookup
+  # reads the post from then on, as a message ID: a snowflake counts its
+  # creation time from Discord's epoch, and a minute is allowed for
+  # Discord's clock and the server's to differ.
+  test "looks for a request in the messages posted from a minute before its domain event occurred" do
+    occurred_at = ~U[2026-12-01 18:30:00Z]
+    a_minute_before = "1577391080079360000"
+
+    assert ConfirmRequest.lookup_after(occurred_at) == a_minute_before
+  end
+
   # A message as Discord gives it back once posted, by the bot or not.
   defp posted(message, own?),
     do: %PostMessage{id: "1", own?: own?, content: message.content, footer: message.embed.footer}
