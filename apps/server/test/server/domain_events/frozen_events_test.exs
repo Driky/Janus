@@ -408,6 +408,20 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "frozen?/1" do
+    # An Event frozen for order is held back for milliseconds, as a rule,
+    # and nothing failed: its organizers are not told its updates are paused.
+    test "is false for an Event frozen for order only" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      _awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+
+      assert FrozenEvents.frozen?(gathering_id) == false
+    end
+  end
+
   describe "retry_due/2" do
     # The retry reuses the replay of a parked stream message: the
     # consumer's stream claims it once and sends it as event: replay.
