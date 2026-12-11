@@ -178,7 +178,8 @@ config :bot, :status_card_edits,
 # locks it; a PlaceSet marks the status card changed as a RosterChanged
 # does, so it shows the place; and an EventArchived draws the event's
 # whole post, which says it took place, with the Done tag, then closes
-# and locks it. ParticipationDeclined has one because a decline by a
+# and locks it; and an EventScheduled draws the event's whole post, now
+# Scheduled, then asks everyone Interested to confirm, in a reply in it. ParticipationDeclined has one because a decline by a
 # Person who had no participation records no RosterChanged, yet changes
 # the Declined count. The AttendanceConfirmed handler only follows: the
 # RosterChanged recorded after it has the card redrawn, so such a click
@@ -197,8 +198,12 @@ config :bot, :status_card_edits,
 # since a RosterChanged needs a click on the post, a cancelled Event gets
 # almost no later domain event, and the archiving is an Event's last. The
 # InterestDeclared and AttendanceConfirmed handlers are critical too:
-# following is a one-time effect no redraw repeats, and the post's later messages reach the
-# Person only if they follow it. The RosterChanged, ParticipationDeclined
+# following is a one-time effect no redraw repeats, and the post's later
+# messages reach the Person only if they follow it. So is the
+# EventScheduled handler: its confirm request is a mention of everyone
+# Interested, a one-time effect, and its drawing gives the post the
+# Scheduled tag, which no later domain event redraws. The RosterChanged,
+# ParticipationDeclined
 # and PlaceSet handlers are not: the next change, a Refresh or a cancel
 # redraws the counts and the place, so their failure is logged and moved
 # past.
@@ -211,7 +216,8 @@ config :bot,
     Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
     Bot.Discord.Infrastructure.EventCancelledHandler,
     Bot.Discord.Infrastructure.PlaceSetHandler,
-    Bot.Discord.Infrastructure.EventArchivedHandler
+    Bot.Discord.Infrastructure.EventArchivedHandler,
+    Bot.Discord.Infrastructure.EventScheduledHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the
