@@ -123,8 +123,12 @@ defmodule Server.EventPlanning do
   Archives an event that took place with no expenses, so far every one
   that took place, and records `EventArchived`, or answers an event done
   already so, recording nothing; see
-  `Server.EventPlanning.Application.ArchiveEvent`. No Person acts: the
-  server's policy calls it once the event took place.
+  `Server.EventPlanning.Application.ArchiveEvent`. No Person acts. It is
+  the context's published operation for archiving an event. The archiving
+  policy, `Server.EventPlanning.Infrastructure.ArchiveWhenTookPlace`, does
+  not call it: in the context's own Infrastructure layer, which may not
+  call its root, it runs the use case directly, as the took place
+  scheduler does.
   """
   @spec archive_event(ArchiveEvent.input()) ::
           {:ok, :archived | :already_done} | {:error, ArchiveEvent.error()}
