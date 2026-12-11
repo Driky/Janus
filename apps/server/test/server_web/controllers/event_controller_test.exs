@@ -83,6 +83,28 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # A bot older than the mode states none: its request is in the mode its
+  # schedule states, as the server took it before the mode, so a deploy of
+  # the server before the bot drafts what that bot means.
+  for {label, schedule_changes, expected_mode} <- [
+        {"a schedule", %{}, "fixed_date"},
+        {"a null schedule", %{"schedule" => nil}, "call_for_interest"}
+      ] do
+    test "POST /api/events drafts a body with #{label} and no mode as a #{expected_mode}, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      request =
+        register_person!()
+        |> draft_request(discord_server_id)
+        |> Map.merge(unquote(Macro.escape(schedule_changes)))
+        |> Map.delete("mode")
+
+      conn = post_json(conn, ~p"/api/events", request)
+
+      assert json_response(conn, 201)["mode"] == unquote(expected_mode)
+      assert_operation_response(conn, @draft_operation_id)
+    end
+  end
+
   # A call for interest may carry a tentative date, which the API gives as
   # its schedule.
   test "POST /api/events drafts a call for interest with a tentative date and answers 201 with its mode and that date, as the API spec describes",
@@ -427,7 +449,6 @@ defmodule ServerWeb.EventControllerTest do
           {"an empty idempotency key", %{"idempotency_key" => ""}, [], "/idempotency_key"},
           {"no idempotency key", %{}, ["idempotency_key"], "/idempotency_key"},
           {"a mode the spec does not list, such as a poll", %{"mode" => "poll"}, [], "/mode"},
-          {"no mode", %{}, ["mode"], "/mode"},
           {"a field the spec does not describe", %{"kind" => "poll"}, [], "/kind"}
         ] do
       test "answers the 422 the API spec describes, naming the field: #{label}", %{
