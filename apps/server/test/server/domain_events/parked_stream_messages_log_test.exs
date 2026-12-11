@@ -105,7 +105,10 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
   describe "give_back_replays/3, in the log" do
     setup :log_at_info
 
-    test "logs at info which claimed replays go back unsent, to be sent again" do
+    # Words that fit both kinds of consumer: the bot's stream gives them
+    # back once its client went, a consumer that runs in the server once
+    # it stopped before handing them on.
+    test "logs at info which claimed replays go back unsent, to be handed on again" do
       consumer = unique_consumer()
       position = park!(consumer)
       claimed_at = DateTime.utc_now()
@@ -113,9 +116,9 @@ defmodule Server.DomainEvents.ParkedStreamMessagesLogTest do
       unsent = ParkedStreamMessages.claim_replays(consumer, claimed_at)
 
       expected_line =
-        "[info] the domain event stream of consumer #{consumer} claimed the replays at " <>
-          "positions #{Position.to_string(position)} but the client went before it sent " <>
-          "them: they will be sent again by the consumer's next stream"
+        "[info] consumer #{consumer} claimed the replays at positions " <>
+          "#{Position.to_string(position)} and could not hand them on: they are given back, " <>
+          "and handed on again the next time the consumer reads"
 
       log =
         capture_log([level: :info], fn ->
