@@ -6,19 +6,25 @@ defmodule Bot.Discord.Domain.StatusCard do
 
   In this version the card shows the event's title, its description, when
   it takes place in its own time zone and in each viewer's (Discord
-  timestamp markup), how long it lasts, how many participants are
-  Interested, as the server's participation counts give it (every
-  participant, so it can briefly disagree with the Overview tab's count,
-  taken from the roster), and its organizers. It never shows money. The Going and
-  Declined counts come with the stories that add those statuses, and open
-  tasks with tasks. A cancelled event's card leads its description with
-  the line "Cancelled: this event is off.", the whole cut to what Discord
-  takes. Its buttons so far are Interested, then Details, which opens the
-  clicker's personal event view, on every status the post is drawn for
-  but Cancelled, since the server says whether the event still takes
-  interest; a cancelled event takes none, so its card offers Details
-  alone. Each other control comes with the feature that adds it, since a
-  button with no handler would answer that it no longer works.
+  timestamp markup), how long it lasts, how many participants are Going,
+  then how many are Interested, as the server's participation counts give
+  them (every participant, so they can briefly disagree with the Overview
+  tab's counts, taken from the roster), and its organizers. The Going
+  count is the attendees, the headcount while plus-ones do not exist. It
+  never shows money. The Declined count comes with the story that adds
+  that status, and open tasks with tasks. A cancelled event's card leads
+  its description with the line "Cancelled: this event is off.", the
+  whole cut to what Discord takes. Its buttons so far are Interested, then
+  Details, which opens the clicker's personal event view, on every status
+  the post is drawn for but Cancelled, since the server says whether the
+  event still takes interest; a cancelled event takes none, so its card
+  offers Details alone. A scheduled event's card also offers Going,
+  between Interested and Details: Going is open once the date is fixed for
+  good, so a card of an event gauging interest, picking a date or past
+  Scheduled does not offer it, and the server refuses a click on a card
+  drawn before the event moved on. Each other control comes with the
+  feature that adds it, since a button with no handler would answer that
+  it no longer works.
 
   Its footer is the post marker, `Event ID <event_id>`, which says which
   event the post is about: the bot holds no state, so it finds a post it

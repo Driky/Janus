@@ -2,7 +2,7 @@ defmodule Bot.Discord.Domain.PersonalEventView do
   @moduledoc """
   The personal event view of one Person for one event, as the server
   gives it: the event, the Person's own participation status as the
-  server names it (so far `interested`), nil while they have none, and
+  server names it (so far `interested` or `going`), nil while they have none, and
   the event's roster, in the order its participants joined the event.
   """
 

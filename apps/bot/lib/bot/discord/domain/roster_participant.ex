@@ -3,7 +3,7 @@ defmodule Bot.Discord.Domain.RosterParticipant do
   A participant on an event's roster, as the server names them: their
   PersonId, the name they go by, their Discord user ID, nil for a Person
   with no Discord account (a web-only Person), and their participation
-  status as the server names it (so far `interested`).
+  status as the server names it (so far `interested` or `going`).
   """
 
   @enforce_keys [:person_id, :display_name, :discord_user_id, :status]

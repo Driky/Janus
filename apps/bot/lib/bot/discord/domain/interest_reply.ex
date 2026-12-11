@@ -5,7 +5,12 @@ defmodule Bot.Discord.Domain.InterestReply do
   roster, or why their interest could not be recorded or confirmed.
   """
 
-  @doc "What a member whose interest the server recorded is told, privately."
+  @doc """
+  What a member whose interest the server recorded is told, privately:
+  newly on the roster, Interested again after being Going, or Interested
+  already, which the server does not tell apart, and which the reply is
+  true of alike.
+  """
   @spec interested() :: String.t()
   def interested, do: "You are Interested in this event, and on its roster."
 
