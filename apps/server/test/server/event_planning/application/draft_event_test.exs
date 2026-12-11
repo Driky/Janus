@@ -129,6 +129,43 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     end
   end
 
+  # A request with no mode means the mode its schedule states, so under one
+  # key it is the same request as one stating that mode, whichever came
+  # first, and another than one stating the other mode.
+  for {label, first_mode, retry_mode, schedule_changes, same?} <- [
+        {"a fixed date stated, retried with no mode", "fixed_date", nil, %{}, true},
+        {"no mode, retried as a fixed date", nil, "fixed_date", %{}, true},
+        {"a call for interest with no date, retried with no mode", "call_for_interest", nil, nil,
+         true},
+        {"no mode with a schedule, retried as a call for interest", nil, "call_for_interest", %{},
+         false}
+      ] do
+    test "compares #{label} under one key by the mode the schedule states",
+         %{idempotency_key: idempotency_key} do
+      request = request(idempotency_key, %{schedule: unquote(Macro.escape(schedule_changes))})
+
+      {:ok, first, :drafted} =
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          %{request | mode: unquote(first_mode)},
+          @now
+        )
+
+      result =
+        DraftEvent.run(
+          EctoEventRepository,
+          ForumChannelsStubs.WithForum,
+          %{request | mode: unquote(retry_mode)},
+          @now
+        )
+
+      if unquote(same?),
+        do: assert(result == {:ok, first, :replayed}),
+        else: assert({:error, {:invalid, [:idempotency_key], _message}} = result)
+    end
+  end
+
   # A client that got no answer, as after a timeout once the first request
   # committed, sends the same request again with the same key.
   test "answers a retried request with the event the first one drafted, drafting nothing more", %{
