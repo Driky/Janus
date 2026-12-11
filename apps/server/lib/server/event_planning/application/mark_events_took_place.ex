@@ -14,15 +14,20 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   instant, reading at most `batch_size` events at a time.
   """
   @spec run(module(), DateTime.t(), pos_integer()) :: outcome()
-  def run(events, %DateTime{} = now, batch_size) do
+  def run(events, %DateTime{} = now, batch_size),
+    do: %{marked: mark_batches(events, now, batch_size, 0)}
+
+  defp mark_batches(events, now, batch_size, marked_before) do
+    batch = events.ended_scheduled(now, batch_size)
+
     marked =
-      now
-      |> events.ended_scheduled(batch_size)
-      |> Enum.count(fn event ->
+      Enum.count(batch, fn event ->
         {:ok, took_place, recorded} = Event.mark_took_place(event, now)
         :ok == events.mark_took_place(took_place, recorded)
       end)
 
-    %{marked: marked}
+    if length(batch) < batch_size,
+      do: marked_before + marked,
+      else: mark_batches(events, now, batch_size, marked_before + marked)
   end
 end
