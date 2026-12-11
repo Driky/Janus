@@ -96,13 +96,19 @@ defmodule Bot.Discord.Domain.EventList do
         placeholder: "Open an event",
         options: Enum.map(entries, &option/1)
       },
-      controls: [
-        control("Newer", @newer, List.first(entries).event_id),
-        control("Older", @older, List.last(entries).event_id),
-        control("Refresh", @refresh)
-      ]
+      controls: newer(page) ++ older(page) ++ [control("Refresh", @refresh)]
     }
   end
+
+  defp newer(%EventListPage{has_newer: true, entries: [newest | _older]}),
+    do: [control("Newer", @newer, newest.event_id)]
+
+  defp newer(_page), do: []
+
+  defp older(%EventListPage{has_older: true, entries: [_ | _] = entries}),
+    do: [control("Older", @older, List.last(entries).event_id)]
+
+  defp older(_page), do: []
 
   defp control(label, action) do
     {:ok, button_id} = ButtonId.new(action)
