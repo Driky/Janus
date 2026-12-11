@@ -2,9 +2,9 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   @moduledoc """
   The private reply to a member whose event was not drafted: what happened
   and what to do. Every such reply carries a Try again button, which
-  clicks the button that opened the form again (`controls/1`): New event,
-  which opens the form empty but for its suggested time zone, or Draft
-  again, which reads the draft again and opens the form prefilled from
+  clicks the button that opened the form again (`controls/1`): the button
+  of the form's mode, which opens it empty but for its suggested time
+  zone, or Draft again, which reads the draft again and opens the form prefilled from
   it, or, when the draft is gone or no longer a draft, or the read fails,
   answers why it could not, as its own click does. Discord cannot open a
   form in answer to a form, and a button's custom ID cannot carry what the
@@ -20,7 +20,7 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.SetupCard
-  alias Bot.Discord.Domain.StartHere
+  alias Bot.Discord.Domain.ModeChoice
 
   @typedoc """
   Why an event was not drafted:
@@ -171,7 +171,7 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   The buttons under a reply for a failure of the form submitted under
   `form_id`: Try again, which carries the action of the button that opens
   that form, so a click opens it again. Under the New event form's
-  (`draft_event`), the New event button's (`new_event`); under the Draft
+  (`draft_event`), the Fixed date button's (`draft_event`); under the Draft
   again form's (`draft_again:<event_id>`), the Draft again button of the
   same draft (`draft_again:<event_id>`), which reads the draft again to
   prefill the form.
@@ -188,7 +188,7 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   end
 
   defp try_again(@new_event_form, nil = _event_id),
-    do: ButtonId.new(StartHere.new_event_action())
+    do: ButtonId.new(ModeChoice.action(:fixed_date))
 
   defp try_again(@draft_again_form, event_id),
     do: ButtonId.new(SetupCard.draft_again_action(), event_id)
