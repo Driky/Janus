@@ -265,6 +265,19 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert versions(event_id) == expected_versions
   end
 
+  test "advances the Event version by one with the PlaceSet of a place set" do
+    event_id = Uniq.UUID.uuid7()
+    {drafted, event_drafted} = draft(event_id)
+    :ok = EctoEventRepository.add_draft(drafted, request(drafted), [event_drafted])
+    place = Place.new!("The boathouse, north shore")
+    {:ok, with_place, place_set} = Event.set_place(drafted, place, @drafter)
+    expected_versions = {2, [1, 2]}
+
+    {:ok, _with_place} = EctoEventRepository.set_place(with_place, place_set)
+
+    assert versions(event_id) == expected_versions
+  end
+
   test "fetches a published event equal to the one it stored, with its forum post reference" do
     {published, event_published} = published!(Uniq.UUID.uuid7())
 
