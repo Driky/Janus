@@ -67,6 +67,35 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @draft_operation_id)
   end
 
+  # Draft again names the draft it drafts again from, whose place the new
+  # draft gets: the form the organizer typed in cannot carry it.
+  test "POST /api/events drafts again from a draft with the place it holds and answers 201 with it, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    place = "The boathouse, north shore"
+    source = draft!(conn, discord_server_id)
+    [organizer_id] = source["organizer_ids"]
+
+    conn
+    |> put_json(
+      ~p"/api/events/#{source["event_id"]}/place",
+      set_place_request(organizer_id, place)
+    )
+    |> json_response(200)
+
+    request =
+      organizer_id
+      |> draft_request(discord_server_id)
+      |> Map.merge(%{
+        "drafted_again_from" => source["event_id"],
+        "idempotency_key" => "discord-interaction:" <> unique_snowflake()
+      })
+
+    conn = post_json(conn, ~p"/api/events", request)
+
+    assert json_response(conn, 201)["place"] == place
+    assert_operation_response(conn, @draft_operation_id)
+  end
+
   # A call for interest: the organizer gauges interest before fixing a
   # date, stating a null schedule.
   test "POST /api/events drafts a call for interest from a null schedule and answers 201 with no schedule, as the API spec describes",
