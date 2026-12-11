@@ -7,6 +7,7 @@ defmodule Server.Identity.Application do
   use Server.Layer,
     layer: :application,
     exports: [
+      DiscordAccountOfPerson,
       PersonExists,
       PersonIdForDiscordUser,
       PersonsById,

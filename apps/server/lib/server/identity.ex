@@ -40,6 +40,7 @@ defmodule Server.Identity do
       Domain.PersonId
     ]
 
+  alias Server.Identity.Application.DiscordAccountOfPerson
   alias Server.Identity.Application.PersonExists
   alias Server.Identity.Application.PersonIdForDiscordUser
   alias Server.Identity.Application.PersonsById
@@ -76,6 +77,15 @@ defmodule Server.Identity do
   """
   @spec persons([String.t()]) :: [Server.Identity.Domain.Person.t()]
   def persons(person_ids), do: PersonsById.run(EctoPersonRepository, person_ids)
+
+  @doc """
+  The Discord user ID of the Discord account linked to the Person with the
+  PersonId `person_id`; see
+  `Server.Identity.Application.DiscordAccountOfPerson`.
+  """
+  @spec discord_account_of_person(String.t()) :: {:ok, String.t()}
+  def discord_account_of_person(person_id),
+    do: DiscordAccountOfPerson.run(EctoPersonRepository, person_id)
 
   @doc "Whether a Person has the PersonId `person_id`, a string."
   @spec person_exists?(String.t()) :: boolean()
