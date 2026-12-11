@@ -49,12 +49,15 @@ defmodule Bot.Discord.Domain.DraftEventForm do
 
   @doc """
   The mode of a form submitted under the action `action`: the New event
-  form and the Draft again form draft a fixed date, and the Call for
-  interest form a call for interest.
+  form and its Draft again form draft a fixed date, and the Call for
+  interest form and its Draft again form a call for interest.
   """
   @spec mode(String.t()) :: mode()
   def mode(action) when action in [@action, @draft_again_action], do: :fixed_date
-  def mode(@call_for_interest_action), do: :call_for_interest
+
+  def mode(action)
+      when action in [@call_for_interest_action, @draft_again_call_for_interest_action],
+      do: :call_for_interest
 
   @doc """
   The action, its custom ID, of the form of a new event in the mode

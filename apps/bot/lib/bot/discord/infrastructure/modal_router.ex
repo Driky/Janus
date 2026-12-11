@@ -34,7 +34,8 @@ defmodule Bot.Discord.Infrastructure.ModalRouter do
   @routes %{
     DraftEventForm.action(:fixed_date) => {DraftEventSubmission, :no_event},
     DraftEventForm.action(:call_for_interest) => {DraftEventSubmission, :no_event},
-    DraftEventForm.draft_again_action(:fixed_date) => {DraftEventSubmission, :event}
+    DraftEventForm.draft_again_action(:fixed_date) => {DraftEventSubmission, :event},
+    DraftEventForm.draft_again_action(:call_for_interest) => {DraftEventSubmission, :event}
   }
 
   # Every handler is a ModalHandler, checked once every module is

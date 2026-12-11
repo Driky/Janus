@@ -74,7 +74,10 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   # The actions of the forms whose submission is drafted.
   @new_event_form DraftEventForm.action(:fixed_date)
   @call_for_interest_form DraftEventForm.action(:call_for_interest)
-  @draft_again_form DraftEventForm.draft_again_action(:fixed_date)
+  @draft_again_forms [
+    DraftEventForm.draft_again_action(:fixed_date),
+    DraftEventForm.draft_again_action(:call_for_interest)
+  ]
 
   @doc "The reply's text for `failure`."
   @spec failure(failure()) :: String.t()
@@ -174,10 +177,11 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   that form, so a click opens it again. Under the New event form's
   (`draft_event`), the Fixed date button's (`draft_event`); under the
   Call for interest form's (`draft_call_for_interest`), the Call for
-  interest button's (`draft_call_for_interest`); under the Draft
-  again form's (`draft_again:<event_id>`), the Draft again button of the
-  same draft (`draft_again:<event_id>`), which reads the draft again to
-  prefill the form.
+  interest button's (`draft_call_for_interest`); under either Draft again
+  form's (`draft_again:<event_id>` or
+  `draft_again_call_for_interest:<event_id>`), the Draft again button of
+  the same draft (`draft_again:<event_id>`), which reads the draft again
+  to open the form of its mode, prefilled.
 
   Raises for any other form ID: there is a Try again only for the
   forms `Bot.Discord.Infrastructure.ModalRouter` hands to
@@ -196,6 +200,6 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   defp try_again(@call_for_interest_form, nil = _event_id),
     do: ButtonId.new(ModeChoice.action(:call_for_interest))
 
-  defp try_again(@draft_again_form, event_id),
+  defp try_again(form_action, event_id) when form_action in @draft_again_forms,
     do: ButtonId.new(SetupCard.draft_again_action(), event_id)
 end
