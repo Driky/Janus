@@ -120,6 +120,29 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
     assert {result, log =~ expected_line, log =~ @discord_user_id} == {:ok, true, false}
   end
 
+  # A post or status card a moderator deleted can never be followed, now or
+  # on a retry, so the event is not frozen over it: the warning names the
+  # event and the post, as drawing the post does.
+  test "succeeds, warning that the post is gone, when a moderator deleted the status card" do
+    expected_line =
+      "[warning] Person #{@person_id}, who declared interest in event #{@event_id}, cannot " <>
+        "follow its forum post #{@post_id}: the post is gone from Discord"
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _mention ->
+      {:error, :unknown_message}
+    end)
+
+    {result, log} = with_log(fn -> InterestDeclaredHandler.handle_event(interest_declared()) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   # Nothing to follow is no failure, so the Event is not frozen; the log
   # says why nothing was done, naming the Person by PersonId alone.
   for {label, event_read, account, expected_why} <- [
