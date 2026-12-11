@@ -33,6 +33,20 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
              {Place.new!(place), Place.new!(place), expected_recorded}
   end
 
+  # The API takes null for no place, as it answers one.
+  test "clears the place of an event on a null place, recording PlaceSet with none" do
+    event = publish!()
+    event_id = event.id.value
+    {:ok, _with_place} = set_place(event_id, @organizer_id, "The lakeside pavilion")
+
+    {:ok, cleared} = set_place(event_id, @organizer_id, nil)
+
+    assert {cleared.place, stored_place(event), List.last(recorded("PlaceSet"))} ==
+             {nil, nil,
+              {"PlaceSet",
+               %{"event_id" => event_id, "person_id" => @organizer_id, "place" => nil}}}
+  end
+
   defp set_place(event_id, acting_person_id, place),
     do:
       SetPlace.run(EctoEventRepository, %{
