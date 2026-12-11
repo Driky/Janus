@@ -61,4 +61,17 @@ defmodule Bot.Discord.Domain.DateForm do
       {:error, _reason} -> dated
     end
   end
+
+  @doc """
+  The schedule a submitted form asks for, from its fields by their IDs,
+  read as the New event form's are
+  (`Bot.Discord.Domain.DraftEventForm.read/2` for a fixed date), or what
+  keeps the bot from it.
+  """
+  @spec read(%{String.t() => String.t()}) ::
+          {:ok, DraftEventForm.schedule()} | {:error, DraftEventForm.read_error()}
+  def read(submitted) do
+    with {:ok, %{schedule: schedule}} <- DraftEventForm.read(:fixed_date, submitted),
+         do: {:ok, schedule}
+  end
 end
