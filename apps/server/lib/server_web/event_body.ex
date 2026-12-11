@@ -11,6 +11,7 @@ defmodule ServerWeb.EventBody do
 
   require Logger
 
+  alias Server.DomainEvents.FrozenEvents
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.Schedule
   alias Server.Identity.Domain.Person
@@ -31,7 +32,7 @@ defmodule ServerWeb.EventBody do
       organizer_ids: Enum.map(event.organizer_ids, & &1.value),
       organizers: organizers(event.id.value, event.organizer_ids),
       participation_counts: Server.EventPlanning.participation_counts(event.id.value),
-      frozen: Server.DomainEvents.FrozenEvents.frozen?(event.id.value)
+      frozen: FrozenEvents.frozen?(event.id.value)
     }
   end
 

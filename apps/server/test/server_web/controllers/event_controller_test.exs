@@ -5,6 +5,10 @@ defmodule ServerWeb.EventControllerTest do
   import OpenApiSpex.TestAssertions
   import Server.SnowflakeFixture
 
+  alias Server.DomainEvents.{FrozenEvents, Outbox, Position}
+  alias Server.DomainEventsFixture.WireEvent
+  alias Server.Repo
+
   setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
 
   # Drafting asks for a forum channel in the Discord server: a Discord
@@ -582,21 +586,9 @@ defmodule ServerWeb.EventControllerTest do
     event_id = published["event_id"]
     error = "The domain event handler Bot.Notify failed: it returned :error"
 
-    {:ok, [recorded]} =
-      Server.Repo.transact(fn ->
-        {:ok,
-         Server.DomainEvents.Outbox.append([
-           Server.DomainEventsFixture.WireEvent.new("RosterChanged", %{"event_id" => event_id})
-         ])}
-      end)
-
-    {:ok, _frozen} =
-      Server.DomainEvents.FrozenEvents.freeze(
-        consumer,
-        Server.DomainEvents.Position.of(recorded),
-        event_id,
-        error
-      )
+    roster_changed = WireEvent.new("RosterChanged", %{"event_id" => event_id})
+    {:ok, [recorded]} = Repo.transact(fn -> {:ok, Outbox.append([roster_changed])} end)
+    {:ok, _frozen} = FrozenEvents.freeze(consumer, Position.of(recorded), event_id, error)
 
     conn = get(conn, ~p"/api/events/#{event_id}")
 
