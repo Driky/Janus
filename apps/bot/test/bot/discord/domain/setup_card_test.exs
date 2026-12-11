@@ -304,6 +304,31 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert List.last(card.fields) == expected_field
   end
 
+  # Cancelling is public and cannot be undone, so a click on Cancel event
+  # asks first, privately. The custom IDs already posted keep their
+  # actions, so this pins them.
+  test "asks the organizer to confirm the cancel of the event, naming it, with Yes, cancel it and Keep it" do
+    expected_confirmation = %{
+      content:
+        "Cancel Picnic by the lake? Everyone will see it is off, and this cannot be undone.",
+      controls: [
+        {"Yes, cancel it", "confirm_cancel_event:#{@event_id}", :danger},
+        {"Keep it", "keep_event:#{@event_id}", nil}
+      ]
+    }
+
+    confirmation = SetupCard.cancel_confirmation(event())
+
+    assert %{
+             confirmation
+             | controls:
+                 for(
+                   control <- confirmation.controls,
+                   do: {control.label, ButtonId.encode(control.button_id), control[:style]}
+                 )
+           } == expected_confirmation
+  end
+
   # What the member is told, privately, when Publish did not publish; the
   # card stays as it was.
   for {reason, expected} <- [
