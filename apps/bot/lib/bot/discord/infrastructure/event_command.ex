@@ -23,7 +23,8 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
   @behaviour Bot.Discord.Infrastructure.CommandHandler
 
   alias Bot.Discord.Application.ReadPersonalEventView
-  alias Bot.Discord.Domain.OverviewTab
+  alias Bot.Discord.Domain.EventChoice
+  alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.EventViewReply
   alias Bot.Discord.Infrastructure.NewEventForm
@@ -72,14 +73,26 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
   @impl CommandHandler
   def handle(%{data: %{options: [%{name: "view", options: options}]}} = interaction, resolution) do
     [%{name: "name", value: event_id}] = options
+    %{server_id: server_id} = ActingMember.ids(interaction)
 
     EventViewReply.show(
       interaction,
       "/event view interaction #{interaction.id}",
       resolution,
-      &ReadPersonalEventView.run(server(), event_id, &1),
-      {OverviewTab.no_longer_available(), :not_found}
+      &read_here(event_id, server_id, &1),
+      {EventChoice.no_such_event(), :no_such_event}
     )
+  end
+
+  # The command opens an event of the Discord server it runs in only: one
+  # of another, which the member may see as anyone sees a published
+  # event, is answered as no event.
+  defp read_here(event_id, server_id, person) do
+    case ReadPersonalEventView.run(server(), event_id, person) do
+      {:ok, %{event: %{discord_server_id: ^server_id}} = view} -> {:ok, view}
+      {:ok, _elsewhere} -> {:error, :not_found}
+      {:error, reason} -> {:error, reason}
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)

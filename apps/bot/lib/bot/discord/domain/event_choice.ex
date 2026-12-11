@@ -27,6 +27,16 @@ defmodule Bot.Discord.Domain.EventChoice do
   @typedoc "An autocomplete choice as Discord takes it: what it shows, and what it sends."
   @type t :: %{name: String.t(), value: String.t()}
 
+  @doc """
+  The private answer to `/event view` sent with no event the member may
+  see in the Discord server they run it in: text they typed without
+  picking a suggestion, or an event gone, hidden from them, or of
+  another Discord server.
+  """
+  @spec no_such_event() :: String.t()
+  def no_such_event,
+    do: "No event matches that name here. Pick one of the suggestions as you type."
+
   @doc "The choice that suggests the event of `entry`."
   @spec choice(EventListEntry.t()) :: t()
   def choice(%EventListEntry{event_id: event_id, title: title} = entry) do
