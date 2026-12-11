@@ -42,8 +42,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   # frozen; ServerWeb.Telemetry counts it.
   @frozen_event [:server, :domain_events, :frozen_event, :frozen]
 
-  # Who asks for the replays of the automatic retry.
+  # Who asks for the replays of the automatic retry, and of the held
+  # records after the head as the Event resumes.
   @automatic_retry "automatic retry"
+  @resume "resume"
 
   # The retry schedule's defaults, which config/config.exs sets too: the
   # first retry this long after the freeze, in ms.
@@ -213,6 +215,82 @@ defmodule Server.DomainEvents.FrozenEvents do
   # A Janus admin asked for the head's replay before its retry was due:
   # its outcome sets the next retry, should it fail.
   defp retry_head(_frozen, _replaying_head, _now), do: :not_open
+
+  @doc """
+  Who asks for the replays of the held records after the head, as the
+  Event resumes: a fixed marker, not a Janus admin.
+  """
+  @spec resume() :: String.t()
+  def resume, do: @resume
+
+  @doc """
+  The frozen record of the held record of `consumer` at `position`,
+  locked, or nil for a record that is not held, or whose Event is not
+  frozen any more. `Server.DomainEvents.ParkedStreamMessages` calls it
+  first in each transaction that writes a held record, so that every write
+  touching a frozen Event locks it first.
+  """
+  @spec lock_of_held(String.t(), Position.t()) :: FrozenEventRow.t() | nil
+  def lock_of_held(consumer, %Position{} = position) do
+    frozen_id =
+      Repo.one(
+        from parked in ParkedStreamMessageRow,
+          where:
+            parked.consumer == ^consumer and
+              parked.transaction_id == ^position.transaction_id and
+              parked.sequence == ^position.sequence and parked.reason == "held",
+          select: parked.frozen_event_id
+      )
+
+    frozen_id &&
+      Repo.one(
+        from frozen in FrozenEventRow,
+          where: frozen.id == ^frozen_id and frozen.status == "frozen",
+          lock: "FOR UPDATE"
+      )
+  end
+
+  @typedoc """
+  What a frozen Event did after a held record's outcome, for
+  `announce_followup/2` once the transaction committed.
+  """
+  @opaque followup :: :none | :next_requested
+
+  @doc """
+  Follows the outcome of a replay of the held record of `frozen`, locked,
+  in the caller's transaction: once it was handled, asks at once for the
+  replay of the next held record, as the resume, its retries starting
+  over. Returns what to announce with `announce_followup/2` once the
+  transaction committed. A record whose Event is not frozen (`frozen` nil)
+  follows nothing.
+  """
+  @spec after_outcome(FrozenEventRow.t() | nil, :handled | {:failed, String.t()}, DateTime.t()) ::
+          followup()
+  def after_outcome(nil, _outcome, _now), do: :none
+
+  def after_outcome(%FrozenEventRow{} = frozen, :handled, now) do
+    case head(frozen.id) do
+      %ParkedStreamMessageRow{status: "open"} = next ->
+        {:ok, _replaying} = ParkedStreamMessages.request_held_replay(next, @resume, now)
+
+        frozen
+        |> Ecto.Changeset.change(retries: 0, next_retry_at: nil, updated_at: now)
+        |> Repo.update!()
+
+        :next_requested
+    end
+  end
+
+  def after_outcome(%FrozenEventRow{}, {:failed, _error}, _now), do: :none
+
+  @doc """
+  Announces what `after_outcome/3` did, once its transaction committed:
+  wakes the streams when it asked for a replay. Takes `:pubsub` as
+  `Server.DomainEvents.ParkedStreamMessages.replay/4` does.
+  """
+  @spec announce_followup(followup(), keyword()) :: :ok
+  def announce_followup(:none, _options), do: :ok
+  def announce_followup(:next_requested, options), do: ParkedStreamMessages.wake_streams(options)
 
   # The frozen Event's head: its open or replaying held record with the
   # lowest position. Only the head is ever replayed or dismissed; the

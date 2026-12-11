@@ -53,6 +53,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   alias Server.DomainEvents.{
     Announcer,
     ClaimedReplay,
+    FrozenEvents,
     OutboxRow,
     ParkedStreamMessageRow,
     Position,
@@ -665,10 +666,26 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   never settles the newer one; any other is `{:error, :not_replaying}`, as
   is a position with no parked stream message.
   """
-  @spec report_replay(String.t(), Position.t(), pos_integer(), replay_outcome()) ::
+  @spec report_replay(String.t(), Position.t(), pos_integer(), replay_outcome(), keyword()) ::
           :ok | {:error, :stale_replay | :not_replaying}
-  def report_replay(consumer, %Position{} = position, replay, outcome) do
+  def report_replay(consumer, %Position{} = position, replay, outcome, options \\ []) do
     now = DateTime.utc_now()
+
+    case Repo.transact(fn -> settle_replay(consumer, position, replay, outcome, now) end) do
+      {:ok, followup} ->
+        :ok = log_outcome(consumer, position, outcome)
+        FrozenEvents.announce_followup(followup, options)
+
+      {:error, :unsettled} ->
+        unsettled(consumer, position, replay)
+    end
+  end
+
+  # A held record's frozen Event is locked first, as every write that
+  # touches a frozen Event locks it, then the record takes the outcome, and
+  # the frozen Event follows it in the same transaction.
+  defp settle_replay(consumer, position, replay, outcome, now) do
+    frozen = FrozenEvents.lock_of_held(consumer, position)
 
     replaying =
       where(
@@ -678,8 +695,8 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
       )
 
     case Repo.update_all(replaying, set: [updated_at: now] ++ outcome_fields(outcome, now)) do
-      {1, _rows} -> log_outcome(consumer, position, outcome)
-      {0, _rows} -> unsettled(consumer, position, replay)
+      {1, _rows} -> {:ok, FrozenEvents.after_outcome(frozen, outcome, now)}
+      {0, _rows} -> {:error, :unsettled}
     end
   end
 
