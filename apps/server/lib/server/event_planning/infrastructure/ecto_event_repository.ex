@@ -186,7 +186,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # rolls back, recording no PlaceSet. Only the place is written, and the
   # statement returns the row it changed, so the event answered is the one
   # stored, with the forum channel of a publish that committed since the
-  # caller read it.
+  # caller read it, and the Event version it advanced to, under the row's
+  # lock.
   @impl true
   @spec set_place(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :place_not_settable}
   def set_place(%Event{} = event, events) do
@@ -198,9 +199,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
             select: record
 
         case Repo.update_all(query,
-               set: [place: event.place && event.place.value, updated_at: DateTime.utc_now()]
+               set: [place: event.place && event.place.value, updated_at: DateTime.utc_now()],
+               inc: [version: EventVersions.advance_by(events)]
              ) do
-          {1, [stored]} -> {:ok, to_domain(stored), events}
+          {1, [stored]} -> {:ok, to_domain(stored), EventVersions.pair(events, stored.version)}
           {0, []} -> {:error, :place_not_settable}
         end
       end)
