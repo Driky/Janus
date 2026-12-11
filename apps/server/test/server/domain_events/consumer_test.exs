@@ -20,6 +20,7 @@ defmodule Server.DomainEvents.ConsumerTest do
   alias Server.DomainEventsFixture.FailingFeed
   alias Server.DomainEventsFixture.GiveBackExits
   alias Server.DomainEventsFixture.OvertakingFeed
+  alias Server.DomainEventsFixture.ReportReplayFails
   alias Server.DomainEventsFixture.WireEvent
 
   describe "catch_up/3" do
@@ -351,6 +352,41 @@ defmodule Server.DomainEvents.ConsumerTest do
         end)
 
       assert {outcome, log =~ expected_line, log =~ "given back"} == {:database_away, true, false}
+    end
+
+    # The database went away between the handler dealing with a replay
+    # and the report of how it went: the replays claimed behind it were
+    # not handed on, so they go back unsent, for the next catch-up.
+    test "gives back the replays behind one whose outcome it could not report, and stops" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+
+      {:ok, :recorded, [first]} =
+        record_sent(%{"notebook" => notebook, "body" => "Bring the tent"})
+
+      {:ok, :recorded, [second]} =
+        record_sent(%{"notebook" => notebook, "body" => "Bring the map"})
+
+      failure = %DBConnection.ConnectionError{message: "the connection to Postgres was lost"}
+      :ok = ReportReplayFails.fail_with(failure)
+
+      {_parked, _log} =
+        with_log(fn ->
+          for parked <- [first, second], position = Position.of(parked) do
+            for _crash <- 1..3, do: StreamCrashes.report(consumer, position, "an earlier crash")
+            ParkedStreamMessages.replay(consumer, position, "ada", wake: false)
+          end
+        end)
+
+      {outcome, _log} =
+        with_log(fn ->
+          Consumer.catch_up(consumer, ConsumerSpy, parked_stream_messages: ReportReplayFails)
+        end)
+
+      [_first_record, second_record] = ParkedStreamMessages.list(consumer: consumer)
+
+      assert {outcome, second_record.status, second_record.replay_sent_at} ==
+               {:database_away, "replaying", nil}
     end
 
     # A missing table or grant fails every read the same way: the consumer
