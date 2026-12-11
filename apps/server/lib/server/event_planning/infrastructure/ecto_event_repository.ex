@@ -232,6 +232,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # place, updates nothing and rolls back, so exactly one EventTookPlace
   # is recorded. A cancel that took the row first leaves it cancelled, and
   # a change of its date since the run read it leaves it scheduled. The
+  # same statement advances the Event version, under the row's lock. The
   # table's check keeps the start in whole seconds, as EventRecord reads
   # it, so the date read compares equal to the one stored.
   @impl true
@@ -244,11 +245,15 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
             where:
               record.id == ^event.id.value and record.status == ^:scheduled and
                 record.starts_at == ^schedule.starts_at and
-                record.duration_minutes == ^schedule.duration.minutes
+                record.duration_minutes == ^schedule.duration.minutes,
+            select: record.version
 
-        case Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()]) do
-          {1, nil} -> {:ok, :marked, events}
-          {0, nil} -> {:error, :not_scheduled}
+        case Repo.update_all(query,
+               set: [status: event.status, updated_at: DateTime.utc_now()],
+               inc: [version: EventVersions.advance_by(events)]
+             ) do
+          {1, [event_version]} -> {:ok, :marked, EventVersions.pair(events, event_version)}
+          {0, []} -> {:error, :not_scheduled}
         end
       end)
 
