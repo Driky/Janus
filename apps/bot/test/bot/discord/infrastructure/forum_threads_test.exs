@@ -717,4 +717,15 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
 
     assert ForumThreads.list_messages_after(@post_id, after_id) == {:ok, expected}
   end
+
+  # Before Discord's READY the bot does not know its own user, and so
+  # cannot tell its own messages apart: read none, rather than take every
+  # message for a member's and ask again people already asked. A moment
+  # later READY has come.
+  test "list_messages_after reads nothing while the bot does not know its own user yet" do
+    expect(Bot.DiscordApiMock, :bot_user_id, fn -> nil end)
+
+    assert ForumThreads.list_messages_after(@post_id, "1578694137836760000") ==
+             {:error, :bot_user_unknown}
+  end
 end
