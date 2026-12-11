@@ -1,0 +1,122 @@
+defmodule Bot.Discord.Application.NotifyWithdrawalTest do
+  use ExUnit.Case, async: true
+
+  import Mox
+
+  alias Bot.Discord.Application.NotifyWithdrawal
+  alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.EventOrganizer
+  alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.PersonalEventView
+
+  setup :set_mox_private
+  setup :verify_on_exit!
+
+  @envelope_id "0193f1a2-7b3c-7def-8123-456789abcd01"
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e10"
+  @discord_user_id "80351110224678913"
+  @organizer_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+  @organizer_discord_user_id "80351110224678912"
+  @guild_id "1100000000000000001"
+  @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
+  @bot_user_id "1578564390074974320"
+  # The snowflake of a minute before the domain event (see
+  # Bot.Discord.Domain.WithdrawalNotice.search_from/1).
+  @search_from "1320598918551044096"
+
+  # The event is scheduled with its post recorded, the participant
+  # Withdrawn with a Discord account, unless a test says otherwise.
+  setup do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account_and_name, fn @person_id ->
+      {:ok, %{discord_user_id: @discord_user_id, display_name: "Bea"}}
+    end)
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, %PersonalEventView{event: event(%{}), participation_status: "withdrawn", roster: []}}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    :ok
+  end
+
+  # The organizers are told by a mention in the event post: the notice's
+  # text mentions them, resolving them alone, and its embed names the
+  # participant and carries the notice marker. The post holds no notice
+  # of this domain event yet.
+  test "posts the notice in the event's post when none is posted yet" do
+    expected_notice = %{
+      content: "<@#{@organizer_discord_user_id}>",
+      mentions: [@organizer_discord_user_id],
+      embed: %{
+        description: "<@#{@discord_user_id}> withdrew from this event.",
+        footer: "Withdrawal #{@envelope_id}"
+      }
+    }
+
+    test_pid = self()
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, notice ->
+      send(test_pid, {:posted, notice})
+      :ok
+    end)
+
+    assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received {:posted, ^expected_notice}
+  end
+
+  # The ports of a run: the mocks, a retry at once, and an attempt given
+  # no time, with a deadline a minute away, with `changes`.
+  defp ports(changes \\ %{}) do
+    Map.merge(
+      %{
+        server: Bot.ServerMock,
+        forums: Bot.ForumsMock,
+        posts: Bot.ForumPostsMock,
+        messages: Bot.PostMessagesMock,
+        retry_delay: 0,
+        deadline: System.monotonic_time(:millisecond) + 60_000,
+        attempt_time: 0,
+        drawn: fn _outcome -> :ok end
+      },
+      changes
+    )
+  end
+
+  # A scheduled event whose post is recorded, with `changes`.
+  defp event(changes) do
+    struct!(
+      %Event{
+        event_id: @event_id,
+        title: "Picnic by the lake",
+        description: "Bring something to share.",
+        status: "scheduled",
+        mode: :fixed_date,
+        schedule: %EventSchedule{
+          starts_at: ~U[2026-12-12 18:00:00Z],
+          ends_at: ~U[2026-12-12 21:00:00Z],
+          time_zone: "Europe/Paris",
+          duration_minutes: 180
+        },
+        discord_server_id: @guild_id,
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id},
+        organizers: [
+          %EventOrganizer{
+            person_id: @organizer_id,
+            display_name: "Ada",
+            discord_user_id: @organizer_discord_user_id
+          }
+        ]
+      },
+      changes
+    )
+  end
+end

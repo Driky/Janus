@@ -7,6 +7,7 @@
 Mox.defmock(Bot.ServerMock, for: Bot.Discord.Application.Server)
 Mox.defmock(Bot.ForumsMock, for: Bot.Discord.Application.Forums)
 Mox.defmock(Bot.ForumPostsMock, for: Bot.Discord.Application.ForumPosts)
+Mox.defmock(Bot.PostMessagesMock, for: Bot.Discord.Application.PostMessages)
 Mox.defmock(Bot.DiscordApiMock, for: Bot.Discord.Infrastructure.DiscordApi)
 Mox.defmock(Bot.GatewaySessionsMock, for: Bot.Discord.Infrastructure.GatewaySessions)
 Mox.defmock(Bot.ButtonHandlerMock, for: Bot.Discord.Infrastructure.ButtonHandler)
