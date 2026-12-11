@@ -1,8 +1,10 @@
 defmodule Server.DomainEvents.ConsumerTest do
   use Server.DataCase, async: true
 
+  import ExUnit.CaptureLog
+
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed, Position}
+  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed, Position, StreamCrashRow}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.ConsumerSpy
 
@@ -64,6 +66,26 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       assert handled() == expected
     end
+
+    # A crash would happen again at the same domain event, so it is
+    # counted on the server, as the bot's stream crashes are, and the
+    # consumer stops there, its checkpoint kept before it, to try again.
+    test "reports a crash on a domain event and stops there, its checkpoint kept before it" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["Bring the tent", "crash", "Bring the map"]
+      :ok = ConsumerPositions.save(consumer, Feed.last_position())
+
+      {:ok, _note_ids, [first, crashing, _last]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      expected =
+        {[first.event_id], {:ok, Position.of(first)}, [{Position.of(crashing), 1}]}
+
+      {_outcome, _log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
+
+      assert {handled(), ConsumerPositions.fetch(consumer), crash_records(consumer)} == expected
+    end
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
@@ -74,6 +96,16 @@ defmodule Server.DomainEvents.ConsumerTest do
     :ok = ConsumerSpy.report_to(notebook)
     notebook
   end
+
+  defp crash_records(consumer),
+    do:
+      Repo.all(
+        from crash in StreamCrashRow,
+          where: crash.consumer == ^consumer,
+          select:
+            {%Position{transaction_id: crash.transaction_id, sequence: crash.sequence},
+             crash.crashes}
+      )
 
   # The envelope IDs the spy reported, in the order it handled them.
   defp handled do
