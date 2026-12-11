@@ -808,13 +808,14 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   end
 
   # A post a moderator deleted is left gone, as anywhere else: there is
-  # nothing to close, and failing would hold the event back for nothing.
-  test "reports the post gone when Discord no longer has the post of a cancelled event" do
+  # nothing to close, and the Person follows nothing because of the
+  # cancel, which is all there is to say.
+  test "follows nothing when Discord no longer has the post of a cancelled event" do
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
 
     expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :unknown_channel} end)
 
-    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, {:post_gone, @post_id}}
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :cancelled}
   end
 
   # The ports of a run: the mocks, a retry at once, and an attempt given
