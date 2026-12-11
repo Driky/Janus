@@ -385,6 +385,34 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert log =~ expected_line
     end
 
+    # A Janus admin deleted the outbox row of a replaying held stream
+    # message by hand, and the bot that got its replay stopped: the stuck
+    # replay cannot be asked for again. It opens again with why, as a
+    # failed retry would, so the head and schedule rules take over rather
+    # than the job finding it stuck at every tick.
+    test "opens a stuck replay that cannot be replayed again with why, counting it as a failed retry" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      third_retry_delay = 120_000
+      why = "its outbox row is gone, so there is nothing to hand on"
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      sent_at = DateTime.add(frozen.next_retry_at, 1, :second)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer, sent_at)
+      :ok = delete_outbox_row!(head)
+      stuck_at = DateTime.add(sent_at, 10 * 60 + 1, :second)
+
+      _requested = FrozenEvents.retry_due(stuck_at)
+
+      reopened = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+      failed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {reopened.status, reopened.last_replay_error, failed.retries, failed.last_error,
+              DateTime.diff(failed.next_retry_at, stuck_at, :millisecond)} ==
+               {"open", why, 2, why, third_retry_delay}
+    end
+
     # Retention keeps a held stream message's row, but a Janus admin can delete it
     # by hand: the head cannot be replayed, and must not stop the retries
     # of the other frozen Events.
@@ -970,6 +998,18 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     event = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
     {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     Position.of(published)
+  end
+
+  # Deletes the outbox row at `position`, as a Janus admin could by hand.
+  defp delete_outbox_row!(position) do
+    {1, _rows} =
+      Repo.delete_all(
+        from row in Server.DomainEvents.OutboxRow,
+          where:
+            row.transaction_id == ^position.transaction_id and row.sequence == ^position.sequence
+      )
+
+    :ok
   end
 
   defp act(:replay, consumer, position),
