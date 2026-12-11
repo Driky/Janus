@@ -259,6 +259,16 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # A draft is seen by its organizers only, and has no post to click on:
+  # only the API lets an organizer ask.
+  test "refuses a decline in a draft as not published" do
+    draft = event(:draft)
+
+    result = Participation.decline_participation(draft, @organizer, nil)
+
+    assert result == {:error, :not_published}
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
