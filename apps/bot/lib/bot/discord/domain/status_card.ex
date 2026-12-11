@@ -58,6 +58,7 @@ defmodule Bot.Discord.Domain.StatusCard do
   # "Buttons").
   @declare_interest "declare_interest"
   @confirm_attendance "confirm_attendance"
+  @decline_participation "decline_participation"
   @open_event_view "open_event_view"
 
   # Discord takes a post's name of at most 100 characters, counted as
@@ -74,6 +75,13 @@ defmodule Bot.Discord.Domain.StatusCard do
   """
   @spec confirm_attendance_action() :: String.t()
   def confirm_attendance_action, do: @confirm_attendance
+
+  @doc """
+  The action of the Can't make it button, tied to the event, which
+  declines the clicker's participation. Never renamed.
+  """
+  @spec decline_participation_action() :: String.t()
+  def decline_participation_action, do: @decline_participation
 
   @doc """
   The action of the Details button, tied to the event, which opens the
@@ -112,12 +120,14 @@ defmodule Bot.Discord.Domain.StatusCard do
     do: [
       control("Interested", @declare_interest, event_id),
       control("Going", @confirm_attendance, event_id),
+      control("Can't make it", @decline_participation, event_id),
       control("Details", @open_event_view, event_id)
     ]
 
   defp controls(%Event{event_id: event_id}),
     do: [
       control("Interested", @declare_interest, event_id),
+      control("Can't make it", @decline_participation, event_id),
       control("Details", @open_event_view, event_id)
     ]
 
