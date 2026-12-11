@@ -950,6 +950,36 @@ defmodule Bot.Discord.Infrastructure.ConsumerTest do
     end
   end
 
+  # A newer version that marks another option for autocomplete registers
+  # it when it connects, and during a rolling deploy both bots get every
+  # autocomplete: the older one, which suggests nothing for that option,
+  # leaves it to the newer one, as it does a command it has no handler
+  # for. No mock expects a call, so any call to Discord or the server fails
+  # the test.
+  describe "an autocomplete of an option the bot suggests nothing for" do
+    for {label, name, path, option, logged} <- [
+          {"a command whose handler suggests nothing", "setup", [], "forum", ~s("setup")},
+          {"an option its command does not mark for autocomplete", "event", ["new"], "title",
+           ~s("event new")}
+        ] do
+      test "is ignored, logged as a warning, and ends not acknowledged for want of a handler, for #{label}" do
+        interaction = autocomplete_at(unquote(name), unquote(path), unquote(option), "pic")
+
+        expected_line =
+          "[warning] The autocomplete interaction #{interaction.id} is ignored: the bot " <>
+            "suggests nothing for the option \"#{unquote(option)}\" of the command " <>
+            unquote(logged) <> "."
+
+        {ended, log} =
+          with_log(fn ->
+            Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+          end)
+
+        assert {ended, log =~ expected_line} == {{:not_acknowledged, :no_handler}, true}
+      end
+    end
+  end
+
   # A newer version that adds a subcommand registers it when it connects.
   # During a rolling deploy both bots get every interaction, so the older
   # one, which does not know the subcommand, gets it too: it leaves it to
