@@ -16,14 +16,20 @@ defmodule Bot.Discord.Domain.ForumLock do
 
   # What the bot does in the forum needs these, found by removing one at a
   # time: VIEW_CHANNEL, SEND_MESSAGES, EMBED_LINKS, MANAGE_THREADS and
-  # SEND_MESSAGES_IN_THREADS.
-  @bot_permissions 1 <<< 10 ||| @send_messages ||| 1 <<< 14 ||| 1 <<< 34 ||| 1 <<< 38
+  # SEND_MESSAGES_IN_THREADS; and READ_MESSAGE_HISTORY, without which
+  # Discord answers a listing of a post's messages, or of the forum's
+  # closed posts, with none rather than a refusal.
+  @bot_permissions 1 <<< 10 ||| @send_messages ||| 1 <<< 14 ||| 1 <<< 16 ||| 1 <<< 34 |||
+                     1 <<< 38
 
   @doc """
   The permissions the bot needs in the forum: View Channel, Send Messages,
-  Embed Links, Manage Threads and Send Messages in Threads.
+  Embed Links, Manage Threads and Send Messages in Threads, and Read
+  Message History, on which the withdrawal notice's search for one posted
+  already and the lookup of a closed post rely: without it Discord lists
+  nothing, so the notice would be posted again on every replay.
   """
-  @spec bot_permissions() :: 292_057_795_584
+  @spec bot_permissions() :: 292_057_861_120
   def bot_permissions, do: @bot_permissions
 
   # The tag an event post carries for each status of its event, in the
