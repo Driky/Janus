@@ -81,6 +81,7 @@ defmodule Bot.Discord.Domain.SetupCardTest do
         event(%{
           title: String.duplicate("e\u0301\u0302\u0303", 100),
           description: String.duplicate("e\u0301", 4000),
+          place: String.duplicate("e\u0301", 1024),
           status: "scheduled",
           forum_post: %EventForumPost{
             forum_channel_id: "1578694137836732426",
