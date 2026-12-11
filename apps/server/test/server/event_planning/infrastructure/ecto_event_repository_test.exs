@@ -326,6 +326,34 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert error.postgres.code == :check_violation
   end
 
+  # The domain's Place keeps a place trimmed of the whitespace around it,
+  # Unicode's included, and answers none for a blank one, so a place
+  # written past the repository, by SQL, a migration or a backfill, that
+  # is blank or untrimmed is refused. The grapheme bound stays in the
+  # domain: Postgres counts no graphemes.
+  for {label, place} <- [
+        {"an empty place", ""},
+        {"a place of whitespace only", " \t "},
+        {"a place with a space before it", " The lakeside pavilion"},
+        {"a place with a no-break space after it", "The lakeside pavilion\u00A0"},
+        {"a place with an ideographic space after it", "The lakeside pavilion\u3000"}
+      ] do
+    test "the table refuses #{label}" do
+      {event, event_drafted} = draft(Uniq.UUID.uuid7())
+      :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+      error =
+        assert_raise Postgrex.Error, fn ->
+          Repo.query!(
+            "UPDATE event_planning.events SET place = $1 WHERE id = $2",
+            [unquote(place), Ecto.UUID.dump!(event.id.value)]
+          )
+        end
+
+      assert error.postgres.code == :check_violation
+    end
+  end
+
   # A partial index serves a query only when the planner can prove its
   # predicate from the query's. Under a generic plan, which a statement
   # prepared and run often can end up with, the parameters are unknown,
