@@ -658,6 +658,55 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       refute_received {:saved, _position}
       assert :sys.get_state(stream).position == position
     end
+
+    # The Event's later stream messages wait behind the one that failed,
+    # in order: the stream asks the server to hold each back and hands it
+    # to no handler, and the server saves the checkpoint at it.
+    test "holds back a later stream message about the frozen Event, handing it to no handler",
+         context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000004511")
+      later = roster_changed("0193f1a2-0000-7000-8000-000000004512")
+      later_position = "7421-52"
+      gathering_id = later.event_id
+      test_process = self()
+      stub(Bot.CriticalDomainEventHandlerMock, :critical?, fn -> true end)
+
+      stub(Bot.CriticalDomainEventHandlerMock, :handle_event, fn event ->
+        send(test_process, {:handled, event})
+        {:error, :refused}
+      end)
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      stub(Bot.FrozenEventsMock, :freeze_event, fn "bot", _position, _id, _error, _c -> :ok end)
+
+      expect(Bot.FrozenEventsMock, :hold_stream_message, fn "bot",
+                                                            ^later_position,
+                                                            ^gathering_id,
+                                                            _c ->
+        send(test_process, :held)
+        {:ok, :held}
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7421-51", roster_changed_json(first.id)),
+           message(later_position, roster_changed_json(later.id))
+         ]}
+      ])
+
+      stream = start_stream(context, handlers: [Bot.CriticalDomainEventHandlerMock])
+
+      assert_receive :held, @network_wait
+      finish(context)
+      refute_received {:handled, ^later}
+      refute_received {:saved, _position}
+      assert :sys.get_state(stream).position == later_position
+    end
   end
 
   describe "a message of an SSE event type it does not know" do
