@@ -462,8 +462,16 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       event_version: effect.event_version
     }
 
-    _no_content = Operations.complete_one_time_effect(stream_consumer(), request, options)
-    :ok
+    # The generated spec types a 204 as :ok, while the transport returns
+    # {:ok, nil} for its empty body: anything but an error is the 204.
+    case Operations.complete_one_time_effect(stream_consumer(), request, options) do
+      {:error, %Error{} = error} ->
+        call = %{action: effect_action("Completing", effect), response: "empty answer"}
+        failed_effect_call(call, error, options, timeout_ms)
+
+      _no_content ->
+        :ok
+    end
   end
 
   # A claim or a completion the server did not answer: the line names the
