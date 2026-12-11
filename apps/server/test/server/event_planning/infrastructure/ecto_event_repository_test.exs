@@ -299,6 +299,28 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # The record reads the start in whole seconds, so a fraction stored by
+  # SQL, a migration or a backfill would make the event's date, as read,
+  # differ from the stored one: the mark, conditional on the date read,
+  # would then skip the event at every run, leaving it scheduled for ever.
+  # The table refuses such a start.
+  test "the table refuses a start with a fraction of a second" do
+    fraction = 0.5
+    {event, event_drafted} = draft(Uniq.UUID.uuid7())
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+
+    error =
+      assert_raise Postgrex.Error, fn ->
+        Repo.query!(
+          "UPDATE event_planning.events " <>
+            "SET starts_at = starts_at + make_interval(secs => $1) WHERE id = $2",
+          [fraction, Ecto.UUID.dump!(event.id.value)]
+        )
+      end
+
+    assert error.postgres.code == :check_violation
+  end
+
   # A partial index serves a query only when the planner can prove its
   # predicate from the query's. Under a generic plan, which a statement
   # prepared and run often can end up with, the parameters are unknown,
