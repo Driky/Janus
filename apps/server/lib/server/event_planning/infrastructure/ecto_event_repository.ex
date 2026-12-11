@@ -151,9 +151,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # is the literal of its predicate, not a parameter, so the planner can
   # prove the predicate under a generic plan too, which knows no
   # parameter's value. Each row comes with the end Postgres computed for
-  # it, which the cursor keeps: EventRecord reads the start in whole
-  # seconds, so an end rebuilt from it could fall before the stored one,
-  # and the next read would find the same row again.
+  # it, which the cursor keeps, rather than an end rebuilt from the event
+  # read: the store, not the domain's copy of it, orders the rows.
   @impl true
   @spec ended_scheduled(DateTime.t(), cursor() | nil, pos_integer()) ::
           {[Event.t()], cursor() | nil}
@@ -207,7 +206,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # second waits for the first one's row lock, then finds the row took
   # place, updates nothing and rolls back, so exactly one EventTookPlace
   # is recorded. A cancel that took the row first leaves it cancelled, and
-  # a change of its date since the run read it leaves it scheduled.
+  # a change of its date since the run read it leaves it scheduled. The
+  # table's check keeps the start in whole seconds, as EventRecord reads
+  # it, so the date read compares equal to the one stored.
   @impl true
   @spec mark_took_place(Event.t(), [struct()]) :: :ok | {:error, :not_scheduled}
   def mark_took_place(%Event{schedule: %Schedule{} = schedule} = event, events) do
