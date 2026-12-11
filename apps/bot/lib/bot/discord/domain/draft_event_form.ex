@@ -21,6 +21,7 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   @action "draft_event"
   @call_for_interest_action "draft_call_for_interest"
   @draft_again_action "draft_again"
+  @draft_again_call_for_interest_action "draft_again_call_for_interest"
 
   @typedoc """
   A field of the form: its ID, which the submission hands back with what
@@ -65,11 +66,14 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   def action(:call_for_interest), do: @call_for_interest_action
 
   @doc """
-  The Draft again form's action, tied to the draft it is prefilled from
-  (`draft_again:<event_id>`). Never renamed.
+  The action of the Draft again form of the mode `mode`, tied to the draft
+  it is prefilled from: `draft_again:<event_id>` for a fixed date, and
+  `draft_again_call_for_interest:<event_id>` for a call for interest.
+  Never renamed.
   """
-  @spec draft_again_action() :: String.t()
-  def draft_again_action, do: @draft_again_action
+  @spec draft_again_action(mode()) :: String.t()
+  def draft_again_action(:fixed_date), do: @draft_again_action
+  def draft_again_action(:call_for_interest), do: @draft_again_call_for_interest_action
 
   @typedoc """
   What the form is prefilled with: the time zone the server suggests for
@@ -102,14 +106,14 @@ defmodule Bot.Discord.Domain.DraftEventForm do
   end
 
   @doc """
-  The Draft again form (`draft_again:<event_id>`): the New event form,
-  tied to the draft `event_id` it is prefilled from with `prefill`, so a
-  refused submission's Try again can draft again from that draft.
+  The Draft again form of the mode `mode`: the form of a new event in that
+  mode, tied to the draft `event_id` it is prefilled from with `prefill`,
+  so a refused submission's Try again can draft again from that draft.
   """
-  @spec draft_again_form(String.t(), prefill()) :: t()
-  def draft_again_form(event_id, prefill) do
-    {:ok, form_id} = ButtonId.new(@draft_again_action, event_id)
-    build(form_id, :fixed_date, prefill)
+  @spec draft_again_form(mode(), String.t(), prefill()) :: t()
+  def draft_again_form(mode, event_id, prefill) do
+    {:ok, form_id} = ButtonId.new(draft_again_action(mode), event_id)
+    build(form_id, mode, prefill)
   end
 
   defp build(form_id, mode, prefill) do

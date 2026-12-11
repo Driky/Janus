@@ -15,7 +15,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
   # The Draft again form's action, tied to the draft, which the router
   # routes too: this pins it.
   test "the Draft again form's action is draft_again" do
-    assert DraftEventForm.draft_again_action() == "draft_again"
+    assert DraftEventForm.draft_again_action(:fixed_date) == "draft_again"
   end
 
   # A fixed date needs its start, duration and time zone, which Discord
@@ -179,7 +179,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
 
     new_event_form = DraftEventForm.form(:fixed_date, prefill)
 
-    form = DraftEventForm.draft_again_form(event_id, prefill)
+    form = DraftEventForm.draft_again_form(:fixed_date, event_id, prefill)
 
     assert ButtonId.encode(form.form_id) == expected_custom_id
     assert Map.delete(form, :form_id) == Map.delete(new_event_form, :form_id)

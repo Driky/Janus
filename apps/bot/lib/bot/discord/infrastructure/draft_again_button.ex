@@ -3,18 +3,20 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
   The handler of the Draft again button (`draft_again:<event_id>`, see
   `Bot.Discord.Domain.SetupCard`), on the private reply to a publish
   refused because the draft's start has passed, and on the setup card of
-  such a draft: it opens the New event form
+  such a draft: it opens the form of the draft's mode
   (`Bot.Discord.Infrastructure.DraftEventModal`) prefilled from the draft,
   its title, description, duration and time zone, its start left empty
-  for the member to type (a member who empties the start for a call for
-  interest empties the prefilled duration too, or the submission is
-  refused as a duration with no start), under the Draft again form's own custom ID,
-  `draft_again:<event_id>`, tied to the draft
-  (`Bot.Discord.Domain.DraftEventForm.draft_again_form/2`). Its submission
-  is drafted as a New event submission is
-  (`Bot.Discord.Infrastructure.DraftEventSubmission`): a new draft, with
-  its own EventId and setup card; the draft drafted again from stays a
-  draft. A refused submission's Try again is this button again, so it
+  for the member to type, under that Draft again form's own custom ID,
+  tied to the draft: the New event form under `draft_again:<event_id>`
+  for a fixed date, and the Call for interest form under
+  `draft_again_call_for_interest:<event_id>` for a call for interest (see
+  `Bot.Discord.Domain.DraftEventForm.draft_again_form/3`). A member who
+  drafts a call for interest with no date from it empties the prefilled
+  duration too, or the submission is refused as a duration with no start.
+  Its submission is drafted as a new event's form is, in the draft's
+  mode (`Bot.Discord.Infrastructure.DraftEventSubmission`): a new draft,
+  with its own EventId and setup card; the draft drafted again from stays
+  a draft. A refused submission's Try again is this button again, so it
   reads the draft again and opens the form prefilled from it, not from
   what the member typed.
 
@@ -60,7 +62,13 @@ defmodule Bot.Discord.Infrastructure.DraftAgainButton do
 
     case draft_again_defaults(interaction, event_id) do
       {:ok, defaults} ->
-        form = event_id |> DraftEventForm.draft_again_form(defaults) |> DraftEventModal.response()
+        {mode, prefill} = Map.pop!(defaults, :mode)
+
+        form =
+          mode
+          |> DraftEventForm.draft_again_form(event_id, prefill)
+          |> DraftEventModal.response()
+
         {:answered, form, :done}
 
       # A draft the member may not see (gone, or one they do not organize,

@@ -74,7 +74,7 @@ defmodule Bot.Discord.Domain.DraftEventReply do
   # The actions of the forms whose submission is drafted.
   @new_event_form DraftEventForm.action(:fixed_date)
   @call_for_interest_form DraftEventForm.action(:call_for_interest)
-  @draft_again_form DraftEventForm.draft_again_action()
+  @draft_again_form DraftEventForm.draft_again_action(:fixed_date)
 
   @doc "The reply's text for `failure`."
   @spec failure(failure()) :: String.t()
