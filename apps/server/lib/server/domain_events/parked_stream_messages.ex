@@ -422,24 +422,29 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   end
 
   @doc """
-  Asks for a replay of the open held record `parked` for `requested_by`, a
-  marker such as `Server.DomainEvents.FrozenEvents.automatic_retry/0`, in
-  the caller's transaction, which has locked its frozen record: marks it
-  `"replaying"`, as `replay/4` does, only while it is still open, and
-  returns it, or `{:error, refusal}` when its outbox row is gone or no
-  domain event the stream sends, or `{:error, :not_open}` when it is no
-  longer open. It logs nothing and wakes no stream: the caller does, once
-  its transaction committed.
+  Asks for a replay of the held record `parked`, open or replaying, for
+  `requested_by`, a marker such as
+  `Server.DomainEvents.FrozenEvents.automatic_retry/0`, in the caller's
+  transaction, which has locked its frozen record: marks it `"replaying"`,
+  as `replay/4` does, only while it is still as `parked` has it (same
+  status, same count of replays), and returns it, or `{:error, refusal}`
+  when its outbox row is gone or no domain event the stream sends, or
+  `{:error, :changed}` when it changed since it was read. It logs nothing
+  and wakes no stream: the caller does, once its transaction committed.
   """
   @spec request_held_replay(ParkedStreamMessageRow.t(), String.t(), DateTime.t()) ::
-          {:ok, ParkedStreamMessageRow.t()} | {:error, refusal() | :not_open}
+          {:ok, ParkedStreamMessageRow.t()} | {:error, refusal() | :changed}
   def request_held_replay(%ParkedStreamMessageRow{} = parked, requested_by, now) do
     position = Position.of(parked)
 
     with :ok <- replayable(position) do
       still_open =
-        where(at(parked.consumer, position), [open], open.status == "open")
-        |> select([open], open)
+        where(
+          at(parked.consumer, position),
+          [unchanged],
+          unchanged.status == ^parked.status and unchanged.replays == ^parked.replays
+        )
+        |> select([unchanged], unchanged)
 
       case Repo.update_all(still_open,
              set: [
@@ -452,7 +457,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
              inc: [replays: 1]
            ) do
         {1, [replaying]} -> {:ok, replaying}
-        {0, []} -> {:error, :not_open}
+        {0, []} -> {:error, :changed}
       end
     end
   end

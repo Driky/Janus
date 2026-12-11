@@ -65,6 +65,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   # is alerted.
   @default_alert_after_retries 5
 
+  # How long a head's replay sent may go without an outcome before the
+  # retry job asks for it again, in ms.
+  @default_stuck_replay_timeout 600_000
+
   # Enough doublings for a delay of 1 ms to pass any cap a timestamp holds.
   @max_doublings 64
 
@@ -176,7 +180,10 @@ defmodule Server.DomainEvents.FrozenEvents do
   Runs the retry job once, at `now`: asks for the replay of the head of
   each frozen Event whose next retry is due and whose head is open, as
   the automatic retry, counts the retry and clears the next retry, which
-  the replay's outcome sets again should it fail. Each frozen Event is
+  the replay's outcome sets again should it fail. It also asks again for
+  the replay of a head sent more than `:stuck_replay_timeout` ago and
+  still without an outcome: the consumer that got it stopped before it
+  reported it. Each frozen Event is
   retried in a transaction of its own, with its frozen record locked, and
   the replay is asked for only while the head is still open, so several
   server nodes never ask twice for one. Once any was asked for, it wakes
@@ -187,51 +194,87 @@ defmodule Server.DomainEvents.FrozenEvents do
   """
   @spec retry_due(DateTime.t(), keyword()) :: non_neg_integer()
   def retry_due(%DateTime{} = now, options \\ []) do
+    stuck_before = DateTime.add(now, -setting(:stuck_replay_timeout), :millisecond)
+
     due =
       Repo.all(
         from frozen in FrozenEventRow,
-          where: frozen.status == "frozen" and frozen.next_retry_at <= ^now,
-          order_by: frozen.next_retry_at,
+          as: :frozen,
+          where:
+            frozen.status == "frozen" and
+              (frozen.next_retry_at <= ^now or
+                 exists(
+                   from parked in ParkedStreamMessageRow,
+                     where:
+                       parked.frozen_event_id == parent_as(:frozen).id and
+                         parked.status == "replaying" and
+                         parked.replay_sent_at <= ^stuck_before
+                 )),
+          order_by: frozen.id,
           select: frozen.id
       )
 
-    requested = Enum.count(due, &(retry(&1, now) == :requested))
+    retried = Enum.map(due, &retry(&1, now, stuck_before))
+    requested = Enum.count(retried, &(&1 != :not_due))
     if requested > 0, do: :ok = ParkedStreamMessages.wake_streams(options)
+    Enum.each(retried, &warn_retried/1)
     requested
   end
 
-  defp retry(frozen_id, now) do
+  defp retry(frozen_id, now, stuck_before) do
     {:ok, retried} =
       Repo.transact(fn ->
         query =
           from frozen in FrozenEventRow,
-            where:
-              frozen.id == ^frozen_id and frozen.status == "frozen" and
-                frozen.next_retry_at <= ^now,
+            where: frozen.id == ^frozen_id and frozen.status == "frozen",
             lock: "FOR UPDATE"
 
         case Repo.one(query) do
-          nil -> {:ok, :not_due}
-          %FrozenEventRow{} = frozen -> {:ok, retry_head(frozen, head(frozen.id), now)}
+          nil ->
+            {:ok, :not_due}
+
+          %FrozenEventRow{} = frozen ->
+            {:ok, retry_head(frozen, head(frozen.id), now, stuck_before)}
         end
       end)
 
     retried
   end
 
-  defp retry_head(frozen, %ParkedStreamMessageRow{status: "open"} = head, now) do
+  defp retry_head(frozen, %ParkedStreamMessageRow{status: "open"} = head, now, _stuck_before) do
+    if frozen.next_retry_at != nil and DateTime.compare(frozen.next_retry_at, now) != :gt,
+      do: request_retry(frozen, head, now, :requested),
+      else: :not_due
+  end
+
+  # The bot that got the replay stopped before it reported the outcome.
+  defp retry_head(
+         frozen,
+         %ParkedStreamMessageRow{status: "replaying", replay_sent_at: %DateTime{} = sent_at} =
+           head,
+         now,
+         stuck_before
+       ) do
+    if DateTime.compare(sent_at, stuck_before) != :gt,
+      do: request_retry(frozen, head, now, {:stuck, head}),
+      else: :not_due
+  end
+
+  # A replay not sent yet, or sent lately: its outcome sets the next retry,
+  # should it fail.
+  defp retry_head(_frozen, _head, _now, _stuck_before), do: :not_due
+
+  defp request_retry(frozen, head, now, retried) do
     {:ok, _replaying} = ParkedStreamMessages.request_held_replay(head, @automatic_retry, now)
 
     frozen
     |> Ecto.Changeset.change(retries: frozen.retries + 1, next_retry_at: nil, updated_at: now)
     |> Repo.update!()
 
-    :requested
+    retried
   end
 
-  # A Janus admin asked for the head's replay before its retry was due:
-  # its outcome sets the next retry, should it fail.
-  defp retry_head(_frozen, _replaying_head, _now), do: :not_open
+  defp warn_retried(_retried), do: :ok
 
   @doc """
   Who asks for the replays of the held records after the head, as the
@@ -441,6 +484,9 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   defp setting(:first_retry_delay), do: setting(:first_retry_delay, @default_first_retry_delay)
   defp setting(:max_retry_delay), do: setting(:max_retry_delay, @default_max_retry_delay)
+
+  defp setting(:stuck_replay_timeout),
+    do: setting(:stuck_replay_timeout, @default_stuck_replay_timeout)
 
   defp setting(:alert_after_retries),
     do: setting(:alert_after_retries, @default_alert_after_retries)

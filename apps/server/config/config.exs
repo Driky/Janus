@@ -89,11 +89,15 @@ config :janus_server, Server.DomainEvents.StreamCrashes, park_after_crashes: 3
 #   without a limit on their count for as long as the Event stays frozen;
 # - alert_after_retries: the failed automatic retries of one head, a count,
 #   after which the Janus admin is alerted, once per frozen Event: 5 is
-#   about 15 minutes frozen.
+#   about 15 minutes frozen;
+# - stuck_replay_timeout: how long a head's replay sent may go without an
+#   outcome (the consumer stopped while it handled it) before the retry job
+#   asks for it again.
 config :janus_server, Server.DomainEvents.FrozenEvents,
   first_retry_delay: :timer.seconds(30),
   max_retry_delay: :timer.hours(1),
-  alert_after_retries: 5
+  alert_after_retries: 5,
+  stuck_replay_timeout: :timer.minutes(10)
 
 # Where Server.DomainEvents.ParkedStreamMessages learns which domain event
 # types the stream sends, so that it never replays any other: a module
