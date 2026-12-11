@@ -363,10 +363,19 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   def get_person_discord_account(person_id, timeout_ms, client_options \\ []) do
     options = operation_options(timeout_ms, client_options)
 
-    {:ok, %PersonDiscordAccount{discord_user_id: discord_user_id}} =
-      Operations.get_person_discord_account(person_id, options)
+    case Operations.get_person_discord_account(person_id, options) do
+      {:ok, %PersonDiscordAccount{discord_user_id: discord_user_id}} ->
+        {:ok, discord_user_id}
 
-    {:ok, discord_user_id}
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Reading the Discord account of Person #{person_id}",
+          response: "PersonDiscordAccount"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, read_failure(reason)}
+    end
   end
 
   defp reader(nil), do: "for a reader acting for no Person"
