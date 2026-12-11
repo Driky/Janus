@@ -70,7 +70,7 @@ defmodule Server.EventPlanning do
   @doc """
   The personal event view of the acting Person: the event as they may
   see it, their participation in it, nil while they have none, and its
-  roster, in the order its participants joined the event; see
+  roster, in the order its participants joined it; see
   `Server.EventPlanning.Application.GetPersonalEventView`.
   """
   @spec get_personal_event_view(GetPersonalEventView.input()) ::

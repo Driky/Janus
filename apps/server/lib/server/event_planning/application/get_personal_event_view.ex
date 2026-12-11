@@ -3,7 +3,7 @@ defmodule Server.EventPlanning.Application.GetPersonalEventView do
   Reads the personal event view of the acting Person: the event as they
   may see it, their own participation in it, nil while they have none,
   and its roster, the participations of the participants on it, in the
-  order they joined the event (see
+  order they joined it (see
   `c:Server.EventPlanning.Domain.ParticipationRepository.roster/1`).
   The roster decides the Person's participation, so the two always
   agree: a Person on it gets theirs from it, and one off it only one
@@ -28,7 +28,7 @@ defmodule Server.EventPlanning.Application.GetPersonalEventView do
 
   @typedoc """
   The event, the acting Person's participation in it, nil while they have
-  none, and its roster, in the order its participants joined the event.
+  none, and its roster, in the order its participants joined it.
   """
   @type view :: %{
           event: Event.t(),

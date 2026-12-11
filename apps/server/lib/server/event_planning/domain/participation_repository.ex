@@ -18,9 +18,9 @@ defmodule Server.EventPlanning.Domain.ParticipationRepository do
 
   @doc """
   The participations of the event on its roster, the Interested and the
-  Going ones, in the order their participants joined the event: the order the
-  participations were stored in, those stored at the same instant by
-  PersonId.
+  Going ones, in the order their participants joined the roster, a
+  participant who declined and came back counting from their return,
+  those who joined at the same instant by PersonId.
   """
   @callback roster(EventId.t()) :: [Participation.t()]
 
