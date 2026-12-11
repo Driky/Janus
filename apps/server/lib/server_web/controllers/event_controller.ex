@@ -756,8 +756,16 @@ defmodule ServerWeb.EventController do
       schedule: request.schedule
     }
 
-    {:ok, event} = Server.EventPlanning.set_date(input)
-    json(conn, EventBody.event(event))
+    case Server.EventPlanning.set_date(input) do
+      {:ok, event} -> json(conn, EventBody.event(event))
+      {:error, reason} -> date_not_set(conn, reason)
+    end
+  end
+
+  defp date_not_set(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
   end
 
   operation :record_forum_post,
