@@ -134,6 +134,14 @@ defmodule Bot.Discord.Infrastructure.DiscordApi do
               {:ok, Message.t()} | api_error()
 
   @doc """
+  Posts a message in a channel, such as a reply in a forum post (`POST
+  /channels/{channel id}/messages`), its `content`, `embeds`, `components`
+  and `allowed_mentions` in Nostrum's forms (`{:users, ids}`, or `:none`).
+  """
+  @callback create_message(channel_id :: pos_integer(), message :: map()) ::
+              {:ok, Message.t()} | api_error()
+
+  @doc """
   One message of a channel (`GET /channels/{channel id}/messages/{message
   id}`), such as a forum post's first message, which has the post's ID.
   """

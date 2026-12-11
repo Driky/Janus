@@ -7,6 +7,7 @@ defmodule Bot.Discord.Application.ForumPosts do
   `Bot.Discord.Domain.ForumSetup.refusal/0`).
   """
 
+  alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.Following
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumSetup
@@ -102,5 +103,12 @@ defmodule Bot.Discord.Application.ForumPosts do
 
   @doc "Replaces the post's channel flags, which say whether it is pinned."
   @callback set_post_flags(post_id :: String.t(), flags :: non_neg_integer()) ::
+              :ok | {:error, ForumSetup.refusal()}
+
+  @doc """
+  Posts a message of a confirm request as a reply in the post, resolving
+  the mentions it lists alone (see `Bot.Discord.Domain.ConfirmRequest`).
+  """
+  @callback post_message(post_id :: String.t(), ConfirmRequest.message()) ::
               :ok | {:error, ForumSetup.refusal()}
 end

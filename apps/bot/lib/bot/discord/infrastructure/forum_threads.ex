@@ -161,6 +161,26 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   defp resolved([]), do: :none
   defp resolved(user_ids), do: {:users, user_ids}
 
+  # A reply resolves exactly the mentions it lists: those it asks are
+  # notified, and follow the post.
+  @impl true
+  def post_message(post_id, message) do
+    reply = %{
+      content: message.content,
+      embeds: [
+        %{
+          title: message.embed.title,
+          fields: Enum.map(message.embed.fields, &%{name: &1.name, value: &1.value}),
+          footer: %{text: message.embed.footer}
+        }
+      ],
+      components: [button_row(message.buttons)],
+      allowed_mentions: resolved(message.mentions)
+    }
+
+    post_id |> String.to_integer() |> discord_api().create_message(reply) |> written()
+  end
+
   @impl true
   def edit_post(post_id, title, tag_ids),
     do: modify(post_id, %{name: title, applied_tags: tag_ids})

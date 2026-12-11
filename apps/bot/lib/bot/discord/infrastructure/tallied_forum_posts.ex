@@ -63,5 +63,9 @@ defmodule Bot.Discord.Infrastructure.TalliedForumPosts do
   def set_post_flags(post_id, flags),
     do: RedrawTally.request(posts().set_post_flags(post_id, flags))
 
+  @impl true
+  def post_message(post_id, message),
+    do: RedrawTally.request(posts().post_message(post_id, message))
+
   defp posts, do: Keyword.fetch!(Application.fetch_env!(:bot, :event_post), :forum_posts)
 end
