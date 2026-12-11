@@ -184,6 +184,21 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
     end
   end
 
+  describe "configuration" do
+    # An event is marked within a minute of its end, and soon after a
+    # start, so one whose end passed while the server was down is marked
+    # once it is back. The tests turn the process off and call mark/1
+    # themselves, so a run of the application's own never marks their
+    # events.
+    test "runs every minute, first 10 seconds after the start, 100 events a read, and is off in the tests" do
+      expected = [batch_size: 100, enabled: false, first_run: 10_000, interval: 60_000]
+
+      options = Application.fetch_env!(:janus_server, TookPlaceScheduler)
+
+      assert Enum.sort(options) == expected
+    end
+  end
+
   defp publish!(starts_at_local \\ "2027-06-12T18:00") do
     {:ok, draft, :drafted} =
       DraftEvent.run(
