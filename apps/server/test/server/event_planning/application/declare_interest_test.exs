@@ -192,6 +192,43 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
              {{:ok, interested}, expected_interest_declared_count}
   end
 
+  # A Person with no participation clicks Can't make it and Interested at
+  # once: the decline stores them Declined between this declaration's
+  # read, none, and its insert, which then stores nothing. Decided again
+  # from the participation stored, the declaration puts them on the
+  # roster, so the bot hears of both answers, the declaration with its
+  # RosterChanged.
+  test "stores Interested a Person whose first declaration lost the race to their first decline, recording InterestDeclared, then RosterChanged" do
+    event_id = publish!()
+
+    expected_participation = %Participation{
+      event_id: EventId.new!(event_id),
+      person_id: PersonId.new!(@person_id),
+      status: :interested
+    }
+
+    expected_recorded = [
+      {"ParticipationDeclined", %{"event_id" => event_id, "person_id" => @person_id}},
+      {"InterestDeclared", %{"event_id" => event_id, "person_id" => @person_id}},
+      {"RosterChanged", %{"event_id" => event_id}}
+    ]
+
+    LateParticipationRepository.compete_before_add(fn ->
+      {:ok, _declined} =
+        DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
+          event_id: event_id,
+          acting_person_id: @person_id
+        })
+    end)
+
+    result = declare_late(event_id, @person_id)
+
+    assert {result,
+            EctoParticipationRepository.fetch(EventId.new!(event_id), PersonId.new!(@person_id)),
+            recorded_with_declines()} ==
+             {{:ok, expected_participation}, {:ok, expected_participation}, expected_recorded}
+  end
+
   defp event_id(:draft), do: draft!().id.value
   defp event_id(:no_event), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   defp event_id(:other_version), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
@@ -226,6 +263,17 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
     Repo.all(
       from row in OutboxRow,
         where: row.type in ["InterestDeclared", "RosterChanged"],
+        order_by: [row.transaction_id, row.sequence],
+        select: {row.type, row.payload}
+    )
+  end
+
+  # The domain events of every RSVP answer, a decline's included, in the
+  # outbox, oldest first.
+  defp recorded_with_declines do
+    Repo.all(
+      from row in OutboxRow,
+        where: row.type in ["InterestDeclared", "ParticipationDeclined", "RosterChanged"],
         order_by: [row.transaction_id, row.sequence],
         select: {row.type, row.payload}
     )
