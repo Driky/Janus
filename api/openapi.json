@@ -172,6 +172,7 @@
         "description": "A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.",
         "discriminator": {
           "mapping": {
+            "EventArchived": "#/components/schemas/EventArchived",
             "EventCancelled": "#/components/schemas/EventCancelled",
             "EventDrafted": "#/components/schemas/EventDrafted",
             "EventPublished": "#/components/schemas/EventPublished",
@@ -203,6 +204,9 @@
           },
           {
             "$ref": "#/components/schemas/PlaceSet"
+          },
+          {
+            "$ref": "#/components/schemas/EventArchived"
           }
         ],
         "title": "DomainEvent",
@@ -531,6 +535,56 @@
           "participation_counts"
         ],
         "title": "Event",
+        "type": "object"
+      },
+      "EventArchived": {
+        "additionalProperties": false,
+        "description": "An event that took place is archived: it is Done, over for good, so its forum post gets the Done tag and is closed and locked. The server archives an event that took place with no expenses (so far every one, since no expense is recorded yet). No Person acts.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EventArchivedData"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always EventArchived for this one.",
+            "enum": [
+              "EventArchived"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "EventArchived",
+        "type": "object"
+      },
+      "EventArchivedData": {
+        "additionalProperties": false,
+        "description": "The payload of an EventArchived domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event archived.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id"
+        ],
+        "title": "EventArchivedData",
         "type": "object"
       },
       "EventCancelled": {

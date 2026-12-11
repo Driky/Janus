@@ -439,7 +439,8 @@ export interface components {
       | components["schemas"]["EventPublished"]
       | components["schemas"]["EventTookPlace"]
       | components["schemas"]["InterestDeclared"]
-      | components["schemas"]["PlaceSet"];
+      | components["schemas"]["PlaceSet"]
+      | components["schemas"]["EventArchived"];
     /**
      * DraftAgainDefaults
      * @description What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, mode, duration and time zone. The mode says which form to open, a fixed date's or a call for interest's, so the new draft keeps the draft's mode. There is no start: the draft's has passed, and the organizer types a new one.
@@ -583,6 +584,39 @@ export interface components {
         | "cancelled";
       /** @description The event's title, also the title of its forum post. */
       title: string;
+    };
+    /**
+     * EventArchived
+     * @description An event that took place is archived: it is Done, over for good, so its forum post gets the Done tag and is closed and locked. The server archives an event that took place with no expenses (so far every one, since no expense is recorded yet). No Person acts.
+     */
+    EventArchived: {
+      data: components["schemas"]["EventArchivedData"];
+      /**
+       * Format: uuid
+       * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
+       */
+      id: string;
+      /**
+       * Format: date-time
+       * @description When the change happened, in RFC 3339.
+       */
+      occurred_at: string;
+      /**
+       * @description Which domain event this is; always EventArchived for this one. (enum property replaced by openapi-typescript)
+       * @enum {string}
+       */
+      type: "EventArchived";
+    };
+    /**
+     * EventArchivedData
+     * @description The payload of an EventArchived domain event.
+     */
+    EventArchivedData: {
+      /**
+       * Format: uuid
+       * @description The event archived.
+       */
+      event_id: string;
     };
     /**
      * EventCancelled
