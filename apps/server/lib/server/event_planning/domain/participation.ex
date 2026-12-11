@@ -226,9 +226,9 @@ defmodule Server.EventPlanning.Domain.Participation do
   def withdraw_participation(
         %Event{id: event_id},
         %PersonId{} = person_id,
-        %__MODULE__{event_id: event_id, person_id: person_id, status: :interested} =
-          participation
-      ) do
+        %__MODULE__{event_id: event_id, person_id: person_id, status: status} = participation
+      )
+      when status in @roster_statuses do
     recorded = [
       %ParticipantWithdrew{event_id: event_id, person_id: person_id},
       %RosterChanged{event_id: event_id}
