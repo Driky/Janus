@@ -27,8 +27,23 @@ defmodule Bot.Discord.Infrastructure.KeepEventButton do
       # A draft the Person no longer organizes, or an event gone.
       {:error, :not_found} ->
         edit_reply(interaction, SetupCard.no_longer_available(), {:refused, :not_found})
+
+      {:error, reason} when reason in [:unavailable, :rejected] ->
+        say_unchecked(interaction, reason)
     end
   end
+
+  # Without the Person, the event cannot be read for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: say_unchecked(interaction, :unavailable)
+
+  def handle(interaction, _button_id, :error), do: say_unchecked(interaction, :crashed)
+
+  # Nothing changed, which stays true; the line claims no status.
+  defp say_unchecked(interaction, reason),
+    do: edit_reply(interaction, SetupCard.kept_unchecked(reason), {:refused, reason})
 
   # The confirmation becomes one line, with no button left to click.
   defp edit_reply(interaction, content, answer) do

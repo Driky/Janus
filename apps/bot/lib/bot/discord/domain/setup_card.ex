@@ -261,6 +261,30 @@ defmodule Bot.Discord.Domain.SetupCard do
   end
 
   @doc """
+  What the organizer is told, privately, in place of the confirmation,
+  when they keep the event after all but it could not be read to say what
+  it is now: nothing changed, which stays true, and why it could not be
+  checked, in the words the other cards use for that cause: the server
+  could not be reached or failed, or could not say who acts
+  (`:unavailable`), refused (`:rejected`), or the bot failed (`:crashed`).
+  """
+  @spec kept_unchecked(:unavailable | :rejected | :crashed) :: String.t()
+  def kept_unchecked(:unavailable),
+    do:
+      "Nothing changed. Could not check the event's status just now: the server could not " <>
+        "be reached or failed. Try again in a moment."
+
+  def kept_unchecked(:rejected),
+    do:
+      "Nothing changed. Could not check the event's status just now: the server refused. " <>
+        "Ask whoever runs the bot, whose log says why."
+
+  def kept_unchecked(:crashed),
+    do:
+      "Nothing changed. Could not check the event's status just now: something went wrong " <>
+        "in the bot. Try again, and if it happens again, ask whoever runs the bot."
+
+  @doc """
   What the member is told, privately, when a confirmed cancel did not
   cancel the event, or a click on Cancel event found nothing to confirm:
   only its organizers cancel it (`:not_an_organizer`); it already took
