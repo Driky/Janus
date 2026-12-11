@@ -179,6 +179,24 @@ defmodule ServerWeb.EventControllerSetDateTest do
     end
   end
 
+  # A client marks a tentative date as such: a call for interest's date
+  # until one of its organizers sets it, never a fixed date's.
+  for {label, kind, tentative?} <- [
+        {"a call for interest whose date is not set", :call_for_interest, true},
+        {"a call for interest whose date was set", :date_set, false},
+        {"a fixed date", :fixed_date, false}
+      ] do
+    test "GET /api/events/:event_id says whether the date of #{label} is tentative, as the API spec describes",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      event_id = event_of_kind!(unquote(kind), conn, discord_server_id)
+
+      conn = get(conn, ~p"/api/events/#{event_id}")
+
+      assert json_response(conn, 200)["schedule"]["tentative"] == unquote(tentative?)
+      assert_operation_response(conn, "getEvent")
+    end
+  end
+
   # As the clients send it: a JSON body, said to be one.
   defp put_json(conn, path, request) do
     conn
@@ -196,6 +214,27 @@ defmodule ServerWeb.EventControllerSetDateTest do
   # schedule as they state it.
   defp set_date_request(acting_person_id, schedule),
     do: %{"acting_person_id" => acting_person_id, "schedule" => schedule}
+
+  # A published event of the kind a test names, by its ID.
+  defp event_of_kind!(:call_for_interest, conn, discord_server_id),
+    do: publish_call_for_interest!(conn, discord_server_id)["event_id"]
+
+  defp event_of_kind!(:date_set, conn, discord_server_id) do
+    {event_id, _organizer_id} = arrange!("already_scheduled", conn, discord_server_id)
+    event_id
+  end
+
+  defp event_of_kind!(:fixed_date, conn, discord_server_id) do
+    drafted = draft!(conn, discord_server_id, "fixed_date")
+
+    conn
+    |> post_json(
+      ~p"/api/events/#{drafted["event_id"]}/publish",
+      %{"acting_person_id" => hd(drafted["organizer_ids"])}
+    )
+    |> json_response(200)
+    |> Map.fetch!("event_id")
+  end
 
   # An event whose date the conflict `reason` refuses to set, and its
   # organizer.
