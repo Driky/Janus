@@ -58,4 +58,65 @@ defmodule Bot.Discord.Domain.PlaceForm do
       place -> place
     end
   end
+
+  @typedoc """
+  Why a submitted Set place form did not set the place: as the server
+  port gives it (see `t:Bot.Discord.Application.Server.set_place_failure/0`),
+  or a crash in the bot (`:crashed`).
+  """
+  @type failure ::
+          :not_found
+          | :not_an_organizer
+          | :already_took_place
+          | :already_cancelled
+          | :place_too_long
+          | :unavailable
+          | :rejected
+          | :crashed
+
+  @doc """
+  What the member is told, privately, when the place was not set and the
+  setup card left as it was: there is no event they may see
+  (`:not_found`), deleted or a draft they do not organize, which the
+  server does not tell apart; only its organizers set it
+  (`:not_an_organizer`); the event took place (`:already_took_place`) or
+  is cancelled (`:already_cancelled`); the place is longer than the
+  server keeps (`:place_too_long`); the server could not be reached,
+  failed, or could not say who acts (`:unavailable`), refused
+  (`:rejected`), or the bot crashed (`:crashed`). It never repeats the
+  place the member typed.
+  """
+  @spec failure(failure()) :: String.t()
+  def failure(:not_found),
+    do: "Could not set the place: this event is no longer available to you."
+
+  def failure(:not_an_organizer),
+    do: "Could not set the place: only the event's organizers can set it."
+
+  def failure(:already_took_place),
+    do:
+      "Could not set the place: the event already took place, and only an event that has " <>
+        "not can have its place set."
+
+  def failure(:already_cancelled), do: "Could not set the place: the event is cancelled."
+
+  def failure(:place_too_long),
+    do:
+      "Could not set the place: it is too long. Shorten it to at most #{@max_length} " <>
+        "characters, then click Set place again."
+
+  def failure(:unavailable),
+    do:
+      "Could not set the place: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def failure(:rejected),
+    do:
+      "Could not set the place: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def failure(:crashed),
+    do:
+      "Could not set the place: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
 end
