@@ -12,8 +12,9 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
   member. So the acknowledgement reads the event as a reader acting for no
   Person (`get_event_briefly`, an event gauging interest being published)
   and the server's defaults for the member (`new_event_defaults`), both at
-  once and each with its short timeout, so together they stay within
-  Discord's 3 seconds. Neither read has a side effect: they are not the
+  once, each with its short timeout, and waited for together, one wait
+  for both, so even reads that hang past their timeout keep the form
+  within Discord's 3 seconds. Neither read has a side effect: they are not the
   resolution of the acting Person, which the interaction handling still
   does after the form is sent. Neither is a reason to keep the member from
   the form: a read that fails (the server client logs why) or crashes
@@ -33,10 +34,6 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
 
   require Logger
 
-  # Longer than either read's own timeout, which the server client gives
-  # up at: a read still running then is given up too.
-  @read_wait_ms 2_000
-
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(interaction, button_id) do
     event_id = ButtonId.event_id(button_id)
@@ -47,9 +44,11 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
 
     event = read(interaction, "the event", fn -> schedule(event_id) end)
 
+    [event_schedule, zone] = awaited([event, defaults])
+
     form =
       event_id
-      |> DateForm.form(DateForm.prefill(awaited(event), awaited(defaults)))
+      |> DateForm.form(DateForm.prefill(event_schedule, zone))
       |> DraftEventModal.response()
 
     {:answered, form, :done}
@@ -94,10 +93,19 @@ defmodule Bot.Discord.Infrastructure.SetDateButton do
     end)
   end
 
-  defp awaited(task) do
-    case Task.yield(task, @read_wait_ms) || Task.shutdown(task, :brutal_kill) do
-      {:ok, value} -> value
-      _not_in_time -> nil
+  # The reads' values, in order, once each answered or one wait shared by
+  # both is over (`:read_wait` under `:set_date_form` in
+  # `config/config.exs`), longer than either read's own timeout, which the
+  # server client gives up at: a read still running then is given up too,
+  # and reads as nothing.
+  defp awaited(tasks) do
+    read_wait = Keyword.fetch!(Application.fetch_env!(:bot, :set_date_form), :read_wait)
+
+    for {task, result} <- Task.yield_many(tasks, read_wait) do
+      case result || Task.shutdown(task, :brutal_kill) do
+        {:ok, value} -> value
+        _not_in_time -> nil
+      end
     end
   end
 

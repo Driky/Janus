@@ -127,6 +127,13 @@ else
     attempt_time: :timer.seconds(5)
 end
 
+# How long the Set date button (Bot.Discord.Infrastructure.SetDateButton)
+# waits for its two reads, the event and the server's defaults, which run
+# at once and share this one wait: longer than either read's own timeout,
+# which the server client gives up at, and short enough that the form,
+# the click's first answer, goes out within Discord's 3 seconds.
+config :bot, :set_date_form, read_wait: :timer.seconds(2)
+
 # How long the claim of a confirm request holds it, once the server
 # answered first or resumed (see Bot.Discord.Application.AskToConfirm):
 # another run, such as the one of a second bot of an overlapping deploy,
