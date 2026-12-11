@@ -118,12 +118,41 @@ defmodule Bot.Discord.Application.AskToConfirm do
     messages =
       ConfirmRequest.messages(event.event_id, event.schedule, request.event_version, user_ids)
 
-    case post_each(ports, event.forum_post.post_id, messages) do
-      :ok -> {:ok, {:asked, length(user_ids)}}
-      # A moderator deleted the post: nobody can be asked in it, now or on
-      # a retry.
-      {:error, {_step, :unknown_channel}} -> {:ok, {:post_gone, event.forum_post.post_id}}
-      {:error, _failure} = failed -> failed
+    posted =
+      case post_each(ports, event.forum_post.post_id, messages) do
+        :ok -> {:ok, {:asked, length(user_ids)}}
+        # A moderator deleted the post: nobody can be asked in it, now or
+        # on a retry.
+        {:error, {_step, :unknown_channel}} -> {:ok, {:post_gone, event.forum_post.post_id}}
+        {:error, _failure} = failed -> failed
+      end
+
+    read_again(ports, event, posted)
+  end
+
+  # A cancel or an archiving may have closed and locked the post after
+  # this run read the event, and this run's posting, or its reopening of
+  # the post, may have opened it again: the event is read again once the
+  # request is posted, whatever its posting answered, and the whole post
+  # of one cancelled or done since is drawn, which closes and locks it.
+  defp read_again(%{drawn: drawn} = ports, event, posted) do
+    case ports.server.get_event(event.event_id, nil) do
+      {:ok, %Event{} = current} ->
+        if Event.post_closed_for_good?(current) do
+          case DrawEventPost.run(Map.delete(ports, :drawn), event.event_id) do
+            {:ok, outcome} ->
+              drawn.(outcome)
+              posted
+
+            {:error, _failure} = failed ->
+              failed
+          end
+        else
+          posted
+        end
+
+      {:error, reason} ->
+        {:error, {:read_event, reason}}
     end
   end
 
