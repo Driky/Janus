@@ -329,6 +329,37 @@ defmodule Bot.Discord.Domain.SetupCardTest do
            } == expected_confirmation
   end
 
+  # The confirmation becomes the answer: the setup card is another message,
+  # which the organizer refreshes to see the event as it is now.
+  test "says the event is cancelled, naming it" do
+    expected =
+      "Picnic by the lake is cancelled: everyone will see it is off. " <>
+        "Refresh the setup card to see it."
+
+    assert SetupCard.cancelled(event()) == expected
+  end
+
+  test "says nothing changed when the organizer keeps the event" do
+    assert SetupCard.kept() == "Nothing changed: the event is not cancelled."
+  end
+
+  # What the member is told, privately, when Yes, cancel it did not cancel.
+  for {reason, expected} <- [
+        {:not_an_organizer, "Could not cancel this event: only its organizers can cancel it."},
+        {:already_took_place,
+         "Could not cancel this event: it already took place, and only an event that has not can be cancelled."},
+        {:unavailable,
+         "Could not cancel this event: the server could not be reached or failed. Try again in a moment."},
+        {:rejected,
+         "Could not cancel this event: the server refused. Ask whoever runs the bot, whose log says why."},
+        {:crashed,
+         "Could not cancel this event: something went wrong in the bot. Try again, and if it happens again, ask whoever runs the bot."}
+      ] do
+    test "says why the event was not cancelled: #{reason}" do
+      assert SetupCard.cancel_failure(unquote(reason)) == unquote(expected)
+    end
+  end
+
   # What the member is told, privately, when Publish did not publish; the
   # card stays as it was.
   for {reason, expected} <- [
