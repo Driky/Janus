@@ -97,6 +97,20 @@ defmodule Bot.Discord.Domain.EventList do
       controls: []
     }
 
+  # The page was read when Newer or Older was clicked, and the events the
+  # page they sat under said lay beyond may be gone for the viewer by
+  # then: nothing hides an event once seen yet, but the server answers
+  # whatever lies beyond the cursor at click time. No event carries a way
+  # further, and Refresh shows the first page again.
+  def card(%EventListPage{entries: []}, :paged),
+    do: %{
+      title: "Events",
+      description: "No more events this way.",
+      fields: [],
+      picker: nil,
+      controls: [control("Refresh", @refresh)]
+    }
+
   def card(%EventListPage{entries: entries} = page, _which) do
     {:ok, open_id} = ButtonId.new(@open)
 
