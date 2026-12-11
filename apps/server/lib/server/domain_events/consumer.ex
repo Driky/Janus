@@ -36,8 +36,10 @@ defmodule Server.DomainEvents.Consumer do
     in a row there parks it
     (`Server.DomainEvents.ParkedStreamMessages`), saving the checkpoint at
     it, and the consumer moves past it, so one poison row never stops it
-    for ever. The error recorded keeps a stack frame's arity, never its
-    arguments, which can hold what the domain event carried.
+    for ever. The error recorded and logged keeps the exception's module
+    and a stack frame's arity, never the exception's message nor the
+    frame's arguments, which can hold what the domain event carried
+    (`Server.DomainEvents.Crash`).
   - **The database away** for a moment (`Feed.retryable?/1`, or an exit
     from DBConnection's checkout) is no crash: it is logged as a warning,
     and the catch-up stops, to try again.
@@ -98,6 +100,7 @@ defmodule Server.DomainEvents.Consumer do
   alias Server.DomainEvents.{
     ClaimedReplay,
     ConsumerPositions,
+    Crash,
     Feed,
     ParkedStreamMessages,
     Position,
@@ -294,7 +297,7 @@ defmodule Server.DomainEvents.Consumer do
     else
       Logger.error(
         "consumer #{consumer} could not catch up with the outbox; it tries again later: " <>
-          Exception.format(kind, reason, without_arguments(stacktrace))
+          Crash.format_without_arguments(kind, reason, stacktrace)
       )
 
       :failed
@@ -360,7 +363,7 @@ defmodule Server.DomainEvents.Consumer do
         if database_away?(kind, reason) do
           give_back(consumer, unhandled, replays, cause(kind, reason))
         else
-          error = Exception.format(kind, reason, without_arguments(__STACKTRACE__))
+          error = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
           report_replay(consumer, event, replay, {:failed, error}, rest, handler, replays)
         end
     else
@@ -389,7 +392,7 @@ defmodule Server.DomainEvents.Consumer do
         {level, failure} =
           if database_away?(kind, reason),
             do: {:warning, cause(kind, reason)},
-            else: {:error, Exception.format(kind, reason, without_arguments(__STACKTRACE__))}
+            else: {:error, Crash.format_without_arguments(kind, reason, __STACKTRACE__)}
 
         Logger.log(
           level,
@@ -428,7 +431,7 @@ defmodule Server.DomainEvents.Consumer do
 
   defp report_crash(consumer, event, kind, reason, stacktrace) do
     position = Position.of(event)
-    error = Exception.format(kind, reason, without_arguments(stacktrace))
+    error = Crash.format_without_arguments(kind, reason, stacktrace)
     {:ok, report} = StreamCrashes.report(consumer, position, error)
 
     Logger.error(
@@ -462,20 +465,6 @@ defmodule Server.DomainEvents.Consumer do
 
   defp what_next(%{parked: true}), do: "so it is parked and the consumer moves past it"
   defp what_next(%{parked: false}), do: "so it stops there and tries it again"
-
-  # A frame's arguments can hold whatever the domain event carried: the
-  # crash record and the log keep the arity only.
-  defp without_arguments(stacktrace) do
-    for frame <- stacktrace do
-      case frame do
-        {module, function, arguments, location} when is_list(arguments) ->
-          {module, function, length(arguments), location}
-
-        frame ->
-          frame
-      end
-    end
-  end
 
   # The database away for a moment (Postgres restarting, the pool out of
   # connections) is no bug of the handler: it is tried again, never

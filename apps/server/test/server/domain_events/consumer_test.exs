@@ -179,7 +179,7 @@ defmodule Server.DomainEvents.ConsumerTest do
         "[error] consumer #{consumer} crashed handling the domain event at position " <>
           "#{Position.to_string(Position.of(crashing))}, NoteWritten, envelope ID " <>
           "#{crashing.event_id}, crash 1 in a row, so it stops there and tries it again: " <>
-          "** (RuntimeError) the consumer spy crashed, as asked"
+          "** (RuntimeError)\n"
 
       {_outcome, log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
 
@@ -286,7 +286,7 @@ defmodule Server.DomainEvents.ConsumerTest do
       {:ok, _note_ids, [later]} =
         DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the map"]))
 
-      expected_error = "** (RuntimeError) the consumer spy crashed, as asked"
+      expected_error = "** (RuntimeError)\n"
 
       {_parked, _log} =
         with_log(fn ->
@@ -355,15 +355,24 @@ defmodule Server.DomainEvents.ConsumerTest do
 
     # A missing table or grant fails every read the same way: the consumer
     # says so as an error and lives on, rather than crash its process,
-    # which would only restart it to fail the same way.
+    # which would only restart it to fail the same way. Postgres's error
+    # code says which, and holds no value.
     test "logs an error when a read of the outbox fails, and ends the catch-up with the failure" do
       consumer = new_consumer()
-      failure = %RuntimeError{message: ~s|relation "domain_events.outbox" does not exist|}
+
+      failure = %Postgrex.Error{
+        postgres: %{
+          code: :undefined_table,
+          pg_code: "42P01",
+          message: ~s|relation "domain_events.outbox" does not exist|
+        }
+      }
+
       :ok = FailingFeed.fail_with(failure)
 
       expected_line =
         "[error] consumer #{consumer} could not catch up with the outbox; it tries again later: " <>
-          ~s|** (RuntimeError) relation "domain_events.outbox" does not exist|
+          "** (Postgrex.Error) undefined_table\n"
 
       {outcome, log} =
         with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy, feed: FailingFeed) end)
