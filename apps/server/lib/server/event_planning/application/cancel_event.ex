@@ -25,10 +25,10 @@ defmodule Server.EventPlanning.Application.CancelEvent do
   two cancels at once, the second finds the event cancelled, records
   nothing and is answered with it, as a retried click is. A cancel racing
   a publish of the same draft cancels it either way, before or after the
-  publish; when the publish commits in between, the cancel is answered
-  with the event as it read it, a draft with no forum post reference,
-  while the event stored keeps the forum channel the publish fixed, which
-  the next read shows.
+  publish, and is answered with the event as stored: when the publish
+  commits in between, a published event, cancelled, with the forum
+  channel the publish fixed, which every reader sees and whose post the
+  bot draws, never the draft as it read it.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -62,7 +62,7 @@ defmodule Server.EventPlanning.Application.CancelEvent do
 
   defp store(events, cancelled, recorded, acting_person_id) do
     case events.cancel(cancelled, recorded) do
-      :ok -> {:ok, cancelled}
+      {:ok, stored} -> {:ok, stored}
       {:error, :not_cancellable} -> as_it_is(events, cancelled.id, acting_person_id)
     end
   end

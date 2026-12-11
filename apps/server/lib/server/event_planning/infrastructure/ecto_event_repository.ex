@@ -105,23 +105,27 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # cancelled, updates nothing and rolls back, so exactly one
   # EventCancelled is recorded. Only the status changes: a draft cancelled
   # keeps no forum channel, a published event the one fixed at publish.
+  # The statement returns the row it changed, so the event answered is the
+  # one stored, with the forum channel of a publish that committed since
+  # the caller read it.
   @impl true
-  @spec cancel(Event.t(), [struct()]) :: :ok | {:error, :not_cancellable}
+  @spec cancel(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :not_cancellable}
   def cancel(%Event{} = event, events) do
     result =
       DomainEvents.transact(fn ->
         query =
           from record in EventRecord,
-            where: record.id == ^event.id.value and record.status in ^@cancellable
+            where: record.id == ^event.id.value and record.status in ^@cancellable,
+            select: record
 
         case Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()]) do
-          {1, nil} -> {:ok, :cancelled, events}
-          {0, nil} -> {:error, :not_cancellable}
+          {1, [stored]} -> {:ok, to_domain(stored), events}
+          {0, []} -> {:error, :not_cancellable}
         end
       end)
 
     case result do
-      {:ok, :cancelled, _published} -> :ok
+      {:ok, cancelled, _published} -> {:ok, cancelled}
       {:error, :not_cancellable} -> {:error, :not_cancellable}
     end
   end
