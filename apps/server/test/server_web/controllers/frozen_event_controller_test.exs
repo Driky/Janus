@@ -94,6 +94,56 @@ defmodule ServerWeb.FrozenEventControllerTest do
     end
   end
 
+  # The same rules as the checkpoint's and the crash report's: a client
+  # holds back and freezes its own only, and a position of another
+  # database is refused, as the stream would refuse it.
+  for {operation, path, extra} <- [
+        {"freezeEvent", "frozen-events", %{"error" => @error}},
+        {"holdStreamMessage", "held", %{}}
+      ] do
+    describe "#{operation} refusals" do
+      test "answers the 403 the API spec describes to the web app acting for the bot", %{
+        conn: conn
+      } do
+        body =
+          Map.merge(
+            %{"position" => "742-18", "event_id" => Ecto.UUID.generate()},
+            unquote(Macro.escape(extra))
+          )
+
+        expected_status = 403
+
+        conn =
+          conn
+          |> put_api_token(:web)
+          |> post_json("/api/domain-events/consumers/bot/#{unquote(path)}", body)
+
+        assert json_response(conn, expected_status) == %{"errors" => %{"detail" => "Forbidden"}}
+        assert_operation_response(conn, unquote(operation))
+      end
+
+      test "answers the 400 the API spec describes to a position of another database, saving nothing",
+           %{conn: conn} do
+        consumer = "bot"
+        foreign_position = "18446744073709551615-1"
+
+        body =
+          Map.merge(
+            %{"position" => foreign_position, "event_id" => Ecto.UUID.generate()},
+            unquote(Macro.escape(extra))
+          )
+
+        expected_status = 400
+
+        conn = post_json(conn, "/api/domain-events/consumers/#{consumer}/#{unquote(path)}", body)
+
+        assert %{"errors" => %{"detail" => _detail}} = json_response(conn, expected_status)
+        assert_operation_response(conn, unquote(operation))
+        assert ConsumerPositions.fetch(consumer) == :none
+      end
+    end
+  end
+
   # Records one RosterChanged about the Event `gathering_id` and returns its
   # position.
   defp record!(gathering_id) do
