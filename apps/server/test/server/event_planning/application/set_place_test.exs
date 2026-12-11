@@ -59,6 +59,17 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
              {{:error, :not_an_organizer}, nil, []}
   end
 
+  # A draft is private to its organizers: telling it apart from a missing
+  # event would reveal it, as for cancelling.
+  test "finds no event for a Person who does not organize the draft, and sets no place" do
+    draft = draft!()
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    result = set_place(draft.id.value, other_person_id, "The lakeside pavilion")
+
+    assert {result, stored_place(draft), recorded("PlaceSet")} == {{:error, :not_found}, nil, []}
+  end
+
   defp set_place(event_id, acting_person_id, place),
     do:
       SetPlace.run(EctoEventRepository, %{
