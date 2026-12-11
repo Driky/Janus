@@ -4,6 +4,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
   """
 
   alias Bot.Discord.Application.DrawEventPost
+  alias Bot.Discord.Application.Retry
   alias Bot.Discord.Domain.ConfirmRequest
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventSchedule
@@ -19,9 +20,16 @@ defmodule Bot.Discord.Application.AskToConfirm do
     case draw(ports, request.event_id) do
       # Nothing to ask in: a post a moderator deleted, which no other post
       # can replace, now or on a retry.
-      {:ok, {:post_gone, _post_id}} = gone -> gone
-      {:ok, _drawn} -> ask_if_scheduled(ports, request)
-      {:error, _failure} = failed -> failed
+      {:ok, {:post_gone, _post_id}} = gone ->
+        gone
+
+      {:ok, _drawn} ->
+        Retry.once(ports, ask_if_scheduled(ports, request), fn ->
+          ask_if_scheduled(ports, request)
+        end)
+
+      {:error, _failure} = failed ->
+        failed
     end
   end
 
