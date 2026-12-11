@@ -1,0 +1,69 @@
+defmodule Bot.Discord.Infrastructure.ServerClientCancelTest do
+  # Not async: the tests set the server's base URL in the application
+  # environment, which the client reads.
+  use ExUnit.Case, async: false
+
+  alias Bot.Discord.Infrastructure.ServerClient
+
+  @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+
+  # An event as the server answers it once cancelled, in its forum.
+  @cancelled_body JSON.encode!(%{
+                    "event_id" => @event_id,
+                    "discord_server_id" => "1100000000000000001",
+                    "status" => "cancelled",
+                    "title" => "Picnic by the lake",
+                    "description" => "Bring something to share.",
+                    "mode" => "call_for_interest",
+                    "schedule" => nil,
+                    "forum_post" => %{
+                      "forum_channel_id" => "1578694137836732426",
+                      "post_id" => "1578694137836732500"
+                    },
+                    "organizer_ids" => [@person_id],
+                    "organizers" => [
+                      %{
+                        "person_id" => @person_id,
+                        "display_name" => "Ada",
+                        "discord_user_id" => "80351110224678912"
+                      }
+                    ],
+                    "participation_counts" => %{"interested" => 0}
+                  })
+
+  setup do
+    bypass = Bypass.open()
+    Application.put_env(:bot, :server_base_url, "http://localhost:#{bypass.port}")
+    on_exit(fn -> Application.delete_env(:bot, :server_base_url) end)
+    {:ok, bypass: bypass, base_url: "http://localhost:#{bypass.port}"}
+  end
+
+  describe "cancel_event" do
+    # Only the event's organizers cancel it, whatever their role in its
+    # Discord server, so the member's Discord server and admin rights do
+    # not go with it.
+    test "posts the acting Person, with no Discord server, and returns the event cancelled",
+         %{bypass: bypass} do
+      expected_body = %{"acting_person_id" => @person_id}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", "/api/events/#{@event_id}/cancel", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:sent, JSON.decode!(body)})
+        respond(conn, 200, @cancelled_body)
+      end)
+
+      {:ok, event} = ServerClient.cancel_event(@event_id, %{person_id: @person_id})
+
+      assert_received {:sent, ^expected_body}
+      assert {event.event_id, event.status} == {@event_id, "cancelled"}
+    end
+  end
+
+  defp respond(conn, status, body) do
+    conn
+    |> Plug.Conn.put_resp_content_type("application/json")
+    |> Plug.Conn.resp(status, body)
+  end
+end
