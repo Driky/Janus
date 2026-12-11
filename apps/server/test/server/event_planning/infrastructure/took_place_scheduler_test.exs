@@ -48,6 +48,21 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
 
       assert log =~ expected_line
     end
+
+    # The scheduler runs every minute: a line for every run that found
+    # nothing to mark would bury the ones that say something.
+    test "logs nothing at info when no event ended" do
+      previous_level = Logger.level()
+      Logger.configure(level: :info)
+      on_exit(fn -> Logger.configure(level: previous_level) end)
+
+      log =
+        capture_log([level: :info], fn ->
+          TookPlaceScheduler.mark(now: @after_their_end, batch_size: @batch_size)
+        end)
+
+      refute log =~ "as took place"
+    end
   end
 
   defp publish! do
