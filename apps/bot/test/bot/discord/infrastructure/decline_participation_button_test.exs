@@ -62,12 +62,14 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
   # Each refusal of the server is told apart, so the member learns why: an
   # event deleted or one they may not see; a draft, which has no post, so
   # no click reaches here today, though the server still answers so for
-  # one; and an event that took place, is settling up, done or cancelled,
-  # from a card drawn before it moved on.
+  # one; an event that took place, is settling up, done or cancelled,
+  # from a card drawn before it moved on; and a member who withdrew, who
+  # comes back with Interested rather than Can't make it.
   for {label, refusal, reply} <- [
         {"the event is no longer available", :not_found, :no_longer_available},
         {"the event is not published yet", :not_published, :not_published},
-        {"the event took place or was cancelled", :no_longer_open, :no_longer_open}
+        {"the event took place or was cancelled", :no_longer_open, :no_longer_open},
+        {"the member withdrew, and Interested brings them back", :withdrawn, :withdrawn}
       ] do
     test "says privately that #{label}, and ends refused as #{refusal}" do
       interaction = button_interaction(@custom_id)
