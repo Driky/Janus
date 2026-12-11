@@ -88,6 +88,7 @@ defmodule Server.DomainEvents.RetentionTest do
       [_first, held, third, last] =
         record_notes!(["Bring the tent", "Bring the stove", "Bring the map", "Bring the rope"])
 
+      :ok = about_event!(held, gathering_id)
       {:ok, _frozen} = FrozenEvents.freeze(consumer, Position.of(held), gathering_id, error)
       :ok = ConsumerPositions.save(consumer, Position.of(last))
       past_the_window = DateTime.add(DateTime.utc_now(), @window + :timer.hours(1), :millisecond)
@@ -526,6 +527,19 @@ defmodule Server.DomainEvents.RetentionTest do
     notebook = Fixture.create_notebook!()
     {:ok, _note_ids, published} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
     published
+  end
+
+  # Makes the row of `published` a domain event about the Event
+  # `gathering_id`, as a frozen Event's held stream message is.
+  defp about_event!(published, gathering_id) do
+    %{num_rows: 1} =
+      Repo.query!(
+        "UPDATE domain_events.outbox SET payload = payload || jsonb_build_object('event_id', $3::text) " <>
+          "WHERE transaction_id = $1::xid8 AND sequence = $2",
+        [published.transaction_id, published.sequence, gathering_id]
+      )
+
+    :ok
   end
 
   defp empty_outbox! do

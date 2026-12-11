@@ -1502,7 +1502,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description Nothing is frozen: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID */
+      /** @description Nothing is frozen: the body is not what is described here, its position is not one the stream reads as Last-Event-ID, or the stream message at its position is about another Event than its event_id (when the outbox row at the position is gone, the server cannot tell, and takes the consumer's event_id) */
       422: {
         headers: {
           [name: string]: unknown;
@@ -1595,7 +1595,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description Nothing is held back: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID */
+      /** @description Nothing is held back: the body is not what is described here, its position is not one the stream reads as Last-Event-ID, or the stream message at its position is about another Event than its event_id (when the outbox row at the position is gone, the server cannot tell, and takes the consumer's event_id) */
       422: {
         headers: {
           [name: string]: unknown;

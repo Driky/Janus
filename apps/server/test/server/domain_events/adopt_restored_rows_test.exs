@@ -83,7 +83,7 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
       notebook = Fixture.create_notebook!()
       consumer = "consumer_#{System.unique_integer([:positive])}"
       gathering_id = Ecto.UUID.generate()
-      restored_sequence = insert_restored_row!(notebook)
+      restored_sequence = insert_restored_row!(notebook, %{event_id: gathering_id})
       restored = %Position{transaction_id: 1_000_000_000_000, sequence: restored_sequence}
       error = "The domain event handler Bot.Notify failed: it returned :error"
       {:ok, frozen} = FrozenEvents.freeze(consumer, restored, gathering_id, error)
@@ -255,14 +255,17 @@ defmodule Server.DomainEvents.AdoptRestoredRowsTest do
   # The one place a test sets transaction_id by hand: a row as a restore
   # into a new cluster leaves it, its transaction ID far past any this
   # database has handed out. Returns its sequence.
-  defp insert_restored_row!(notebook) do
+  # `about` adds to the payload, such as the `event_id` of the Event a
+  # frozen Event's held stream message is about.
+  defp insert_restored_row!(notebook, about \\ %{}) do
     restored_transaction_id = 1_000_000_000_000
+    payload = Map.merge(%{notebook: notebook, note_id: 0, body: "Restored"}, about)
 
     %{rows: [[sequence]]} =
       Repo.query!(
         "INSERT INTO domain_events.outbox (transaction_id, type, payload) " <>
           "VALUES ($1::xid8, 'NoteWritten', $2) RETURNING sequence",
-        [restored_transaction_id, %{notebook: notebook, note_id: 0, body: "Restored"}]
+        [restored_transaction_id, payload]
       )
 
     sequence

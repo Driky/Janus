@@ -29,6 +29,11 @@ defmodule Server.DomainEvents.FrozenEvents do
     Event frozen for the consumer is parked as a held record of it, behind
     its head, and the checkpoint saved at it; one of an Event no longer
     frozen is left to the consumer to handle (`:not_frozen`).
+
+  A freeze or a hold naming another Event than the one the outbox row at
+  the position is about is refused (`t:other_event/0`), so a stream
+  message is never tied to another Event's frozen record; when the row is
+  gone, the consumer's word is taken.
   - **Retry** (`retry_due/2`, run by `Server.DomainEvents.FrozenEventRetries`):
     the head of each frozen Event whose next retry is due is replayed, as a
     parked stream message is, asked for by `automatic_retry/0`; the
@@ -74,9 +79,11 @@ defmodule Server.DomainEvents.FrozenEvents do
   alias Server.DomainEvents.{
     ConsumerPositions,
     FrozenEventRow,
+    OutboxRow,
     ParkedStreamMessageRow,
     ParkedStreamMessages,
-    Position
+    Position,
+    StoredEvent
   }
 
   alias Server.Repo
@@ -122,21 +129,59 @@ defmodule Server.DomainEvents.FrozenEvents do
   held record of it, and saves the consumer's checkpoint at `position`, so
   that it resumes after it, in one transaction.
   """
-  @spec freeze(String.t(), Position.t(), Ecto.UUID.t(), String.t()) :: {:ok, FrozenEventRow.t()}
+  @spec freeze(String.t(), Position.t(), Ecto.UUID.t(), String.t()) ::
+          {:ok, FrozenEventRow.t()} | {:error, other_event()}
   def freeze(consumer, %Position{} = position, event_id, error)
       when is_binary(consumer) and is_binary(error) do
-    {:ok, {frozen, held, notices}} =
-      Repo.transact(fn ->
-        now = DateTime.utc_now()
-        frozen = lock_or_create(consumer, event_id, now)
-        {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, error)
-        :ok = ConsumerPositions.save(consumer, position)
-        {:ok, {frozen, held, notices}}
-      end)
+    with :ok <- require_about(position, event_id) do
+      {:ok, {frozen, held, notices}} =
+        Repo.transact(fn ->
+          now = DateTime.utc_now()
+          frozen = lock_or_create(consumer, event_id, now)
+          {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, error)
+          :ok = ConsumerPositions.save(consumer, position)
+          {:ok, {frozen, held, notices}}
+        end)
 
-    :ok = ParkedStreamMessages.announce_notices(held, notices)
-    :ok = announce_frozen(frozen, held)
-    {:ok, frozen}
+      :ok = ParkedStreamMessages.announce_notices(held, notices)
+      :ok = announce_frozen(frozen, held)
+      {:ok, frozen}
+    end
+  end
+
+  @typedoc """
+  Why a freeze or a hold was refused: the outbox row at the position is
+  about another Event, the one named (nil for a domain event about no
+  Event), than the consumer said.
+  """
+  @type other_event :: {:other_event, Ecto.UUID.t() | nil}
+
+  # The consumer names the Event, but the outbox row at the position says
+  # which Event its stream message is about: a mismatch would tie it to
+  # another Event's frozen record. A row gone (deleted by hand: the
+  # consumer's checkpoint holds retention back from it) says nothing, so the
+  # consumer's word is taken, and the parking warns the row is missing.
+  defp require_about(position, event_id) do
+    query =
+      from row in OutboxRow,
+        where:
+          row.transaction_id == ^position.transaction_id and row.sequence == ^position.sequence,
+        select: row.payload
+
+    with %{} = payload <- Repo.one(query),
+         about = StoredEvent.about_event(payload),
+         false <- about == normalized(event_id) do
+      {:error, {:other_event, about}}
+    else
+      _same_or_gone -> :ok
+    end
+  end
+
+  defp normalized(event_id) do
+    case Ecto.UUID.cast(event_id) do
+      {:ok, normalized} -> normalized
+      :error -> event_id
+    end
   end
 
   @doc """
@@ -149,28 +194,31 @@ defmodule Server.DomainEvents.FrozenEvents do
   changes nothing and answers `{:ok, :not_frozen}`: the consumer then
   handles the stream message as any other.
   """
-  @spec hold(String.t(), Position.t(), Ecto.UUID.t()) :: {:ok, :held | :not_frozen}
+  @spec hold(String.t(), Position.t(), Ecto.UUID.t()) ::
+          {:ok, :held | :not_frozen} | {:error, other_event()}
   def hold(consumer, %Position{} = position, event_id) when is_binary(consumer) do
-    {:ok, answer} =
-      Repo.transact(fn ->
-        case lock_frozen(consumer, event_id) do
-          nil ->
-            {:ok, :not_frozen}
+    with :ok <- require_about(position, event_id) do
+      {:ok, answer} =
+        Repo.transact(fn ->
+          case lock_frozen(consumer, event_id) do
+            nil ->
+              {:ok, :not_frozen}
 
-          %FrozenEventRow{} = frozen ->
-            {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
-            :ok = ConsumerPositions.save(consumer, position)
-            {:ok, {:held, held, notices}}
-        end
-      end)
+            %FrozenEventRow{} = frozen ->
+              {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
+              :ok = ConsumerPositions.save(consumer, position)
+              {:ok, {:held, held, notices}}
+          end
+        end)
 
-    case answer do
-      {:held, held, notices} ->
-        :ok = ParkedStreamMessages.announce_notices(held, notices)
-        {:ok, :held}
+      case answer do
+        {:held, held, notices} ->
+          :ok = ParkedStreamMessages.announce_notices(held, notices)
+          {:ok, :held}
 
-      :not_frozen ->
-        {:ok, :not_frozen}
+        :not_frozen ->
+          {:ok, :not_frozen}
+      end
     end
   end
 

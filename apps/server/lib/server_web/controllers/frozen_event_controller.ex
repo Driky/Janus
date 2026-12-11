@@ -5,6 +5,7 @@ defmodule ServerWeb.FrozenEventController do
   alias OpenApiSpex.Schema
   alias Server.DomainEvents.FrozenEvents
   alias ServerWeb.ConsumerPositionCheck
+  alias ServerWeb.RenderValidationErrors
   alias ServerWeb.Schemas.ErrorResponse
   alias ServerWeb.Schemas.FreezeEventRequest
   alias ServerWeb.Schemas.FreezeEventResponse
@@ -44,7 +45,7 @@ defmodule ServerWeb.FrozenEventController do
         {"Nothing is frozen: the consumer is not the requesting client, which may freeze its own Events only",
          "application/json", ErrorResponse},
       unprocessable_entity:
-        {"Nothing is frozen: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID",
+        {"Nothing is frozen: the body is not what is described here, its position is not one the stream reads as Last-Event-ID, or the stream message at its position is about another Event than its event_id (when the outbox row at the position is gone, the server cannot tell, and takes the consumer's event_id)",
          "application/json", ValidationErrorResponse},
       service_unavailable:
         {"Nothing is frozen: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer may ask again.",
@@ -56,14 +57,18 @@ defmodule ServerWeb.FrozenEventController do
 
     case ConsumerPositionCheck.check(request.position) do
       {:ok, position} ->
-        {:ok, frozen} = FrozenEvents.freeze(consumer, position, request.event_id, request.error)
+        case FrozenEvents.freeze(consumer, position, request.event_id, request.error) do
+          {:ok, frozen} ->
+            json(conn, %{
+              consumer: consumer,
+              event_id: frozen.event_id,
+              position: StreamPosition.event_id(position),
+              frozen_at: DateTime.to_iso8601(frozen.frozen_at)
+            })
 
-        json(conn, %{
-          consumer: consumer,
-          event_id: frozen.event_id,
-          position: StreamPosition.event_id(position),
-          frozen_at: DateTime.to_iso8601(frozen.frozen_at)
-        })
+          {:error, {:other_event, about}} ->
+            refuse_other_event(conn, about)
+        end
 
       {:refused, refusal} ->
         ConsumerPositionCheck.refuse(conn, refusal, "froze nothing")
@@ -89,7 +94,7 @@ defmodule ServerWeb.FrozenEventController do
         {"Nothing is held back: the consumer is not the requesting client, which may hold back its own stream messages only",
          "application/json", ErrorResponse},
       unprocessable_entity:
-        {"Nothing is held back: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID",
+        {"Nothing is held back: the body is not what is described here, its position is not one the stream reads as Last-Event-ID, or the stream message at its position is about another Event than its event_id (when the outbox row at the position is gone, the server cannot tell, and takes the consumer's event_id)",
          "application/json", ValidationErrorResponse},
       service_unavailable:
         {"Nothing is held back: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer may ask again.",
@@ -101,17 +106,34 @@ defmodule ServerWeb.FrozenEventController do
 
     case ConsumerPositionCheck.check(request.position) do
       {:ok, position} ->
-        {:ok, outcome} = FrozenEvents.hold(consumer, position, request.event_id)
+        case FrozenEvents.hold(consumer, position, request.event_id) do
+          {:ok, outcome} ->
+            json(conn, %{
+              consumer: consumer,
+              event_id: request.event_id,
+              position: StreamPosition.event_id(position),
+              outcome: Atom.to_string(outcome)
+            })
 
-        json(conn, %{
-          consumer: consumer,
-          event_id: request.event_id,
-          position: StreamPosition.event_id(position),
-          outcome: Atom.to_string(outcome)
-        })
+          {:error, {:other_event, about}} ->
+            refuse_other_event(conn, about)
+        end
 
       {:refused, refusal} ->
         ConsumerPositionCheck.refuse(conn, refusal, "held back nothing")
     end
+  end
+
+  # The outbox row at the position says which Event its stream message is
+  # about; the client named another.
+  defp refuse_other_event(conn, about) do
+    which = if about, do: "Event #{about}", else: "no Event"
+
+    RenderValidationErrors.call(conn, [
+      %{
+        pointer: "/event_id",
+        message: "the stream message at this position is about #{which}, not this one"
+      }
+    ])
   end
 end
