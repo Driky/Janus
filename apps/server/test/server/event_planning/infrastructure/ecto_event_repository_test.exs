@@ -283,6 +283,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert versions(event_id) == expected_versions
   end
 
+  # A call for interest whose date was set reads back with its date
+  # fixed, never tentative again.
+  test "stores the date set on an event, which a fetch reads back scheduled with its date fixed" do
+    gauging_interest = gauging_interest!(Uniq.UUID.uuid7())
+    {:ok, scheduled, event_scheduled} = Event.set_date(gauging_interest, @set_schedule, @drafter)
+
+    {:ok, _stored} = EctoEventRepository.set_date(scheduled, event_scheduled)
+
+    assert EctoEventRepository.fetch(scheduled.id) == {:ok, scheduled}
+  end
+
   test "advances the Event version by one with the EventScheduled of a date set" do
     event_id = Uniq.UUID.uuid7()
     gauging_interest = gauging_interest!(event_id)
