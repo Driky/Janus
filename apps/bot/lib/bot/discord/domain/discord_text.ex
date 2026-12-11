@@ -41,6 +41,20 @@ defmodule Bot.Discord.Domain.DiscordText do
   def characters(text, max),
     do: text |> String.to_charlist() |> Enum.take(max) |> List.to_string()
 
+  # Discord's markdown takes a backslash before any ASCII punctuation as
+  # that character itself: escaping every one of them covers each rule
+  # (bold, italics, code, strikethrough, spoilers, headings, quotes,
+  # lists, links, mentions) without tracking which character starts which.
+  @markdown_characters ~r/[!-\/:-@\[-`{-~]/
+
+  @doc """
+  `text` as it is written into a message's content, which Discord reads
+  as markdown: every ASCII punctuation character is escaped with a
+  backslash, so Discord shows it as typed and gives it no meaning.
+  """
+  @spec escape_markdown(String.t()) :: String.t()
+  def escape_markdown(text), do: Regex.replace(@markdown_characters, text, "\\\\\\0")
+
   @doc "How many characters (code points) Discord counts in `text`."
   @spec character_count(String.t()) :: non_neg_integer()
   def character_count(text), do: text |> String.to_charlist() |> length()

@@ -18,6 +18,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   """
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventCard
   alias Bot.Discord.Domain.EventForumPost
@@ -134,8 +135,11 @@ defmodule Bot.Discord.Domain.SetupCard do
   """
   @spec cancel_confirmation(Event.t()) :: message()
   def cancel_confirmation(%Event{event_id: event_id, title: title} = event) do
+    escaped_title = DiscordText.escape_markdown(title)
+    consequence = cancel_consequence(event)
+
     %{
-      content: "Cancel #{title}? #{cancel_consequence(event)}",
+      content: "Cancel #{escaped_title}? #{consequence}",
       controls: [
         Map.put(control("Yes, cancel it", @confirm_cancel, event_id), :style, :danger),
         control("Keep it", @keep, event_id)
