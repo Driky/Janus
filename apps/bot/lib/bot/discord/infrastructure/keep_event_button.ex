@@ -20,15 +20,22 @@ defmodule Bot.Discord.Infrastructure.KeepEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    {:ok, event} = ReadEvent.run(server(), ButtonId.event_id(button_id), person)
+    case ReadEvent.run(server(), ButtonId.event_id(button_id), person) do
+      {:ok, event} ->
+        edit_reply(interaction, SetupCard.kept(event), :done)
 
+      # A draft the Person no longer organizes, or an event gone.
+      {:error, :not_found} ->
+        edit_reply(interaction, SetupCard.no_longer_available(), {:refused, :not_found})
+    end
+  end
+
+  # The confirmation becomes one line, with no button left to click.
+  defp edit_reply(interaction, content, answer) do
     {:ok, _message} =
-      discord_api().edit_interaction_response(interaction, %{
-        content: SetupCard.kept(event),
-        components: []
-      })
+      discord_api().edit_interaction_response(interaction, %{content: content, components: []})
 
-    :done
+    answer
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
