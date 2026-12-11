@@ -4,6 +4,7 @@ defmodule Bot.Discord.Infrastructure.SetDateButtonTest do
   use ExUnit.Case, async: false
 
   import Bot.Test.Interactions
+  import ExUnit.CaptureLog
   import Mox
 
   alias Bot.Discord.Domain.Event
@@ -62,6 +63,52 @@ defmodule Bot.Discord.Infrastructure.SetDateButtonTest do
                 "time_zone" => "Europe/Paris"
               }, :done}
   end
+
+  # An event with no date opens the form as the Call for interest form
+  # would, with the zone the server suggests. Neither read is a reason to
+  # keep the member from the form: one that fails or crashes leaves what
+  # it would prefill empty, and the server still checks the submission.
+  for {label, event_read, defaults_read, expected_values} <- [
+        {"an event with no date", :no_date, :suggests, %{"time_zone" => "America/New_York"}},
+        {"an event the bot could not read", :fails, :suggests,
+         %{"time_zone" => "America/New_York"}},
+        {"an event whose read crashed", :crashes, :suggests,
+         %{"time_zone" => "America/New_York"}},
+        {"an event with no date and no zone suggested, the read failing", :no_date, :fails, %{}},
+        {"an event with no date and no zone suggested, the read crashing", :no_date, :crashes,
+         %{}}
+      ] do
+    test "opens the Set date form for #{label}, prefilled with what could be read" do
+      interaction = button_interaction("set_date:#{@event_id}")
+      event_read = unquote(event_read)
+      defaults_read = unquote(defaults_read)
+      test_pid = self()
+
+      stub(Bot.ServerMock, :get_event_briefly, fn @event_id -> read_event(event_read) end)
+
+      stub(Bot.ServerMock, :new_event_defaults, fn @user_id, @guild_id ->
+        read_defaults(defaults_read)
+      end)
+
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+        send(test_pid, {:answered, response})
+        {:ok}
+      end)
+
+      {ended, _log} = with_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:answered, %{type: 9, data: form}}
+      assert {input_values(form), ended} == {unquote(Macro.escape(expected_values)), :done}
+    end
+  end
+
+  defp read_event(:no_date), do: {:ok, event(nil)}
+  defp read_event(:fails), do: {:error, :unavailable}
+  defp read_event(:crashes), do: raise(ArgumentError, "bad port")
+
+  defp read_defaults(:suggests), do: {:ok, %{time_zone: "America/New_York", forum_channel?: true}}
+  defp read_defaults(:fails), do: {:error, :timeout}
+  defp read_defaults(:crashes), do: raise(ArgumentError, "bad port")
 
   # 19:00 in Paris is 18:00 UTC in December.
   defp tentative_schedule do
