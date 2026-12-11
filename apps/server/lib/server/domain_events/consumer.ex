@@ -78,7 +78,7 @@ defmodule Server.DomainEvents.Consumer do
     catch
       kind, reason ->
         if database_away?(kind, reason),
-          do: :database_away,
+          do: warn_database_away(consumer, event, kind, reason),
           else: report_crash(consumer, event, kind, reason, __STACKTRACE__)
     else
       :ok -> ConsumerPositions.save(consumer, position)
@@ -98,6 +98,19 @@ defmodule Server.DomainEvents.Consumer do
 
     if report.parked, do: :parked, else: {:crashed, position}
   end
+
+  defp warn_database_away(consumer, event, kind, reason) do
+    Logger.warning(
+      "consumer #{consumer} could not handle the domain event at position " <>
+        "#{Position.to_string(Position.of(event))}, the database is away; it tries again " <>
+        "later: " <> cause(kind, reason)
+    )
+
+    :database_away
+  end
+
+  defp cause(:error, exception), do: Exception.message(exception)
+  defp cause(:exit, reason), do: Exception.format_exit(reason)
 
   defp what_next(%{parked: true}), do: "so it is parked and the consumer moves past it"
   defp what_next(%{parked: false}), do: "so it stops there and tries it again"
