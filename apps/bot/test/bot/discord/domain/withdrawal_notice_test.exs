@@ -108,6 +108,29 @@ defmodule Bot.Discord.Domain.WithdrawalNoticeTest do
     assert WithdrawalNotice.search_from(@envelope_id) == expected_snowflake
   end
 
+  # Only the bot's own message with this domain event's marker is its
+  # notice: anyone can type the footer's words in a message of their own,
+  # and another domain event's notice is for another withdrawal.
+  for {label, message, expected} <- [
+        {"the bot's message marked with the envelope ID",
+         %{id: "1", author_id: "900", footer: "Withdrawal 0193f1a2-7b3c-7def-8123-456789abcd01"},
+         true},
+        {"a member's message with the same footer",
+         %{id: "1", author_id: "901", footer: "Withdrawal 0193f1a2-7b3c-7def-8123-456789abcd01"},
+         false},
+        {"the bot's notice of another domain event",
+         %{id: "1", author_id: "900", footer: "Withdrawal 0193f1a2-7b3c-7def-8123-456789abcd02"},
+         false},
+        {"the bot's message with no footer", %{id: "1", author_id: "900", footer: nil}, false}
+      ] do
+    test "takes #{label} as the notice: #{expected}" do
+      bot_user_id = "900"
+      message = unquote(Macro.escape(message))
+
+      assert WithdrawalNotice.posted?(message, bot_user_id, @envelope_id) == unquote(expected)
+    end
+  end
+
   defp organizer(person_id, discord_user_id),
     do: %EventOrganizer{
       person_id: person_id,
