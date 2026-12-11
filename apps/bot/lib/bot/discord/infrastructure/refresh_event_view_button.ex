@@ -15,16 +15,19 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
   alias Bot.Discord.Application.ReadPersonalEventView
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.OverviewTab
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.OverviewTabMessage
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case ReadPersonalEventView.run(server(), ButtonId.event_id(button_id), person) do
-      {:ok, view} ->
-        edit_tab(interaction, view |> OverviewTab.card() |> OverviewTabMessage.edit(), :done)
+    case redrawn(interaction, ButtonId.event_id(button_id), person) do
+      {:ok, edit} ->
+        edit_tab(interaction, edit, :done)
 
       # No event the Person may see: the tab says so, with nothing left
       # to click.
@@ -35,7 +38,7 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
           {:refused, :not_found}
         )
 
-      {:error, reason} when reason in [:unavailable, :rejected] ->
+      {:error, reason} when reason in [:unavailable, :rejected, :crashed] ->
         say_not_refreshed(interaction, reason)
     end
   end
@@ -47,6 +50,22 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
     do: say_not_refreshed(interaction, :unavailable)
 
   def handle(interaction, _button_id, :error), do: say_not_refreshed(interaction, :crashed)
+
+  # Reading the view and drawing its tab are the risky steps: a crash of
+  # either leaves the tab as it was, with a private notice.
+  defp redrawn(interaction, event_id, person) do
+    with {:ok, view} <- ReadPersonalEventView.run(server(), event_id, person),
+         do: {:ok, view |> OverviewTab.card() |> OverviewTabMessage.edit()}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Refreshing the overview tab of the button interaction #{interaction.id} crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
 
   # The tab stays as it was, still true as of its last draw: a private
   # message beside it says the refresh failed. Editing the tab instead
