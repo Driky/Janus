@@ -109,7 +109,9 @@ defmodule Server.DomainEvents.FrozenEvents do
     the consumer reached its lower versions, and nothing failed.
   - **Dismissal** of the head by a Janus admin goes on with the resume as a
     handled replay does (`after_closed/2`); a replay or dismissal of a held
-    record behind the head is refused (`require_head/2`).
+    record behind the head is refused (`require_head/2`), and so is a
+    Janus admin's replay of a head not ready yet, naming the lower Event
+    version awaited (`require_ready_head/2`), which they may dismiss.
 
   Every write that touches a frozen Event (freeze, hold, outcome, retry,
   retry now, dismissal, replay, parking a crash) takes its locks in one
@@ -718,16 +720,21 @@ defmodule Server.DomainEvents.FrozenEvents do
   # (the start, for a consumer without one), so the consumer has reached
   # every lower version, which it then held, parked or dealt with. Until
   # then, replaying the head would hand it on before a lower version.
-  defp ready?(_frozen, %ParkedStreamMessageRow{event_version: nil}), do: true
+  defp ready?(frozen, head), do: awaited_version(frozen, head) == nil
 
-  defp ready?(frozen, %ParkedStreamMessageRow{event_version: event_version}) do
+  # The lowest Event version of the outbox rows of the Event of `frozen`
+  # below the version of `head` that lie past the consumer's checkpoint,
+  # the one the consumer is to reach next, or nil once there is none.
+  defp awaited_version(_frozen, %ParkedStreamMessageRow{event_version: nil}), do: nil
+
+  defp awaited_version(frozen, %ParkedStreamMessageRow{event_version: event_version}) do
     checkpoint =
       case ConsumerPositions.fetch(frozen.consumer) do
         {:ok, position} -> position
         :none -> Position.start()
       end
 
-    not Repo.exists?(
+    Repo.one(
       from row in OutboxRow,
         where:
           fragment("?->>'event_id'", row.payload) == ^frozen.event_id and
@@ -738,7 +745,8 @@ defmodule Server.DomainEvents.FrozenEvents do
               row.sequence,
               ^checkpoint.transaction_id,
               ^checkpoint.sequence
-            )
+            ),
+        select: min(row.event_version)
     )
   end
 
@@ -964,6 +972,34 @@ defmodule Server.DomainEvents.FrozenEvents do
       from parked in ParkedStreamMessageRow,
         where: parked.frozen_event_id == ^frozen_id and parked.status == "replaying"
     )
+  end
+
+  @doc """
+  Locks the frozen record of the held stream message of `consumer` at
+  `position`, in the caller's transaction, as `require_head/2` does, for a
+  Janus admin's replay: answers as it does, and also refuses the head
+  while it is not ready, `{:error, {:not_ready, awaited_version}}`, while
+  an outbox row of its Event with a lower Event version lies past the
+  consumer's checkpoint, `awaited_version` the lowest of them. A replay
+  then would hand the head on before that lower version; the retry job
+  replays it once the consumer reached it. A dismissal needs no readiness,
+  and takes `require_head/2`.
+  """
+  @spec require_ready_head(String.t(), Position.t()) ::
+          {:ok, FrozenEventRow.t() | nil}
+          | {:error,
+             {:not_head, Position.t()} | {:closed, String.t()} | {:not_ready, pos_integer()}}
+  def require_ready_head(consumer, %Position{} = position) do
+    case require_head(consumer, position) do
+      {:ok, %FrozenEventRow{} = frozen} ->
+        case awaited_version(frozen, held_at(frozen, consumer, position)) do
+          nil -> {:ok, frozen}
+          awaited_version -> {:error, {:not_ready, awaited_version}}
+        end
+
+      answer ->
+        answer
+    end
   end
 
   @doc """

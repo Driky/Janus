@@ -403,7 +403,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   `"replaying"`, with who asked and when, and counts the replay. The
   consumer's stream (`ServerWeb.DomainEventStream`) then sends it once, out
   of the stream's order and without moving any checkpoint, and the
-  consumer reports its outcome (`report_replay/4`).
+  consumer reports its outcome (`report_replay/4`). Of a frozen Event,
+  only the head is replayed (`{:not_head, head}` otherwise), and only once
+  it is ready: while an outbox row of its Event with a lower Event version
+  lies past the consumer's checkpoint, the replay is refused
+  (`{:not_ready, awaited_version}`), since it would hand the head on
+  before that version; the retry job replays it once the consumer reached
+  it, and a dismissal is allowed meanwhile.
 
   Once the request has committed, it wakes the readers of the outbox, as
   a command that recorded domain events does, so the consumer's stream
@@ -457,7 +463,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp request_replay(consumer, position, janus_admin) do
     now = DateTime.utc_now()
 
-    with {:ok, frozen} <- FrozenEvents.require_head(consumer, position) do
+    with {:ok, frozen} <- FrozenEvents.require_ready_head(consumer, position) do
       request_parked_replay(consumer, position, janus_admin, now, frozen)
     end
   end
