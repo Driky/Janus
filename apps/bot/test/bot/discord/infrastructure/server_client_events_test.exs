@@ -39,7 +39,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
                     "discord_user_id" => "80351110224678912"
                   }
                 ],
-                "participation_counts" => %{"interested" => 0},
+                "participation_counts" => %{"interested" => 0, "going" => 0, "declined" => 0},
                 "frozen" => false
               })
 
@@ -339,7 +339,11 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     counted_body =
       @event_body
       |> JSON.decode!()
-      |> Map.put("participation_counts", %{"interested" => expected_interested_count})
+      |> Map.put("participation_counts", %{
+        "interested" => expected_interested_count,
+        "going" => 0,
+        "declined" => 0
+      })
       |> JSON.encode!()
 
     Bypass.expect_once(
@@ -352,6 +356,60 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     {:ok, event} = ServerClient.get_event(@event_id, @person_id)
 
     assert event.interested_count == expected_interested_count
+  end
+
+  # The status card shows how many participants are Going, the headcount
+  # while plus-ones do not exist.
+  test "get_event gives how many participants are Going to the event", %{bypass: bypass} do
+    expected_going_count = 2
+
+    counted_body =
+      @event_body
+      |> JSON.decode!()
+      |> Map.put("participation_counts", %{
+        "interested" => 3,
+        "going" => expected_going_count,
+        "declined" => 0
+      })
+      |> JSON.encode!()
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 200, counted_body)
+    )
+
+    {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+    assert event.going_count == expected_going_count
+  end
+
+  # The status card shows how many participants said they are not coming:
+  # those Declined.
+  test "get_event gives how many participants are Declined", %{bypass: bypass} do
+    expected_declined_count = 4
+
+    counted_body =
+      @event_body
+      |> JSON.decode!()
+      |> Map.put("participation_counts", %{
+        "interested" => 3,
+        "going" => 2,
+        "declined" => expected_declined_count
+      })
+      |> JSON.encode!()
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/events/#{@event_id}",
+      &respond(&1, 200, counted_body)
+    )
+
+    {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+    assert event.declined_count == expected_declined_count
   end
 
   # Both cards say so while the bot holds back the event's domain events.

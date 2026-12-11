@@ -78,15 +78,27 @@ defmodule ServerWeb.Schemas.Event do
         participation_counts: %Schema{
           type: :object,
           description:
-            "How many participants the event has in each Participation status, counted when the event is read. Going and Declined counts join with the stories that add those statuses.",
+            "How many participants the event has in each Participation status, counted when the event is read. Withdrawn and Removed join with the stories that add them.",
           properties: %{
             interested: %Schema{
               type: :integer,
               minimum: 0,
               description: "How many participants are Interested. A draft has none."
+            },
+            going: %Schema{
+              type: :integer,
+              minimum: 0,
+              description:
+                "How many participants are Going, the attendees: the headcount, while plus-ones do not exist. A draft, and an event not scheduled yet, has none."
+            },
+            declined: %Schema{
+              type: :integer,
+              minimum: 0,
+              description:
+                "How many participants are Declined, having answered Can't make it, off the roster: those who were on it and those who never were. A draft has none."
             }
           },
-          required: [:interested],
+          required: [:interested, :going, :declined],
           additionalProperties: false
         },
         frozen: %Schema{

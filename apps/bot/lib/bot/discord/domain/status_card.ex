@@ -6,21 +6,29 @@ defmodule Bot.Discord.Domain.StatusCard do
 
   In this version the card shows the event's title, its description, when
   it takes place in its own time zone and in each viewer's (Discord
-  timestamp markup), how long it lasts, how many participants are
-  Interested, as the server's participation counts give it (every
-  participant, so it can briefly disagree with the Overview tab's count,
-  taken from the roster), and its organizers. It never shows money. The Going and
-  Declined counts come with the stories that add those statuses, and open
-  tasks with tasks. A cancelled event's card leads its description with
-  the line "Cancelled: this event is off.", and a frozen event's (the bot
-  holds back its domain events behind a failed critical handler) with the
-  line saying its updates are paused while a problem is fixed and nothing
-  anyone does is lost, the whole cut to what Discord takes. Its buttons so far are Interested, then Details, which opens the
-  clicker's personal event view, on every status the post is drawn for
-  but Cancelled, since the server says whether the event still takes
-  interest; a cancelled event takes none, so its card offers Details
-  alone. Each other control comes with the feature that adds it, since a
-  button with no handler would answer that it no longer works.
+  timestamp markup), how long it lasts, how many participants are Going,
+  then how many are Interested, then how many are Declined, as the
+  server's participation counts give them (every participant, so they can
+  briefly disagree with the Overview tab's counts, taken from the roster),
+  and its organizers. The Going count is the attendees, the headcount
+  while plus-ones do not exist; the Declined count holds those who
+  answered Can't make it, whether or not they were on the roster before.
+  It never shows money. Open tasks come with tasks. A cancelled event's
+  card leads its description with the line "Cancelled: this event is
+  off.", and a frozen event's (the bot holds back its domain events
+  behind a failed critical handler) with the line saying its updates are
+  paused while a problem is fixed and nothing anyone does is lost, the
+  whole cut to what Discord takes. Its buttons so far are Interested,
+  then Can't make it, then Details, which opens the clicker's personal
+  event view, on every status the post is drawn for but Cancelled, since
+  the server says whether the event still takes either answer; a
+  cancelled event takes none, so its card offers Details alone. A
+  scheduled event's card also offers Going, between Interested and Can't
+  make it: Going is open once the date is fixed for good, so a card of an
+  event gauging interest, picking a date or past Scheduled does not offer
+  it, and the server refuses a click on a card drawn before the event
+  moved on. Each other control comes with the feature that adds it, since
+  a button with no handler would answer that it no longer works.
 
   Its footer is the post marker, `Event ID <event_id>`, which says which
   event the post is about: the bot holds no state, so it finds a post it
@@ -53,6 +61,8 @@ defmodule Bot.Discord.Domain.StatusCard do
   # Never renamed: the posts already drawn carry it (see the README's
   # "Buttons").
   @declare_interest "declare_interest"
+  @confirm_attendance "confirm_attendance"
+  @decline_participation "decline_participation"
   @open_event_view "open_event_view"
 
   # Discord takes a post's name of at most 100 characters, counted as
@@ -62,6 +72,20 @@ defmodule Bot.Discord.Domain.StatusCard do
   @doc "The action of the Interested button, tied to the event. Never renamed."
   @spec declare_interest_action() :: String.t()
   def declare_interest_action, do: @declare_interest
+
+  @doc """
+  The action of the Going button, tied to the event, which confirms the
+  clicker's attendance. Never renamed.
+  """
+  @spec confirm_attendance_action() :: String.t()
+  def confirm_attendance_action, do: @confirm_attendance
+
+  @doc """
+  The action of the Can't make it button, tied to the event, which
+  declines the clicker's participation. Never renamed.
+  """
+  @spec decline_participation_action() :: String.t()
+  def decline_participation_action, do: @decline_participation
 
   @doc """
   The action of the Details button, tied to the event, which opens the
@@ -79,7 +103,9 @@ defmodule Bot.Discord.Domain.StatusCard do
       fields:
         schedule_fields(event.mode, event.schedule) ++
           [
+            EventCard.field("Going", Integer.to_string(event.going_count)),
             EventCard.field("Interested", Integer.to_string(event.interested_count)),
+            EventCard.field("Declined", Integer.to_string(event.declined_count)),
             EventCard.field("Organizers", organizers(event.organizers))
           ],
       footer: post_marker(event.event_id),
@@ -87,14 +113,25 @@ defmodule Bot.Discord.Domain.StatusCard do
     }
   end
 
-  # A cancelled event takes no more interest; Details still shows what it
+  # A cancelled event takes no more answers; Details still shows what it
   # was.
   defp controls(%Event{status: "cancelled", event_id: event_id}),
     do: [control("Details", @open_event_view, event_id)]
 
+  # Going is offered once the date is fixed for good, while the event is
+  # scheduled, between Interested and Can't make it.
+  defp controls(%Event{status: "scheduled", event_id: event_id}),
+    do: [
+      control("Interested", @declare_interest, event_id),
+      control("Going", @confirm_attendance, event_id),
+      control("Can't make it", @decline_participation, event_id),
+      control("Details", @open_event_view, event_id)
+    ]
+
   defp controls(%Event{event_id: event_id}),
     do: [
       control("Interested", @declare_interest, event_id),
+      control("Can't make it", @decline_participation, event_id),
       control("Details", @open_event_view, event_id)
     ]
 

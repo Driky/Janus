@@ -2,6 +2,68 @@
   "components": {
     "responses": {},
     "schemas": {
+      "AttendanceConfirmed": {
+        "additionalProperties": false,
+        "description": "A participant on a scheduled event's roster confirmed they are Going: an attendee, counted in its headcount and its cost splits. A RosterChanged follows it, in the same transaction.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AttendanceConfirmedData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always AttendanceConfirmed for this one.",
+            "enum": [
+              "AttendanceConfirmed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "AttendanceConfirmed",
+        "type": "object"
+      },
+      "AttendanceConfirmedData": {
+        "additionalProperties": false,
+        "description": "The payload of an AttendanceConfirmed domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event the participant confirmed they are Going to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the participant who confirmed they are Going.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "person_id"
+        ],
+        "title": "AttendanceConfirmedData",
+        "type": "object"
+      },
       "CancelEventConflict": {
         "additionalProperties": false,
         "description": "Why the event could not be cancelled, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
@@ -48,6 +110,57 @@
           "acting_person_id"
         ],
         "title": "CancelEventRequest",
+        "type": "object"
+      },
+      "ConfirmAttendanceConflict": {
+        "additionalProperties": false,
+        "description": "Why the Person cannot be Going, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_published: the event is a draft, which only its organizers see, and takes no Going until it is published and scheduled. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more Going. not_scheduled: the event gauges interest or picks a date, and takes Going once its date is fixed for good, when it is scheduled. not_on_roster: the Person is not on the event's roster, having no participation in it or being Declined: anyone joins its roster as Interested first, then confirms Going.",
+                "enum": [
+                  "not_published",
+                  "no_longer_open",
+                  "not_scheduled",
+                  "not_on_roster"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "ConfirmAttendanceConflict",
+        "type": "object"
+      },
+      "ConfirmAttendanceRequest": {
+        "additionalProperties": false,
+        "description": "The participant confirming they are Going to an event. It states no Discord server: any participant on the event's roster may confirm, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person confirming attendance (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id"
+        ],
+        "title": "ConfirmAttendanceRequest",
         "type": "object"
       },
       "ConsumerPositionResponse": {
@@ -118,6 +231,55 @@
         "title": "DeclareInterestRequest",
         "type": "object"
       },
+      "DeclineParticipationConflict": {
+        "additionalProperties": false,
+        "description": "Why the Person cannot decline, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_published: the event is a draft, which only its organizers see, and takes no decline until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more RSVP answers.",
+                "enum": [
+                  "not_published",
+                  "no_longer_open"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "DeclineParticipationConflict",
+        "type": "object"
+      },
+      "DeclineParticipationRequest": {
+        "additionalProperties": false,
+        "description": "The Person answering Can't make it to an event. It states no Discord server: anyone who may see the event may decline, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person declining (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id"
+        ],
+        "title": "DeclineParticipationRequest",
+        "type": "object"
+      },
       "DiscordPersonResponse": {
         "additionalProperties": false,
         "description": "The Person behind a Discord account.",
@@ -172,11 +334,13 @@
         "description": "A domain event the server publishes, one of the variants below, told apart by `type`. A consumer skips a type it does not know yet, since the server deploys before its clients.",
         "discriminator": {
           "mapping": {
+            "AttendanceConfirmed": "#/components/schemas/AttendanceConfirmed",
             "EventCancelled": "#/components/schemas/EventCancelled",
             "EventDrafted": "#/components/schemas/EventDrafted",
             "EventPublished": "#/components/schemas/EventPublished",
             "EventTookPlace": "#/components/schemas/EventTookPlace",
             "InterestDeclared": "#/components/schemas/InterestDeclared",
+            "ParticipationDeclined": "#/components/schemas/ParticipationDeclined",
             "RosterChanged": "#/components/schemas/RosterChanged"
           },
           "propertyName": "type"
@@ -199,6 +363,12 @@
           },
           {
             "$ref": "#/components/schemas/InterestDeclared"
+          },
+          {
+            "$ref": "#/components/schemas/AttendanceConfirmed"
+          },
+          {
+            "$ref": "#/components/schemas/ParticipationDeclined"
           }
         ],
         "title": "DomainEvent",
@@ -476,8 +646,18 @@
           },
           "participation_counts": {
             "additionalProperties": false,
-            "description": "How many participants the event has in each Participation status, counted when the event is read. Going and Declined counts join with the stories that add those statuses.",
+            "description": "How many participants the event has in each Participation status, counted when the event is read. Withdrawn and Removed join with the stories that add them.",
             "properties": {
+              "declined": {
+                "description": "How many participants are Declined, having answered Can't make it, off the roster: those who were on it and those who never were. A draft has none.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "going": {
+                "description": "How many participants are Going, the attendees: the headcount, while plus-ones do not exist. A draft, and an event not scheduled yet, has none.",
+                "minimum": 0,
+                "type": "integer"
+              },
               "interested": {
                 "description": "How many participants are Interested. A draft has none.",
                 "minimum": 0,
@@ -485,7 +665,9 @@
               }
             },
             "required": [
-              "interested"
+              "interested",
+              "going",
+              "declined"
             ],
             "type": "object"
           },
@@ -1137,9 +1319,11 @@
             "type": "string"
           },
           "status": {
-            "description": "The Participation status. interested: on the event's roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.",
+            "description": "The Participation status. interested: on the event's roster, not yet committed. going: on the event's roster, committed, an attendee counted in its headcount and its cost splits. declined: answered Can't make it, off the roster; they come back as Interested. Withdrawn and Removed arrive with the stories that add them.",
             "enum": [
-              "interested"
+              "interested",
+              "going",
+              "declined"
             ],
             "type": "string"
           }
@@ -1152,6 +1336,68 @@
         "title": "Participation",
         "type": "object"
       },
+      "ParticipationDeclined": {
+        "additionalProperties": false,
+        "description": "A Person answered Can't make it to a published event: they are Declined, a participant off its roster. When they were on the roster, Interested or Going, a RosterChanged follows it, in the same transaction; a Person who had no participation never was on the roster, and none follows.",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ParticipationDeclinedData"
+          },
+          "event_id": {
+            "description": "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "id": {
+            "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at": {
+            "description": "When the change happened, in RFC 3339.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "Which domain event this is; always ParticipationDeclined for this one.",
+            "enum": [
+              "ParticipationDeclined"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "event_id",
+          "occurred_at",
+          "data"
+        ],
+        "title": "ParticipationDeclined",
+        "type": "object"
+      },
+      "ParticipationDeclinedData": {
+        "additionalProperties": false,
+        "description": "The payload of a ParticipationDeclined domain event.",
+        "properties": {
+          "event_id": {
+            "description": "The event the Person answered Can't make it to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "The PersonId of the Person who answered Can't make it.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "person_id"
+        ],
+        "title": "ParticipationDeclinedData",
+        "type": "object"
+      },
       "PersonalEventView": {
         "additionalProperties": false,
         "description": "What one Person sees of one event in their personal event view: the event, their own Participation status, and the event's roster.",
@@ -1160,16 +1406,18 @@
             "$ref": "#/components/schemas/Event"
           },
           "participation_status": {
-            "description": "The Person's own Participation status in the event, or null while they have no participation in it. It always agrees with roster: a status that puts the Person on the roster is given only when roster lists them. interested: on the roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them.",
+            "description": "The Person's own Participation status in the event, or null while they have no participation in it. It always agrees with roster: a status that puts the Person on the roster is given only when roster lists them. interested: on the roster, not yet committed. going: on the roster, committed, an attendee. declined: answered Can't make it, off the roster, which does not list them. Withdrawn and Removed arrive with the stories that add them.",
             "enum": [
               "interested",
+              "going",
+              "declined",
               null
             ],
             "nullable": true,
             "type": "string"
           },
           "roster": {
-            "description": "The participants on the event's roster (so far those Interested), in the order they joined the event, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it.",
+            "description": "The participants on the event's roster, those Interested and those Going, in the order they joined the roster, a participant who declined and came back counting from their return, the Person included when they are on it. A participant whose Person is gone (a merge of two Persons will leave one gone) is left out, so the roster can be shorter than event.participation_counts gives, which counts every participant and is read apart from it.",
             "items": {
               "$ref": "#/components/schemas/RosterParticipant"
             },
@@ -1424,9 +1672,10 @@
             "type": "string"
           },
           "status": {
-            "description": "The participant's Participation status, one of those on the roster. interested: on the roster, not yet committed. Going arrives with the story that adds it.",
+            "description": "The participant's Participation status, one of those on the roster. interested: on the roster, not yet committed. going: on the roster, committed, an attendee counted in the event's headcount and its cost splits.",
             "enum": [
-              "interested"
+              "interested",
+              "going"
             ],
             "type": "string"
           }
@@ -2864,10 +3113,133 @@
         "tags": []
       }
     },
+    "/api/events/{event_id}/confirm-attendance": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first, a participant who declined included. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.",
+        "operationId": "confirmAttendance",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmAttendanceRequest"
+              }
+            }
+          },
+          "description": "The participant confirming attendance",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Participation"
+                }
+              }
+            },
+            "description": "The participant is Going, an attendee of the event: newly, or as they were already"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmAttendanceConflict"
+                }
+              }
+            },
+            "description": "The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); or the Person is not on its roster, having no participation in it, never having declared interest, or being Declined (reason not_on_roster). The reasons are checked in that order"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded"
+          }
+        },
+        "summary": "Confirm attendance at a scheduled event, a participant on its roster becoming Going",
+        "tags": []
+      }
+    },
     "/api/events/{event_id}/declare-interest": {
       "post": {
         "callbacks": {},
-        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, from which the bot redraws the event's status card with the new count. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Interested button), the web app for the Person of its signed-in session. It records InterestDeclared, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant Going is Interested again, since Interested is an RSVP answer too, and a participant Declined comes back to the roster Interested, as anyone joins; both record the same. A Person already Interested is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
         "operationId": "declareInterest",
         "parameters": [
           {
@@ -2901,7 +3273,7 @@
                 }
               }
             },
-            "description": "The Person is Interested, on the event's roster: newly, or as they were already"
+            "description": "The Person is Interested, on the event's roster: newly, again after being Going or Declined, or as they were already"
           },
           "400": {
             "content": {
@@ -2984,6 +3356,129 @@
           }
         },
         "summary": "Declare interest in a published event, joining its roster as Interested",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/decline-participation": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster.",
+        "operationId": "declineParticipation",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineParticipationRequest"
+              }
+            }
+          },
+          "description": "The Person declining",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Participation"
+                }
+              }
+            },
+            "description": "The Person is Declined, off the event's roster: newly, or as they were already"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclineParticipationConflict"
+                }
+              }
+            },
+            "description": "The event takes no decline, and nothing is recorded: it is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open). The reasons are checked in that order"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded"
+          }
+        },
+        "summary": "Decline a published event, Can't make it, the Person becoming Declined",
         "tags": []
       }
     },

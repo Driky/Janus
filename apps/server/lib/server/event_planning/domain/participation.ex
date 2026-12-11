@@ -6,9 +6,16 @@ defmodule Server.EventPlanning.Domain.Participation do
   are Interested or Going.
 
   So far a Person becomes Interested by declaring interest
-  (`declare_interest/3`), which puts them on the roster. Going, Declined,
-  Withdrawn and Removed, and the plus-ones, join it with the stories that
-  add them.
+  (`declare_interest/3`), which puts them on the roster, and a participant
+  on it becomes Going, an attendee, by confirming attendance
+  (`confirm_attendance/3`) once the event is scheduled; a Going
+  participant who declares interest is Interested again, since both are
+  RSVP answers. Can't make it is the third answer
+  (`decline_participation/3`): anyone who may see a published event that
+  still takes interest becomes Declined, a participant off the roster,
+  whether or not they had a participation, and comes back the way anyone
+  joins, Interested first, then Going. Withdrawn and Removed, and the
+  plus-ones, join it with the stories that add them.
 
   Every change to the roster (a Person joining it or leaving it, or a
   participant's status changing between Interested and Going) records
@@ -20,14 +27,22 @@ defmodule Server.EventPlanning.Domain.Participation do
   it, the ones later stories add included.
   """
 
+  alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.InterestDeclared
+  alias Server.EventPlanning.Domain.ParticipationDeclined
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.RosterChanged
 
-  @typedoc "Where the participant stands: so far Interested, on the roster."
-  @type status :: :interested
+  @typedoc """
+  Where the participant stands: so far Interested or Going, both on the
+  roster, or Declined, off it.
+  """
+  @type status :: roster_status() | :declined
+
+  @typedoc "The statuses that put a participant on the roster: Interested and Going."
+  @type roster_status :: :interested | :going
 
   @enforce_keys [:event_id, :person_id, :status]
   defstruct @enforce_keys
@@ -35,11 +50,11 @@ defmodule Server.EventPlanning.Domain.Participation do
   @type t :: %__MODULE__{event_id: EventId.t(), person_id: PersonId.t(), status: status()}
 
   # The statuses that put a participant on the roster: Interested and
-  # Going, so far Interested only.
-  @roster_statuses [:interested]
+  # Going.
+  @roster_statuses [:interested, :going]
 
-  @doc "The statuses that put a participant on the roster, so far Interested only."
-  @spec roster_statuses() :: [status(), ...]
+  @doc "The statuses that put a participant on the roster: Interested and Going."
+  @spec roster_statuses() :: [roster_status(), ...]
   def roster_statuses, do: @roster_statuses
 
   @doc "Whether `participation` puts its participant on the roster."
@@ -51,10 +66,11 @@ defmodule Server.EventPlanning.Domain.Participation do
   participation in it, nil while they have none: the participation it
   leaves them with, Interested, and the domain events it records:
   `InterestDeclared`, then `RosterChanged`, since the Person joins the
-  roster. A Person already Interested stays so and records nothing, so a
-  repeat click is answered as the first one was. What
-  `Server.EventPlanning.Domain.Event.takes_interest/1` refuses is
-  refused, and nothing is recorded.
+  roster, Declined ones coming back to it, or, Going already, goes back to
+  Interested, a change of their status on it. A Person already Interested
+  stays so and records nothing, so a repeat click is answered as the first
+  one was. What `Server.EventPlanning.Domain.Event.takes_interest/1`
+  refuses is refused, and nothing is recorded.
   """
   @spec declare_interest(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [InterestDeclared.t() | RosterChanged.t()]}
@@ -79,6 +95,121 @@ defmodule Server.EventPlanning.Domain.Participation do
          event_id,
          person_id,
          %__MODULE__{event_id: event_id, person_id: person_id, status: :interested} =
+           participation
+       ),
+       do: {:ok, participation, []}
+
+  # Going, or Declined, back on the roster.
+  defp interested(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: status} = participation
+       )
+       when status in [:going, :declined] do
+    recorded = [
+      %InterestDeclared{event_id: event_id, person_id: person_id},
+      %RosterChanged{event_id: event_id}
+    ]
+
+    {:ok, %{participation | status: :interested}, recorded}
+  end
+
+  @doc """
+  Confirms the attendance of `person_id` at `event`, given their
+  participation in it, nil while they have none: the participation it
+  leaves them with, Going, and the domain events it records:
+  `AttendanceConfirmed`, then `RosterChanged`, since their status on the
+  roster changes from Interested. A participant already Going stays so and
+  records nothing, so a repeat click is answered as the first one was.
+  Refused, recording nothing, in this order: what
+  `Server.EventPlanning.Domain.Event.takes_going/1` refuses (a draft, an
+  event no longer open, one not scheduled yet), then a Person who is not
+  on the roster (`:not_on_roster`), with no participation or Declined:
+  anyone joins it as Interested first, one who declined included.
+  """
+  @spec confirm_attendance(Event.t(), PersonId.t(), t() | nil) ::
+          {:ok, t(), [AttendanceConfirmed.t() | RosterChanged.t()]}
+          | {:error, :not_published | :no_longer_open | :not_scheduled | :not_on_roster}
+  def confirm_attendance(%Event{} = event, %PersonId{} = person_id, participation) do
+    with :ok <- Event.takes_going(event),
+         do: going(event.id, person_id, participation)
+  end
+
+  # Anyone joins as Interested first: a Person with no participation is not
+  # on the roster, and neither is a participant who declined, who comes
+  # back Interested first.
+  defp going(_event_id, _person_id, nil), do: {:error, :not_on_roster}
+
+  defp going(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :declined}
+       ),
+       do: {:error, :not_on_roster}
+
+  defp going(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :interested} =
+           participation
+       ) do
+    recorded = [
+      %AttendanceConfirmed{event_id: event_id, person_id: person_id},
+      %RosterChanged{event_id: event_id}
+    ]
+
+    {:ok, %{participation | status: :going}, recorded}
+  end
+
+  defp going(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :going} = participation
+       ),
+       do: {:ok, participation, []}
+
+  @doc """
+  Declines the participation of `person_id` in `event`, given their
+  participation in it, nil while they have none: the participation it
+  leaves them with, Declined, and the domain events it records:
+  `ParticipationDeclined` alone for a Person with no participation, who
+  never was on the roster, and `ParticipationDeclined`, then
+  `RosterChanged`, for a participant Interested or Going, who leaves it.
+  A Person already Declined stays so and records nothing, so a repeat
+  click is answered as the first one was.
+  """
+  @spec decline_participation(Event.t(), PersonId.t(), t() | nil) ::
+          {:ok, t(), [ParticipationDeclined.t() | RosterChanged.t()]}
+          | {:error, :not_published | :no_longer_open}
+  def decline_participation(%Event{} = event, %PersonId{} = person_id, participation) do
+    with :ok <- Event.takes_decline(event),
+         do: declined(event.id, person_id, participation)
+  end
+
+  # A Person who never was on the roster leaves the roster as it was.
+  defp declined(event_id, person_id, nil) do
+    participation = %__MODULE__{event_id: event_id, person_id: person_id, status: :declined}
+    {:ok, participation, [%ParticipationDeclined{event_id: event_id, person_id: person_id}]}
+  end
+
+  defp declined(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: status} = participation
+       )
+       when status in @roster_statuses do
+    recorded = [
+      %ParticipationDeclined{event_id: event_id, person_id: person_id},
+      %RosterChanged{event_id: event_id}
+    ]
+
+    {:ok, %{participation | status: :declined}, recorded}
+  end
+
+  defp declined(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :declined} =
            participation
        ),
        do: {:ok, participation, []}

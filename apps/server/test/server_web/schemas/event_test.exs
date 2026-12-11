@@ -43,7 +43,7 @@ defmodule ServerWeb.Schemas.EventTest do
           "discord_user_id" => nil
         }
       ],
-      "participation_counts" => %{"interested" => 0},
+      "participation_counts" => %{"interested" => 0, "going" => 0, "declined" => 0},
       "frozen" => false
     }
 

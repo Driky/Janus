@@ -11,7 +11,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsSupervisor do
   once for a card, though a request a stopped one left queued in Nostrum
   may still reach Discord after it; a crash of the task supervisor
   restarts the edits too. The changes the edits waited to redraw are lost
-  with them, until the next change to each event's roster or the
+  with them, until the next change to each event's counts or the
   organizer's Refresh on its setup card, as when the bot stops, and so
   are the Discord servers they knew, which each card's next redraw
   reports again.

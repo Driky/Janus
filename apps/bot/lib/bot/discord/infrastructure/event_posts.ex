@@ -45,7 +45,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
 
   @doc """
   Updates the status card of the post of the event `event_id` after a
-  change to its roster: `:ok` once it is updated, or when there is
+  change to its counts: `:ok` once it is updated, or when there is
   nothing to update (the event is not published, or its post is gone,
   which this logs), or why the update failed, with what the update spent
   and learnt (see `Bot.Discord.Infrastructure.RedrawTally`): the Discord

@@ -41,9 +41,13 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.CancelEventConflict
   alias Janus.Client.CancelEventRequest
+  alias Janus.Client.ConfirmAttendanceConflict
+  alias Janus.Client.ConfirmAttendanceRequest
   alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DeclareInterestConflict
   alias Janus.Client.DeclareInterestRequest
+  alias Janus.Client.DeclineParticipationConflict
+  alias Janus.Client.DeclineParticipationRequest
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
   alias Janus.Client.DraftAgainDefaults
@@ -440,26 +444,18 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
     do: declare_interest(event_id, person_id, @timeout_ms)
 
   @doc """
-  Declares a Person's interest like `declare_interest/2`, giving up on an
-  attempt after `timeout_ms` milliseconds, with `client_options` as for
-  `ping/2`. An attempt that timed out, could not reach the server, or got
-  a 5xx, a 408 or a 429 is tried once more, as for `draft_event/3`: the
-  server answers a repeat declaration the same and records nothing more,
-  so a first attempt that committed after all is not told as a failure.
-  Each failed attempt is logged.
+  Declares a Person's interest like `declare_interest/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. A
+  failure is logged. Unlike drafting, whose idempotency key makes a
+  repeat draft nothing, the call is never tried again: a timeout, a lost
+  connection or a 5xx may come after the server committed it, and a retry
+  could then land after a newer answer of the same member, a click on
+  Going, and take them back to Interested. Such a failure is
+  `:unavailable`, and the member's next click is their latest answer.
   """
   @spec declare_interest(String.t(), String.t(), pos_integer(), keyword()) ::
           :ok | {:error, Server.declare_interest_failure()}
   def declare_interest(event_id, person_id, timeout_ms, client_options \\ []) do
-    attempt = fn -> attempt_declare_interest(event_id, person_id, timeout_ms, client_options) end
-
-    # As for draft_event/3.
-    with {:error, {:retry, _reason}} <- attempt.(),
-         {:error, {:retry, _reason}} <- attempt.(),
-         do: {:error, :unavailable}
-  end
-
-  defp attempt_declare_interest(event_id, person_id, timeout_ms, client_options) do
     options = operation_options(timeout_ms, client_options)
     body = %DeclareInterestRequest{acting_person_id: person_id}
 
@@ -474,13 +470,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-
-        failure =
-          if may_pass?(reason),
-            do: {:retry, reason},
-            else: declare_interest_failure(reason, details)
-
-        {:error, failure}
+        {:error, declare_interest_failure(reason, details)}
     end
   end
 
@@ -497,6 +487,105 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp interest_conflict("not_published"), do: :not_published
   defp interest_conflict("no_longer_open"), do: :no_longer_open
+
+  @impl true
+  def confirm_attendance(event_id, person_id),
+    do: confirm_attendance(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Confirms a Person's attendance like `confirm_attendance/2`, giving up
+  after `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  A failure is logged. The call is never tried again: a timeout, a lost
+  connection or a 5xx may come after the server committed it, and a retry
+  could then land after a newer answer of the same member, a click on
+  Interested, and make them Going again. Such a failure is `:unavailable`,
+  and the member's next click is their latest answer.
+  """
+  @spec confirm_attendance(String.t(), String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Server.confirm_attendance_failure()}
+  def confirm_attendance(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %ConfirmAttendanceRequest{acting_person_id: person_id}
+
+    case Operations.confirm_attendance(event_id, body, options) do
+      {:ok, _participation} ->
+        :ok
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Confirming the attendance of Person #{person_id} at event #{event_id}",
+          response: "Participation"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, confirm_attendance_failure(reason, details)}
+    end
+  end
+
+  # The 409 says why the Person cannot be Going, machine readably; a 409
+  # without that reason, which the spec does not describe, is refused
+  # otherwise.
+  defp confirm_attendance_failure(
+         {:error_response, 409},
+         %ConfirmAttendanceConflict{errors: %{reason: reason}}
+       ),
+       do: attendance_conflict(reason)
+
+  defp confirm_attendance_failure(reason, _details), do: read_failure(reason)
+
+  defp attendance_conflict("not_published"), do: :not_published
+  defp attendance_conflict("no_longer_open"), do: :no_longer_open
+  defp attendance_conflict("not_scheduled"), do: :not_scheduled
+  defp attendance_conflict("not_on_roster"), do: :not_on_roster
+
+  @impl true
+  def decline_participation(event_id, person_id),
+    do: decline_participation(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Declines a Person's participation like `decline_participation/2`,
+  giving up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`. A failure is logged. The call is never tried again: a
+  timeout, a lost connection or a 5xx may come after the server committed
+  it, and a retry could then land after a newer answer of the same
+  member, a click on Interested, and make them Declined again. Such a
+  failure is `:unavailable`, and the member's next click is their latest
+  answer.
+  """
+  @spec decline_participation(String.t(), String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Server.decline_participation_failure()}
+  def decline_participation(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %DeclineParticipationRequest{acting_person_id: person_id}
+
+    case Operations.decline_participation(event_id, body, options) do
+      {:ok, _participation} ->
+        :ok
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Declining the participation of Person #{person_id} in event #{event_id}",
+          response: "Participation"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, decline_participation_failure(reason, details)}
+    end
+  end
+
+  # The 409 says why the event takes no decline, machine readably; a 409
+  # without that reason, which the spec does not describe, is refused
+  # otherwise.
+  defp decline_participation_failure(
+         {:error_response, 409},
+         %DeclineParticipationConflict{errors: %{reason: reason}}
+       ),
+       do: decline_conflict(reason)
+
+  defp decline_participation_failure(reason, _details), do: read_failure(reason)
+
+  defp decline_conflict("not_published"), do: :not_published
+  defp decline_conflict("no_longer_open"), do: :no_longer_open
 
   @impl true
   def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)
@@ -643,6 +732,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       forum_post: to_forum_post(event.forum_post),
       organizers: Enum.map(event.organizers, &to_organizer/1),
       interested_count: event.participation_counts.interested,
+      going_count: event.participation_counts.going,
+      declined_count: event.participation_counts.declined,
       frozen: event.frozen
     }
   end

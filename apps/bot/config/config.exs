@@ -165,13 +165,16 @@ config :bot, :status_card_edits,
 # The handlers each domain event the server streams goes to, each a
 # Bot.Discord.Infrastructure.DomainEventHandler that leaves alone the
 # domain events it does not handle: an EventPublished draws the event's
-# forum post, and a RosterChanged marks its status card changed in the
-# status card edits (see :status_card_edits above), which redraw the card
-# with the counts the server gives then, collapsing the changes of a
-# window into one edit, and an EventCancelled draws the event's whole
-# post, which says it is off, then closes and locks it. InterestDeclared
-# has none: the RosterChanged recorded after it has the card redrawn, so
-# a click costs at most one redraw. Every draw of an event's post draws it again
+# forum post, and a RosterChanged or a ParticipationDeclined marks its
+# status card changed in the status card edits (see :status_card_edits
+# above), which redraw the card with the counts the server gives then,
+# collapsing the changes of a window into one edit, and an EventCancelled
+# draws the event's whole post, which says it is off, then closes and
+# locks it. ParticipationDeclined has one because a decline by a Person
+# who had no participation records no RosterChanged, yet changes the
+# Declined count. InterestDeclared and AttendanceConfirmed have none: the
+# RosterChanged recorded after each has the card redrawn, so such a click
+# costs at most one redraw. Every draw of an event's post draws it again
 # (Bot.Discord.Application.DrawEventPost), and every redraw of its card
 # edits it again (Bot.Discord.Application.UpdateStatusCard), so they
 # converge. None is critical (see Bot.Discord.Infrastructure.
@@ -183,6 +186,7 @@ config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,
     Bot.Discord.Infrastructure.RosterChangedHandler,
+    Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
     Bot.Discord.Infrastructure.EventCancelledHandler
   ]
 

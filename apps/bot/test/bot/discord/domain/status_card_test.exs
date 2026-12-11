@@ -59,7 +59,7 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   end
 
   # Paris is on UTC+1 in December. The footer is the post marker.
-  test "shows the event's title, description, when, duration, Interested count and organizers, with the post marker as its footer" do
+  test "shows the event's title, description, when, duration, Going and Interested counts and organizers, with the post marker as its footer" do
     expected_card = %{
       title: "Picnic by the lake",
       description: "Bring something to share.",
@@ -71,7 +71,9 @@ defmodule Bot.Discord.Domain.StatusCardTest do
               "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
         },
         %{name: "Duration", value: "3 hours"},
+        %{name: "Going", value: "0"},
         %{name: "Interested", value: "0"},
+        %{name: "Declined", value: "0"},
         %{name: "Organizers", value: "<@80351110224678912>"}
       ],
       footer: "Event ID #{@event_id}"
@@ -87,7 +89,9 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   test "shows how many participants are Interested after the schedule and before the organizers" do
     expected_fields = [
       %{name: "When", value: "No date yet."},
+      %{name: "Going", value: "0"},
       %{name: "Interested", value: "2"},
+      %{name: "Declined", value: "0"},
       %{name: "Organizers", value: "<@80351110224678912>"}
     ]
 
@@ -96,17 +100,90 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert card.fields == expected_fields
   end
 
-  # Every status the post is drawn for but Cancelled offers Interested,
-  # the server saying whether the event still takes interest, and Details,
-  # which opens the clicker's personal event view. The custom IDs already
-  # posted keep their action and event, so this pins them.
-  for status <- ~w(gauging_interest picking_a_date scheduled took_place settling_up done) do
-    test "has Interested, declare_interest:<event_id>, then Details, open_event_view:<event_id>, while the event is #{status}" do
+  # The headcount, while plus-ones do not exist: the attendees, as the
+  # server counts them, apart from those only Interested and before them,
+  # as the design lists the counts.
+  test "shows how many participants are Going, before the Interested count" do
+    expected_fields = [
+      %{name: "When", value: "No date yet."},
+      %{name: "Going", value: "3"},
+      %{name: "Interested", value: "2"},
+      %{name: "Declined", value: "0"},
+      %{name: "Organizers", value: "<@80351110224678912>"}
+    ]
+
+    card =
+      StatusCard.card(
+        event(%{mode: :call_for_interest, schedule: nil, interested_count: 2, going_count: 3})
+      )
+
+    assert card.fields == expected_fields
+  end
+
+  # Those who said they are not coming, as the server counts them, whether
+  # or not they were on the roster before: after the Interested count, as
+  # the design lists the counts.
+  test "shows how many participants are Declined, after the Interested count" do
+    expected_fields = [
+      %{name: "When", value: "No date yet."},
+      %{name: "Going", value: "3"},
+      %{name: "Interested", value: "2"},
+      %{name: "Declined", value: "4"},
+      %{name: "Organizers", value: "<@80351110224678912>"}
+    ]
+
+    card =
+      StatusCard.card(
+        event(%{
+          mode: :call_for_interest,
+          schedule: nil,
+          interested_count: 2,
+          going_count: 3,
+          declined_count: 4
+        })
+      )
+
+    assert card.fields == expected_fields
+  end
+
+  # A scheduled event also offers Going, between Interested and Can't make
+  # it: its date is fixed for good, so a participant on the roster can
+  # commit. The custom IDs already posted keep their action and event, so
+  # this pins them.
+  test "has Interested, declare_interest:<event_id>, then Going, confirm_attendance:<event_id>, then Can't make it, decline_participation:<event_id>, then Details, open_event_view:<event_id>, while the event is scheduled" do
+    {:ok, interested_button_id} = ButtonId.decode("declare_interest:#{@event_id}")
+    {:ok, going_button_id} = ButtonId.decode("confirm_attendance:#{@event_id}")
+    {:ok, decline_button_id} = ButtonId.decode("decline_participation:#{@event_id}")
+    {:ok, details_button_id} = ButtonId.decode("open_event_view:#{@event_id}")
+
+    expected_controls = [
+      %{label: "Interested", button_id: interested_button_id},
+      %{label: "Going", button_id: going_button_id},
+      %{label: "Can't make it", button_id: decline_button_id},
+      %{label: "Details", button_id: details_button_id}
+    ]
+
+    card = StatusCard.card(event(%{status: "scheduled"}))
+
+    assert card.controls == expected_controls
+  end
+
+  # Every other status the post is drawn for but Cancelled offers
+  # Interested and Can't make it, the server saying whether the event
+  # still takes either answer, and Details, which opens the clicker's
+  # personal event view, but not Going: a call for interest's tentative
+  # date and a date poll's options may still move, and an event that took
+  # place is over. The custom IDs already posted keep their action and
+  # event, so this pins them.
+  for status <- ~w(gauging_interest picking_a_date took_place settling_up done) do
+    test "has Interested, declare_interest:<event_id>, then Can't make it, decline_participation:<event_id>, then Details, open_event_view:<event_id>, while the event is #{status}" do
       {:ok, interested_button_id} = ButtonId.decode("declare_interest:#{@event_id}")
+      {:ok, decline_button_id} = ButtonId.decode("decline_participation:#{@event_id}")
       {:ok, details_button_id} = ButtonId.decode("open_event_view:#{@event_id}")
 
       expected_controls = [
         %{label: "Interested", button_id: interested_button_id},
+        %{label: "Can't make it", button_id: decline_button_id},
         %{label: "Details", button_id: details_button_id}
       ]
 
@@ -208,7 +285,9 @@ defmodule Bot.Discord.Domain.StatusCardTest do
   test "says an event with no schedule has no date yet" do
     expected_fields = [
       %{name: "When", value: "No date yet."},
+      %{name: "Going", value: "0"},
       %{name: "Interested", value: "0"},
+      %{name: "Declined", value: "0"},
       %{name: "Organizers", value: "<@80351110224678912>"}
     ]
 

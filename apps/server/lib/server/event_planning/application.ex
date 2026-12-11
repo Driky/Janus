@@ -8,8 +8,10 @@ defmodule Server.EventPlanning.Application do
     layer: :application,
     exports: [
       CancelEvent,
+      ConfirmAttendance,
       CountParticipations,
       DeclareInterest,
+      DeclineParticipation,
       DraftEvent,
       GetDraftToDraftAgain,
       GetEvent,

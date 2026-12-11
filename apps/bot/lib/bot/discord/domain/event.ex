@@ -6,7 +6,9 @@ defmodule Bot.Discord.Domain.Event do
   `:call_for_interest`, its schedule, nil while it has no start yet (a
   call for interest's schedule is a tentative date), its place, nil while none is set, the Discord server
   it belongs to, its forum post reference, nil for a draft, its
-  organizers, in order, how many participants are Interested in it, and
+  organizers, in order, how many participants are Interested in it, how
+  many are Going, its attendees: the headcount, while plus-ones do not
+  exist, how many are Declined, having answered Can't make it, and
   whether it is frozen: the bot holds back its domain events behind a
   failed critical handler, so its updates are paused while a problem is
   fixed.
@@ -24,6 +26,8 @@ defmodule Bot.Discord.Domain.Event do
                 forum_post: nil,
                 organizers: [],
                 interested_count: 0,
+                going_count: 0,
+                declined_count: 0,
                 frozen: false
               ]
 
@@ -45,6 +49,8 @@ defmodule Bot.Discord.Domain.Event do
           forum_post: EventForumPost.t() | nil,
           organizers: [EventOrganizer.t()],
           interested_count: non_neg_integer(),
+          going_count: non_neg_integer(),
+          declined_count: non_neg_integer(),
           frozen: boolean()
         }
 

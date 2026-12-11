@@ -13,14 +13,19 @@ defmodule Server.EventPlanning.Domain.Event do
   channel it is posted in, its forum post reference
   (`Server.EventPlanning.Domain.ForumPostReference`).
 
-  Once scheduled, it is marked as took place (`mark_took_place/2`) when
-  its end has passed, by the scheduler; cancelling it is refused from
-  then on.
+  Once published, it takes declarations of interest (`takes_interest/1`)
+  and declines, Can't make it (`takes_decline/1`), until it took place or
+  is cancelled, and once scheduled, its date fixed for good,
+  confirmations of Going (`takes_going/1`) too. Once scheduled,
+  it is marked as took place (`mark_took_place/2`) when its end has
+  passed, by the scheduler; cancelling it is refused from then on.
 
   Its place, where it takes place as its organizers write it, is nil while
   none is set, and nothing sets one yet: the story that lets the
   organizers set it gives it its rules. The commitment deadline, settings
-  and invite links join it with the stories that use them.
+  and invite links join it with the stories that use them; until the
+  settings do, every event accepts new attendees and has no maximum
+  headcount, so neither refuses Going.
   """
 
   alias Server.EventPlanning.Domain.ChannelId
@@ -160,6 +165,44 @@ defmodule Server.EventPlanning.Domain.Event do
 
   def takes_interest(%__MODULE__{status: status}) do
     if status in EventStatus.taking_interest(), do: :ok, else: {:error, :no_longer_open}
+  end
+
+  @doc """
+  Whether `event` takes a confirmation of Going, as far as the event
+  itself says: only a scheduled one does, its date fixed for good. Refused
+  in this order: a draft, since it is not published (`:not_published`);
+  one that took place, is settling up, done or cancelled
+  (`:no_longer_open`); one gauging interest or picking a date, not
+  scheduled yet (`:not_scheduled`).
+
+  Whether the event accepts new attendees, and its maximum headcount,
+  will refuse Going too, but no event holds those settings yet: every
+  event accepts new attendees and has no maximum headcount, so neither
+  refuses anything now. The story that adds them adds their check here.
+  """
+  @spec takes_going(t()) :: :ok | {:error, :not_published | :no_longer_open | :not_scheduled}
+  def takes_going(%__MODULE__{status: :draft}), do: {:error, :not_published}
+
+  def takes_going(%__MODULE__{status: status}) do
+    cond do
+      status in EventStatus.taking_going() -> :ok
+      status in EventStatus.taking_interest() -> {:error, :not_scheduled}
+      true -> {:error, :no_longer_open}
+    end
+  end
+
+  @doc """
+  Whether `event` takes a decline, Can't make it, as far as the event
+  itself says: one gauging interest, picking a date or scheduled does; a
+  draft does not, since it is not published (`:not_published`), nor one
+  that took place, is settling up, done or cancelled
+  (`:no_longer_open`).
+  """
+  @spec takes_decline(t()) :: :ok | {:error, :not_published | :no_longer_open}
+  def takes_decline(%__MODULE__{status: :draft}), do: {:error, :not_published}
+
+  def takes_decline(%__MODULE__{status: status}) do
+    if status in EventStatus.taking_decline(), do: :ok, else: {:error, :no_longer_open}
   end
 
   @doc """

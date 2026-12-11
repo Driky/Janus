@@ -180,16 +180,18 @@ defmodule Bot.Discord.Application.Server do
   (`:not_published`); it took place, is settling up, done or cancelled
   (`:no_longer_open`); the server could not be reached, timed out,
   failed, gave up waiting for the request or limited the bot's rate
-  (`:unavailable`), even after one more try; or it refused the request
-  otherwise (`:rejected`).
+  (`:unavailable`), the call never being tried again, since a retry of one
+  the server committed could undo a newer answer; or it refused the
+  request otherwise (`:rejected`).
   """
   @type declare_interest_failure ::
           :not_found | :not_published | :no_longer_open | :unavailable | :rejected
 
   @doc """
   Declares the interest of the Person `person_id` in the event
-  `event_id`, which puts them on its roster, Interested. A Person already
-  Interested is answered the same, the server recording nothing. Returns
+  `event_id`, which puts them on its roster, Interested, a Going or
+  Declined participant included. A Person already Interested is answered
+  the same, the server recording nothing. Returns
   `:ok`, or a coarse reason, the implementation having logged the whole
   cause. Interest is the Person's own, whatever their role in the event's
   Discord server, so the Discord server the member acts in does not go
@@ -197,6 +199,62 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback declare_interest(event_id :: String.t(), person_id :: String.t()) ::
               :ok | {:error, declare_interest_failure()}
+
+  @typedoc """
+  Why the server did not record the participant Going: no event the Person
+  may see (`:not_found`); the event is a draft its organizer sees
+  (`:not_published`); it took place, is settling up, done or cancelled
+  (`:no_longer_open`); it gauges interest or picks a date, not scheduled
+  yet (`:not_scheduled`); the Person is not on its roster, never having
+  clicked Interested or having declined since (`:not_on_roster`); the
+  server could not be reached, timed out, failed, gave up waiting for the
+  request or limited the bot's rate (`:unavailable`); or it refused the
+  request otherwise (`:rejected`).
+  """
+  @type confirm_attendance_failure ::
+          :not_found
+          | :not_published
+          | :no_longer_open
+          | :not_scheduled
+          | :not_on_roster
+          | :unavailable
+          | :rejected
+
+  @doc """
+  Confirms the attendance of the Person `person_id` at the event
+  `event_id`, which makes them, a participant on its roster, Going. A
+  participant already Going is answered the same, the server recording
+  nothing. Returns `:ok`, or a coarse reason, the implementation having
+  logged the whole cause. Going is the participant's own, whatever their
+  role in the event's Discord server, so the Discord server the member
+  acts in does not go with it.
+  """
+  @callback confirm_attendance(event_id :: String.t(), person_id :: String.t()) ::
+              :ok | {:error, confirm_attendance_failure()}
+
+  @typedoc """
+  Why the server did not record the Person Declined: no event the Person
+  may see (`:not_found`); the event is a draft its organizer sees
+  (`:not_published`); it took place, is settling up, done or cancelled
+  (`:no_longer_open`); the server could not be reached, timed out,
+  failed, gave up waiting for the request or limited the bot's rate
+  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  """
+  @type decline_participation_failure ::
+          :not_found | :not_published | :no_longer_open | :unavailable | :rejected
+
+  @doc """
+  Declines the participation of the Person `person_id` in the event
+  `event_id`, Can't make it, which makes them Declined, off its roster,
+  whether or not they had a participation. A Person already Declined is
+  answered the same, the server recording nothing. Returns `:ok`, or a
+  coarse reason, the implementation having logged the whole cause.
+  Declining is the Person's own, whatever their role in the event's
+  Discord server, so the Discord server the member acts in does not go
+  with it.
+  """
+  @callback decline_participation(event_id :: String.t(), person_id :: String.t()) ::
+              :ok | {:error, decline_participation_failure()}
 
   @typedoc """
   Why the server did not record a forum post: another post is recorded

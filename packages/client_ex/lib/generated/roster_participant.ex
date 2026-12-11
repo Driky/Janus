@@ -21,7 +21,7 @@ defmodule Janus.Client.RosterParticipant do
       discord_user_id: {:union, [:string, :null]},
       display_name: :string,
       person_id: {:string, "uuid"},
-      status: {:const, "interested"}
+      status: {:enum, ["interested", "going"]}
     ]
   end
 

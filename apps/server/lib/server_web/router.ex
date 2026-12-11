@@ -77,6 +77,8 @@ defmodule ServerWeb.Router do
     get "/events/:event_id/personal-view", PersonalEventViewController, :show
     post "/events/:event_id/publish", EventController, :publish
     post "/events/:event_id/declare-interest", EventController, :declare_interest
+    post "/events/:event_id/confirm-attendance", EventController, :confirm_attendance
+    post "/events/:event_id/decline-participation", EventController, :decline_participation
     post "/events/:event_id/cancel", EventController, :cancel
     put "/events/:event_id/forum-post", EventController, :record_forum_post
   end

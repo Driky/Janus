@@ -2,9 +2,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   @moduledoc """
   `Server.EventPlanning.Domain.ParticipationRepository` over Postgres, in
   the `event_planning` schema. It maps the domain's Participation to its
-  record, `ParticipationRecord`, and records the domain events of a
-  declaration in the outbox, in the same transaction, through
-  `Server.DomainEvents.transact/2`.
+  record, `ParticipationRecord`, and records the domain events of a new
+  participation, or of a change of its status, in the outbox, in the same
+  transaction, through `Server.DomainEvents.transact/2`.
   """
 
   @behaviour Server.EventPlanning.Domain.ParticipationRepository
@@ -30,8 +30,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   end
 
   # The primary key, which starts with the event, serves it. A
-  # participation keeps the instant it was stored, which is when its
-  # participant joined the event.
+  # participation on the roster holds the instant its participant joined
+  # it, `joined_at`.
   @impl true
   @spec roster(EventId.t()) :: [Participation.t()]
   def roster(%EventId{value: event_id}) do
@@ -40,7 +40,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
         where:
           participation.event_id == ^event_id and
             participation.status in ^Participation.roster_statuses(),
-        order_by: [participation.inserted_at, participation.person_id]
+        order_by: [participation.joined_at, participation.person_id]
     )
     |> Enum.map(&to_domain/1)
   end
@@ -76,13 +76,14 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
       event_id: participation.event_id.value,
       person_id: participation.person_id.value,
       status: participation.status,
+      joined_at: if(participation.status in Participation.roster_statuses(), do: now),
       inserted_at: now,
       updated_at: now
     }
 
     result =
       DomainEvents.transact(fn ->
-        if takes_interest?(participation.event_id),
+        if open_for?(participation.event_id, participation.status),
           do: insert(row, events),
           else: {:error, :no_longer_open}
       end)
@@ -103,12 +104,74 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
     end
   end
 
+  # The new status and its domain events, in one transaction, conditional
+  # on the stored participation still being in the status the caller read:
+  # of two changes racing, the update that comes second waits for the
+  # first one's transaction, then finds the row in another status and
+  # changes nothing, and this one returns an error, which rolls its
+  # transaction back, so the losing domain events are never recorded. A
+  # participant who joins the roster takes the instant they join it, and
+  # one already on it keeps theirs.
+  @impl true
+  @spec update(Participation.t(), Participation.status(), [struct()]) ::
+          :ok | {:error, :status_changed | :no_longer_open}
+  def update(%Participation{} = participation, from, events) do
+    result =
+      DomainEvents.transact(fn ->
+        if open_for?(participation.event_id, participation.status),
+          do: change_status(participation, from, events),
+          else: {:error, :no_longer_open}
+      end)
+
+    case result do
+      {:ok, :stored, _published} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp change_status(participation, from, events) do
+    now = DateTime.utc_now()
+
+    changes =
+      [status: participation.status, updated_at: now] ++ joined(participation.status, from, now)
+
+    changed =
+      Repo.update_all(
+        from(stored in ParticipationRecord,
+          where:
+            stored.event_id == ^participation.event_id.value and
+              stored.person_id == ^participation.person_id.value and
+              stored.status == ^from
+        ),
+        set: changes
+      )
+
+    case changed do
+      {1, nil} -> {:ok, :stored, events}
+      {0, nil} -> {:error, :status_changed}
+    end
+  end
+
+  # When the participant joined the roster, once their status changes
+  # from `from`: now when they join it, nil when they leave it, and left
+  # as stored when they stay on it, from Interested to Going or back. Nil
+  # off the roster leaves no stale place for a later return to keep.
+  defp joined(status, from, now) do
+    case {status in Participation.roster_statuses(), from in Participation.roster_statuses()} do
+      {true, false} -> [joined_at: now]
+      {false, _from_on_roster} -> [joined_at: nil]
+      {true, true} -> []
+    end
+  end
+
   # The event's status, read in the transaction that stores the
   # participation, its row locked FOR SHARE until the transaction ends: a
-  # cancel, which updates the row, waits for this transaction, or this one
-  # for the cancel's, so a participation never lands on an event that no
-  # longer takes interest, whatever the use case read before.
-  defp takes_interest?(%EventId{value: event_id}) do
+  # cancel, or the scheduler marking it took place, which update the row,
+  # waits for this transaction, or this one for theirs, so a participation
+  # never lands in a status the event no longer takes, whatever the use
+  # case read before: Interested while it takes interest, Going while it
+  # takes Going, Declined while it takes a decline.
+  defp open_for?(%EventId{value: event_id}, participation_status) do
     status =
       Repo.one(
         from event in EventRecord,
@@ -117,8 +180,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
           select: event.status
       )
 
-    status in EventStatus.taking_interest()
+    status in taking(participation_status)
   end
+
+  defp taking(:interested), do: EventStatus.taking_interest()
+  defp taking(:going), do: EventStatus.taking_going()
+  defp taking(:declined), do: EventStatus.taking_decline()
 
   # Stored values passed the domain's rules when they were written, so they
   # are trusted here.

@@ -13,7 +13,8 @@ defmodule Server.EventPlanning do
   # Interface code may use domain types, never the layers' modules that act
   # on them. The web layer reads the Event this API returns, with its
   # forum post reference, asks its Schedule for the instant it ends, reads
-  # the Participation a declaration of interest returns, and
+  # the Participation a declaration of interest or a confirmation of
+  # attendance returns, and
   # implements the ForumChannels port drafting and publishing read a
   # Discord server's forum channel through.
   use Boundary,
@@ -28,8 +29,10 @@ defmodule Server.EventPlanning do
     ]
 
   alias Server.EventPlanning.Application.CancelEvent
+  alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.CountParticipations
   alias Server.EventPlanning.Application.DeclareInterest
+  alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetDraftToDraftAgain
   alias Server.EventPlanning.Application.GetEvent
@@ -67,7 +70,7 @@ defmodule Server.EventPlanning do
   @doc """
   The personal event view of the acting Person: the event as they may
   see it, their participation in it, nil while they have none, and its
-  roster, in the order its participants joined the event; see
+  roster, in the order its participants joined it; see
   `Server.EventPlanning.Application.GetPersonalEventView`.
   """
   @spec get_personal_event_view(GetPersonalEventView.input()) ::
@@ -99,7 +102,8 @@ defmodule Server.EventPlanning do
 
   @doc """
   Declares the acting Person's interest in an event, which puts them on
-  its roster, Interested, and records `InterestDeclared`, then
+  its roster, Interested, a Going or Declined participant included, and
+  records `InterestDeclared`, then
   `RosterChanged`, or answers a Person already Interested with their
   participation, recording nothing;
   see `Server.EventPlanning.Application.DeclareInterest`.
@@ -108,6 +112,30 @@ defmodule Server.EventPlanning do
           {:ok, Participation.t()} | {:error, :not_found | :not_published | :no_longer_open}
   def declare_interest(input),
     do: DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  Confirms the acting Person's attendance at a scheduled event, which
+  makes them, a participant on its roster, Going, and records
+  `AttendanceConfirmed`, then `RosterChanged`, or answers a participant
+  already Going with their participation, recording nothing; see
+  `Server.EventPlanning.Application.ConfirmAttendance`.
+  """
+  @spec confirm_attendance(ConfirmAttendance.input()) ::
+          {:ok, Participation.t()} | {:error, ConfirmAttendance.error()}
+  def confirm_attendance(input),
+    do: ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  Declines the acting Person's participation in a published event, Can't
+  make it, recording `ParticipationDeclined`, then `RosterChanged` when
+  they were on its roster, or answers a Person already Declined as they
+  are, recording nothing; see
+  `Server.EventPlanning.Application.DeclineParticipation`.
+  """
+  @spec decline_participation(DeclineParticipation.input()) ::
+          {:ok, Participation.t()} | {:error, DeclineParticipation.error()}
+  def decline_participation(input),
+    do: DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, input)
 
   @doc """
   Cancels an event before it took place, for one of its organizers, and

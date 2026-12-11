@@ -5,7 +5,12 @@ defmodule Bot.Discord.Domain.InterestReply do
   roster, or why their interest could not be recorded or confirmed.
   """
 
-  @doc "What a member whose interest the server recorded is told, privately."
+  @doc """
+  What a member whose interest the server recorded is told, privately:
+  newly on the roster, Interested again after being Going, or Interested
+  already, which the server does not tell apart, and which the reply is
+  true of alike.
+  """
   @spec interested() :: String.t()
   def interested, do: "You are Interested in this event, and on its roster."
 
@@ -33,11 +38,13 @@ defmodule Bot.Discord.Domain.InterestReply do
   @doc """
   What a member is told, privately, when Janus could not confirm their
   interest: the server could not be reached or failed, the acting Person
-  could not be resolved, or the bot failed. The interest may or may not have been recorded: a
-  declaration whose attempts both timed out may have committed after all,
-  and a crash may have come after the call reached the server. Clicking
-  again is safe either way, since the server answers a repeat declaration
-  the same and records nothing more.
+  could not be resolved, or the bot failed. The interest may or may not
+  have been recorded: a declaration that timed out may have committed
+  after all, and a crash may have come after the call reached the server.
+  Clicking again is safe either way: the click is the member's latest
+  answer, and the server records it only when it changes their status, a
+  Person already Interested being answered the same with nothing
+  recorded.
   """
   @spec not_confirmed() :: String.t()
   def not_confirmed,

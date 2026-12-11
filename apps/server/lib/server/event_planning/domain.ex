@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Domain do
   use Server.Layer,
     layer: :domain,
     exports: [
+      AttendanceConfirmed,
       ChannelId,
       Description,
       DraftRequest,
@@ -25,6 +26,7 @@ defmodule Server.EventPlanning.Domain do
       IdempotencyKey,
       InterestDeclared,
       Participation,
+      ParticipationDeclined,
       ParticipationRepository,
       PersonId,
       RosterChanged,

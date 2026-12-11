@@ -73,7 +73,7 @@ defmodule Bot.Discord.Application.DrawEventPost do
      the whole post of a recorded post, or publishing's handler run again
      (a second bot during a deploy, a replayed stream message); a refusal
      for a lasting reason, such as a missing permission, repeats until
-     `/setup` run again gives it back. A change to the roster, which only
+     `/setup` run again gives it back. A change to the counts, which only
      edits the status card, never sweeps.
 
   A run lists the forum at most twice, once to look for an unrecorded

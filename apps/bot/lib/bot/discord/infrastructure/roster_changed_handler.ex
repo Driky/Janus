@@ -17,16 +17,22 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandler do
   `Bot.Discord.Application.UpdateStatusCard`). Every other domain event
   is left alone.
 
-  No handler of the bot acts on `InterestDeclared`, which every handler
-  leaves alone: the server records a `RosterChanged` after it, in the
-  same transaction, and this handler has the card redrawn on that one,
-  so a click on Interested costs at most one redraw of the card, not two.
+  No handler of the bot acts on `InterestDeclared` or
+  `AttendanceConfirmed`, which every handler leaves alone: the server
+  records a `RosterChanged` after each, in the same transaction, and this
+  handler has the card redrawn on that one, so a click on Interested or
+  Going costs at most one redraw of the card, not two.
+  `ParticipationDeclined` has a handler of its own,
+  `Bot.Discord.Infrastructure.ParticipationDeclinedHandler`, which marks
+  the card the same way, since a decline by a Person who had no
+  participation records no `RosterChanged` yet changes the Declined
+  count.
 
   Marking a card is idempotent, and a redraw counts every change marked
   before it started. A redraw that fails is logged by the status card
   edits, with what fixes it, never here: this handler has returned by
   then. A change marked but not redrawn when the bot stops is not
-  redrawn until the next change to the event's roster or the organizer's
+  redrawn until the next change to the event's counts or the organizer's
   Refresh on the setup card, which draws the whole post, since the
   stream's checkpoint has moved past it.
   """
