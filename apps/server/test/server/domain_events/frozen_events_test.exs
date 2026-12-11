@@ -544,6 +544,23 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "retry_now/3" do
+    # The organizer's Refresh drew the post the head failed to draw: the
+    # retry job asks for the head's replay at its next tick, rather than
+    # wait up to an hour for the next scheduled retry, while the counts
+    # on the post stay paused.
+    test "makes the next retry of a frozen Event whose head is open due now" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      now = DateTime.add(frozen.frozen_at, 1, :second)
+
+      {:ok, :retry_due} = FrozenEvents.retry_now(consumer, gathering_id, now)
+
+      assert Repo.get!(FrozenEventRow, frozen.id).next_retry_at == now
+    end
+  end
+
   describe "a crash parked at a held stream message" do
     # One lock order everywhere, the frozen record first, then the
     # consumer's checkpoint, then its crash record, then the parked
