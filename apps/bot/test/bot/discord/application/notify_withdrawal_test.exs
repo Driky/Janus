@@ -312,6 +312,49 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     end
   end
 
+  # A delete Nostrum holds for a rate limit could run the handler past its
+  # timeout, and the stream would kill it, freezing the Event: each
+  # duplicate is deleted only with an attempt's time left, and one left
+  # for want of it is handed to the ports' `swept`, not failed. The run's
+  # clock is a counter here, which the sweep's slow page moves on.
+  test "deletes no duplicate, reporting it left, when too little time is left to delete it" do
+    clock = start_supervised!({Agent, fn -> 0 end})
+    slow_page = 600
+
+    older_notice = %{
+      id: "1320598918551044100",
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
+    newer_notice = %{older_notice | id: "1320598918551044101"}
+    expected_sweep = {:duplicates_left, @post_id, [{newer_notice.id, :no_time_to_delete}]}
+    test_pid = self()
+
+    timed =
+      ports(%{
+        clock: fn -> Agent.get(clock, & &1) end,
+        deadline: 1000,
+        attempt_time: 500,
+        swept: fn outcome -> send(test_pid, {:swept, outcome}) end
+      })
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      Agent.update(clock, &(&1 + slow_page))
+      {:ok, [older_notice, newer_notice]}
+    end)
+
+    expect(Bot.PostMessagesMock, :delete_message, 0, fn _post_id, _message_id -> :ok end)
+
+    assert NotifyWithdrawal.run(timed, @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received {:swept, ^expected_sweep}
+  end
+
   defp arrange({:sweep_refused, _clock}) do
     expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
 
