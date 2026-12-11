@@ -217,21 +217,35 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   end
 
   # An autocomplete is walked for every option a command's definition
-  # marks for it, in each subcommand: Discord sends one on each
-  # keystroke, and takes its choices as its one response, so no Person is
-  # resolved and no work follows.
-  for handler <- Consumer.commands(),
-      definition = handler.definition(),
-      %{type: type, name: subcommand, options: options} <- definition[:options] || [],
-      type == CommandInvocation.subcommand_type(),
-      %{name: option, autocomplete: true} <- options do
-    name = definition.name
+  # marks for it, its own, its subcommands' and those in its subcommand
+  # groups: Discord sends one on each keystroke, and takes its choices as
+  # its one response, so no Person is resolved and no work follows.
+  @autocomplete_options for handler <- Consumer.commands(),
+                            definition = handler.definition(),
+                            {path, option} <-
+                              autocomplete_options(definition[:options] || []),
+                            do: {handler, definition.name, path, option}
 
-    test "an autocomplete of /#{name} #{subcommand}'s #{option} is answered with its choices, without resolving the acting Person or reaching its handler's work" do
+  # Should the definitions lose their autocomplete marks, the walk below
+  # would generate no test and stay green. The options are read again at
+  # run time, the same way, so the compiler does not settle the check.
+  test "walks at least one option marked for autocomplete" do
+    options =
+      for handler <- Consumer.commands(),
+          option <- autocomplete_options(handler.definition()[:options] || []),
+          do: option
+
+    assert options != []
+  end
+
+  for {handler, name, path, option} <- @autocomplete_options do
+    invocation = Enum.join([name | path], " ")
+
+    test "an autocomplete of /#{invocation}'s #{option} is answered with its choices, without resolving the acting Person or reaching its handler's work" do
       handler = unquote(handler)
 
       interaction = %{
-        autocomplete_interaction(unquote(name), unquote(subcommand), unquote(option), "pic")
+        autocomplete_at(unquote(name), unquote(path), unquote(option), "pic")
         | id: @interaction_id
       }
 

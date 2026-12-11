@@ -30,6 +30,7 @@ defmodule Bot.Test.Interactions do
   @modal_submit 5
   @application_command_autocomplete 4
   @string_option 3
+  @subcommand_group 2
   @action_row 1
   @text_input 4
 
@@ -139,13 +140,22 @@ defmodule Bot.Test.Interactions do
   @doc """
   What Discord sends as Ada types `typed` in the string option `option` of
   the subcommand `subcommand` of the slash command `name`, in the guild,
-  such as the event's name in `/event view`: an application command
-  autocomplete interaction (type 4), the subcommand its one option, holding
-  the option she types in, focused, with what she typed so far.
+  such as the event's name in `/event view`; see `autocomplete_at/4`.
   """
-  def autocomplete_interaction(name, subcommand, option, typed) do
-    interaction = subcommand_interaction(name, subcommand)
-    [subcommand_option] = interaction.data.options
+  def autocomplete_interaction(name, subcommand, option, typed),
+    do: autocomplete_at(name, [subcommand], option, typed)
+
+  @doc """
+  What Discord sends as Ada types `typed` in the string option `option` of
+  the slash command `name`, in the guild, at `path`: `[]` for an option of
+  the command itself, `[subcommand]` for one of a subcommand, `[group,
+  subcommand]` for one of a subcommand in a group. An application command
+  autocomplete interaction (type 4), each level the one option of the
+  level above, holding the option she types in, focused, with what she
+  typed so far.
+  """
+  def autocomplete_at(name, path, option, typed) do
+    interaction = command_interaction(name)
 
     typed_option = %ApplicationCommandInteractionDataOption{
       name: option,
@@ -159,8 +169,45 @@ defmodule Bot.Test.Interactions do
       | id: 1_300_000_000_000_000_008,
         type: @application_command_autocomplete,
         token: "autocomplete-interaction-token",
-        data: %{interaction.data | options: [%{subcommand_option | options: [typed_option]}]}
+        data: %{interaction.data | options: [nested(path, typed_option)]}
     }
+  end
+
+  # The last name of a path is a subcommand (option type 1), any before it
+  # a subcommand group (option type 2).
+  defp nested([], option), do: option
+
+  defp nested([subcommand], option),
+    do: %ApplicationCommandInteractionDataOption{
+      name: subcommand,
+      type: CommandInvocation.subcommand_type(),
+      options: [option]
+    }
+
+  defp nested([group | path], option),
+    do: %ApplicationCommandInteractionDataOption{
+      name: group,
+      type: @subcommand_group,
+      options: [nested(path, option)]
+    }
+
+  @doc """
+  Every option a command's definition `options` marks for autocomplete,
+  as `{path, option}`, the path as `autocomplete_at/4` takes it: the
+  command's own options, its subcommands' and those of the subcommands in
+  its groups.
+  """
+  def autocomplete_options(options, path \\ []) do
+    Enum.flat_map(options, fn
+      %{type: type, name: name, options: nested} when type in [1, @subcommand_group] ->
+        autocomplete_options(nested, path ++ [name])
+
+      %{name: name, autocomplete: true} ->
+        [{path, name}]
+
+      _option ->
+        []
+    end)
   end
 
   @doc """
