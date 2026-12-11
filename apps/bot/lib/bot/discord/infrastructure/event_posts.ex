@@ -191,7 +191,13 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "retry of the frozen event follows again"
 
   def describe({step, reason})
-      when step in [:read_event, :read_discord_account, :read_participation, :record_post],
+      when step in [
+             :read_event,
+             :read_discord_account,
+             :read_participation,
+             :read_roster,
+             :record_post
+           ],
       do: "the server failed at #{step}: #{inspect(reason)}"
 
   def describe({step, reason}), do: "Discord refused at #{step}: #{inspect(reason)}"
