@@ -198,7 +198,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           title,
           description,
           mode,
-          schedule
+          schedule,
+          nil
         )
 
       {:ok, {event, event_drafted}}

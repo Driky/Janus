@@ -693,6 +693,7 @@ defmodule Server.EventPlanning.Domain.EventTest do
         @title,
         @description,
         mode,
-        @schedule
+        @schedule,
+        nil
       )
 end

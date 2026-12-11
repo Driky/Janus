@@ -490,7 +490,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       Title.new!("Picnic by the lake"),
       Description.new!("Bring something to share."),
       :fixed_date,
-      schedule
+      schedule,
+      nil
     )
   end
 

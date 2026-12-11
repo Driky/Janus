@@ -5,7 +5,7 @@ defmodule Server.EventPlanning.Domain.Event do
   Person who drafted it first, and its status follows the lifecycle of
   `Server.EventPlanning.Domain.EventStatus`.
 
-  An event starts as a draft (`draft/7`) in its mode, how it starts: a
+  An event starts as a draft (`draft/8`) in its mode, how it starts: a
   fixed date, with a start and a duration, or a call for interest, to see
   who would come, with a tentative date or none (a date poll will have no
   start either, until its date is chosen). Publishing
@@ -20,9 +20,10 @@ defmodule Server.EventPlanning.Domain.Event do
   locked.
 
   Its place, where it takes place as its organizers write it
-  (`Server.EventPlanning.Domain.Place`), is nil while none is set; its
-  organizers set, change or clear it (`set_place/3`) until it took place
-  or was cancelled. The commitment deadline, settings and invite links
+  (`Server.EventPlanning.Domain.Place`), is nil while none is set. A draft
+  is drafted with one when it is drafted again from a draft that has one;
+  its organizers set, change or clear it (`set_place/3`) until it took
+  place or was cancelled. The commitment deadline, settings and invite links
   join it with the stories that use them.
   """
 
@@ -76,9 +77,12 @@ defmodule Server.EventPlanning.Domain.Event do
 
   @doc """
   Drafts an event in `mode` with `schedule`: a fixed date has one; a call
-  for interest has a tentative one or none (nil). A draft, private to its
-  organizers until it is published, whose one organizer is `drafter`, and
-  the `EventDrafted` it records.
+  for interest has a tentative one or none (nil). It is drafted with
+  `place`, nil for none: a draft drafted again from another carries that
+  one's place. A draft, private to its organizers until it is published,
+  whose one organizer is `drafter`, and the `EventDrafted` it records,
+  the one domain event drafting records: nothing set the place, so no
+  `PlaceSet` is recorded for it.
   """
   @spec draft(
           EventId.t(),
@@ -87,7 +91,8 @@ defmodule Server.EventPlanning.Domain.Event do
           Title.t(),
           Description.t(),
           mode(),
-          Schedule.t() | nil
+          Schedule.t() | nil,
+          Place.t() | nil
         ) ::
           {t(), EventDrafted.t()}
   def draft(
@@ -97,10 +102,13 @@ defmodule Server.EventPlanning.Domain.Event do
         %Title{} = title,
         %Description{} = description,
         mode,
-        schedule
+        schedule,
+        place
       )
-      when (mode == :fixed_date and is_struct(schedule, Schedule)) or
-             (mode == :call_for_interest and (is_struct(schedule, Schedule) or is_nil(schedule))) do
+      when ((mode == :fixed_date and is_struct(schedule, Schedule)) or
+              (mode == :call_for_interest and
+                 (is_struct(schedule, Schedule) or is_nil(schedule)))) and
+             (is_struct(place, Place) or is_nil(place)) do
     event = %__MODULE__{
       id: id,
       discord_server_id: discord_server_id,
@@ -109,6 +117,7 @@ defmodule Server.EventPlanning.Domain.Event do
       description: description,
       mode: mode,
       schedule: schedule,
+      place: place,
       organizer_ids: [drafter]
     }
 
