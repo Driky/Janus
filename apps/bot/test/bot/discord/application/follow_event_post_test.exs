@@ -225,14 +225,14 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
 
   # A moderator deleted the post, or its status card, which can never be
   # edited again, and the reference is first writer wins, so no other post
-  # can be recorded: the Person cannot follow the post. The follow fails,
-  # naming the post, so the frozen Event shows the Janus admin what is
-  # wrong.
+  # can be recorded: nobody can follow the post, now or on a retry. The
+  # follow reports it, as drawing the post and updating its card do, and
+  # does not fail, which would hold the event back for nothing.
   for {label, refusal} <- [
         {"the post", :unknown_channel},
         {"the status card", :unknown_message}
       ] do
-    test "fails, naming the post gone, when Discord no longer has #{label}" do
+    test "reports the post gone when Discord no longer has #{label}" do
       stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
 
       stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
@@ -244,7 +244,7 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
       end)
 
       assert FollowEventPost.run(ports(), @event_id, @person_id) ==
-               {:error, {:post_gone, @post_id}}
+               {:ok, {:post_gone, @post_id}}
     end
   end
 
