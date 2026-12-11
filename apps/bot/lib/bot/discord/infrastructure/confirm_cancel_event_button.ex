@@ -28,8 +28,10 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
 
+  alias Bot.Discord.Application.ReadEvent
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.ButtonRow
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DiscordCall
 
@@ -51,6 +53,11 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
           %{content: SetupCard.no_longer_available(), components: []},
           {:refused, :not_found}
         )
+
+      # Yes on a draft's confirmation, once the draft was published: the
+      # organizer is asked again, for the public cancel.
+      {:error, :no_longer_a_draft} ->
+        ask_again(interaction, ButtonId.event_id(button_id), person)
 
       {:error, reason}
       when reason in [:not_an_organizer, :already_took_place, :unavailable, :rejected, :crashed] ->
@@ -82,6 +89,17 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
       )
 
       {:error, :crashed}
+  end
+
+  defp ask_again(interaction, event_id, person) do
+    {:ok, event} = ReadEvent.run(server(), event_id, person)
+    confirmation = SetupCard.published_since_confirmation(event)
+
+    edit_reply(
+      interaction,
+      %{content: confirmation.content, components: ButtonRow.components(confirmation.controls)},
+      {:refused, :no_longer_a_draft}
+    )
   end
 
   # Yes on a draft's confirmation was consented to for a private draft

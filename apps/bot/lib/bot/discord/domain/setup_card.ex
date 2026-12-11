@@ -165,6 +165,25 @@ defmodule Bot.Discord.Domain.SetupCard do
   defp confirm_action(%Event{status: "draft"}), do: @confirm_cancel_draft
   defp confirm_action(%Event{}), do: @confirm_cancel
 
+  @doc """
+  What Yes on a draft's confirmation is answered with, privately, in its
+  place, when `event` was published since the organizer was asked: nothing
+  was cancelled, since they consented to cancel a private draft only, and
+  the confirmation for the event as it is now asks again, with its Yes,
+  cancel it, which cancels it publicly, and Keep it.
+  """
+  @spec published_since_confirmation(Event.t()) :: message()
+  def published_since_confirmation(%Event{} = event) do
+    confirmation = cancel_confirmation(event)
+
+    %{
+      confirmation
+      | content:
+          "Nothing was cancelled: this event was published since you were asked. " <>
+            confirmation.content
+    }
+  end
+
   defp cancel_consequence(%Event{status: "draft"}),
     do:
       "It is a draft: it becomes cancelled, nobody but its organizers ever sees it, " <>
