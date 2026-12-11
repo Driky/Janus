@@ -385,6 +385,16 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:error, :not_on_roster}
   end
 
+  # A draft is seen by its organizers only, and has no roster yet: only
+  # the API lets an organizer ask.
+  test "refuses a withdrawal from a draft as not published" do
+    draft = event(:draft)
+
+    result = Participation.withdraw_participation(draft, @organizer, nil)
+
+    assert result == {:error, :not_published}
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
