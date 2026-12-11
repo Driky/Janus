@@ -8,7 +8,9 @@ defmodule Bot.Discord.Domain.OverviewTab do
   and in the viewer's (Discord timestamp markup), and how long it lasts,
   where it takes place, who is on the roster, grouped by participation
   status as the server gives it (those Going, the attendees, then those
-  Interested), and the viewer's own status. Each group is named with how
+  Interested), and the viewer's own status: Going or Interested, that they
+  can't make it when they declined, or that they are not on the roster
+  yet. Each group is named with how
   many it lists, counted from the roster, which leaves
   out a participant whose Person is gone; the status card shows the
   server's participation counts instead, which count every participant
@@ -120,9 +122,11 @@ defmodule Bot.Discord.Domain.OverviewTab do
     |> EventCard.names_that_fit()
   end
 
-  # Interested and Going are on the status card, so the tab offers no
-  # button for them.
+  # Interested, Going and Can't make it are on the status card, so the tab
+  # offers no button for them. A Declined viewer is off the roster, which
+  # the groups list, so their status is said in words of its own.
   defp your_status(nil), do: "You are not on the roster yet."
+  defp your_status("declined"), do: "You can't make it."
   defp your_status(status), do: in_words(status)
 
   # A status as the server names it, in words: `interested` is
