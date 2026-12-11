@@ -10,10 +10,20 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
 
   A draft cancelled before it was published has no post: a reader acting
   for no Person does not see it, and nothing is drawn. A published event
-  whose post was never recorded (its `EventPublished` handler failed
-  and a Janus admin dismissed that domain event, or it failed before that
-  handler was critical) gets one: the draw finds it by its post marker or creates it, records
-  it, then closes and locks it.
+  whose post was never recorded gets one: the draw finds it by its post
+  marker or creates it, records it, then closes and locks it. Its post
+  goes unrecorded when its `EventPublished` handler failed and a Janus
+  admin dismissed that domain event, when that handler failed before it
+  was critical, or when the freeze itself failed three times (the server
+  unreachable), so that the server parked the `EventPublished` stream
+  message as a crash and the stream moved past it with no Event frozen.
+  The draw's outcomes with nothing to draw, now or ever, return `:ok`, so
+  they never freeze the Event: the event is not published, or its post
+  is gone, which the draw returns as done; or the event has no post and
+  the server reads it in a status the bot has no tag for, one a newer
+  server added (`{:no_status_tag, status}`; a cancelled event keeps its
+  Cancelled tag, so only then), which no retry can change: the handler
+  logs a warning saying the event will not get a post.
 
   A run converges, so the handler is idempotent: a second delivery, or a
   second bot of an overlapping deploy, reopens the closed post (its lock
@@ -34,10 +44,15 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
   counts it and the stream freezes the Event: the server retries this
   domain event with a growing delay until the draw succeeds, and alerts
   the Janus admin when the failure lasts (see the design's Holding back
-  and Handler failures). The cancel is normally the Event's last domain
-  event, so the freeze holds back little. The organizer's Refresh on the
-  setup card still draws the whole post again in the meantime, and so
-  closes it.
+  and Handler failures). A tag or permission lost in the forum heals at
+  the next retry once `/setup` is run again, or at once when a Refresh
+  then draws the post. A forum deleted, or the bot removed from the
+  Discord server, does not heal: the Event stays frozen until a Janus
+  admin dismisses its head. The cancel is normally the Event's last
+  domain event, so the freeze holds back little. Meanwhile the
+  organizer's Refresh on the setup card draws the whole post again, and
+  so closes it, then asks the server to retry the frozen Event now (see
+  `Bot.Discord.Infrastructure.SetupCardEvent`).
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

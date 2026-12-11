@@ -14,16 +14,18 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   calls take the stream's own base URL and API token.
 
   A failed call (a ping, resolving a member's Person, saving a Discord
-  server's forum channel, or loading, saving or clearing the stream's
-  checkpoint) is logged here once, with its cause, as a warning, and only
-  its reason goes back to the caller. A save of the checkpoint the server
-  refused (a `4xx` other than `408` and `429`, see
+  server's forum channel, asking for a frozen Event's retry now, or
+  loading, saving or clearing the stream's checkpoint) is logged here
+  once, with its cause, as a warning, and only its reason goes back to
+  the caller. A save of the checkpoint the server refused (a `4xx` other
+  than `408` and `429`, see
   `Bot.Discord.Infrastructure.StreamCheckpoints.refused?/1`) is an error
-  instead: the stream does not try that position again, so the checkpoint
-  stays behind until a later save, of a newer position, succeeds. Members
-  never see why a call failed. The line names the Discord user ID of a member whose Person could not be resolved, never their
-  display name. A body in the log line is cut short: its first 500
-  characters, or the first 50 entries of a decoded one.
+  instead: the stream does not try that position again, so the
+  checkpoint stays behind until a later save, of a newer position,
+  succeeds. Members never see why a call failed. The line names the
+  Discord user ID of a member whose Person could not be resolved, never
+  their display name. A body in the log line is cut short: its first
+  500 characters, or the first 50 entries of a decoded one.
   """
 
   @behaviour Bot.Discord.Application.Server

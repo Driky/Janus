@@ -206,7 +206,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   the process moves its position in memory without saving it again, keeps
   the Event in its memory of frozen Events, and has its status card redrawn
   through the status card edits, as a roster change does, so its
-  organizers see its updates are paused. A critical failure on a domain
+  organizers see its updates are paused. It logs a warning naming the
+  Event, the position, the domain event's type and envelope ID, saying
+  the server retries it and holds back its later stream messages until
+  then: the handlers logged why they failed, and only the stream knows
+  the server froze the Event. A critical failure on a domain
   event about no Event (no variant is, so far) cannot freeze anything: it
   is logged as an error and moved past.
 
@@ -214,7 +218,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   sent as `event: held` (an Event frozen for the bot, which a restarted or
   an overlapping bot does not know is frozen; the Event joins the memory),
   goes to no handler: the process asks the server to hold it back, behind
-  the head, in order, and the server saves the checkpoint at it. When the
+  the head, in order, and the server saves the checkpoint at it, which
+  the process logs at info, naming the position, the domain event's type
+  and envelope ID and the Event. When the
   server answers that the Event is not frozen any more (it resumed
   meanwhile), the process forgets it and handles the stream message as any
   other. A freeze or a hold that fails, however, raises inside the

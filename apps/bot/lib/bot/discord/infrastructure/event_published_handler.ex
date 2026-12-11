@@ -7,9 +7,14 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
 
   A run converges, so the handler is idempotent: a second delivery, or a
   second bot of an overlapping deploy, finds the post recorded, or by its
-  post marker, and redraws it. The draw's outcomes with nothing to draw
-  (the event is not published, or its post is gone) return `:ok`, so
-  they never freeze the Event.
+  post marker, and redraws it. The draw's outcomes with nothing to draw,
+  now or ever, return `:ok`, so they never freeze the Event: the event is
+  not published, or its post is gone, which the draw returns as done; or
+  the event has no post and its status has no tag to create one with
+  (`{:no_status_tag, status}`, Took place, which a locked forum refuses
+  a post without), which no retry can change, since the status never
+  goes back to one with a tag: the handler logs a warning saying the
+  event will not get a post.
 
   It is critical (see `Bot.Discord.Infrastructure.DomainEventHandler`):
   skipping a failed draw loses the post for good in practice. No later
@@ -22,10 +27,18 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   it holds back the Event's later stream messages while the server
   retries this domain event with a growing delay, and alerts the Janus
   admin when the failure lasts (see the design's Holding back and
-  Handler failures). A lasting cause, such as a tag renamed or a
-  permission missing, heals on the next retry once `/setup` is run
-  again. The organizer's Refresh still draws the whole post of every
-  published event, recorded or not, in the meantime.
+  Handler failures). A tag or permission lost in the forum heals at the
+  next retry once `/setup` is run again, or at once when a Refresh then
+  draws the post. A forum deleted, or the bot removed from the Discord
+  server, does not heal: the Event stays frozen until a Janus admin
+  dismisses its head.
+
+  Meanwhile the organizer's Refresh draws the whole post of every
+  published event, recorded or not. Once it drew the post of a frozen
+  Event, it asks the server to retry the Event now
+  (`Bot.Discord.Infrastructure.SetupCardEvent`), so the Event's held
+  stream messages, such as the roster changes that move the post's
+  counts, need not wait for the next scheduled retry, up to an hour.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

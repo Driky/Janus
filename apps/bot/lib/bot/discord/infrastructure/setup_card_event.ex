@@ -13,22 +13,34 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   the server is still retrying it, the Event frozen meanwhile, the draw
   finds or creates the post, then the event is read again, so the card
   names the post: the post is drawn without waiting for the server's
-  next retry. A draw that fails does not fail the card: it shows the event as read, its post on its
-  way, and the failure is logged.
+  next retry. A draw that fails does not fail the card: it shows the
+  event as read, its post on its way, and the failure is logged.
 
   With a post recorded, the draw reopens it when it is closed (its lock
   kept), edits its status card, changes its title and tag when they
   differ, closes and locks a cancelled event's post again, and sweeps
-  the forum for duplicates: it repairs what a change to the roster, which only edits the status card, never does (a status
-  change that reached the bot through no domain event it handles, a
-  duplicate whose delete Discord refused, a sweep that stopped) and a
-  status card redraw of the status card edits that failed or was lost.
-  The event is not read again: the server keeps the first post recorded,
-  so the card names the same post. A draw that fails does not fail the
-  card either: it shows the event as read, and the failure is logged,
-  saying that another Refresh draws the post again. A post gone from
-  Discord is logged by `EventPosts`, and the card shows the event as
-  read.
+  the forum for duplicates: it repairs what a change to the roster,
+  which only edits the status card, never does (a status change that
+  reached the bot through no domain event it handles, a duplicate whose
+  delete Discord refused, a sweep that stopped) and a status card redraw
+  of the status card edits that failed or was lost. The event is not
+  read again: the server keeps the first post recorded, so the card
+  names the same post. A draw that fails does not fail the card either:
+  it shows the event as read, and the failure is logged, saying that
+  another Refresh draws the post again. A post gone from Discord is
+  logged by `EventPosts`, and the card shows the event as read.
+
+  Once a draw succeeded for an event the read says is frozen (its
+  `frozen`), the draw having repaired what its head failed on, the
+  server is asked to retry the Event now (the server port's
+  `retry_frozen_event/1`), so the stream messages it holds back for the
+  Event, such as the roster changes that move the post's counts, need
+  not wait for the next scheduled retry, up to an hour. The server does
+  nothing when the Event is not frozen any more or a retry of it is in
+  flight. A failed call is logged by the server client and changes
+  nothing for the organizer: the server retries on its schedule all the
+  same. No retry is asked for after a draw that failed, which repaired
+  nothing.
 
   The draw of a recorded post makes about five Discord requests (the
   post and the forum read, the status card edited, the forum's open
@@ -45,8 +57,8 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   The card is private and ephemeral: once the organizer dismissed it or
   reloaded Discord, nothing draws that post until a later domain event
   handler for the event runs (for a recorded post, nothing but a change
-  to the roster, which edits the status card alone), and only the log
-  says so.
+  to the roster, which edits the status card alone), or the server's
+  next retry of a frozen Event, and only the log says so.
   """
 
   alias Bot.Discord.Application.ReadEvent
