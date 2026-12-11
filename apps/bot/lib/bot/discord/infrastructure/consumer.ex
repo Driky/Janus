@@ -141,8 +141,10 @@ defmodule Bot.Discord.Infrastructure.Consumer do
            interaction, _ws_state}
       ) do
     InteractionLog.run(interaction, fn ->
-      case Enum.find(@command_handlers, &handles?(&1.definition(), interaction.data)) do
-        nil -> log_unhandled_command(interaction)
+      focused = CommandInvocation.focused_option(interaction.data)
+
+      case Enum.find(@command_handlers, &suggests?(&1, interaction.data, focused)) do
+        nil -> log_unhandled_autocomplete(interaction, focused)
         handler -> InteractionHandling.run_autocomplete(handler, interaction, name)
       end
     end)
@@ -177,6 +179,35 @@ defmodule Bot.Discord.Infrastructure.Consumer do
 
     for %{type: ^subcommand_type, name: name} <- Map.get(definition, :options, []), do: name
   end
+
+  # A handler suggests for an option its definition marks for autocomplete,
+  # in a command and subcommand it takes, and only when it answers
+  # autocompletes at all: a newer version may have marked one this
+  # version does not suggest for.
+  defp suggests?(handler, data, focused) do
+    definition = handler.definition()
+
+    handles?(definition, data) and focused != nil and
+      CommandInvocation.autocompletes?(definition, focused) and
+      function_exported?(Code.ensure_loaded!(handler), :autocomplete, 1)
+  end
+
+  # Left to a newer version, as a command with no handler is. It names the
+  # option by its name, never what the member typed in it.
+  defp log_unhandled_autocomplete(interaction, focused) do
+    command = CommandInvocation.logged_name(interaction.data)
+    option = focused |> option_name() |> inspect(printable_limit: 32, limit: 10)
+
+    Logger.warning(
+      "The autocomplete interaction #{interaction.id} is ignored: the bot suggests nothing " <>
+        "for the option #{option} of the command #{command}."
+    )
+
+    {:not_acknowledged, :no_handler}
+  end
+
+  defp option_name({_path, name}), do: name
+  defp option_name(nil = _none_focused), do: nil
 
   # A command the bot no longer registers, such as one an older version
   # left registered, still reaches it, and so does a subcommand a newer
