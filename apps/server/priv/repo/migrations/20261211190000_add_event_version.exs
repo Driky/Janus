@@ -79,9 +79,27 @@ defmodule Server.Repo.Migrations.AddEventVersion do
     WHERE (outbox.transaction_id, outbox.sequence) = (parked.transaction_id, parked.sequence)
       AND outbox.event_version IS NOT NULL
     """
+
+    # The head is found by Event version, then position.
+    execute "DROP INDEX domain_events.parked_stream_messages_held_index"
+
+    execute """
+    CREATE INDEX parked_stream_messages_held_index
+    ON domain_events.parked_stream_messages
+      (frozen_event_id, event_version, transaction_id, sequence)
+    WHERE status IN ('open', 'replaying')
+    """
   end
 
   def down do
+    execute "DROP INDEX domain_events.parked_stream_messages_held_index"
+
+    execute """
+    CREATE INDEX parked_stream_messages_held_index
+    ON domain_events.parked_stream_messages (frozen_event_id, transaction_id, sequence)
+    WHERE status IN ('open', 'replaying')
+    """
+
     execute "ALTER TABLE domain_events.parked_stream_messages DROP COLUMN event_version"
     execute "ALTER TABLE domain_events.frozen_events DROP COLUMN cause"
     execute "DROP INDEX domain_events.outbox_event_version_index"

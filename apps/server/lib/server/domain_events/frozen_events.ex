@@ -12,9 +12,11 @@ defmodule Server.DomainEvents.FrozenEvents do
   The stream messages held back for a frozen Event are parked stream
   messages of the reason `"held"`, tied to it, so that retention, the
   fold, the listing, replay and dismissal keep working for them. Its
-  **head** is its open or replaying held stream message with the lowest position:
-  only the head is ever replayed or dismissed, the others wait in position
-  order, so the Event's domain events are handled once, in order.
+  **head** is its open or replaying held stream message with the lowest
+  Event version, then the lowest position: only the head is ever replayed
+  or dismissed, the others wait in the Event's order, the order its
+  versions give, so the Event's domain events are handled once, in the
+  order the Event changed.
 
   - **Freeze** (`freeze/4`, `freezeEvent`): the consumer's critical handler
     failed on the stream message at a position: the Event's frozen record
@@ -1032,14 +1034,20 @@ defmodule Server.DomainEvents.FrozenEvents do
       else: :ok
   end
 
-  # The frozen Event's head: its open or replaying held stream message with the
-  # lowest position. Only the head is ever replayed or dismissed; the
-  # others wait in position order.
+  # The frozen Event's head: its open or replaying held stream message with
+  # the lowest Event version, then the lowest position (a record whose
+  # outbox row was gone when it was held has no version, and comes last).
+  # Only the head is ever replayed or dismissed; the others wait in the
+  # Event's order, the order in which it changed, whatever the stream's.
   defp head(frozen_id) do
     Repo.one(
       from parked in ParkedStreamMessageRow,
         where: parked.frozen_event_id == ^frozen_id and parked.status in ["open", "replaying"],
-        order_by: [parked.transaction_id, parked.sequence],
+        order_by: [
+          asc_nulls_last: parked.event_version,
+          asc: parked.transaction_id,
+          asc: parked.sequence
+        ],
         limit: 1
     )
   end
