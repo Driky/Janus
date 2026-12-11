@@ -1,15 +1,15 @@
 defmodule Bot.Discord.Application.UpdateStatusCard do
   @moduledoc """
-  Updates the status card of an event's post after a change to its roster,
+  Updates the status card of an event's post after a change to its counts,
   with one Discord request: it reads the event as a reader acting for no
   Person, edits the status card of the post recorded in place, and reads
   the event again, a second server call, which is no Discord request.
 
-  A change to the roster changes only the counts the card shows: the
-  post's title follows the event's title and its tag the event's status,
-  and duplicates of the post arise only where one is created, which only
-  the drawing of the whole post (`Bot.Discord.Application.DrawEventPost`)
-  does. So it reads neither the post nor the forum, and sweeps nothing.
+  A change to the roster, or a decline, changes only the counts the card
+  shows: the post's title follows the event's title and its tag the
+  event's status, and duplicates of the post arise only where one is
+  created, which only the drawing of the whole post
+  (`Bot.Discord.Application.DrawEventPost`) does. So it reads neither the post nor the forum, and sweeps nothing.
 
   1. An event it does not see (a draft, or gone) has no card: nothing to
      do.
@@ -20,8 +20,9 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   3. A cancelled event has its whole post drawn by `DrawEventPost` too,
      which reopens the post when closed, redraws it, then closes and
      locks it again: the card edit alone would leave a cancelled event's
-     post reopened, open to members, when the roster change is handled
-     after the cancel (its handler ran last, or the stream was replayed).
+     post reopened, open to members, when the change to its counts is
+     handled after the cancel (its handler ran last, or the stream was
+     replayed).
      Drawing the whole post costs a few more requests, and sweeps, on an
      event that takes no more interest, so is rare.
   4. With a post recorded, the card is edited. A post Discord closed for
@@ -36,8 +37,9 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
      closes the post, leaving the old status under the Cancelled tag. So,
      whatever the edit answered, reopened or not, it reads the event
      again, and hands one cancelled since to `DrawEventPost`, which
-     redraws its whole post and closes and locks it, so a roster change
-     never leaves a cancelled event's post open or showing the old status.
+     redraws its whole post and closes and locks it, so a change to its
+     counts never leaves a cancelled event's post open or showing the old
+     status.
      The cancel is stored before its run edits the card, so an update
      whose edit landed after that one reads it cancelled; a cancel's run
      that comes after the update's edits draws the post itself. A read
