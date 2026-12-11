@@ -5,7 +5,9 @@ defmodule Bot.Discord.Infrastructure.DraftEventModal do
   9), each field a text input (component type 4) in an action row of its
   own. The New event button and `/event new` open it under one custom ID
   (`Bot.Discord.Infrastructure.NewEventForm`), and the Draft again button
-  under its own.
+  under its own. The Set place form (`Bot.Discord.Domain.PlaceForm`) has
+  the same shape, so the Set place button opens it through this module
+  too.
   """
 
   alias Bot.Discord.Domain.ButtonId
