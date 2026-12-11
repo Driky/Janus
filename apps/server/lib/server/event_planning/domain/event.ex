@@ -303,10 +303,15 @@ defmodule Server.EventPlanning.Domain.Event do
   for good, and the `EventScheduled` it records: the event is scheduled
   with that schedule, whatever tentative date it had.
   """
-  @spec set_date(t(), Schedule.t(), PersonId.t()) :: {:ok, t(), [EventScheduled.t()]}
+  @spec set_date(t(), Schedule.t(), PersonId.t()) ::
+          {:ok, t(), [EventScheduled.t()]} | {:error, :not_an_organizer}
   def set_date(%__MODULE__{} = event, %Schedule{} = schedule, %PersonId{} = acting_person_id) do
-    {:ok, %{event | status: :scheduled, schedule: schedule},
-     [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
+    if organizer?(event, acting_person_id) do
+      {:ok, %{event | status: :scheduled, schedule: schedule},
+       [%EventScheduled{event_id: event.id, person_id: acting_person_id, schedule: schedule}]}
+    else
+      {:error, :not_an_organizer}
+    end
   end
 
   @doc """
