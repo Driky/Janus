@@ -136,6 +136,30 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
     assert {result, recorded()} == {{:error, :no_longer_open}, expected_recorded}
   end
 
+  # Two declarations of one Going participant race: the other takes them
+  # back to Interested between this one's read of the participation,
+  # Going, and its write, which then changes nothing. Decided again from
+  # the participation stored, this one is answered Interested, and the bot
+  # hears of the change once.
+  test "answers a Going participant's declaration that lost the race to another with them Interested, recording nothing more" do
+    event_id = publish!()
+    {:ok, interested} = declare(event_id, @person_id)
+    confirm!(event_id, @person_id)
+    expected_interest_declared_count = 2
+
+    LateParticipationRepository.compete_before_update(fn ->
+      {:ok, _interested} = declare(event_id, @person_id)
+    end)
+
+    result = declare_late(event_id, @person_id)
+
+    interest_declared =
+      Enum.filter(recorded(), fn {type, _payload} -> type == "InterestDeclared" end)
+
+    assert {result, length(interest_declared)} ==
+             {{:ok, interested}, expected_interest_declared_count}
+  end
+
   defp event_id(:draft), do: draft!().id.value
   defp event_id(:no_event), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   defp event_id(:other_version), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
