@@ -138,13 +138,6 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
     )
   end
 
-  defp describe_stopped_notice_sweep({:search_out_of_time, pages_read}),
-    do:
-      "too little time was left before the handler timeout to read the next page of the " <>
-        "post's messages, after reading #{pages_read}"
-
-  defp describe_stopped_notice_sweep(failure), do: describe(failure)
-
   defp logged({:ok, outcome}, event_id) do
     log_outcome(event_id, outcome)
     :ok
@@ -300,6 +293,22 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "to try again"
 
   def describe_notify(failure), do: describe(failure)
+
+  @doc """
+  Why a sweep for duplicates of a withdrawal notice stopped, in words for
+  the log: the notice is posted by then, so time running out only cut the
+  sweep short, after the pages it read.
+  """
+  @spec describe_stopped_notice_sweep(
+          {:read_messages, term()}
+          | {:search_out_of_time, non_neg_integer()}
+        ) :: String.t()
+  def describe_stopped_notice_sweep({:search_out_of_time, pages_read}),
+    do:
+      "too little time was left before the handler timeout to read the next page of the " <>
+        "post's messages, after reading #{pages_read}"
+
+  def describe_stopped_notice_sweep(failure), do: describe(failure)
 
   @doc """
   Why a sweep for duplicates stopped, in words for the log: the post is

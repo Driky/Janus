@@ -449,6 +449,19 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     end
   end
 
+  # What the warning of a stopped sweep for duplicate notices says: the
+  # notice is posted, so time running out only cut the sweep short.
+  for {failure, expected} <- [
+        {{:search_out_of_time, 3},
+         "too little time was left before the handler timeout to read the next page of the post's messages, after reading 3"},
+        {{:read_messages, :missing_access}, "Discord refused at read_messages: :missing_access"}
+      ] do
+    test "says why a sweep for duplicate notices stopped: #{inspect(failure)}" do
+      assert EventPosts.describe_stopped_notice_sweep(unquote(Macro.escape(failure))) ==
+               unquote(expected)
+    end
+  end
+
   # What the log line of a stopped sweep says: the post is drawn, so time
   # running out only cut the sweep short.
   for {failure, expected} <- [
