@@ -325,7 +325,8 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
         {"a zone the IANA database does not name", %{schedule: %{time_zone: "Europe/Pariss"}},
          [:schedule, :time_zone]},
         {"a duration over 30 days", %{schedule: %{duration_minutes: 43_201}},
-         [:schedule, :duration_minutes]}
+         [:schedule, :duration_minutes]},
+        {"a fixed date with no schedule", %{schedule: nil}, [:schedule]}
       ] do
     test "refuses #{label}, naming the field, and drafts nothing", %{
       idempotency_key: idempotency_key
