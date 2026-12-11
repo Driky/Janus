@@ -11,6 +11,10 @@ defmodule Bot.Discord.Application.AskToConfirm do
   # The most messages Discord gives in a page.
   @page 100
 
+  # The most pages a lookup for the request reads: the 500 messages posted
+  # first after the domain event.
+  @max_pages 5
+
   def run(%{drawn: drawn} = ports, request) do
     {:ok, outcome} = DrawEventPost.run(Map.delete(ports, :drawn), request.event_id)
     drawn.(outcome)
@@ -47,25 +51,32 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   defp ask(ports, event, request, user_ids) do
     post_id = event.forum_post.post_id
+    after_id = ConfirmRequest.lookup_after(request.occurred_at)
 
-    {:ok, posted} =
-      posted_since(ports, post_id, ConfirmRequest.lookup_after(request.occurred_at), [])
+    case posted_since(ports, post_id, after_id, @max_pages, []) do
+      {:ok, posted} ->
+        asked = ConfirmRequest.asked(posted, request.event_version)
 
-    asked = ConfirmRequest.asked(posted, request.event_version)
+        case Enum.reject(user_ids, &MapSet.member?(asked, &1)) do
+          [] -> {:ok, :asked_already}
+          to_ask -> post(ports, event, request, to_ask)
+        end
 
-    case Enum.reject(user_ids, &MapSet.member?(asked, &1)) do
-      [] -> {:ok, :asked_already}
-      to_ask -> post(ports, event, request, to_ask)
+      :cut ->
+        {:ok, :lookup_cut}
     end
   end
 
   # The post's messages after `after_id`, a page at a time: a full page
-  # may have more after it, read from its greatest ID on.
-  defp posted_since(ports, post_id, after_id, read) do
+  # may have more after it, read from its greatest ID on. At most
+  # `pages_left` pages are read: past them, the lookup is cut.
+  defp posted_since(_ports, _post_id, _after_id, 0 = _pages_left, _read), do: :cut
+
+  defp posted_since(ports, post_id, after_id, pages_left, read) do
     {:ok, page} = ports.posts.list_messages_after(post_id, after_id)
 
     if length(page) == @page,
-      do: posted_since(ports, post_id, greatest_id(page), page ++ read),
+      do: posted_since(ports, post_id, greatest_id(page), pages_left - 1, page ++ read),
       else: {:ok, page ++ read}
   end
 
