@@ -1,7 +1,9 @@
 defmodule Bot.Discord.Domain.EventListTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Bot.Discord.Domain.ButtonId
+  alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Domain.EventListEntry
   alias Bot.Discord.Domain.EventListPage
@@ -215,6 +217,89 @@ defmodule Bot.Discord.Domain.EventListTest do
     card = EventList.card(page([], %{has_newer: true}), :paged)
 
     assert card == expected_card
+  end
+
+  # Graphemes of one to four code points, markdown the title escapes
+  # among them; the server trims a title, so it starts with one that is
+  # no whitespace, and holds 1 to 100 graphemes.
+  @graphemes ["a", " ", "*", "_", "é", "e\u0301", "👍🏽", "🇫🇷"]
+  @statuses ["draft", "gauging_interest", "scheduled", "took_place", "settling_up", "cancelled"]
+
+  # No date, a date in a zone the bot knows, one in a zone it does not,
+  # whose date says UTC, and the last second of year 9999, whose
+  # timestamp is the longest.
+  @schedules [
+    nil,
+    %EventSchedule{
+      starts_at: ~U[2026-12-12 18:00:00Z],
+      ends_at: ~U[2026-12-12 21:00:00Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 180
+    },
+    %EventSchedule{
+      starts_at: ~U[2026-12-12 18:00:00Z],
+      ends_at: ~U[2026-12-12 21:00:00Z],
+      time_zone: "Mars/Olympus_Mons",
+      duration_minutes: 180
+    },
+    %EventSchedule{
+      starts_at: ~U[9999-12-31 22:59:59Z],
+      ends_at: ~U[9999-12-31 23:59:59Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 60
+    }
+  ]
+
+  # Discord refuses an embed over 6000 characters in all (title,
+  # description, field names and values), a description over 4096, more
+  # than 25 fields, a field name over 256 or a value over 1024, a
+  # dropdown of more than 25 options, and an option's label or
+  # description over 100 or empty.
+  property "draws every page of up to 25 events within Discord's limits on an embed and a dropdown" do
+    check all entries <-
+                list_of(
+                  fixed_map(%{
+                    first: member_of(@graphemes -- [" "]),
+                    rest: list_of(member_of(@graphemes), max_length: 99),
+                    status: member_of(@statuses),
+                    mode: member_of([:fixed_date, :call_for_interest]),
+                    schedule: member_of(@schedules),
+                    participation_status: member_of([nil, "interested"])
+                  }),
+                  max_length: 25
+                ),
+              has_older <- boolean(),
+              has_newer <- boolean(),
+              which <- member_of([:first, :paged]) do
+      page =
+        page(
+          Enum.map(entries, fn generated ->
+            generated
+            |> Map.drop([:first, :rest])
+            |> Map.put(:title, Enum.join([generated.first | generated.rest]))
+            |> entry()
+          end),
+          %{has_older: has_older, has_newer: has_newer}
+        )
+
+      card = EventList.card(page, which)
+      %{options: options} = card.picker || %{options: []}
+
+      texts =
+        [card.title, card.description || ""] ++ Enum.flat_map(card.fields, &[&1.name, &1.value])
+
+      option_texts = Enum.flat_map(options, &[&1.label, &1.description])
+
+      assert {
+               Enum.sum(Enum.map(texts, &DiscordText.character_count/1)) <= 6000,
+               DiscordText.character_count(card.description || "") <= 4096,
+               length(card.fields) <= 25,
+               Enum.all?(card.fields, &(DiscordText.character_count(&1.name) in 1..256)),
+               Enum.all?(card.fields, &(DiscordText.character_count(&1.value) in 1..1024)),
+               length(options) <= 25,
+               Enum.all?(option_texts, &(DiscordText.character_count(&1) in 1..100))
+             } == {true, true, true, true, true, true, true}
+    end
   end
 
   defp page(entries, beyond \\ %{}),
