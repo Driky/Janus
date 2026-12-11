@@ -159,9 +159,11 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   # update, which runs again when the failure may pass.
   defp read_again(%{server: server}, %Event{event_id: event_id}, edited) do
     case server.get_event(event_id, nil) do
-      {:ok, %Event{status: "cancelled"}} -> :whole_post
-      {:ok, %Event{}} -> edited
-      {:error, reason} -> {:error, {:read_event, reason}}
+      {:ok, %Event{} = current} ->
+        if Event.post_closed_for_good?(current), do: :whole_post, else: edited
+
+      {:error, reason} ->
+        {:error, {:read_event, reason}}
     end
   end
 
