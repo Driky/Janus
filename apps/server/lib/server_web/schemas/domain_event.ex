@@ -20,6 +20,7 @@ defmodule ServerWeb.Schemas.DomainEvent do
     EventPublished,
     EventTookPlace,
     InterestDeclared,
+    ParticipationDeclined,
     RosterChanged
   }
 
@@ -32,7 +33,8 @@ defmodule ServerWeb.Schemas.DomainEvent do
     EventPublished,
     EventTookPlace,
     InterestDeclared,
-    AttendanceConfirmed
+    AttendanceConfirmed,
+    ParticipationDeclined
   ]
 
   # Built at runtime rather than with OpenApiSpex.schema/2: the variants'
