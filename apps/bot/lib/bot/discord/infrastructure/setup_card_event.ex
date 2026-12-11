@@ -14,7 +14,11 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   finds or creates the post, then the event is read again, so the card
   names the post: the post is drawn without waiting for the server's
   next retry. A draw that fails does not fail the card: it shows the
-  event as read, its post on its way, and the failure is logged.
+  event as read, its post on its way, and the failure is logged. An
+  event that took place with no post (a status
+  `Bot.Discord.Domain.ForumLock.never_tagged?/1` says) will never get
+  one: no draw can create it, so the card says so, and the log says it
+  as the `EventPublished` handler does.
 
   With a post recorded, the draw reopens it when it is closed (its lock
   kept), edits its status card, changes its title and tag when they
