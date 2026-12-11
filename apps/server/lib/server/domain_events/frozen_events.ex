@@ -24,6 +24,8 @@ defmodule Server.DomainEvents.FrozenEvents do
   `:first_retry_delay`, 30 seconds.
   """
 
+  import Ecto.Query
+
   require Logger
 
   alias Server.DomainEvents.{ConsumerPositions, FrozenEventRow, ParkedStreamMessages, Position}
@@ -59,6 +61,53 @@ defmodule Server.DomainEvents.FrozenEvents do
     :ok = ParkedStreamMessages.announce_notices(held, notices)
     :ok = announce_frozen(frozen, held)
     {:ok, frozen}
+  end
+
+  @doc """
+  Holds back the stream message at `position` of `consumer`, about the
+  Event `event_id`, when that Event is frozen for the consumer: parks it as
+  a held record of the frozen Event, in one transaction with the frozen
+  record locked, and answers `{:ok, :held}`. When the Event is not frozen
+  for the consumer (it resumed since the consumer learnt it was), it
+  changes nothing and answers `{:ok, :not_frozen}`: the consumer then
+  handles the stream message as any other.
+  """
+  @spec hold(String.t(), Position.t(), Ecto.UUID.t()) :: {:ok, :held | :not_frozen}
+  def hold(consumer, %Position{} = position, event_id) when is_binary(consumer) do
+    {:ok, answer} =
+      Repo.transact(fn ->
+        case lock_frozen(consumer, event_id) do
+          nil ->
+            {:ok, :not_frozen}
+
+          %FrozenEventRow{} = frozen ->
+            {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
+            {:ok, {:held, held, notices}}
+        end
+      end)
+
+    case answer do
+      {:held, held, notices} ->
+        :ok = ParkedStreamMessages.announce_notices(held, notices)
+        {:ok, :held}
+
+      :not_frozen ->
+        {:ok, :not_frozen}
+    end
+  end
+
+  # The Event's frozen record for the consumer, locked, so that a hold, a
+  # freeze, an outcome, the retry job and a dismissal touching it take
+  # turns; or nil when the Event is not frozen for the consumer.
+  defp lock_frozen(consumer, event_id) do
+    query =
+      from frozen in FrozenEventRow,
+        where:
+          frozen.consumer == ^consumer and frozen.event_id == ^event_id and
+            frozen.status == "frozen",
+        lock: "FOR UPDATE"
+
+    Repo.one(query)
   end
 
   # After the commit, never inside the transaction: a rollback would leave
