@@ -70,13 +70,13 @@ defmodule Bot.Discord.Application.FollowEventPost do
       # edited once more.
       {:error, :post_closed} ->
         :ok = posts.reopen_closed_post(post_id)
-        :ok = posts.edit_first_message_text(post_id, mention)
+        edited(posts.edit_first_message_text(post_id, mention))
 
-      :ok ->
-        :ok
-
-      {:error, reason} ->
-        {:error, {:mention, reason}}
+      answer ->
+        edited(answer)
     end
   end
+
+  defp edited(:ok), do: :ok
+  defp edited({:error, reason}), do: {:error, {:mention, reason}}
 end
