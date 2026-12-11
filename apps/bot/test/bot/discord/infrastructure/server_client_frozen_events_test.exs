@@ -83,4 +83,34 @@ defmodule Bot.Discord.Infrastructure.ServerClientFrozenEventsTest do
       end
     end
   end
+
+  # The stream crashes on the stream message then, so it is never moved
+  # past without the server having recorded it: the log says why.
+  describe "a failed call" do
+    test "logs an error naming the Event and the position, and returns the reason", %{
+      bypass: bypass,
+      connection: connection
+    } do
+      position = "742-20"
+      gathering_id = "0193f1a2-7b3c-7def-8123-456789abcdef"
+      expected_reason = {:error_response, 503}
+
+      expected_line =
+        "[error] Freezing Event #{gathering_id} for consumer bot at position #{position} at " <>
+          "#{connection[:base_url]} failed: it answered with status 503"
+
+      Bypass.expect_once(bypass, "POST", @frozen_events_path, fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("application/json")
+        |> Plug.Conn.resp(503, ~s({"errors":{"detail":"away"}}))
+      end)
+
+      {result, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          ServerClient.freeze_event("bot", position, gathering_id, "boom", connection)
+        end)
+
+      assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+    end
+  end
 end
