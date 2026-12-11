@@ -1,8 +1,10 @@
 defmodule Server.EventPlanning.Application.DeclareInterest do
   @moduledoc """
   Declares the acting Person's interest in an event: they join its
-  roster, Interested. It records `InterestDeclared`, then `RosterChanged`,
-  in the same transaction, as every change to the roster does (see
+  roster, Interested, or, Going already, go back to Interested, since
+  Interested is an RSVP answer too. It records `InterestDeclared`, then
+  `RosterChanged`, in the same transaction, as every change to the
+  roster does, a status change between Interested and Going included (see
   `Server.EventPlanning.Domain.Participation`); the bot reads
   `RosterChanged` from the domain event stream to redraw the event's
   status card.
@@ -25,7 +27,13 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   lock on the event's row: a status change past Scheduled (a cancel, the
   event taking place) committed in between refuses the declaration as no
   longer open, so an Interested participation and its domain events never
-  land on an event that no longer takes interest.
+  land on an event that no longer takes interest. A new participation is
+  stored only when the Person has none, and a Going one goes back to
+  Interested only from Going, the status it was read in: of two changes
+  of the same participation racing, the second stores nothing, and its
+  declaration is decided again from the participation stored, which
+  answers one Interested already with it, recording nothing, so no domain
+  event is ever recorded for a change that did not happen.
   """
 
   alias Server.EventPlanning.Domain.Event

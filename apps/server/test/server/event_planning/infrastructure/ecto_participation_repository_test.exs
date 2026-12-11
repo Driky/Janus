@@ -4,10 +4,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
-  alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Domain.InterestDeclared
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
