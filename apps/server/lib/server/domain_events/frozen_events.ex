@@ -138,8 +138,8 @@ defmodule Server.DomainEvents.FrozenEvents do
         Repo.transact(fn ->
           now = DateTime.utc_now()
           frozen = lock_or_create(consumer, event_id, now)
-          {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, error)
           :ok = ConsumerPositions.save(consumer, position)
+          {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, error)
           {:ok, {frozen, held, notices}}
         end)
 
@@ -205,8 +205,8 @@ defmodule Server.DomainEvents.FrozenEvents do
               {:ok, :not_frozen}
 
             %FrozenEventRow{} = frozen ->
-              {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
               :ok = ConsumerPositions.save(consumer, position)
+              {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
               {:ok, {:held, held, notices}}
           end
         end)
