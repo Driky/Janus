@@ -1023,7 +1023,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       starts_at: schedule.starts_at,
       ends_at: schedule.ends_at,
       time_zone: schedule.time_zone,
-      duration_minutes: schedule.duration_minutes
+      duration_minutes: schedule.duration_minutes,
+      tentative: schedule.tentative
     }
   end
 
