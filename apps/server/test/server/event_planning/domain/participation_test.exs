@@ -282,6 +282,28 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # A repeat click, or the bot and the web app both: however often a Person
+  # declines, they are Declined once, and the consumers hear of it once.
+  # What the first decline records is pinned above.
+  property "records what the first decline records once, however many times a Person declines" do
+    event = event(:scheduled)
+
+    {:ok, expected_participation, expected_recorded} =
+      Participation.decline_participation(event, @person, nil)
+
+    check all declines <- integer(1..20) do
+      {participation, recorded} =
+        Enum.reduce(1..declines, {nil, []}, fn _decline, {participation, recorded} ->
+          {:ok, participation, new} =
+            Participation.decline_participation(event, @person, participation)
+
+          {participation, recorded ++ new}
+        end)
+
+      assert {participation, recorded} == {expected_participation, expected_recorded}
+    end
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
