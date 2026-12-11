@@ -85,14 +85,23 @@ defmodule Server.DomainEvents.Consumer do
   # The replays a Janus admin asked for the consumer, claimed in one
   # statement so two servers side by side never both hand one on, each
   # handed to the handler again, out of the outbox's order and moving no
-  # checkpoint, and its outcome reported.
+  # checkpoint, and its outcome reported: handled, or failed with the
+  # error, which opens the record again for the Janus admin.
   defp replay(consumer, handler) do
     for %ClaimedReplay{event: event, replay: replay} <-
           ParkedStreamMessages.claim_replays(consumer) do
-      :ok = handler.handle(event)
+      outcome =
+        try do
+          :ok = handler.handle(event)
+        catch
+          kind, reason ->
+            {:failed, Exception.format(kind, reason, without_arguments(__STACKTRACE__))}
+        else
+          :ok -> :handled
+        end
 
       _reported =
-        ParkedStreamMessages.report_replay(consumer, Position.of(event), replay, :handled)
+        ParkedStreamMessages.report_replay(consumer, Position.of(event), replay, outcome)
     end
 
     :ok
