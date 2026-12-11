@@ -1,5 +1,6 @@
 defmodule Bot.Discord.Domain.ConfirmRequestTest do
   use ExUnit.Case, async: true
+  use ExUnitProperties
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ConfirmRequest
@@ -53,5 +54,30 @@ defmodule Bot.Discord.Domain.ConfirmRequestTest do
     ]
 
     assert ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids) == expected
+  end
+
+  # Discord takes at most 2000 characters in a message's text: mentions
+  # that do not fit one message go on in the next, each a whole request
+  # with the date and the buttons, so whoever opens any of them can
+  # answer. Every Discord user asked is mentioned once, in the order
+  # given, by the message whose mentions resolve for them. A snowflake has
+  # 17 to 20 digits.
+  property "splits the mentions over messages of at most 2000 characters, each a whole request" do
+    user_id =
+      map(integer(10_000_000_000_000_000..18_446_744_073_709_551_615), &Integer.to_string/1)
+
+    check all user_ids <- uniq_list_of(user_id, min_length: 1, max_length: 400) do
+      messages = ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids)
+
+      assert Enum.all?(messages, &(String.length(&1.content) <= 2000))
+      assert Enum.flat_map(messages, & &1.mentions) == user_ids
+
+      assert Enum.all?(messages, fn message ->
+               Regex.scan(~r/<@(\d+)>/, message.content, capture: :all_but_first)
+               |> List.flatten() == message.mentions
+             end)
+
+      assert messages |> Enum.map(&{&1.embed, &1.buttons}) |> Enum.uniq() |> length() == 1
+    end
   end
 end
