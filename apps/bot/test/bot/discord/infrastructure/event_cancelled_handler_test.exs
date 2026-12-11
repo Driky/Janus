@@ -96,6 +96,13 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
     assert {result, log =~ expected_line} == {{:error, {:tag_missing, "Cancelled"}}, true}
   end
 
+  # Skipping a failed draw leaves the post open, saying the Event is on,
+  # for good: a cancelled Event gets almost no later domain event that
+  # would redraw it.
+  test "is critical, so its failure freezes the Event" do
+    assert EventCancelledHandler.critical?()
+  end
+
   # The stream hands every domain event to every handler.
   test "leaves every other domain event alone" do
     published = %Janus.Client.EventPublished{
