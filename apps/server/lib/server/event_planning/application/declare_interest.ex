@@ -52,11 +52,15 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
     with {:ok, event_id} <- event_id(input.event_id),
          {:ok, event} <- events.fetch(event_id),
          :ok <- may_see(event, acting_person_id),
-         current = current(participations, event.id, acting_person_id),
-         {:ok, participation, recorded} <-
-           Participation.declare_interest(event, acting_person_id, current) do
-      store(participations, current, participation, recorded)
-    end
+         do: declare(participations, event, acting_person_id)
+  end
+
+  defp declare(participations, event, person_id) do
+    current = current(participations, event.id, person_id)
+
+    with {:ok, participation, recorded} <-
+           Participation.declare_interest(event, person_id, current),
+         do: store(participations, event, current, participation, recorded)
   end
 
   # No event has an ID that is no EventId.
@@ -81,31 +85,32 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   end
 
   # A Person already Interested records nothing, and nothing changes.
-  defp store(_participations, _current, participation, []), do: {:ok, participation}
+  defp store(_participations, _event, _current, participation, []), do: {:ok, participation}
 
-  # Another declaration of the same Person stored theirs first, between the
-  # read above and this write, and recorded the one InterestDeclared and
-  # RosterChanged: the Person is answered with the participation stored.
-  defp store(participations, nil, participation, recorded) do
-    case participations.add(participation, recorded) do
-      :ok ->
-        {:ok, participation}
-
-      {:error, :participation_exists} ->
-        participations.fetch(participation.event_id, participation.person_id)
-
-      # The event was cancelled, or took place, since it was read.
-      {:error, :no_longer_open} ->
-        {:error, :no_longer_open}
-    end
+  defp store(participations, event, nil, participation, recorded) do
+    result = participations.add(participation, recorded)
+    stored(result, participations, event, participation)
   end
 
-  # A participant Going is Interested again, a change of the status they
+  # A participant Going is Interested again, a change from the status they
   # were read in.
-  defp store(participations, current, participation, recorded) do
-    case participations.update(participation, current.status, recorded) do
-      :ok -> {:ok, participation}
-      {:error, :no_longer_open} -> {:error, :no_longer_open}
-    end
+  defp store(participations, event, current, participation, recorded) do
+    result = participations.update(participation, current.status, recorded)
+    stored(result, participations, event, participation)
   end
+
+  defp stored(:ok, _participations, _event, participation), do: {:ok, participation}
+
+  # Another change of the same Person's participation stored first,
+  # between the read above and this write, and recorded its own domain
+  # events: another declaration that stored theirs, or changed it from
+  # Going. The declaration is decided again from the participation stored,
+  # which answers one Interested already with it, recording nothing.
+  defp stored({:error, reason}, participations, event, participation)
+       when reason in [:participation_exists, :status_changed],
+       do: declare(participations, event, participation.person_id)
+
+  # The event was cancelled, or took place, since it was read.
+  defp stored({:error, :no_longer_open}, _participations, _event, _participation),
+    do: {:error, :no_longer_open}
 end
