@@ -82,6 +82,10 @@ defmodule Server.EventPlanning.LateEventRepository do
     do: EctoEventRepository.find_by_title(discord_server_id, reader, name, limit)
 
   @impl true
+  def list_page(discord_server_id, reader, page, limit),
+    do: EctoEventRepository.list_page(discord_server_id, reader, page, limit)
+
+  @impl true
   def latest_time_zone(discord_server_id),
     do: EctoEventRepository.latest_time_zone(discord_server_id)
 

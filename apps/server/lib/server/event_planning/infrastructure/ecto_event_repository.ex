@@ -306,6 +306,20 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     |> Enum.map(&to_domain/1)
   end
 
+  @impl true
+  @spec list_page(DiscordServerId.t(), PersonId.t(), EventRepository.page(), pos_integer()) ::
+          EventRepository.event_page()
+  def list_page(discord_server_id, reader, :first, _limit) do
+    events =
+      discord_server_id
+      |> visible_in(reader, dynamic(true))
+      |> order_by([event], desc: event.id)
+      |> Repo.all()
+      |> Enum.map(&to_domain/1)
+
+    %{events: events, has_older: false, has_newer: false}
+  end
+
   # The events of the Discord server the reader may see that meet
   # `condition`, which every read of a Discord server's events starts
   # from, so they all apply one rule. The visibility comes last, after

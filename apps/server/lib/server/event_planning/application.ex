@@ -16,6 +16,7 @@ defmodule Server.EventPlanning.Application do
       GetEvent,
       GetPersonalEventView,
       LatestTimeZone,
+      ListEvents,
       MarkEventsTookPlace,
       PublishEvent,
       RecordForumPost
