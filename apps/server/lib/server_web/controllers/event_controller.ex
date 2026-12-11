@@ -7,6 +7,8 @@ defmodule ServerWeb.EventController do
   alias OpenApiSpex.Header
   alias OpenApiSpex.Schema
   alias ServerWeb.EventBody
+  alias ServerWeb.Schemas.CancelEventConflict
+  alias ServerWeb.Schemas.CancelEventRequest
   alias ServerWeb.Schemas.DeclareInterestConflict
   alias ServerWeb.Schemas.DeclareInterestRequest
   alias ServerWeb.Schemas.DraftEventConflict
@@ -21,11 +23,13 @@ defmodule ServerWeb.EventController do
 
   # Before the cast, so a client other than the bot gets 403 for any
   # Discord server it states, whatever the spec would make of it. Every
-  # action runs it but publishing and declaring interest, which take no
-  # Discord server and refuse one in the cast, from any client, as a field
-  # the spec does not describe. An action added later runs it unless it is
-  # listed here.
-  plug ServerWeb.RequireBotForDiscordServer when action not in [:publish, :declare_interest]
+  # action runs it but publishing, declaring interest and cancelling, which
+  # take no Discord server and refuse one in the cast, from any client, as
+  # a field the spec does not describe. An action added later runs it
+  # unless it is listed here.
+  plug ServerWeb.RequireBotForDiscordServer
+       when action not in [:publish, :declare_interest, :cancel]
+
   # Before the cast too: only the bot creates forum posts, so any other
   # client gets 403 whatever it sends.
   plug :require_bot when action in [:record_forum_post]
@@ -384,6 +388,44 @@ defmodule ServerWeb.EventController do
         reason: "no_longer_open"
       }
     })
+  end
+
+  operation :cancel,
+    operation_id: "cancelEvent",
+    summary: "Cancel an event before it took place, so that everyone knows it is off",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved, the web app for the Person of its signed-in session. Only an organizer of the event may cancel it: being Discord server admin of its Discord server makes nobody an organizer. Cancelled is reachable from any status before Took place, a draft included. It records EventCancelled, from which the bot draws the event's forum post as cancelled: tagged Cancelled, closed and locked. An event cancelled already is answered as it is, and nothing more is recorded, so a retried request reads as the first one did.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The Person cancelling the event", "application/json", CancelEventRequest, required: true},
+    responses: [
+      ok:
+        {"The event is cancelled: newly, or as it was already. A draft cancelled has no forum_post; a published event keeps its own",
+         "application/json", Event},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers cancel it, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The event cannot be cancelled, and nothing is recorded: it took place, is settling up or done (reason already_took_place)",
+         "application/json", CancelEventConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning cancels for that Person.
+  def cancel(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    with {:ok, event} <- Server.EventPlanning.cancel_event(input) do
+      json(conn, EventBody.event(event))
+    end
   end
 
   operation :record_forum_post,

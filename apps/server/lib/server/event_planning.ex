@@ -27,6 +27,7 @@ defmodule Server.EventPlanning do
       Domain.Schedule
     ]
 
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.CountParticipations
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
@@ -107,6 +108,14 @@ defmodule Server.EventPlanning do
           {:ok, Participation.t()} | {:error, :not_found | :not_published | :no_longer_open}
   def declare_interest(input),
     do: DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, input)
+
+  @doc """
+  Cancels an event before it took place, for one of its organizers, and
+  records `EventCancelled`, or answers an event cancelled already as it
+  is, recording nothing; see `Server.EventPlanning.Application.CancelEvent`.
+  """
+  @spec cancel_event(CancelEvent.input()) :: {:ok, Event.t()} | {:error, CancelEvent.error()}
+  def cancel_event(input), do: CancelEvent.run(EctoEventRepository, input)
 
   @doc """
   How many participants the event `event_id`, read already, has in each
