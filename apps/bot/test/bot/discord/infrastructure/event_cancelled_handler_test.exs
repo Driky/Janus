@@ -65,13 +65,15 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
   # A draft cancelled before it was published has no post, and a reader
   # acting for no Person does not see it: the server answers 404, so there
   # is nothing to draw, and nothing failed. No Discord port is expected,
-  # so any call to one fails the test.
+  # so any call to one fails the test. The log captured holds what the
+  # tests running alongside log too, so it is checked for this event only.
   test "draws nothing for a draft cancelled before it was published, and fails nothing" do
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
     {result, log} = with_log(fn -> EventCancelledHandler.handle_event(event_cancelled()) end)
 
-    assert {result, log} == {:ok, ""}
+    assert result == :ok
+    refute log =~ @event_id
   end
 
   # The dispatcher logs only the shape of what a handler returns, so the
