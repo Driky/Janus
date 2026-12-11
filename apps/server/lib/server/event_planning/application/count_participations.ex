@@ -1,15 +1,20 @@
 defmodule Server.EventPlanning.Application.CountParticipations do
   @moduledoc """
   How many participants an event has in each status, as its readers see
-  it beside the event: so far those Interested and those Going, the
-  attendees, whose count is the headcount while plus-ones do not exist.
-  Declined joins them with the story that adds it.
+  it beside the event: so far those Interested, those Going, the
+  attendees, whose count is the headcount while plus-ones do not exist,
+  and those Declined, who answered Can't make it. Withdrawn and Removed
+  join them with the stories that add them.
   """
 
   alias Server.EventPlanning.Domain.EventId
 
   @typedoc "How many participants are in each status."
-  @type counts :: %{interested: non_neg_integer(), going: non_neg_integer()}
+  @type counts :: %{
+          interested: non_neg_integer(),
+          going: non_neg_integer(),
+          declined: non_neg_integer()
+        }
 
   @doc """
   Runs the use case with `participations`, an implementation of
@@ -21,6 +26,10 @@ defmodule Server.EventPlanning.Application.CountParticipations do
     counts = participations.count_by_status(EventId.new!(event_id))
 
     # The repository leaves out a status nobody is in.
-    %{interested: Map.get(counts, :interested, 0), going: Map.get(counts, :going, 0)}
+    %{
+      interested: Map.get(counts, :interested, 0),
+      going: Map.get(counts, :going, 0),
+      declined: Map.get(counts, :declined, 0)
+    }
   end
 end
