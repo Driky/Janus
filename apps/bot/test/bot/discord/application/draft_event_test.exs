@@ -34,6 +34,7 @@ defmodule Bot.Discord.Application.DraftEventTest do
       person_id: @person.person_id,
       member: @member,
       idempotency_key: @idempotency_key,
+      drafted_again_from: nil,
       draft: %{
         title: "Picnic by the lake",
         description: "Bring something to share.",

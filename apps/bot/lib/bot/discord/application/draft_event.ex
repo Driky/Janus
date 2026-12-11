@@ -35,7 +35,8 @@ defmodule Bot.Discord.Application.DraftEvent do
         person_id: person.person_id,
         member: input.member,
         idempotency_key: input.idempotency_key,
-        draft: draft
+        draft: draft,
+        drafted_again_from: nil
       })
     end
   end

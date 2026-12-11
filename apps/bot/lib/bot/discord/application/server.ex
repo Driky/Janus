@@ -58,13 +58,17 @@ defmodule Bot.Discord.Application.Server do
   @typedoc """
   A draft to record: the acting Person, the member (the Discord server they
   act in and their admin rights there), the idempotency key that makes a
-  retried request draft once, and what the form asks for.
+  retried request draft once, what the form asks for, and the draft a
+  Draft again form drafts again from, by its event ID, nil for a new
+  event: the server gives the new draft that draft's place, which the
+  form cannot carry.
   """
   @type draft_request :: %{
           person_id: String.t(),
           member: DiscordMember.t(),
           idempotency_key: String.t(),
-          draft: DraftEventForm.draft()
+          draft: DraftEventForm.draft(),
+          drafted_again_from: String.t() | nil
         }
 
   @typedoc """

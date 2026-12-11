@@ -657,6 +657,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
         discord_server_admin?: false
       },
       idempotency_key: "discord-interaction:1300000000000000020",
+      drafted_again_from: nil,
       draft: %{
         title: "Picnic by the lake",
         description: "Bring something to share.",

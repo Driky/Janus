@@ -237,7 +237,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       description: request.draft.description,
       mode: Atom.to_string(request.draft.mode),
       schedule: draft_schedule(request.draft.schedule),
-      idempotency_key: request.idempotency_key
+      idempotency_key: request.idempotency_key,
+      drafted_again_from: request.drafted_again_from
     }
 
     case Operations.draft_event(body, options) do
