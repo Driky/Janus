@@ -343,7 +343,7 @@ defmodule Server.DomainEvents.FrozenEvents do
       :replay_in_flight
     else
       frozen
-      |> Ecto.Changeset.change(next_retry_at: now, updated_at: now)
+      |> Ecto.Changeset.change(next_retry_at: now, retry_asked_at: now, updated_at: now)
       |> Repo.update!()
 
       :retry_due
@@ -622,10 +622,17 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   defp request_retry(frozen, head, now, retried) do
-    case ParkedStreamMessages.request_held_replay(head, @automatic_retry, now) do
+    {requested_by, counted} = asker(frozen, retried)
+
+    case ParkedStreamMessages.request_held_replay(head, requested_by, now) do
       {:ok, _replaying} ->
         frozen
-        |> Ecto.Changeset.change(retries: frozen.retries + 1, next_retry_at: nil, updated_at: now)
+        |> Ecto.Changeset.change(
+          retries: frozen.retries + counted,
+          next_retry_at: nil,
+          retry_asked_at: nil,
+          updated_at: now
+        )
         |> Repo.update!()
 
         retried
@@ -649,6 +656,16 @@ defmodule Server.DomainEvents.FrozenEvents do
         {:unreplayable, reopened, frozen, why, head_position, followup}
     end
   end
+
+  # Who asks for the replay, and how many automatic retries it counts: a
+  # due retry a consumer asked for now (retry_now/3) is no automatic retry,
+  # so repeated asks never grow the delay or reach the alert threshold.
+  # A stuck replay asked for again is an automatic retry, whoever asked
+  # for the one stuck.
+  defp asker(%FrozenEventRow{retry_asked_at: %DateTime{}}, :requested),
+    do: {@retry_asked_for, 0}
+
+  defp asker(_frozen, _retried), do: {@automatic_retry, 1}
 
   # After the commit: the replay sent may still be handled by a consumer
   # that is slow rather than stopped.
