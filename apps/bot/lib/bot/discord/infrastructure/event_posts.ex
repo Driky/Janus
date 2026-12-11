@@ -76,11 +76,15 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   @doc """
   Makes the Person `person_id` follow the post of the event `event_id`
   (see `Bot.Discord.Application.FollowEventPost`), with the ports a
-  drawing of the post runs with, since it may draw the post first.
+  drawing of the post runs with, since it may draw the post first, and
+  logs how each such drawing ended, as `draw/1` does.
   """
   @spec follow(String.t(), String.t()) ::
           {:ok, FollowEventPost.outcome()} | {:error, FollowEventPost.failure()}
-  def follow(event_id, person_id), do: FollowEventPost.run(ports(), event_id, person_id)
+  def follow(event_id, person_id) do
+    ports = Map.put(ports(), :drawn, &log_outcome(event_id, &1))
+    FollowEventPost.run(ports, event_id, person_id)
+  end
 
   defp logged({:ok, outcome}, event_id) do
     log_outcome(event_id, outcome)

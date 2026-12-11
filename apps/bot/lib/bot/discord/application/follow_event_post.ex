@@ -98,9 +98,12 @@ defmodule Bot.Discord.Application.FollowEventPost do
   The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
   which it hands an event with no post recorded or cancelled since, with
   a server that also reads the Person's Discord account and their
-  participation status (`Bot.Discord.Application.FollowServer`), and posts that also edit a
-  first message's text alone
-  (`c:Bot.Discord.Application.ForumPosts.edit_first_message_text/2`).
+  participation status (`Bot.Discord.Application.FollowServer`), and
+  posts that also edit a first message's text alone
+  (`c:Bot.Discord.Application.ForumPosts.edit_first_message_text/2`); and
+  `drawn`, which gets how each drawing of the post the follow runs ended,
+  for the caller to log what only the log can say (duplicates left, a
+  sweep stopped, a post gone), as it logs any drawing's.
   """
   @type ports :: %{
           server: module(),
@@ -108,7 +111,8 @@ defmodule Bot.Discord.Application.FollowEventPost do
           posts: module(),
           retry_delay: non_neg_integer(),
           deadline: integer(),
-          attempt_time: non_neg_integer()
+          attempt_time: non_neg_integer(),
+          drawn: (DrawEventPost.outcome() -> term())
         }
 
   @typedoc """
@@ -171,7 +175,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # it and records it, before the Person follows it. The drawing records
   # the post, so the follow after it finds it recorded.
   defp draw_then_follow(ports, event_id, person_id) do
-    with {:ok, _drawn} <- DrawEventPost.run(ports, event_id) do
+    with {:ok, _drawn} <- draw(ports, event_id) do
       case follow_with_retry(ports, event_id, person_id) do
         # The server should name the post the drawing recorded.
         :draw_post -> {:error, :post_not_recorded}
@@ -184,7 +188,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # since the follow first read it: its whole post is drawn, which closes
   # and locks it.
   defp cancelled_since({:cancelled_since, result}, ports, event_id) do
-    with {:ok, _drawn} <- DrawEventPost.run(ports, event_id), do: cancelled_result(result)
+    with {:ok, _drawn} <- draw(ports, event_id), do: cancelled_result(result)
   end
 
   # A cancelled event's post found open, which this run did not reopen:
@@ -192,7 +196,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # hold the event back, since closing it is the EventCancelled handler's
   # job; it is reported.
   defp cancelled_since({:close_cancelled, post_id}, ports, event_id) do
-    case DrawEventPost.run(ports, event_id) do
+    case draw(ports, event_id) do
       {:ok, _drawn} -> {:ok, :cancelled}
       {:error, failure} -> {:ok, {:cancelled_post_not_closed, post_id, failure}}
     end
@@ -204,6 +208,15 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # follow, so it does not hold the event back.
   defp cancelled_result({:ok, _outcome} = followed), do: followed
   defp cancelled_result({:error, _failure}), do: {:ok, :cancelled}
+
+  # Draws the whole post, handing how the drawing ended to the ports'
+  # `drawn`, for the caller to log what only the log can say.
+  defp draw(%{drawn: drawn} = ports, event_id) do
+    with {:ok, outcome} = drawn_post <- DrawEventPost.run(ports, event_id) do
+      drawn.(outcome)
+      drawn_post
+    end
+  end
 
   # A failure that may pass runs the follow once more, whole: every step
   # is idempotent. A retry that finds the event cancelled since reads its
