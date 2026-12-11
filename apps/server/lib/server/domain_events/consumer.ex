@@ -2,18 +2,29 @@ defmodule Server.DomainEvents.Consumer do
   @moduledoc """
   A durable consumer of the outbox that runs in the server: it hands every
   domain event past its checkpoint to its handler
-  (`Server.DomainEvents.ConsumerHandler`), in reading order.
+  (`Server.DomainEvents.ConsumerHandler`), in reading order, and saves its
+  checkpoint after each.
+
+  A crash of the handler on a domain event is reported
+  (`Server.DomainEvents.StreamCrashes`), and the consumer stops there, its
+  checkpoint kept before it, to try it again.
   """
 
-  alias Server.DomainEvents.{ConsumerPositions, Feed, Position}
+  alias Server.DomainEvents.{ConsumerPositions, Feed, Position, StoredEvent, StreamCrashes}
 
   @default_batch_size 100
+
+  @typedoc """
+  How a catch-up ended: every domain event read, or stopped at a crash of
+  the handler, at its position.
+  """
+  @type outcome :: :caught_up | {:crashed, Position.t()}
 
   @doc """
   Hands every domain event past the checkpoint of `consumer` to `handler`,
   once.
   """
-  @spec catch_up(String.t(), module(), keyword()) :: :ok
+  @spec catch_up(String.t(), module(), keyword()) :: outcome()
   def catch_up(consumer, handler, options \\ []) do
     batch_size = Keyword.get(options, :batch_size, @default_batch_size)
 
@@ -29,15 +40,38 @@ defmodule Server.DomainEvents.Consumer do
   defp read_from(consumer, handler, position, batch_size) do
     {events, _horizon} = Feed.list_after(position, batch_size)
 
-    position =
-      Enum.reduce(events, position, fn event, _position ->
-        :ok = handler.handle(event)
-        :ok = ConsumerPositions.save(consumer, Position.of(event))
-        Position.of(event)
+    handled =
+      Enum.reduce_while(events, {:ok, position}, fn event, _handled ->
+        case handle(consumer, handler, event) do
+          :ok -> {:cont, {:ok, Position.of(event)}}
+          {:crashed, _position} = crashed -> {:halt, crashed}
+        end
       end)
 
-    if length(events) == batch_size,
-      do: read_from(consumer, handler, position, batch_size),
-      else: :ok
+    case handled do
+      {:ok, position} when length(events) == batch_size ->
+        read_from(consumer, handler, position, batch_size)
+
+      {:ok, _position} ->
+        :caught_up
+
+      {:crashed, _position} = crashed ->
+        crashed
+    end
+  end
+
+  defp handle(consumer, handler, %StoredEvent{} = event) do
+    position = Position.of(event)
+
+    try do
+      :ok = handler.handle(event)
+    catch
+      kind, reason ->
+        error = Exception.format(kind, reason, __STACKTRACE__)
+        {:ok, _report} = StreamCrashes.report(consumer, position, error)
+        {:crashed, position}
+    else
+      :ok -> ConsumerPositions.save(consumer, position)
+    end
   end
 end
