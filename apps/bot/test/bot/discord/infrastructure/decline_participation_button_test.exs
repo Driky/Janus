@@ -117,6 +117,28 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
     end
   end
 
+  # A refusal does not pass with time, so the member is not told to click
+  # again.
+  test "says privately that it could not record the decline, and ends refused as rejected, when the server refuses" do
+    interaction = button_interaction(@custom_id)
+    expected_edit = %{content: DeclineReply.not_recorded()}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id ->
+      {:error, :rejected}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :rejected}
+  end
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id ->

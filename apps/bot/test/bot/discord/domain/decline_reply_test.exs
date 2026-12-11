@@ -28,4 +28,13 @@ defmodule Bot.Discord.Domain.DeclineReplyTest do
 
     assert DeclineReply.not_confirmed() == expected
   end
+
+  # A refusal (a wrong API token, a Person gone, a conflict this bot does
+  # not know) does not pass with time, so the reply promises no retry.
+  test "says it could not record that the member can't make it and to ask whoever runs the bot" do
+    expected =
+      "Janus could not record that you can't make it. Ask whoever runs the bot to check its log."
+
+    assert DeclineReply.not_recorded() == expected
+  end
 end
