@@ -8,7 +8,15 @@ defmodule Server.ReleaseTest do
 
   alias Ecto.Adapters.Postgres
   alias Ecto.Adapters.SQL.Sandbox
-  alias Server.DomainEvents.{ConsumerPositions, Outbox, ParkedStreamMessages, Position}
+
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    FrozenEvents,
+    Outbox,
+    ParkedStreamMessages,
+    Position
+  }
+
   alias Server.DomainEventsFixture.WireEvent
   alias Server.Release
   alias Server.ReleaseTestRepo
@@ -359,6 +367,34 @@ defmodule Server.ReleaseTest do
 
     assert [^expected_header, "- bot " <> _bots_line, "- web " <> _webs_line] =
              String.split(output, "\n", trim: true)
+  end
+
+  # What a Janus admin needs to decide: what failed, since when, how often
+  # it was retried and whether they were alerted.
+  @tag :capture_log
+  test "frozen_events prints each frozen Event of the consumer, with its head, how many stream messages it holds back and its retries" do
+    owner = Sandbox.start_owner!(Server.Repo, shared: true)
+    on_exit(fn -> Sandbox.stop_owner(owner) end)
+    Application.put_env(@app, :ecto_repos, [Server.Repo])
+    consumer = "bot"
+    gathering_id = Ecto.UUID.generate()
+    error = "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
+    head = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+    behind = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
+    {:ok, frozen} = FrozenEvents.freeze(consumer, Position.of(head), gathering_id, error)
+    {:ok, :held} = FrozenEvents.hold(consumer, Position.of(behind), gathering_id)
+
+    expected_output = """
+    1 frozen Events of consumer bot:
+    - bot Event #{gathering_id}: frozen since #{DateTime.to_iso8601(frozen.frozen_at)}, \
+    holds back 2 stream messages; head #{Position.to_string(Position.of(head))}: \
+    RosterChanged, envelope ID #{head.event_id}, open; 0 retries, next retry at \
+    #{DateTime.to_iso8601(frozen.next_retry_at)}, not alerted; error: #{error}
+    """
+
+    output = capture_io(fn -> Release.frozen_events(consumer) end)
+
+    assert output == expected_output
   end
 
   defp record!(event) do
