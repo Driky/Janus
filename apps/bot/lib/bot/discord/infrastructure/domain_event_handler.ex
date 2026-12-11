@@ -40,12 +40,18 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   a domain event about an Event, the stream freezes that Event: it holds
   back that domain event and every later one about the Event, in order,
   until the server's retry of the first succeeds, or a Janus admin settles
-  it (see `Bot.Discord.Infrastructure.DomainEventStream`). A handler that
-  converges, and whose failure a later domain event repairs, as the
-  `RosterChanged` and `ParticipationDeclined` handlers' do, is not
-  critical: it leaves `critical?/0` out, and its failure is logged and
-  moved past, the next domain event about the same thing repairing what
-  it missed.
+  it (see `Bot.Discord.Infrastructure.DomainEventStream`). The
+  `InterestDeclared` handler is critical by the first rule
+  (`Bot.Discord.Infrastructure.InterestDeclaredHandler`): following the
+  event's post is a one-time effect no redraw repeats, and the messages
+  later posted in the post rely on it. A handler that converges, and
+  whose failure a later domain event repairs, as the `RosterChanged` and
+  `ParticipationDeclined` handlers' do, is not critical: it leaves
+  `critical?/0` out, and its failure is logged and moved past, the next
+  domain event about the same thing repairing what it missed. A critical
+  handler fails only when its effect could still be had on a retry, and
+  succeeds when there is nothing to do, or nothing a retry could do,
+  since its failure holds back the Event.
   """
 
   alias Janus.Client.DomainEvent

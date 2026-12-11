@@ -1,17 +1,22 @@
 defmodule Bot.Discord.Application.Retry do
   @moduledoc """
   The one retry the use cases that write an event's post give a run a
-  failure that may pass stopped (`Bot.Discord.Application.DrawEventPost`
-  and `Bot.Discord.Application.UpdateStatusCard`): the server away,
-  timing out, failing or limiting the bot's rate, Discord failing for a
-  moment, or the bot still connecting to Discord. Every step of those
-  runs is idempotent, so the run is tried again once, whole, after
-  `retry_delay`.
+  failure that may pass stopped (`Bot.Discord.Application.DrawEventPost`,
+  `Bot.Discord.Application.UpdateStatusCard` and
+  `Bot.Discord.Application.FollowEventPost`, which also reads
+  `time_left/1` to start each attempt only with an attempt's time left):
+  the server away, timing out, failing or limiting the bot's rate,
+  Discord failing for a moment, or the bot still connecting to Discord.
+  Every step of those runs is idempotent, so the run is tried again once,
+  whole, after `retry_delay`.
 
   A run has a deadline, the timeout at which its caller kills it: the
   retry starts only with `retry_delay` and `attempt_time` left before it,
   and otherwise the run ends with `{:no_time_to_retry, failure}`, the
-  failure that stopped it. Any other failure ends the run as it is.
+  failure that stopped it. Any other failure ends the run as it is, a
+  failure that is no `{step, reason}` pair included, such as the follow's
+  `:no_time_to_follow` and `:post_not_recorded`, which are never
+  retried.
   """
 
   @typedoc """

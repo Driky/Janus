@@ -69,6 +69,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.HoldStreamMessageResponse
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
+  alias Janus.Client.PersonDiscordAccount
+  alias Janus.Client.PersonDiscordAccountNotFound
   alias Janus.Client.PingResponse
   alias Janus.Client.PublishEventConflict
   alias Janus.Client.PublishEventRequest
@@ -434,6 +436,48 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   # The page's cursor, as listEvents takes it: none for the first page.
   defp cursor(:first), do: []
   defp cursor({side, event_id}) when side in [:older_than, :newer_than], do: [{side, event_id}]
+
+  @impl true
+  def get_person_discord_account(person_id),
+    do: get_person_discord_account(person_id, @timeout_ms)
+
+  @doc """
+  Reads a Person's Discord account like `get_person_discord_account/1`,
+  giving up after `timeout_ms` milliseconds, with `client_options` as for
+  `ping/2`.
+  """
+  @spec get_person_discord_account(String.t(), pos_integer(), keyword()) ::
+          {:ok, String.t() | nil} | {:error, Server.read_failure()}
+  def get_person_discord_account(person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    case Operations.get_person_discord_account(person_id, options) do
+      {:ok, %PersonDiscordAccount{discord_user_id: discord_user_id}} ->
+        {:ok, discord_user_id}
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Reading the Discord account of Person #{person_id}",
+          response: "PersonDiscordAccount"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, discord_account_failure(reason, details)}
+    end
+  end
+
+  # Only the operation's own 404 says the Person is gone: a server older
+  # than it answers a 404 without the reason, which is refused, so the
+  # follow fails and is retried once the server is current, rather than
+  # follow nobody.
+  defp discord_account_failure(
+         {:error_response, 404},
+         %PersonDiscordAccountNotFound{errors: %{reason: "person_not_found"}}
+       ),
+       do: :not_found
+
+  defp discord_account_failure({:error_response, 404}, _details), do: :rejected
+  defp discord_account_failure(reason, _details), do: read_failure(reason)
 
   defp reader(nil), do: "for a reader acting for no Person"
   defp reader(person_id), do: "for Person #{person_id}"

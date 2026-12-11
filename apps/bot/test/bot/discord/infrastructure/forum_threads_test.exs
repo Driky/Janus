@@ -204,7 +204,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
             type: 1,
             components: [%{type: 2, style: 1, label: "New event", custom_id: action}]
           }
-        ]
+        ],
+        allowed_mentions: %{parse: []}
       }
     }
 
@@ -231,7 +232,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
           type: 1,
           components: [%{type: 2, style: 1, label: "My to-do list", custom_id: action}]
         }
-      ]
+      ],
+      allowed_mentions: :none
     }
 
     expect(Bot.DiscordApiMock, :edit_message, fn
@@ -449,7 +451,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
               }
             ]
           }
-        ]
+        ],
+        allowed_mentions: %{parse: []}
       }
     }
 
@@ -490,7 +493,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
             }
           ]
         }
-      ]
+      ],
+      allowed_mentions: :none
     }
 
     expect(Bot.DiscordApiMock, :edit_message, fn
@@ -498,6 +502,98 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     end)
 
     assert ForumThreads.edit_first_message(@post_id, %{embed: embed}) == :ok
+  end
+
+  # The bot makes a Person follow a post by editing its status card to
+  # mention them, the mention resolving for them alone. Only the text is
+  # sent, never the embed or the buttons, so the edit cannot undo a
+  # redraw of the card that ran meanwhile (see the follow-system-line
+  # spike).
+  test "edit_first_message_text replaces only the text of the message with the post's ID, resolving the mentions of the users it lists" do
+    discord_user_id = "80351110224678912"
+    text = %{content: "<@#{discord_user_id}>", mentions: [discord_user_id]}
+
+    expected_changes = %{
+      content: "<@#{discord_user_id}>",
+      allowed_mentions: {:users, [discord_user_id]}
+    }
+
+    expect(Bot.DiscordApiMock, :edit_message, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_001, ^expected_changes -> {:ok, %{}}
+    end)
+
+    assert ForumThreads.edit_first_message_text(@post_id, text) == :ok
+  end
+
+  # The mention is edited away once the Person follows: an edit that lists
+  # no user resolves no mention at all, Nostrum's `:none` being Discord's
+  # `parse: []`, so it pulls nobody in.
+  test "edit_first_message_text resolves no mention when it lists no user" do
+    text = %{content: "", mentions: []}
+    expected_changes = %{content: "", allowed_mentions: :none}
+
+    expect(Bot.DiscordApiMock, :edit_message, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_001, ^expected_changes -> {:ok, %{}}
+    end)
+
+    assert ForumThreads.edit_first_message_text(@post_id, text) == :ok
+  end
+
+  # The status card's organizers are mentions, and a resolved mention makes
+  # its user follow the post: a redraw resolves none, so it never pulls
+  # anyone in, nor back in once they left the post.
+  test "edit_first_message resolves no mention in the status card it draws" do
+    {:ok, button_id} = ButtonId.new("declare_interest", "0193f1a2-7b3c-7def-8123-456789abcdef")
+
+    embed = %{
+      title: "Picnic",
+      description: "Bring food.",
+      fields: [%{name: "Organizers", value: "<@80351110224678912>"}],
+      footer: "Event ID x",
+      controls: [%{label: "Interested", button_id: button_id}]
+    }
+
+    expected_allowed_mentions = :none
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :edit_message, fn _post_id, _message_id, changes ->
+      send(test_pid, {:allowed_mentions, Map.fetch(changes, :allowed_mentions)})
+      {:ok, %{}}
+    end)
+
+    assert ForumThreads.edit_first_message(@post_id, %{embed: embed}) == :ok
+    assert_received {:allowed_mentions, {:ok, ^expected_allowed_mentions}}
+  end
+
+  # A post created with its status card would make the organizers it
+  # mentions follow it, so its first message resolves no mention. The
+  # thread is sent as Discord takes it, so the allowed mentions are
+  # Discord's own object.
+  test "create_post resolves no mention in the first message it sends" do
+    title = "Picnic by the lake"
+    scheduled_tag_id = "1578694137836731003"
+    {:ok, button_id} = ButtonId.new("declare_interest", "0193f1a2-7b3c-7def-8123-456789abcdef")
+
+    embed = %{
+      title: title,
+      description: "Bring something to share.",
+      fields: [%{name: "Organizers", value: "<@80351110224678912>"}],
+      footer: "Event ID 0193f1a2-7b3c-7def-8123-456789abcdef",
+      controls: [%{label: "Interested", button_id: button_id}]
+    }
+
+    expected_allowed_mentions = %{parse: []}
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :create_forum_thread, fn _forum_id, %{message: message} ->
+      send(test_pid, {:allowed_mentions, Map.fetch(message, :allowed_mentions)})
+      {:ok, %{"id" => @post_id}}
+    end)
+
+    assert ForumThreads.create_post(@forum_id, title, [scheduled_tag_id], %{embed: embed}) ==
+             {:ok, @post_id}
+
+    assert_received {:allowed_mentions, {:ok, ^expected_allowed_mentions}}
   end
 
   # An open post of the channel `parent_id`, with no flags and no tags.

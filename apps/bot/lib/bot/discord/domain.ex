@@ -25,6 +25,7 @@ defmodule Bot.Discord.Domain do
       EventOrganizer,
       EventSchedule,
       EventTime,
+      Following,
       Forum,
       ForumLock,
       ForumPost,

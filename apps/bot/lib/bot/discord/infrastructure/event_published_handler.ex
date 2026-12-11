@@ -23,8 +23,9 @@ defmodule Bot.Discord.Infrastructure.EventPublishedHandler do
   It is critical (see `Bot.Discord.Infrastructure.DomainEventHandler`):
   skipping a failed draw loses the post for good in practice. No later
   domain event of the Event comes without the post, since a
-  `RosterChanged` needs a click on its Interested button (no web client
-  declares interest yet), so only the organizer's Refresh on the setup
+  `RosterChanged`, or an `InterestDeclared` whose follow draws a post
+  with none recorded, needs a click on its Interested button (no web
+  client declares interest yet), so only the organizer's Refresh on the setup
   card, while they still have that ephemeral card, or a cancel would
   draw it. A failure is logged here, with what fixes it, and returned,
   so the dispatcher logs and counts it and the stream freezes the Event:

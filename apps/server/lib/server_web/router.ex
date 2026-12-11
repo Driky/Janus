@@ -62,6 +62,7 @@ defmodule ServerWeb.Router do
 
     get "/ping", PingController, :show
     post "/persons/discord", DiscordPersonController, :resolve
+    get "/persons/:person_id/discord-account", PersonDiscordAccountController, :show
 
     get "/persons/discord/:discord_user_id/new-event-defaults",
         NewEventDefaultsController,
