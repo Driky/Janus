@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
 
   alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventChoice
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.StartHere
@@ -131,6 +132,35 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
     assert_received {:read_for, @person_id}
     assert_received {:edited, ^expected_edit}
     assert ended == :done
+  end
+
+  # The value is whatever the member sent: an event of another Discord
+  # server, which they may see as anyone sees a published event, is not
+  # one this Discord server's command opens.
+  test "/event view answers privately that no event matches the name here, and ends refused, for an event of another Discord server" do
+    other_discord_server_id = "1100000000000000099"
+    interaction = subcommand_interaction("event", "view", [{"name", @event_id}])
+    expected_edit = %{content: EventChoice.no_such_event()}
+    test_pid = self()
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, view(@event_id, other_discord_server_id)}
+    end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :no_such_event}
   end
 
   # A view of an event of the Discord server `discord_server_id`, as the
