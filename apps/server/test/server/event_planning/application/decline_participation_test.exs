@@ -16,6 +16,7 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+  alias Server.EventPlanning.LateParticipationRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -128,6 +129,27 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
     end
   end
 
+  # The event is read, open, before the participation repository's
+  # transaction opens; a cancel committed in between is caught by the
+  # write, which checks the status again under a lock on the event's row.
+  test "refuses a decline in an event cancelled between its read and the write as no longer open, recording no ParticipationDeclined" do
+    event_id = publish!()
+    answer!([DeclareInterest], event_id, @person_id)
+    expected_declined = []
+
+    LateParticipationRepository.compete_before_update(fn ->
+      {:ok, _cancelled} =
+        CancelEvent.run(EctoEventRepository, %{
+          event_id: event_id,
+          acting_person_id: @organizer_id
+        })
+    end)
+
+    result = decline_late(event_id, @person_id)
+
+    assert {result, declined()} == {{:error, :no_longer_open}, expected_declined}
+  end
+
   defp arrange(:own_draft), do: {draft!(:fixed_date).id.value, @organizer_id}
 
   defp arrange(:cancelled) do
@@ -146,6 +168,15 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
 
   defp decline(event_id, person_id) do
     DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id
+    })
+  end
+
+  # A decline whose write is preceded by the competing write given to
+  # LateParticipationRepository.
+  defp decline_late(event_id, person_id) do
+    DeclineParticipation.run(EctoEventRepository, LateParticipationRepository, %{
       event_id: event_id,
       acting_person_id: person_id
     })
