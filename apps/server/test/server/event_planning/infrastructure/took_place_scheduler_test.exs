@@ -330,6 +330,7 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
     # in the test's transaction, which the process shares, and which rolls
     # back with the test. Two failures logged by the process first started
     # show it outlived the first.
+    @tag :takes_a_table_away
     test "logs an error when a run fails otherwise, and keeps running" do
       :ok = LogForwarder.forward_to_self()
       wait = 2_000

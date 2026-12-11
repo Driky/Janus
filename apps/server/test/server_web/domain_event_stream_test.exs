@@ -292,6 +292,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   # healthy while it sends nothing, so it ends with the error, which the
   # log shows, and the client reconnects. Here the outbox is renamed away,
   # inside the test's transaction.
+  @tag :takes_a_table_away
   test "ends with the error when the outbox cannot be read for a reason reading again cannot fix",
        %{pubsub: pubsub, tasks: tasks} do
     end_wait = 2_000
