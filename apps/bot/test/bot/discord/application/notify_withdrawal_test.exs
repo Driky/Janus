@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Application.NotifyWithdrawalTest do
   use ExUnit.Case, async: true
 
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Application.NotifyWithdrawal
@@ -9,6 +10,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.PersonalEventView
 
@@ -26,6 +28,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
   @post_id "1578694137836750001"
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
+  @cancelled_tag_id "1578694137836731006"
   # The snowflake of a minute before the domain event (see
   # Bot.Discord.Domain.WithdrawalNotice.search_from/1).
   @search_from "1320598918551044096"
@@ -399,6 +402,54 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received :posted
   end
 
+  # The run read the event before a cancel committed; the cancel's run
+  # closed and locked the post, which the reopen opened again, or the
+  # notice landed after the cancel's run drew the post and before it
+  # closed it. The event read again once the notice is posted says it is
+  # cancelled: its whole post is drawn, which closes and locks it again,
+  # so a notice never leaves a cancelled event's post open.
+  test "draws the whole post of an event cancelled since it read it once the notice is posted, closing and locking it" do
+    stale = event(%{})
+    cancelled = %{stale | status: "cancelled"}
+
+    reopened = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: stale.title,
+      applied_tag_ids: [@cancelled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: true
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, reopened} end)
+    stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice ->
+      send(test_pid, :posted)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert received_in_order(2) == [:posted, :closed_and_locked]
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
@@ -483,6 +534,13 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
         %ForumTag{
           id: @scheduled_tag_id,
           name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
+        %ForumTag{
+          id: @cancelled_tag_id,
+          name: "Cancelled",
           moderated: true,
           emoji_id: nil,
           emoji_name: nil
