@@ -148,6 +148,16 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert card.description == expected_description
   end
 
+  # Whoever opens the post of an event archived as done sees first that
+  # it is over, as a cancelled one's says it is off.
+  test "says a done event took place at the top of its description" do
+    expected_description = "Done: this event took place.\n\nBring something to share."
+
+    card = StatusCard.card(event(%{status: "done"}))
+
+    assert card.description == expected_description
+  end
+
   # A cancelled event takes no more interest, so its card offers no
   # Interested button; Details still shows the clicker what the event was.
   test "has only Details, open_event_view:<event_id>, once the event is cancelled" do
