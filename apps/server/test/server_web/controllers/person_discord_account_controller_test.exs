@@ -24,11 +24,13 @@ defmodule ServerWeb.PersonDiscordAccountControllerTest do
   end
 
   # A merge of two Persons (PersonsMerged) will leave one gone, while
-  # domain events recorded before it keep its PersonId.
-  test "GET /api/persons/:person_id/discord-account answers 404 when no Person has the PersonId",
+  # domain events recorded before it keep its PersonId. The reason tells
+  # this 404 apart from the one a server without the route answers, which
+  # a client must not take for a Person gone.
+  test "GET /api/persons/:person_id/discord-account answers 404 with the reason person_not_found when no Person has the PersonId",
        %{conn: conn} do
     person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
-    expected_body = %{"errors" => %{"detail" => "Not Found"}}
+    expected_body = %{"errors" => %{"detail" => "Not Found", "reason" => "person_not_found"}}
 
     conn = get(conn, account_path(person_id))
 
