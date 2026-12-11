@@ -156,6 +156,9 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
   # the checkpoint ends past it whichever server saves last (at the
   # EventArchived itself when a consumer read it after the other recorded
   # it, so the test asks only that it is not before the EventTookPlace).
+  # It does not pin the forward-only checkpoint save: a replacing save
+  # would pass it too. The consumer's test of a server overtaken by
+  # another (`OvertakingFeed`) pins that.
   test "archives an event once when two durable consumers of the same name catch up at once" do
     consumer = "test:archive_when_took_place_#{System.unique_integer([:positive])}"
     event = publish!()
