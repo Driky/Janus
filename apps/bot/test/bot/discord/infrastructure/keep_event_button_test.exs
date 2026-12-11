@@ -109,6 +109,54 @@ defmodule Bot.Discord.Infrastructure.KeepEventButtonTest do
     assert ended == {:refused, :not_found}
   end
 
+  # Keep it changed nothing whatever the read answers, which stays true;
+  # without the event, the line claims no status, and says why it could
+  # not check it, in the words the other cards use for that cause.
+  for {label, arrangement, expected_content, reason} <- [
+        {"the server is unavailable", :server_unavailable,
+         "Nothing changed. Could not check the event's status just now: the server could not be reached or failed. Try again in a moment.",
+         :unavailable},
+        {"the Person could not be resolved", :person_unresolved,
+         "Nothing changed. Could not check the event's status just now: the server could not be reached or failed. Try again in a moment.",
+         :unavailable},
+        {"the server refuses", :server_rejects,
+         "Nothing changed. Could not check the event's status just now: the server refused. Ask whoever runs the bot, whose log says why.",
+         :rejected},
+        {"resolving the Person crashed", :resolution_crashed,
+         "Nothing changed. Could not check the event's status just now: something went wrong in the bot. Try again, and if it happens again, ask whoever runs the bot.",
+         :crashed}
+      ] do
+    test "says nothing changed without claiming a status, and ends refused, when #{label}" do
+      interaction = button_interaction(@custom_id)
+      expected_edit = %{content: unquote(expected_content), components: []}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, unquote(reason)}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :unavailable} end)
+
+  defp arrange(:server_rejects),
+    do: stub(Bot.ServerMock, :get_event, fn _event_id, _person_id -> {:error, :rejected} end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
+
   defp event(status) do
     %Event{
       event_id: @event_id,
