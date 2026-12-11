@@ -3,10 +3,14 @@ defmodule Server.EventPlanning.Application.ListEventsTest do
 
   import Server.SnowflakeFixture
 
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.ListEvents
+  alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
@@ -107,6 +111,68 @@ defmodule Server.EventPlanning.Application.ListEventsTest do
     {:ok, page} = list(discord_server_id, @reader_id, :first)
 
     assert Map.new(page.entries, &{&1.event.id, &1.participation}) == expected
+  end
+
+  test "leaves out the events of another Discord server", %{discord_server_id: discord_server_id} do
+    _elsewhere = publish!(unique_snowflake(), "Board games night")
+    expected_event_ids = []
+
+    {:ok, page} = list(discord_server_id, @reader_id, :first)
+
+    assert Enum.map(page.entries, & &1.event.id) == expected_event_ids
+  end
+
+  # The list shares its rule with finding events by name, which restates
+  # Event.visible_to?/2 in SQL; the two must agree on every status and
+  # every Person, a cancelled draft above all, which stays private to its
+  # organizers.
+  for {label, reader} <- [{"its organizer", @organizer_id}, {"another Person", @reader_id}] do
+    test "lists for #{label} exactly the events Event.visible_to?/2 lets them see",
+         %{discord_server_id: discord_server_id} do
+      reader = unquote(reader)
+
+      events =
+        for arrangement <- [:draft, :cancelled_draft, :published, :cancelled, :took_place],
+            do: arrange(arrangement, discord_server_id, "Board games #{arrangement}")
+
+      expected_event_ids =
+        events
+        |> Enum.filter(&Event.visible_to?(&1, PersonId.new!(reader)))
+        |> newest_first()
+
+      {:ok, page} = list(discord_server_id, reader, :first)
+
+      assert Enum.map(page.entries, & &1.event.id) == expected_event_ids
+    end
+  end
+
+  defp arrange(:draft, discord_server_id, title), do: draft!(discord_server_id, title)
+  defp arrange(:published, discord_server_id, title), do: publish!(discord_server_id, title)
+
+  defp arrange(:cancelled, discord_server_id, title),
+    do: cancel!(publish!(discord_server_id, title))
+
+  defp arrange(:cancelled_draft, discord_server_id, title),
+    do: cancel!(draft!(discord_server_id, title))
+
+  # After the event's end, the scheduler's run marks it Took place.
+  defp arrange(:took_place, discord_server_id, title) do
+    published = publish!(discord_server_id, title)
+    after_its_end = ~U[2027-06-13 12:00:00Z]
+    batch_size = 100
+    %{marked: marked} = MarkEventsTookPlace.run(EctoEventRepository, after_its_end, batch_size)
+    true = marked >= 1
+    published
+  end
+
+  defp cancel!(event) do
+    {:ok, cancelled} =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id
+      })
+
+    cancelled
   end
 
   defp declare(event_id, person_id) do
