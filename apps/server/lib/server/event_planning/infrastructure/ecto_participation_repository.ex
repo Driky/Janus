@@ -132,27 +132,35 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   defp change_status(participation, from, events) do
     now = DateTime.utc_now()
 
+    changes =
+      [status: participation.status, updated_at: now] ++ joined(participation.status, from, now)
+
     changed =
       Repo.update_all(
         from(stored in ParticipationRecord,
           where:
             stored.event_id == ^participation.event_id.value and
               stored.person_id == ^participation.person_id.value and
-              stored.status == ^from,
-          update: [
-            set: [
-              status: ^participation.status,
-              joined_at: coalesce(stored.joined_at, ^now),
-              updated_at: ^now
-            ]
-          ]
+              stored.status == ^from
         ),
-        []
+        set: changes
       )
 
     case changed do
       {1, nil} -> {:ok, :stored, events}
       {0, nil} -> {:error, :status_changed}
+    end
+  end
+
+  # When the participant joined the roster, once their status changes
+  # from `from`: now when they join it, nil when they leave it, and left
+  # as stored when they stay on it, from Interested to Going or back. Nil
+  # off the roster leaves no stale place for a later return to keep.
+  defp joined(status, from, now) do
+    case {status in Participation.roster_statuses(), from in Participation.roster_statuses()} do
+      {true, false} -> [joined_at: now]
+      {false, _from_on_roster} -> [joined_at: nil]
+      {true, true} -> []
     end
   end
 
