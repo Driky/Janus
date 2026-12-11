@@ -2,6 +2,7 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
   # Not async: the status card edits run under a fixed name.
   use ExUnit.Case, async: false
 
+  import Bot.Test.ProcessLog
   import Mox
 
   alias Bot.Discord.Domain.Event
@@ -52,13 +53,16 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
 
   # A Person declined: the status card edits redraw the status card from
   # the event as the server counts it now, its Declined count included,
-  # with one Discord request, the edit. A Person who had no participation
+  # with one Discord request, the edit, then reads the event again to
+  # find it was not cancelled since. A Person who had no participation
   # was never on the roster, so no RosterChanged follows their decline,
   # and this is the only domain event that has the card redrawn. Any
-  # other Discord call fails the redraw, since the mocks have no other
-  # expectation, and the card is never edited.
+  # other call fails the redraw, since the mocks have no other
+  # expectation, and the edits log a failed redraw: the redraw must end
+  # with nothing in their log.
   test "has the status card of the event's post redrawn with the count the server gives, by its edit alone" do
     expected_field = %{name: "Declined", value: "1"}
+    reads_of_the_event = 2
     test_pid = self()
     task_supervisor = start_supervised!(Task.Supervisor)
 
@@ -67,18 +71,25 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
     for mock <- [Bot.ServerMock, Bot.ForumsMock, Bot.ForumPostsMock],
         do: allow(mock, test_pid, edits)
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    expect(Bot.ServerMock, :get_event, reads_of_the_event, fn @event_id, nil ->
+      {:ok, event()}
+    end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
       send(test_pid, {:redrawn, message})
       :ok
     end)
 
-    ParticipationDeclinedHandler.handle_event(participation_declined())
+    {fields, edits_log} =
+      with_log_of([edits], fn ->
+        ParticipationDeclinedHandler.handle_event(participation_declined())
+        assert_receive {:redrawn, %{embed: %{fields: fields}}}
+        await_redraws(task_supervisor)
+        _state = :sys.get_state(edits)
+        fields
+      end)
 
-    assert_receive {:redrawn, %{embed: %{fields: fields}}}
-    await_redraws(task_supervisor)
-    assert expected_field in fields
+    assert {expected_field in fields, edits_log} == {true, ""}
   end
 
   # The stream hands every domain event to every handler: the card is
@@ -90,8 +101,45 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandlerTest do
         {"EventPublished", :event_published}
       ] do
     test "leaves #{label} alone, drawing nothing" do
-      assert ParticipationDeclinedHandler.handle_event(domain_event(unquote(domain_event))) ==
-               :ok
+      task_supervisor = start_supervised!(Task.Supervisor)
+      edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, [])})
+      attach_starts(edits)
+
+      handled = ParticipationDeclinedHandler.handle_event(domain_event(unquote(domain_event)))
+      _state = :sys.get_state(edits)
+
+      assert {handled, started()} == {:ok, []}
+    end
+  end
+
+  # Sends the test `{:started, event_id}` for each redraw `edits` start,
+  # from their `:telemetry` event, emitted by the edits as they handle the
+  # mark that starts it: once the test has waited for the edits to handle
+  # what it sent them, every start is in its mailbox.
+  defp attach_starts(edits) do
+    handler_id = make_ref()
+    test_process = self()
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        StatusCardEdits.start_telemetry_event(),
+        fn _name, _measurements, %{event_id: event_id}, _config ->
+          if self() == edits, do: send(test_process, {:started, event_id})
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+  end
+
+  # The events of the redraws started since the test last asked, in the
+  # order they started.
+  defp started do
+    receive do
+      {:started, event_id} -> [event_id | started()]
+    after
+      0 -> []
     end
   end
 
