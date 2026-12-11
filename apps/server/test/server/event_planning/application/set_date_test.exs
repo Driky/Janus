@@ -5,12 +5,13 @@ defmodule Server.EventPlanning.Application.SetDateTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Application.SetDate
-  alias Server.EventPlanning.Domain.Schedule
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -71,6 +72,46 @@ defmodule Server.EventPlanning.Application.SetDateTest do
       assert set_date(unquote(event_id), @organizer_id, @stated_schedule) == {:error, :not_found}
     end
   end
+
+  # A cancel, or another set date, commits between this set's read of the
+  # event, still gauging interest, and its write, which the repository
+  # then refuses: the event read again is refused as a set made after it
+  # would be, and the other write is never overwritten. Of two set dates
+  # at once, one records EventScheduled.
+  for {label, competing_write, refusal, status} <- [
+        {"a cancel", :cancel, :already_cancelled, :cancelled},
+        {"another set date", :set_date, :already_scheduled, :scheduled}
+      ] do
+    test "refuses a set date that #{label} overtook, recording no EventScheduled of it" do
+      event = publish_call_for_interest!()
+      event_id = event.id.value
+      competing_write = unquote(competing_write)
+      later_start = %{@stated_schedule | starts_at_local: "2027-07-10T19:30"}
+
+      LateEventRepository.compete_before_set_date(fn -> compete(competing_write, event_id) end)
+
+      result =
+        SetDate.run(
+          LateEventRepository,
+          %{event_id: event_id, acting_person_id: @organizer_id, schedule: later_start},
+          @now
+        )
+
+      assert {result, elem(stored(event), 0), length(recorded("EventScheduled"))} ==
+               {{:error, unquote(refusal)}, unquote(status), competing_events(competing_write)}
+    end
+  end
+
+  defp compete(:cancel, event_id),
+    do:
+      CancelEvent.run(EctoEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
+
+  defp compete(:set_date, event_id),
+    do: set_date(event_id, @organizer_id, @stated_schedule)
+
+  # How many EventScheduled the competing write recorded.
+  defp competing_events(:cancel), do: 0
+  defp competing_events(:set_date), do: 1
 
   defp set_date(event_id, acting_person_id, schedule),
     do:
