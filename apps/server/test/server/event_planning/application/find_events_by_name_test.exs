@@ -112,12 +112,16 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     assert MapSet.new(found) == expected_event_ids
   end
 
-  # An EventId is a UUIDv7, which orders events by when they were drafted.
-  test "finds the events newest drafted first", %{discord_server_id: discord_server_id} do
+  # An EventId is a UUIDv7, which orders events by the millisecond they
+  # were drafted in; two drafted within one millisecond are ordered by its
+  # random bits, so the expected order is the IDs', as Postgres sorts a
+  # UUID, byte by byte, as its lowercase hex sorts.
+  test "finds the events newest drafted first, by their EventId",
+       %{discord_server_id: discord_server_id} do
     name = "night"
     first_drafted = publish!(discord_server_id, "Board games night")
     last_drafted = publish!(discord_server_id, "Quiz night")
-    expected_event_ids = [last_drafted.id, first_drafted.id]
+    expected_event_ids = newest_first([first_drafted, last_drafted])
 
     found = found_ids(discord_server_id, @reader_id, name)
 
@@ -129,7 +133,7 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     name = "night"
     limit = 25
     published = for number <- 1..(limit + 1), do: publish!(discord_server_id, "Night #{number}")
-    expected_event_ids = published |> Enum.reverse() |> Enum.take(limit) |> Enum.map(& &1.id)
+    expected_event_ids = published |> newest_first() |> Enum.take(limit)
 
     found = found_ids(discord_server_id, @reader_id, name)
 
@@ -144,11 +148,11 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     board_games = publish!(discord_server_id, "Board games night")
     quiz = publish!(discord_server_id, "Quiz night")
     {:ok, interest} = declare(board_games.id.value, @reader_id)
-    expected = [{quiz.id, nil}, {board_games.id, interest}]
+    expected = %{quiz.id => nil, board_games.id => interest}
 
     {:ok, found} = find(discord_server_id, @reader_id, name)
 
-    assert Enum.map(found, &{&1.event.id, &1.participation}) == expected
+    assert Map.new(found, &{&1.event.id, &1.participation}) == expected
   end
 
   test "leaves out the events of another Discord server", %{discord_server_id: discord_server_id} do
@@ -213,6 +217,9 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
       acting_person_id: person_id
     })
   end
+
+  defp newest_first(events),
+    do: events |> Enum.map(& &1.id) |> Enum.sort_by(& &1.value, :desc)
 
   defp found_ids(discord_server_id, acting_person_id, name) do
     {:ok, found} = find(discord_server_id, acting_person_id, name)
