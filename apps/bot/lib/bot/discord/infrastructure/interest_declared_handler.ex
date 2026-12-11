@@ -63,7 +63,7 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
       {:error, failure} = failed ->
         Logger.error(
           "Making Person #{person_id} follow the forum post of event #{event_id} failed: " <>
-            "#{EventPosts.describe(failure)}. The event is frozen until it succeeds."
+            "#{EventPosts.describe_follow(failure)}. The event is frozen until it succeeds."
         )
 
         failed

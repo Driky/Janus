@@ -165,6 +165,25 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   def describe({step, reason}), do: "Discord refused at #{step}: #{inspect(reason)}"
 
   @doc """
+  Why a follow failed, in words for the log, as `describe/1` says it but
+  for a drawing inside the follow that ran out of time: the retry of the
+  frozen event draws the post and follows again, not a Refresh, which
+  does not unfreeze it.
+  """
+  @spec describe_follow(FollowEventPost.failure()) :: String.t()
+  def describe_follow(:out_of_time),
+    do:
+      "too little time was left before the handler timeout to draw the post; the retry of " <>
+        "the frozen event draws it and follows again"
+
+  def describe_follow({:no_time_to_retry, failure}),
+    do:
+      "#{describe_follow(failure)}, and too little time was left before the handler timeout " <>
+        "to try again"
+
+  def describe_follow(failure), do: describe(failure)
+
+  @doc """
   Why a sweep for duplicates stopped, in words for the log: the post is
   drawn by then, so time running out only cut the sweep short.
   """
