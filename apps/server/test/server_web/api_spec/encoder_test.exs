@@ -58,17 +58,26 @@ defmodule ServerWeb.ApiSpec.EncoderTest do
   # holds up to 40 keys and inner maps grow with the tree, so many maps pass
   # 32 keys, the size from which Erlang no longer iterates a map in sorted
   # order. Strings are short ASCII, which keeps the runs fast and a failing
-  # example readable.
+  # example readable. The empty key, which sorts first, is rare, since two
+  # entries of one key make one.
   defp json_object do
-    key = string(:ascii, max_length: 8)
+    key = frequency([{1, constant("")}, {39, string(:ascii, min_length: 1, max_length: 8)}])
     scalar = one_of([integer(), boolean(), string(:ascii, max_length: 8)])
 
     json_value =
       tree(scalar, fn child ->
-        one_of([list_of(child), map_of(key, child)])
+        one_of([list_of(child), object(key, child, [])])
       end)
 
-    map_of(key, json_value, max_length: 40)
+    object(key, json_value, max_length: 40)
+  end
+
+  # A map built from a list of entries, a later entry of a key replacing
+  # an earlier one. StreamData's map_of needs as many distinct keys as the
+  # map's length, which a map deep in the tree, where the generation size
+  # is small, cannot always get: only the empty string, for one.
+  defp object(key, value, options) do
+    map(list_of(tuple({key, value}), options), &Map.new/1)
   end
 
   # The key lists of every decoded JSON object, at any depth, that are not in
