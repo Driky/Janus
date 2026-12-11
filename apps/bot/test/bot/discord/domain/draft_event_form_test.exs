@@ -193,6 +193,30 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     assert DraftEventForm.read(:fixed_date, submitted) == {:ok, expected_draft}
   end
 
+  # A call for interest may carry a tentative date, read as a fixed date
+  # is, the draft staying a call for interest.
+  test "reads a call for interest form with a start into a call for interest with that tentative date" do
+    submitted = %{
+      "title" => "Picnic by the lake",
+      "start" => "2027-03-14 19:30",
+      "duration" => "2h30",
+      "time_zone" => "Europe/Paris"
+    }
+
+    expected_draft = %{
+      title: "Picnic by the lake",
+      description: "",
+      mode: :call_for_interest,
+      schedule: %{
+        starts_at_local: "2027-03-14T19:30",
+        duration_minutes: 150,
+        time_zone: "Europe/Paris"
+      }
+    }
+
+    assert DraftEventForm.read(:call_for_interest, submitted) == {:ok, expected_draft}
+  end
+
   # The fixed date form requires its start, so an empty one, which only
   # a forged submission could hand back, is no date and no call for
   # interest either: the bot refuses it as a start it cannot read.
