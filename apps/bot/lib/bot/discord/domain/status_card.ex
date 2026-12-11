@@ -98,9 +98,9 @@ defmodule Bot.Discord.Domain.StatusCard do
     }
   end
 
-  # A cancelled event takes no more interest; Details still shows what it
-  # was.
-  defp controls(%Event{status: "cancelled", event_id: event_id}),
+  # A cancelled event takes no more interest, nor a done one (the server
+  # refuses it); Details still shows what it was.
+  defp controls(%Event{status: status, event_id: event_id}) when status in ["cancelled", "done"],
     do: [control("Details", @open_event_view, event_id)]
 
   defp controls(%Event{event_id: event_id}),
