@@ -155,11 +155,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # it, which the cursor keeps, rather than an end rebuilt from the event
   # read: the store, not the domain's copy of it, orders the rows. A row
   # the domain no longer takes is answered as such, with its ID, and the
-  # cursor still goes past it, so it never stops a run reading on.
+  # cursor still goes past it, so it never stops a run reading on. `now`
+  # is in UTC, whose wall time is the one the ends are computed in.
   @impl true
   @spec ended_scheduled(DateTime.t(), cursor() | nil, pos_integer()) ::
           {[EventRepository.read()], cursor() | nil}
-  def ended_scheduled(%DateTime{} = now, cursor, limit) do
+  def ended_scheduled(%DateTime{time_zone: "Etc/UTC"} = now, cursor, limit) do
     naive_now = DateTime.to_naive(now)
 
     rows =

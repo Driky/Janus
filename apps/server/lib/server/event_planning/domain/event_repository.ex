@@ -67,13 +67,13 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   @type read :: {:ok, Event.t()} | {:error, String.t(), Exception.t()}
 
   @doc """
-  The scheduled events whose end has passed at `now`, at most `limit`,
-  oldest end first, then by ID: from the first, or past `cursor`, where
-  the caller's last read stopped, in that order, so a caller that leaves
-  one scheduled still reads on past it. Each is answered as read, an
-  event the domain no longer takes included, so that one never stops the
-  caller reading on. Answers the cursor of the last event read with them,
-  nil when it read none.
+  The scheduled events whose end has passed at `now`, an instant in UTC,
+  at most `limit`, oldest end first, then by ID: from the first, or past
+  `cursor`, where the caller's last read stopped, in that order, so a
+  caller that leaves one scheduled still reads on past it. Each is
+  answered as read, an event the domain no longer takes included, so that
+  one never stops the caller reading on. Answers the cursor of the last
+  event read with them, nil when it read none.
   """
   @callback ended_scheduled(DateTime.t(), cursor() | nil, pos_integer()) ::
               {[read()], cursor() | nil}
