@@ -26,6 +26,20 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   in the request could make a draft there publishable, and not on a retry
   of a request that drafted its event.
 
+  A request drafted again from a draft names it (`drafted_again_from`):
+  the new draft is drafted with the place that draft holds when the
+  request is drafted, since the form the organizer typed in cannot carry
+  it (see `Server.EventPlanning.Domain.Event.draft/8`); a new event has
+  none. Only a draft the acting Person organizes is drafted again from: a
+  source no event has, or one they do not organize, is refused as invalid
+  with one message, so the answer reveals nothing of an event they may
+  not see. Its status is not checked: a draft published or cancelled since
+  the form opened still holds what its organizer typed. The source is
+  checked last, once the forum channel and every field hold. A retry
+  answers the event its first request drafted, with the place copied
+  then; the source is part of what a key names, so the key reused with
+  another source, or with none, is refused as any other change is.
+
   Whether the acting Person exists is not checked here, and this context
   does not ask the Identity and Access context: the web layer does, before
   it calls this use case.
@@ -145,10 +159,11 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   # one that drafted: its start as the instant the zone's rules give it,
   # or nil when they give none, which no stored request with a zone has.
   # The mode is compared as asked, so the same date as a fixed date and as
-  # a call for interest are two drafts, and so are one drafted again from
-  # a draft and one from another draft, or a new event. A call for interest with no date
-  # states no schedule, a value like any other: only another such call for
-  # interest compares equal to it.
+  # a call for interest are two drafts, and so is the draft drafted again
+  # from: one drafted again from a draft, one from another and a new event
+  # are three. A call for interest with no date states no schedule, a
+  # value like any other: only another such call for interest compares
+  # equal to it.
   defp asked(%DraftRequest{} = drafted, input) do
     struct!(
       %DraftRequest{
@@ -187,7 +202,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   # of the request, stopping at the first that breaks a rule. The Discord
   # server's forum channel is checked as soon as the Discord server is
   # known: without one, nothing else in the request could make a draft
-  # there publishable.
+  # there publishable. The draft it is drafted again from, if any, comes
+  # last, for the place it holds.
   defp event(events, forum_channels, input, acting_person_id, now) do
     with {:ok, discord_server_id} <-
            valid([:server, :discord_server_id], DiscordServerId.new(input.discord_server_id)),
