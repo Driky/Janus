@@ -585,8 +585,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       expected_line =
         "[error] Event #{gathering_id} is frozen for consumer #{consumer} since " <>
-          "#{DateTime.to_iso8601(frozen.frozen_at)}: 5 retries of its head failed. The head " <>
-          "is the stream message at position #{token} (RosterChanged, envelope ID " <>
+          "#{DateTime.to_iso8601(frozen.frozen_at)}: 5 retries failed, the last on the held " <>
+          "stream message at position #{token} (RosterChanged, envelope ID " <>
           "#{held.envelope_id}), last error: #{replay_error}."
 
       expected_commands = [

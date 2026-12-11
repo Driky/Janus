@@ -689,7 +689,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   stream); `{:failed, error}` puts it back `"open"`, with the error, for a
   Janus admin to replay again or dismiss. The outcome of a held record
   goes on, in the same transaction, to its frozen Event
-  (`Server.DomainEvents.FrozenEvents.after_outcome/3`): the next held
+  (`Server.DomainEvents.FrozenEvents.after_outcome/4`): the next held
   record's replay, the resume, or the next retry.
 
   Only the record `"replaying"` that replay takes an outcome: the outcome
@@ -727,9 +727,11 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
         parked.status == "replaying" and parked.replays == ^replay
       )
 
-    case Repo.update_all(replaying, set: [updated_at: now] ++ outcome_fields(outcome, now)) do
-      {1, _rows} -> {:ok, FrozenEvents.after_outcome(frozen, outcome, now)}
-      {0, _rows} -> {:error, :unsettled}
+    case Repo.update_all(select(replaying, [parked], parked),
+           set: [updated_at: now] ++ outcome_fields(outcome, now)
+         ) do
+      {1, [settled]} -> {:ok, FrozenEvents.after_outcome(frozen, settled, outcome, now)}
+      {0, []} -> {:error, :unsettled}
     end
   end
 

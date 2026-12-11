@@ -39,7 +39,7 @@ defmodule Server.DomainEvents.FrozenEvents do
     one a lagging overlapping bot held below it since. A frozen Event with
     no next retry and no replay in flight gets its next retry scheduled,
     with a warning, so none is left with nothing driving it.
-  - **Outcome** (`after_outcome/3`, from
+  - **Outcome** (`after_outcome/4`, from
     `Server.DomainEvents.ParkedStreamMessages.report_replay/5`): handled,
     the next held record is replayed at once, asked for by `resume/0`, its
     retries starting over, or, when none is left, the Event resumes
@@ -664,27 +664,32 @@ defmodule Server.DomainEvents.FrozenEvents do
             :none
             | :next_requested
             | {:resumed, FrozenEventRow.t()}
-            | {:alert, FrozenEventRow.t(), ParkedStreamMessageRow.t()}
+            | {:alert, FrozenEventRow.t(), ParkedStreamMessageRow.t(), Position.t()}
 
   @doc """
-  Follows the outcome of a replay of the held record of `frozen`, locked,
-  in the caller's transaction: once it was handled, asks at once for the
+  Follows the outcome of the replay of `settled`, a held stream message of
+  `frozen`, locked, in the caller's transaction: once it was handled, asks at once for the
   replay of the next held record, as the resume, its retries starting
   over, or, when none is left, resumes the frozen Event; once it failed,
   keeps the error and sets the next retry, the last delay doubled, up to
   `:max_retry_delay`, and alerts the Janus admin once
-  `:alert_after_retries` automatic retries of the head failed, once per
-  frozen Event. Returns what to announce with `announce_followup/2` once the
+  `:alert_after_retries` automatic retries failed, once per frozen Event,
+  naming `settled`, whose replay failed. Returns what to announce with `announce_followup/2` once the
   transaction committed. A record whose Event is not frozen (`frozen` nil)
   follows nothing.
   """
-  @spec after_outcome(FrozenEventRow.t() | nil, :handled | {:failed, String.t()}, DateTime.t()) ::
-          followup()
-  def after_outcome(nil, _outcome, _now), do: :none
+  @spec after_outcome(
+          FrozenEventRow.t() | nil,
+          ParkedStreamMessageRow.t(),
+          :handled | {:failed, String.t()},
+          DateTime.t()
+        ) :: followup()
+  def after_outcome(nil, _settled, _outcome, _now), do: :none
 
-  def after_outcome(%FrozenEventRow{} = frozen, :handled, now), do: after_closed(frozen, now)
+  def after_outcome(%FrozenEventRow{} = frozen, _settled, :handled, now),
+    do: after_closed(frozen, now)
 
-  def after_outcome(%FrozenEventRow{} = frozen, {:failed, error}, now) do
+  def after_outcome(%FrozenEventRow{} = frozen, settled, {:failed, error}, now) do
     alert? = frozen.alerted_at == nil and frozen.retries >= setting(:alert_after_retries)
 
     failed =
@@ -697,7 +702,8 @@ defmodule Server.DomainEvents.FrozenEvents do
       )
       |> Repo.update!()
 
-    if alert?, do: {:alert, failed, head(frozen.id)}, else: :none
+    # The failed one is open again, so the frozen Event has a head.
+    if alert?, do: {:alert, failed, settled, Position.of(head(frozen.id))}, else: :none
   end
 
   @doc """
@@ -769,7 +775,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   @doc """
-  Announces what `after_outcome/3` did, once its transaction committed:
+  Announces what `after_outcome/4` did, once its transaction committed:
   wakes the streams when it asked for a replay, and, once the Event
   resumed, logs it at info, emits
   `[:server, :domain_events, :frozen_event, :resumed]` and wakes the
@@ -781,21 +787,25 @@ defmodule Server.DomainEvents.FrozenEvents do
   def announce_followup(:next_requested, options), do: wake(options)
   # The Janus admin is alerted once per frozen Event: the retries go on,
   # and the listing shows how many.
-  def announce_followup({:alert, frozen, head}, _options) do
+  # It names the held stream message whose replay failed, and gives the
+  # commands for the head, the only one a Janus admin replays or dismisses:
+  # the same one, unless a lagging overlapping bot held one below it since.
+  def announce_followup({:alert, frozen, failed, head_position}, _options) do
     consumer = frozen.consumer
-    token = Position.to_string(Position.of(head))
+    token = Position.to_string(Position.of(failed))
+    head_token = Position.to_string(head_position)
 
     Logger.error(
       "Event #{frozen.event_id} is frozen for consumer #{consumer} since " <>
-        "#{DateTime.to_iso8601(frozen.frozen_at)}: #{frozen.retries} retries of its head " <>
-        "failed. The head is the stream message at position #{token} (#{head.type}, envelope " <>
-        "ID #{head.envelope_id}), last error: #{frozen.last_error}. The consumer holds back " <>
+        "#{DateTime.to_iso8601(frozen.frozen_at)}: #{frozen.retries} retries failed, the last " <>
+        "on the held stream message at position #{token} (#{failed.type}, envelope ID " <>
+        "#{failed.envelope_id}), last error: #{frozen.last_error}. The consumer holds back " <>
         "the Event's stream messages, and the retries go on, once an hour at most. Find out " <>
         "why and fix it, then list the frozen Events with bin/server eval " <>
         ~s|'Server.Release.frozen_events("#{consumer}")', replay the head with bin/server | <>
-        ~s|eval 'Server.Release.replay_parked_stream_message("#{consumer}", "#{token}", | <>
+        ~s|eval 'Server.Release.replay_parked_stream_message("#{consumer}", "#{head_token}", | <>
         ~s|"<Janus admin>")' or dismiss it with bin/server eval | <>
-        ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{token}", | <>
+        ~s|'Server.Release.dismiss_parked_stream_message("#{consumer}", "#{head_token}", | <>
         ~s|"<Janus admin>", "<reason>")'|
     )
 
@@ -803,8 +813,8 @@ defmodule Server.DomainEvents.FrozenEvents do
       consumer: consumer,
       event_id: frozen.event_id,
       position: token,
-      type: head.type,
-      envelope_id: head.envelope_id
+      type: failed.type,
+      envelope_id: failed.envelope_id
     })
   end
 
