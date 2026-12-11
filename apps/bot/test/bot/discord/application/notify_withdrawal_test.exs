@@ -246,6 +246,56 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received {:swept, :swept}
   end
 
+  # The notice is posted: a sweep Discord refuses to list for, or that
+  # runs out of time, does not fail the run either, which would freeze
+  # the Event for a retry that posts nothing new. It is handed to the
+  # ports' `swept`, for the caller to warn of. The run's clock is a
+  # counter here, which the slow first page moves on.
+  for {label, arrangement, expected_stop} <- [
+        {"Discord refuses to list the post's messages", :sweep_refused,
+         {:read_messages, :missing_access}},
+        {"too little time is left to read a page", :sweep_out_of_time, {:search_out_of_time, 0}}
+      ] do
+    test "reports a sweep that stopped, without failing, when #{label}" do
+      clock = start_supervised!({Agent, fn -> 0 end})
+      expected_sweep = {:sweep_stopped, @post_id, unquote(Macro.escape(expected_stop))}
+      test_pid = self()
+
+      timed =
+        ports(%{
+          clock: fn -> Agent.get(clock, & &1) end,
+          deadline: 1000,
+          attempt_time: 500,
+          swept: fn outcome -> send(test_pid, {:swept, outcome}) end
+        })
+
+      arrange({unquote(arrangement), clock})
+      expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+      assert NotifyWithdrawal.run(timed, @envelope_id, @event_id, @person_id) ==
+               {:ok, {:posted, []}}
+
+      assert_received {:swept, ^expected_sweep}
+    end
+  end
+
+  defp arrange({:sweep_refused, _clock}) do
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      {:error, :missing_access}
+    end)
+  end
+
+  defp arrange({:sweep_out_of_time, clock}) do
+    slow_page = 600
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      Agent.update(clock, &(&1 + slow_page))
+      {:ok, []}
+    end)
+  end
+
   # A busy post holds more messages since the domain event than a page
   # gives: a full page of 100 may not be the last, so the search pages on
   # from its newest message, until a page shorter than 100.
