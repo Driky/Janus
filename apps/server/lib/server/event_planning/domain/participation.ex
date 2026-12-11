@@ -87,6 +87,19 @@ defmodule Server.EventPlanning.Domain.Participation do
        ),
        do: {:ok, participation, []}
 
+  defp interested(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :going} = participation
+       ) do
+    recorded = [
+      %InterestDeclared{event_id: event_id, person_id: person_id},
+      %RosterChanged{event_id: event_id}
+    ]
+
+    {:ok, %{participation | status: :interested}, recorded}
+  end
+
   @doc """
   Confirms the attendance of `person_id` at `event`, given their
   participation in it: the participation it leaves them with, Going, and
