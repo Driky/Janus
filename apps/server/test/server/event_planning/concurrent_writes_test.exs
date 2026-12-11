@@ -177,6 +177,77 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
     assert {tally, stored, recorded} == {expected_results, expected_stored, expected_recorded}
   end
 
+  # Different Persons clicking Interested on one event at once: each
+  # command checks the event and advances its Event version in one
+  # statement, under the row's lock, so they take turns rather than wait
+  # on each other in a circle, and every one stores. Each takes its two
+  # versions after the last one committed, so the versions count every
+  # domain event, and each command's InterestDeclared and RosterChanged
+  # are consecutive.
+  test "declarations of interest of different Persons at once all store, each taking consecutive Event versions after the last" do
+    declarations = 10
+    event_id = draft!()
+    on_exit(fn -> delete_stored(event_id) end)
+
+    {:ok, _published} =
+      PublishEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        %{event_id: event_id, acting_person_id: @organizer_id},
+        DateTime.utc_now()
+      )
+
+    person_ids = for _n <- 1..declarations, do: Uniq.UUID.uuid7()
+    expected_results = %{interested: declarations}
+    expected_event_version = 2 + 2 * declarations
+    expected_versions = Enum.to_list(1..expected_event_version)
+
+    results =
+      person_ids
+      |> Enum.map(fn person_id ->
+        Task.async(fn ->
+          DeclareInterest.run(EctoEventRepository, EctoParticipationRepository, %{
+            event_id: event_id,
+            acting_person_id: person_id
+          })
+        end)
+      end)
+      |> Task.await_many()
+
+    tally =
+      Enum.frequencies_by(results, fn
+        {:ok, participation} -> participation.status
+        {:error, reason} -> reason
+      end)
+
+    event_version =
+      Repo.one!(from event in EventRecord, where: event.id == ^event_id, select: event.version)
+
+    by_transaction =
+      Repo.all(
+        from row in OutboxRow,
+          where: fragment("?->>'event_id'", row.payload) == ^event_id,
+          select: {row.transaction_id, row.type, row.event_version}
+      )
+
+    pairs =
+      by_transaction
+      |> Enum.filter(fn {_transaction_id, type, _version} ->
+        type in ["InterestDeclared", "RosterChanged"]
+      end)
+      |> Enum.group_by(&elem(&1, 0), fn {_transaction_id, type, version} -> {type, version} end)
+      |> Map.values()
+      |> Enum.map(fn [{"InterestDeclared", declared}, {"RosterChanged", changed}] ->
+        changed - declared
+      end)
+      |> Enum.uniq()
+
+    versions = by_transaction |> Enum.map(&elem(&1, 2)) |> Enum.sort()
+
+    assert {tally, event_version, versions, pairs} ==
+             {expected_results, expected_event_version, expected_versions, [1]}
+  end
+
   # A participant clicking Going twice at once, or the bot and the web app:
   # each confirmation reads the participation Interested, but the stored
   # one changes from Interested once only, so one AttendanceConfirmed and
