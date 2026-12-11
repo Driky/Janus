@@ -1569,6 +1569,36 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @decline_participation_operation_id)
   end
 
+  # Each refusal is a reason of its own, so the bot tells the member why.
+  # Only the API lets an organizer ask about their draft, which has no post
+  # to click on; no story moves an event past Scheduled through the API, so
+  # the stored event is put there directly.
+  for {label, arrangement, reason, detail} <- [
+        {"a draft's organizer", :own_draft, "not_published",
+         "The event is not published: it takes no decline while it is a draft."},
+        {"a participant of an event that took place", :took_place, "no_longer_open",
+         "The event no longer takes a decline: it took place, is settling up, done or cancelled."}
+      ] do
+    test "POST /api/events/:event_id/decline-participation answers the 409 the API spec describes to #{label}, saying #{reason}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      {event_id, person_id} = arrange_going(unquote(arrangement), conn, discord_server_id)
+      expected_body = %{"errors" => %{"detail" => unquote(detail), "reason" => unquote(reason)}}
+      expected_declined_count = 0
+
+      conn =
+        post_json(
+          conn,
+          ~p"/api/events/#{event_id}/decline-participation",
+          decline_participation_request(person_id)
+        )
+
+      assert {json_response(conn, 409), declined_count()} ==
+               {expected_body, expected_declined_count}
+
+      assert_operation_response(conn, @decline_participation_operation_id)
+    end
+  end
+
   defp arrange_going(:own_draft, conn, discord_server_id) do
     organizer_id = register_person!()
 
