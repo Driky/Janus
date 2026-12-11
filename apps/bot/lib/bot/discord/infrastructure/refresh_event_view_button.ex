@@ -72,13 +72,40 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
   # would drop the view it shows for an error.
   defp say_not_refreshed(interaction, reason) do
     message = %{content: OverviewTab.refresh_failure(reason), flags: 64}
-    discord_api().create_followup_message(interaction, message)
-    {:refused, reason}
+
+    # Nostrum answers {:ok} when it does not wait for the created message.
+    case discord_api().create_followup_message(interaction, message) do
+      {:ok} ->
+        {:refused, reason}
+
+      {:ok, _message} ->
+        {:refused, reason}
+
+      {:error, why} ->
+        Logger.error(
+          "Could not say that the overview tab of the button interaction #{interaction.id} " <>
+            "was not refreshed: #{inspect(why)}"
+        )
+
+        {:answer_failed, {:refused, reason}}
+    end
   end
 
+  # The click is a new interaction, so Discord lets the bot edit the tab
+  # for 15 minutes from now, however old the tab is.
   defp edit_tab(interaction, edit, answer) do
-    {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-    answer
+    case discord_api().edit_interaction_response(interaction, edit) do
+      {:ok, _message} ->
+        answer
+
+      {:error, why} ->
+        Logger.error(
+          "Could not refresh the overview tab of the button interaction #{interaction.id}: " <>
+            inspect(why)
+        )
+
+        {:answer_failed, answer}
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
