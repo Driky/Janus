@@ -59,6 +59,13 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
     assert InterestDeclaredHandler.handle_event(roster_changed) == :ok
   end
 
+  # Following is a one-time effect no redraw of the post repeats, and the
+  # milestones, digests and poll bumps posted later rely on it: skipping
+  # a failed follow loses it for good, so a failure freezes the Event.
+  test "is critical" do
+    assert InterestDeclaredHandler.critical?()
+  end
+
   defp interest_declared do
     %InterestDeclared{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
