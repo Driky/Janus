@@ -559,6 +559,15 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert Repo.get!(FrozenEventRow, frozen.id).next_retry_at == now
     end
+
+    # The bot asks after reading the Event frozen, and it may have resumed
+    # since: nothing is left to retry.
+    test "answers not_frozen for an Event not frozen for the consumer" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+
+      assert FrozenEvents.retry_now(consumer, gathering_id) == {:ok, :not_frozen}
+    end
   end
 
   describe "a crash parked at a held stream message" do
