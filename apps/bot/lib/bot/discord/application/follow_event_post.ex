@@ -144,11 +144,16 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # The event read again once the edits were done says it was cancelled
   # since the follow first read it: its whole post is drawn, which closes
   # and locks it.
-  defp cancelled_since({:cancelled_since, followed}, ports, event_id) do
-    with {:ok, _drawn} <- DrawEventPost.run(ports, event_id), do: followed
+  defp cancelled_since({:cancelled_since, result}, ports, event_id) do
+    with {:ok, _drawn} <- DrawEventPost.run(ports, event_id), do: cancelled_result(result)
   end
 
   defp cancelled_since(result, _ports, _event_id), do: result
+
+  # A follow that failed on an event cancelled since has nothing left to
+  # follow, so it does not hold the event back.
+  defp cancelled_result({:ok, _outcome} = followed), do: followed
+  defp cancelled_result({:error, _failure}), do: {:ok, :cancelled}
 
   # A failure that may pass runs the follow once more, whole: every step
   # is idempotent.
@@ -210,16 +215,25 @@ defmodule Bot.Discord.Application.FollowEventPost do
          %Event{forum_post: %EventForumPost{post_id: post_id}} = event,
          discord_user_id
        ) do
-    with :ok <- mentioned(posts, post_id, Following.mention(discord_user_id)) do
-      followed =
-        case posts.edit_first_message_text(post_id, Following.cleared()) do
-          :ok -> {:ok, :followed}
-          # The Person follows already, and the redraw of the card on the
-          # RosterChanged recorded after InterestDeclared clears the text.
-          {:error, reason} -> {:ok, {:mention_left, post_id, reason}}
-        end
+    case mentioned(posts, post_id, Following.mention(discord_user_id)) do
+      {:ok, _reopened?} ->
+        followed =
+          case posts.edit_first_message_text(post_id, Following.cleared()) do
+            :ok -> {:ok, :followed}
+            # The Person follows already, and the redraw of the card on the
+            # RosterChanged recorded after InterestDeclared clears the text.
+            {:error, reason} -> {:ok, {:mention_left, post_id, reason}}
+          end
 
-      read_again(ports, event, followed)
+        read_again(ports, event, followed)
+
+      # The post it reopened may be the one a cancel's run closed and
+      # locked: whatever stopped the follow, the event is read again.
+      {stopped, true = _reopened?} ->
+        read_again(ports, event, stopped)
+
+      {stopped, false = _reopened?} ->
+        stopped
     end
   end
 
@@ -238,6 +252,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
     end
   end
 
+  # How the mention went, and whether the follow reopened the post.
   defp mentioned(posts, post_id, mention) do
     case posts.edit_first_message_text(post_id, mention) do
       # Discord closes a post that goes quiet, and refuses to edit a
@@ -245,14 +260,14 @@ defmodule Bot.Discord.Application.FollowEventPost do
       # edited once more.
       {:error, :post_closed} ->
         case posts.reopen_closed_post(post_id) do
-          :ok -> edited(post_id, posts.edit_first_message_text(post_id, mention))
+          :ok -> {edited(post_id, posts.edit_first_message_text(post_id, mention)), true}
           # A moderator deleted it since the refused mention.
-          {:error, :unknown_channel} -> {:ok, {:post_gone, post_id}}
-          {:error, reason} -> {:error, {:reopen_post, reason}}
+          {:error, :unknown_channel} -> {{:ok, {:post_gone, post_id}}, false}
+          {:error, reason} -> {{:error, {:reopen_post, reason}}, false}
         end
 
       answer ->
-        edited(post_id, answer)
+        {edited(post_id, answer), false}
     end
   end
 
