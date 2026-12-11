@@ -398,6 +398,25 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   end
 
   describe "a crash parked at a held stream message" do
+    # One lock order everywhere, the frozen record first, then the
+    # consumer's checkpoint, then its crash record, then the parked
+    # record, as a freeze and a hold take them: two overlapping bots, one
+    # crashing at a held position and the other holding a stream message
+    # of the same Event, then never wait on each other in a circle.
+    test "locks the frozen record, then the consumer's checkpoint, before it counts the crash" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      expected_order = [:frozen_record, :checkpoint, :crash_record]
+
+      queries =
+        record_queries(fn -> StreamCrashes.report(consumer, head, "** (RuntimeError) boom") end)
+
+      assert queries |> Enum.map(&lock_taken/1) |> Enum.reject(&is_nil/1) |> Enum.take(3) ==
+               expected_order
+    end
+
     # The consumer crashed three times in a row on the replay of the head
     # (a server that kept failing its report, say): parking it opens the
     # head again and drops its replay, so its next retry is set, or
@@ -824,4 +843,58 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   # Each test freezes under a consumer name of its own, so async tests
   # never wait on each other's rows.
   defp unique_consumer, do: "consumer_#{System.unique_integer([:positive])}"
+
+  # The SQL of every query `fun` runs in the test's process, in order.
+  defp record_queries(fun) do
+    test_process = self()
+    handler_id = {:record_queries, test_process}
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:server, :repo, :query],
+        fn _event, _measurements, metadata, _config ->
+          if self() == test_process, do: send(test_process, {:query, metadata.query})
+        end,
+        nil
+      )
+
+    try do
+      _result = fun.()
+    after
+      :telemetry.detach(handler_id)
+    end
+
+    collect_queries([])
+  end
+
+  defp collect_queries(queries) do
+    receive do
+      {:query, query} -> collect_queries([query | queries])
+    after
+      0 -> Enum.reverse(queries)
+    end
+  end
+
+  # Which row a query locks or writes first, of the ones a crash report and
+  # a freeze or a hold take in turn, or nil for any other query.
+  defp lock_taken(query) do
+    cond do
+      query =~ ~s|FROM "domain_events"."frozen_events"| and query =~ "FOR UPDATE" ->
+        :frozen_record
+
+      query =~ ~s|"domain_events"."consumer_positions"| ->
+        :checkpoint
+
+      query =~ "domain_events.stream_crashes" or query =~ ~s|"domain_events"."stream_crashes"| ->
+        :crash_record
+
+      query =~ ~s|"domain_events"."parked_stream_messages"| and
+          (query =~ "FOR UPDATE" or query =~ "INSERT") ->
+        :parked_record
+
+      true ->
+        nil
+    end
+  end
 end
