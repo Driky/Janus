@@ -275,9 +275,9 @@ defmodule Server.ReleaseTest do
     expected_output = """
     Asked for replay 1 of the parked stream message at position #{token} of consumer \
     server:archive_when_took_place. The consumer runs in the server: it hands it to its \
-    handler at its next read, within its poll interval, or once its backoff ends while the \
-    database is failing, and reports how it went: list the parked stream messages to see it \
-    replayed, or open again.
+    handler at its next read, within its poll interval, or once its backoff ends, up to a \
+    minute, while its catch-ups keep stopping (the database away, or its handler crashing), \
+    and reports how it went: list the parked stream messages to see it replayed, or open again.
     """
 
     {output, _log} =
