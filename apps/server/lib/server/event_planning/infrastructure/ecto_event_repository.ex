@@ -92,7 +92,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # The status changes only from a draft, in one conditional statement: of
   # two publishes of one draft at once, the second waits for the first
   # one's row lock, then finds the row no longer a draft, updates nothing
-  # and rolls back, so exactly one EventPublished is recorded.
+  # and rolls back, so exactly one EventPublished is recorded. The same
+  # statement advances the Event version, under the row's lock.
   @impl true
   @spec publish(Event.t(), [struct()]) :: :ok | {:error, :not_a_draft}
   def publish(%Event{} = event, events) do
@@ -100,17 +101,19 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       DomainEvents.transact(fn ->
         query =
           from record in EventRecord,
-            where: record.id == ^event.id.value and record.status == ^:draft
+            where: record.id == ^event.id.value and record.status == ^:draft,
+            select: record.version
 
         case Repo.update_all(query,
                set: [
                  status: event.status,
                  forum_channel_id: event.forum_post.forum_channel_id.value,
                  updated_at: DateTime.utc_now()
-               ]
+               ],
+               inc: [version: EventVersions.advance_by(events)]
              ) do
-          {1, nil} -> {:ok, :published, events}
-          {0, nil} -> {:error, :not_a_draft}
+          {1, [event_version]} -> {:ok, :published, EventVersions.pair(events, event_version)}
+          {0, []} -> {:error, :not_a_draft}
         end
       end)
 
