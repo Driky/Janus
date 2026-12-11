@@ -7,8 +7,11 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
   `Bot.Discord.Infrastructure.EventPosts`): it edits the status card's
   text to mention them, resolving that mention alone, then edits the
   mention away (see `Bot.Discord.Domain.Following`). The server records
-  `InterestDeclared` only when the click put the Person on the roster, so
-  a repeat click follows nothing again. Every other domain event is left
+  `InterestDeclared` when the click put the Person on the roster, a
+  Declined one coming back included, and when it took a Going participant
+  back to Interested, who is followed again, as a replay would; a repeat
+  click of one already Interested records nothing, so follows nothing
+  again. Every other domain event is left
   alone; the `RosterChanged` recorded after it has the card redrawn by its
   own handler.
 
