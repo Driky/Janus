@@ -29,9 +29,19 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   def run(ports, envelope_id, event_id, person_id) do
     case attempt_with_retry(ports, envelope_id, event_id, person_id) do
       :draw_post -> draw_then_notify(ports, envelope_id, event_id, person_id)
-      result -> result
+      result -> closed_since(result, ports, event_id)
     end
   end
+
+  # A cancelled or done event's post found open, which an earlier run
+  # reopened to post its notice and could not close again: drawn, which
+  # closes and locks it.
+  defp closed_since({:close_for_good, _post_id, nothing}, ports, event_id) do
+    {:ok, _drawn} = draw(ports, event_id)
+    {:ok, nothing}
+  end
+
+  defp closed_since(result, _ports, _event_id), do: result
 
   # Every handler for an event makes sure its post exists: an event with
   # no post recorded has its whole post drawn, which finds it or creates
@@ -41,7 +51,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
       case attempt_with_retry(ports, envelope_id, event_id, person_id) do
         # The server should name the post the drawing recorded.
         :draw_post -> {:error, :post_not_recorded}
-        result -> result
+        result -> closed_since(result, ports, event_id)
       end
     end
   end
@@ -92,8 +102,10 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
          %Event{forum_post: %EventForumPost{post_id: post_id}},
          nothing
        ) do
-    {:ok, %ForumPost{archived?: true, locked?: true}} = posts.fetch_post(post_id)
-    {:ok, nothing}
+    case posts.fetch_post(post_id) do
+      {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, nothing}
+      {:ok, %ForumPost{}} -> {:close_for_good, post_id, nothing}
+    end
   end
 
   defp name_participant(%{server: server} = ports, envelope_id, event, person_id) do
