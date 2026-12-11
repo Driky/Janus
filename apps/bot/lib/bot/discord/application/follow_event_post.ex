@@ -55,6 +55,23 @@ defmodule Bot.Discord.Application.FollowEventPost do
   alias Bot.Discord.Domain.Following
 
   @typedoc """
+  The ports it runs with: those of `Bot.Discord.Application.DrawEventPost`,
+  which it hands an event with no post recorded or cancelled since, with
+  a server that also reads the Person's Discord account
+  (`Bot.Discord.Application.FollowServer`), and posts that also edit a
+  first message's text alone
+  (`c:Bot.Discord.Application.ForumPosts.edit_first_message_text/2`).
+  """
+  @type ports :: %{
+          server: module(),
+          forums: module(),
+          posts: module(),
+          retry_delay: non_neg_integer(),
+          deadline: integer(),
+          attempt_time: non_neg_integer()
+        }
+
+  @typedoc """
   How a follow ended: the Person follows the post; or follows it, but
   the mention was left on the status card of the post named, since
   Discord refused to edit it away, with why; or there was nothing to
@@ -84,11 +101,9 @@ defmodule Bot.Discord.Application.FollowEventPost do
 
   @doc """
   Makes the Person `person_id` follow the post of the event `event_id`
-  with `ports`, those of `Bot.Discord.Application.DrawEventPost`, whose
-  server also reads the Person's Discord account
-  (`c:Bot.Discord.Application.Server.get_person_discord_account/1`).
+  with `ports`.
   """
-  @spec run(DrawEventPost.ports(), String.t(), String.t()) ::
+  @spec run(ports(), String.t(), String.t()) ::
           {:ok, outcome()} | {:error, failure()}
   def run(ports, event_id, person_id) do
     case follow_with_retry(ports, event_id, person_id) do

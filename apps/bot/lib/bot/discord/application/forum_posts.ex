@@ -7,6 +7,7 @@ defmodule Bot.Discord.Application.ForumPosts do
   `Bot.Discord.Domain.ForumSetup.refusal/0`).
   """
 
+  alias Bot.Discord.Domain.Following
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.StartHere
@@ -90,20 +91,13 @@ defmodule Bot.Discord.Application.ForumPosts do
   @callback edit_first_message(post_id :: String.t(), message()) ::
               :ok | {:error, ForumSetup.refusal()}
 
-  @typedoc """
-  The text of a post's first message, alone: its content, and the
-  Discord users, by Discord user ID, whose mention in it resolves. A
-  resolved mention makes the user follow the post, who still follows it
-  once the mention is edited away.
-  """
-  @type text :: %{content: String.t(), mentions: [String.t()]}
-
   @doc """
-  Replaces the text of the post's first message alone, leaving its embed
-  and buttons as they are, so it never undoes a redraw of the status card
-  that ran meanwhile; answers as `c:edit_first_message/2` does.
+  Replaces the text of the post's first message alone (see
+  `t:Bot.Discord.Domain.Following.text/0`), leaving its embed and buttons
+  as they are, so it never undoes a redraw of the status card that ran
+  meanwhile; answers as `c:edit_first_message/2` does.
   """
-  @callback edit_first_message_text(post_id :: String.t(), text()) ::
+  @callback edit_first_message_text(post_id :: String.t(), Following.text()) ::
               :ok | {:error, ForumSetup.refusal()}
 
   @doc "Replaces the post's channel flags, which say whether it is pinned."
