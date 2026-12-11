@@ -46,7 +46,9 @@ defmodule Server.DomainEvents.Consumer do
     which would only restart it to fail the same way.
 
   A catch-up that stopped tries again after `:failure_backoff`, twice as
-  late each time it stops again, up to `:max_failure_backoff`.
+  late each time it stops again, up to `:max_failure_backoff`. A wake-up
+  while it backs off reads nothing and leaves the backoff's timer as it
+  is, so the backoff holds however busy the outbox is.
 
   ## Replays
 
@@ -141,7 +143,17 @@ defmodule Server.DomainEvents.Consumer do
   @impl GenServer
   def handle_continue(:read, state), do: read(state)
 
+  # While a catch-up that stopped backs off, a wake-up reads nothing: its
+  # timer, or the poll, reads what the commit announced. Members commit
+  # domain events all the time, and were each wake-up to read at once, a
+  # handler failing for a moment would crash three times in a row, and be
+  # parked, within moments, and a database away would be read in a loop.
   @impl GenServer
+  def handle_info({Feed, :appended}, %{backoff: backoff} = state) when backoff != nil do
+    :ok = drain_wake_ups()
+    {:noreply, state}
+  end
+
   def handle_info({Feed, :appended}, state) do
     :ok = drain_wake_ups()
     read(state)
