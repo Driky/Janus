@@ -41,7 +41,8 @@ defmodule Server.DomainEvents.Outbox do
   events as published, with the identity Postgres gave each row. A domain
   event about an Event comes as a `Server.DomainEvents.VersionedDomainEvent`,
   whose Event version its row carries, and it raises `ArgumentError` for
-  one that comes bare, so the command rolls back.
+  one that comes bare, or for a domain event about no Event that comes
+  with a version, so the command rolls back.
   """
   @spec append([struct()]) :: [Published.t()]
   def append([]), do: []
@@ -55,8 +56,19 @@ defmodule Server.DomainEvents.Outbox do
     Enum.zip_with(rows, events, &published(Repo.insert!(&1), domain_event(&2)))
   end
 
-  defp row(%VersionedDomainEvent{domain_event: domain_event, event_version: event_version}),
-    do: %{unversioned_row(domain_event) | event_version: event_version}
+  defp row(%VersionedDomainEvent{domain_event: domain_event, event_version: event_version}) do
+    row = unversioned_row(domain_event)
+
+    if not about_event?(row.payload) do
+      raise ArgumentError,
+            "#{row.type} is about no Event (its payload names no event_id) but comes with " <>
+              "Event version #{event_version}: only a domain event about an Event takes one, " <>
+              "so hand it to Server.DomainEvents.transact/2 bare, not as a " <>
+              "Server.DomainEvents.VersionedDomainEvent"
+    end
+
+    %{row | event_version: event_version}
+  end
 
   defp row(domain_event) do
     row = unversioned_row(domain_event)
