@@ -154,6 +154,65 @@ defmodule Server.DomainEvents.StreamCrashesTest do
     end
   end
 
+  describe "report/3, once it parks, with a checkpoint saved at once" do
+    # A server parking a domain event while the other saves the
+    # checkpoint at or past it, having handled it, takes the same two row
+    # locks: in opposite orders, each would wait on the other, and
+    # Postgres would abort one of the two transactions.
+    test "writes the crash record before the checkpoint, as a checkpoint's save does" do
+      consumer = "server:" <> unique_consumer()
+      position = record_stream_message!()
+      error = "** (RuntimeError) the stream could not get past it"
+      expected_order = ["stream_crashes", "consumer_positions"]
+      {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
+      {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
+
+      parking_order = tables_written(fn -> StreamCrashes.report(consumer, position, error) end)
+      saving_order = tables_written(fn -> ConsumerPositions.advance(consumer, position) end)
+
+      assert {parking_order, saving_order} == {expected_order, expected_order}
+    end
+  end
+
+  @doc false
+  # Forwards to the test the SQL of the statements its own process runs,
+  # not those of the tests running beside it.
+  def forward_own_statement(_event, _measurements, %{query: sql}, test_pid)
+      when test_pid == self(),
+      do: send(test_pid, {:statement, sql})
+
+  def forward_own_statement(_event, _measurements, _metadata, _test_pid), do: :ok
+
+  # The checkpoint's and the crash record's tables, in the order `run`'s
+  # statements first name them.
+  defp tables_written(run) do
+    handler_id = {__MODULE__, make_ref()}
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:server, :repo, :query],
+        &__MODULE__.forward_own_statement/4,
+        self()
+      )
+
+    _result = run.()
+    :ok = :telemetry.detach(handler_id)
+
+    statements()
+    |> Enum.flat_map(&Regex.scan(~r/consumer_positions|stream_crashes/, &1))
+    |> List.flatten()
+    |> Enum.uniq()
+  end
+
+  defp statements do
+    receive do
+      {:statement, sql} -> [sql | statements()]
+    after
+      0 -> []
+    end
+  end
+
   defp crash_three_times(consumer, position, error) do
     {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
     {:ok, %{parked: false}} = StreamCrashes.report(consumer, position, error)
