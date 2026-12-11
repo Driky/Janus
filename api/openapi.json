@@ -1598,11 +1598,12 @@
             "type": "string"
           },
           "status": {
-            "description": "The Participation status. interested: on the event's roster, not yet committed. going: on the event's roster, committed, an attendee counted in its headcount and its cost splits. declined: answered Can't make it, off the roster; they come back as Interested. Withdrawn and Removed arrive with the stories that add them.",
+            "description": "The Participation status. interested: on the event's roster, not yet committed. going: on the event's roster, committed, an attendee counted in its headcount and its cost splits. declined: answered Can't make it, off the roster; they come back as Interested. withdrawn: withdrew from the event, off the roster, and still a participant; they come back as Interested, on their own, while the event accepts new attendees. Removed arrives with the story that adds it.",
             "enum": [
               "interested",
               "going",
-              "declined"
+              "declined",
+              "withdrawn"
             ],
             "type": "string"
           }
@@ -2283,6 +2284,56 @@
           "errors"
         ],
         "title": "ValidationErrorResponse",
+        "type": "object"
+      },
+      "WithdrawParticipationConflict": {
+        "additionalProperties": false,
+        "description": "Why the Person cannot withdraw, nothing being recorded: the ErrorResponse's shape, with a machine-readable reason.",
+        "properties": {
+          "errors": {
+            "additionalProperties": false,
+            "properties": {
+              "detail": {
+                "description": "Why, in words.",
+                "type": "string"
+              },
+              "reason": {
+                "description": "not_published: the event is a draft, which only its organizers see, and has no roster to withdraw from until it is published. no_longer_open: the event took place, is settling up, done or cancelled, and takes no more withdrawals. not_on_roster: the Person is not on the event's roster, Interested or Going, so has nothing to withdraw from: they have no participation, or they answered Can't make it.",
+                "enum": [
+                  "not_published",
+                  "no_longer_open",
+                  "not_on_roster"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "detail",
+              "reason"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "errors"
+        ],
+        "title": "WithdrawParticipationConflict",
+        "type": "object"
+      },
+      "WithdrawParticipationRequest": {
+        "additionalProperties": false,
+        "description": "The participant withdrawing from an event. It states no Discord server: a participant on the roster may withdraw, whatever their role in its Discord server.",
+        "properties": {
+          "acting_person_id": {
+            "description": "The internal ID of the Person withdrawing (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acting_person_id"
+        ],
+        "title": "WithdrawParticipationRequest",
         "type": "object"
       }
     },
@@ -4615,6 +4666,129 @@
           }
         },
         "summary": "Publish a draft event, so that the bot posts it in the Discord server's forum",
+        "tags": []
+      }
+    },
+    "/api/events/{event_id}/withdraw": {
+      "post": {
+        "callbacks": {},
+        "description": "Both clients may call it: the bot for the Person its interaction resolved (the Overview tab's Withdraw button), the web app for the Person of its signed-in session. A participant on the event's roster, Interested or Going, withdraws: it records ParticipantWithdrew, then RosterChanged, from which the bot tells the event's organizers and redraws its status card. The participation is kept, Withdrawn: they stay a participant, off the roster, and come back on their own by declaring interest (declareInterest) while the event accepts new attendees; confirmAttendance refuses them as not on the roster, and declineParticipation refuses them as withdrawn. A participant already Withdrawn is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+        "operationId": "withdrawParticipation",
+        "parameters": [
+          {
+            "description": "The event's internal ID (EventId), a UUIDv7.",
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawParticipationRequest"
+              }
+            }
+          },
+          "description": "The participant withdrawing",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Participation"
+                }
+              }
+            },
+            "description": "The participant is Withdrawn, off the event's roster: newly, or as they were already"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not valid JSON"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request has no valid API token",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Always `Bearer`, the scheme the API token is sent with (RFC 6750).",
+                "schema": {
+                  "type": "string"
+                },
+                "style": "simple"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded"
+          },
+          "406": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request's Accept header takes none of the formats this operation answers in: `application/json`"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawParticipationConflict"
+                }
+              }
+            },
+            "description": "The Person cannot withdraw, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Person is not on its roster, with no participation or Declined (reason not_on_roster). The reasons are checked in that order"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request body is larger than the server reads"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorResponse"
+                }
+              }
+            },
+            "description": "The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded"
+          }
+        },
+        "summary": "Withdraw from a published event, the participant becoming Withdrawn",
         "tags": []
       }
     },

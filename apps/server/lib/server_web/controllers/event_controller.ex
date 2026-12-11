@@ -26,19 +26,23 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.Schemas.SetPlaceConflict
   alias ServerWeb.Schemas.SetPlaceRequest
   alias ServerWeb.Schemas.ValidationErrorResponse
+  alias ServerWeb.Schemas.WithdrawParticipationConflict
+  alias ServerWeb.Schemas.WithdrawParticipationRequest
 
   # Before the cast, so a client other than the bot gets 403 for any
   # Discord server it states, whatever the spec would make of it. Every
   # action runs it but publishing, declaring interest, confirming
-  # attendance, declining and cancelling, which take no Discord server and
-  # refuse one in the cast, from any client, as a field the spec does not
-  # describe. An action added later runs it unless it is listed here.
+  # attendance, declining, withdrawing and cancelling, which take no Discord
+  # server and refuse one in the cast, from any client, as a field the spec
+  # does not describe. An action added later runs it unless it is listed
+  # here.
   plug ServerWeb.RequireBotForDiscordServer
        when action not in [
               :publish,
               :declare_interest,
               :confirm_attendance,
               :decline_participation,
+              :withdraw_participation,
               :cancel,
               :set_place
             ]
@@ -541,6 +545,46 @@ defmodule ServerWeb.EventController do
 
   defp not_declined_detail(:no_longer_open),
     do: "The event no longer takes a decline: it took place, is settling up, done or cancelled."
+
+  operation :withdraw_participation,
+    operation_id: "withdrawParticipation",
+    summary: "Withdraw from a published event, the participant becoming Withdrawn",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved (the Overview tab's Withdraw button), the web app for the Person of its signed-in session. A participant on the event's roster, Interested or Going, withdraws: it records ParticipantWithdrew, then RosterChanged, from which the bot tells the event's organizers and redraws its status card. The participation is kept, Withdrawn: they stay a participant, off the roster, and come back on their own by declaring interest (declareInterest) while the event accepts new attendees; confirmAttendance refuses them as not on the roster, and declineParticipation refuses them as withdrawn. A participant already Withdrawn is answered the same, and nothing more is recorded, so a repeat click reads as the first one did.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The participant withdrawing", "application/json", WithdrawParticipationRequest,
+       required: true},
+    responses: [
+      ok:
+        {"The participant is Withdrawn, off the event's roster: newly, or as they were already",
+         "application/json", Participation},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The Person cannot withdraw, and nothing is recorded: the event is a draft its organizer sees (reason not_published), or it took place, is settling up, done or cancelled (reason no_longer_open), or the Person is not on its roster, with no participation or Declined (reason not_on_roster). The reasons are checked in that order",
+         "application/json", WithdrawParticipationConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning withdraws that Person.
+  def withdraw_participation(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    {:ok, participation} = Server.EventPlanning.withdraw_participation(input)
+
+    json(conn, %{
+      event_id: participation.event_id.value,
+      person_id: participation.person_id.value,
+      status: Atom.to_string(participation.status)
+    })
+  end
 
   operation :cancel,
     operation_id: "cancelEvent",
