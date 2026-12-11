@@ -32,9 +32,11 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
     current = current(participations, event.id, person_id)
 
     with {:ok, participation, recorded} <-
-           Participation.decline_participation(event, person_id, current),
-         :ok <- store(participations, current, participation, recorded),
-         do: {:ok, participation}
+           Participation.decline_participation(event, person_id, current) do
+      participations
+      |> store(current, participation, recorded)
+      |> stored(participations, event, participation)
+    end
   end
 
   # A Person already Declined records nothing, and nothing changes: no
@@ -46,6 +48,18 @@ defmodule Server.EventPlanning.Application.DeclineParticipation do
 
   defp store(participations, current, participation, recorded),
     do: participations.update(participation, current.status, recorded)
+
+  defp stored(:ok, _participations, _event, participation), do: {:ok, participation}
+
+  # Another change of the same participation stored first, between the read
+  # above and this write, and recorded its own domain events: the decline
+  # is decided again from the participation stored.
+  defp stored({:error, :status_changed}, participations, event, participation),
+    do: decline(participations, event, participation.person_id)
+
+  # The event was cancelled, or took place, since it was read.
+  defp stored({:error, :no_longer_open}, _participations, _event, _participation),
+    do: {:error, :no_longer_open}
 
   # No event has an ID that is no EventId.
   defp event_id(event_id) do
