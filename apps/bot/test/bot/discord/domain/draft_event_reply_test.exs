@@ -11,9 +11,8 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
          "Your event was not drafted: the bot could not find out who you are, as the server " <>
            "did not answer. Try again in a moment."},
         {:missing_start,
-         "Your event was not drafted: a duration needs a start, such as 2027-03-14 19:30. " <>
-           "Leave both the start and the duration empty for a call for interest, with no date " <>
-           "yet. Try again."},
+         "Your event was not drafted: a duration needs a start, such as 2027-03-14 19:30, " <>
+           "or leave both empty for no date yet. Try again."},
         {:invalid_start,
          "Your event was not drafted: write the start as YYYY-MM-DD HH:MM on a 24-hour clock, " <>
            "such as 2027-03-14 19:30. Try again."},
@@ -22,16 +21,13 @@ defmodule Bot.Discord.Domain.DraftEventReplyTest do
            "2h30, 90m or 1d, from 1 minute to 30 days. Try again."},
         {:missing_duration,
          "Your event was not drafted: a start needs a duration, such as 2h30, 90m or 1d. " <>
-           "Leave both the start and the duration empty for a call for interest, with no " <>
-           "date yet. Try again."},
+           "Try again."},
         {:missing_time_zone,
          "Your event was not drafted: a start needs a time zone, an IANA name such as " <>
-           "Europe/Paris. Leave both the start and the duration empty for a call for " <>
-           "interest, with no date yet. Try again."},
+           "Europe/Paris. Try again."},
         {:missing_duration_and_time_zone,
          "Your event was not drafted: a start needs a duration, such as 2h30, and a time " <>
-           "zone, an IANA name such as Europe/Paris. Leave both the start and the duration " <>
-           "empty for a call for interest, with no date yet. Try again."},
+           "zone, an IANA name such as Europe/Paris. Try again."},
         {:unavailable,
          "Your event was not drafted: the server could not be reached or failed. Try again in " <>
            "a moment."},
