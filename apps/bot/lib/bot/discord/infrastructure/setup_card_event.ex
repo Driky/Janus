@@ -65,6 +65,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   alias Bot.Discord.Application.Server
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.ForumLock
   alias Bot.Discord.Infrastructure.EventPosts
 
   require Logger
@@ -93,14 +94,34 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
         :ok = retry_now(event)
         ReadEvent.run(server(), event_id, person)
 
-      {:error, failure} ->
-        Logger.warning(
-          "Drawing the forum post of event #{event_id} from a setup card failed: " <>
-            "#{EventPosts.describe(failure)}. The card shows the post on its way."
-        )
+      {:error, {:no_status_tag, status} = failure} ->
+        if ForumLock.never_tagged?(status),
+          do: no_post_ever(event),
+          else: draw_failed(event, failure)
 
-        {:ok, event}
+      {:error, failure} ->
+        draw_failed(event, failure)
     end
+  end
+
+  # No draw can create the post of an event that is never tagged: the
+  # card says it will not get one, from the event as read.
+  defp no_post_ever(%Event{event_id: event_id, status: status} = event) do
+    Logger.warning(
+      "The event #{event_id} has no forum post, and its status, #{status}, has no tag to " <>
+        "create one with, so it will not get a post. The setup card says so."
+    )
+
+    {:ok, event}
+  end
+
+  defp draw_failed(%Event{event_id: event_id} = event, failure) do
+    Logger.warning(
+      "Drawing the forum post of event #{event_id} from a setup card failed: " <>
+        "#{EventPosts.describe(failure)}. The card shows the post on its way."
+    )
+
+    {:ok, event}
   end
 
   # A post recorded, which no later record replaces: drawn whole, the
