@@ -1,0 +1,37 @@
+defmodule Server.EventPlanning.Application.SetDate do
+  @moduledoc """
+  Sets the date of an event, for one of its organizers, fixing it for
+  good: the event becomes scheduled with the schedule they state. It
+  records `EventScheduled` in the same transaction, which the bot reads
+  from the domain event stream to draw the event's post and ask everyone
+  interested to confirm.
+  """
+
+  alias Server.EventPlanning.Application.StatedSchedule
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.PersonId
+
+  @typedoc "The event, the acting Person and the schedule they state."
+  @type input :: %{
+          event_id: String.t(),
+          acting_person_id: String.t(),
+          schedule: StatedSchedule.t()
+        }
+
+  @doc """
+  Runs the use case with `events`, an implementation of
+  `Server.EventPlanning.Domain.EventRepository`, at `now`, the current
+  instant.
+  """
+  @spec run(module(), input(), DateTime.t()) :: {:ok, Event.t()} | {:error, term()}
+  def run(events, input, now) do
+    acting_person_id = PersonId.new!(input.acting_person_id)
+
+    with {:ok, schedule} <- StatedSchedule.parse(input.schedule, now),
+         {:ok, event} <- events.fetch(EventId.new!(input.event_id)),
+         {:ok, scheduled, recorded} <- Event.set_date(event, schedule, acting_person_id) do
+      events.set_date(scheduled, recorded)
+    end
+  end
+end
