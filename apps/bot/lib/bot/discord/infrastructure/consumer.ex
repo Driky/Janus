@@ -31,7 +31,11 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   autocomplete of a command's option goes to the handler of that command,
   found the same way, through
   `Bot.Discord.Infrastructure.InteractionHandling.run_autocomplete/3`,
-  which answers it with the handler's choices, resolving no Person. A button click
+  which answers it with the handler's choices, resolving no Person, when
+  that handler implements `autocomplete/1` and its definition marks the
+  focused option for it; any other, such as one a newer version marked,
+  is logged as a warning and left unanswered, as a command with no
+  handler is. A button click
   goes to `Bot.Discord.Infrastructure.ButtonRouter`, which routes it by its
   custom ID alone, and a form's submission to
   `Bot.Discord.Infrastructure.ModalRouter`, which routes it by the form's

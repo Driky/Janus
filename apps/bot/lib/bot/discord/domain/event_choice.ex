@@ -3,7 +3,10 @@ defmodule Bot.Discord.Domain.EventChoice do
   How `/event view` suggests an event as a member types its name: an
   autocomplete choice, whose value is the event's ID, which the command
   then reads, and whose name is what the member sees, the event's title
-  then its start date in its own zone, or that it has no date yet, then,
+  then its start date in its own zone, marked ` (tentative)` for a call
+  for interest, as every card marks it (`EventCard.marking/1`), or in
+  UTC, saying so, for a zone the bot does not know
+  (`EventTime.local_date/1`), or that it has no date yet, then,
   for an event that is not open to the people who act on it (a draft, or
   one that took place, is settling up, done or cancelled), its status in
   words, such as `Board games · Sat 12 Dec 2026 · Cancelled`. A choice's name renders no
