@@ -163,6 +163,32 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
     assert ended == {:refused, :no_such_event}
   end
 
+  # A member who sends the command without picking a suggestion sends
+  # what they typed, which names no event: the server is not asked.
+  test "/event view answers privately that no event matches the name here, and ends refused, for a name that is no event ID, without asking the server" do
+    typed = "Board games"
+    interaction = subcommand_interaction("event", "view", [{"name", typed}])
+    expected_edit = %{content: EventChoice.no_such_event()}
+    test_pid = self()
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _response -> {:ok} end)
+
+    expect(Bot.ServerMock, :get_personal_event_view, 0, fn _event_id, _person_id -> :unused end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :no_such_event}
+  end
+
   # A view of an event of the Discord server `discord_server_id`, as the
   # server gives it to the member, who has no participation in it.
   defp view(event_id, discord_server_id) do
