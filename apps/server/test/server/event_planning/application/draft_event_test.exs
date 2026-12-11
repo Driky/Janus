@@ -406,6 +406,29 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     end
   end
 
+  # A key names one draft: a retry answers the event it drafted, with the
+  # place copied when it was drafted, whatever its source holds since.
+  test "answers a retry of a request drafted again with the event it drafted, whatever its source's place became",
+       %{idempotency_key: idempotency_key} do
+    place = "The boathouse, north shore"
+    source = drafted_with_place!(place)
+    request = request(idempotency_key, %{drafted_again_from: source.id.value})
+
+    {:ok, first, :drafted} =
+      DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request, @now)
+
+    {:ok, _source} =
+      SetPlace.run(EctoEventRepository, %{
+        event_id: source.id.value,
+        acting_person_id: @acting_person_id,
+        place: "The lakeside pavilion"
+      })
+
+    retried = DraftEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, request, @now)
+
+    assert {retried, first.place} == {{:ok, first, :replayed}, Place.new!(place)}
+  end
+
   # The draft drafted again from is part of what a key names, as any other
   # field of the request: reusing the key with another is a client's
   # mistake. Each row: the first request's source and the retry's, nil for
