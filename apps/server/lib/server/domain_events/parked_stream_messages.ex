@@ -83,11 +83,17 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   no domain event the stream sends (an internal row, at the position of a
   message with an `id` and no data); `{:not_head, head}`, a held stream message
   waiting behind the head of its frozen Event, at the position `head`:
-  only the head is replayed or dismissed; `:changed`, a consumer held the
+  only the head is replayed or dismissed; `{:not_ready, awaited_version}`,
+  a replay of the head of a frozen Event while an outbox row of its Event
+  with the lower Event version `awaited_version` lies past the consumer's
+  checkpoint: a replay then would hand the head on before that version,
+  so the head is replayed only once the consumer reached it, and may be
+  dismissed meanwhile; `:changed`, a consumer held the
   stream message back for a frozen Event each time the action read it.
   """
   @type refusal ::
           {:not_head, Position.t()}
+          | {:not_ready, pos_integer()}
           | :not_parked
           | {:closed, String.t()}
           | :no_janus_admin
@@ -932,6 +938,13 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
     "it is held back behind the head of its frozen Event, the stream message at position " <>
       "#{Position.to_string(head)}: only the head is replayed or dismissed, so replay or " <>
       "dismiss that one first"
+  end
+
+  def why_refused({:not_ready, awaited_version}) do
+    "its Event waits for its Event version #{awaited_version}, which lies past the consumer's " <>
+      "checkpoint: a replay now would hand this stream message on before that lower version, " <>
+      "so let the consumer reach it, after which the server replays the head itself, or " <>
+      "dismiss the head"
   end
 
   def why_refused(:outbox_row_gone), do: "its outbox row is gone, so there is nothing to hand on"
