@@ -11,7 +11,9 @@ defmodule Server.DomainEvents.ParkedStreamMessageRow do
   frozen (`frozen_event_id`, see `Server.DomainEvents.FrozenEvents`).
   `crashes` is required on a crash record, and present on a held one only
   when the consumer's stream crashed on it too many times in a row (it
-  stays held, in its frozen Event's queue), with the last crash's `error`;
+  stays held, in its frozen Event's queue, while that Event is frozen; once
+  it resumed, such a crash makes it a crash record), with the last crash's
+  `error`;
   otherwise only the held one a critical handler failed on has an
   `error`.
 
