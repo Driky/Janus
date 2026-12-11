@@ -1461,6 +1461,32 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # A draft is private to its organizers; telling it apart from a missing
+  # event would reveal it.
+  test "POST /api/events/:event_id/cancel answers the 404 the API spec describes to a Person who does not organize the draft, cancelling nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    [organizer_id] = drafted["organizer_ids"]
+    other_person_id = register_person!()
+    expected_status = :draft
+
+    conn =
+      post_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/cancel",
+        cancel_request(other_person_id)
+      )
+
+    {:ok, read} =
+      Server.EventPlanning.get_event(%{
+        event_id: drafted["event_id"],
+        acting_person_id: organizer_id
+      })
+
+    assert {json_response(conn, 404), read.status} == {@not_found_body, expected_status}
+    assert_operation_response(conn, @cancel_operation_id)
+  end
+
   defp put_json(conn, path, request) do
     conn
     |> put_req_header("content-type", "application/json")
