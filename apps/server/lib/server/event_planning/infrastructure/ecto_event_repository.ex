@@ -284,20 +284,30 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  # The status changes only from Took place, in one conditional statement:
+  # of two archivings of one event at once (a replay, two servers side by
+  # side during a rolling deploy), the second waits for the first one's
+  # row lock, then finds the row done, updates nothing and rolls back, so
+  # exactly one EventArchived is recorded.
   @impl true
-  @spec archive(Event.t(), [struct()]) :: :ok
+  @spec archive(Event.t(), [struct()]) :: :ok | {:error, :not_took_place}
   def archive(%Event{} = event, events) do
-    {:ok, :archived, _published} =
+    result =
       DomainEvents.transact(fn ->
-        query = from record in EventRecord, where: record.id == ^event.id.value
+        query =
+          from record in EventRecord,
+            where: record.id == ^event.id.value and record.status == ^:took_place
 
-        {1, nil} =
-          Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()])
-
-        {:ok, :archived, events}
+        case Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()]) do
+          {1, nil} -> {:ok, :archived, events}
+          {0, nil} -> {:error, :not_took_place}
+        end
       end)
 
-    :ok
+    case result do
+      {:ok, :archived, _published} -> :ok
+      {:error, :not_took_place} -> {:error, :not_took_place}
+    end
   end
 
   # First writer wins in the statement itself: a row that has a post keeps

@@ -105,9 +105,12 @@ defmodule Server.EventPlanning.Domain.EventRepository do
 
   @doc """
   Stores the archiving of an event, its new status, Done, and the domain
-  events archiving it recorded, all or nothing.
+  events archiving it recorded, all or nothing, provided the stored event
+  still took place. Refused when it does not, which happens when two
+  archivings of one event race (a replay, two servers side by side):
+  nothing is stored then.
   """
-  @callback archive(Event.t(), [EventArchived.t()]) :: :ok
+  @callback archive(Event.t(), [EventArchived.t()]) :: :ok | {:error, :not_took_place}
 
   @doc """
   Stores `post_id` as the forum post of the published event with the ID,
