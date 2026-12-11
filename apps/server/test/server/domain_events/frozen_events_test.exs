@@ -298,6 +298,31 @@ defmodule Server.DomainEvents.FrozenEventsTest do
                {1, "replaying", 2, nil, FrozenEvents.automatic_retry(), 2}
     end
 
+    # A lagging overlapping bot held a stream message below the one
+    # replaying, which became the head; the bot that got the replay then
+    # stopped. The stuck replay is asked for again all the same, so the
+    # Event never stays frozen with nothing driving it.
+    test "asks again for a stuck replay of a held stream message below which another became the head" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      below = record!(gathering_id)
+      failed = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, failed, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      sent_at = DateTime.add(frozen.next_retry_at, 1, :second)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer, sent_at)
+      {:ok, :held} = FrozenEvents.hold(consumer, below, gathering_id)
+      stuck_at = DateTime.add(sent_at, 10 * 60 + 1, :second)
+
+      requested = FrozenEvents.retry_due(stuck_at)
+
+      replaying =
+        Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: failed.sequence)
+
+      assert {requested, replaying.replays, replaying.replay_sent_at,
+              Repo.get!(FrozenEventRow, frozen.id).retries} == {1, 2, nil, 2}
+    end
+
     test "warns that a head asked for again may be handled twice" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
