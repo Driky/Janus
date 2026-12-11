@@ -321,6 +321,17 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:ok, expected_participation, expected_recorded}
   end
 
+  # A participant who declined is off the roster: they come back
+  # Interested first, then confirm Going, as anyone joins.
+  test "refuses Going to a Declined participant as not on the roster" do
+    event = event(:scheduled)
+    declined = participation(:declined)
+
+    result = Participation.confirm_attendance(event, @person, declined)
+
+    assert result == {:error, :not_on_roster}
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
