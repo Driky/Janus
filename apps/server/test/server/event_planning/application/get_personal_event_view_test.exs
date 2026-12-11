@@ -3,6 +3,7 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
 
   import Server.SnowflakeFixture
 
+  alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.GetPersonalEventView
@@ -24,6 +25,26 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
     published = publish!()
     {:ok, first_to_join} = declare(published.id.value, @first_to_join_id)
     {:ok, viewer} = declare(published.id.value, @viewer_id)
+
+    expected_view = %{
+      event: published,
+      participation: viewer,
+      roster: [first_to_join, viewer]
+    }
+
+    result = view(published.id.value, @viewer_id)
+
+    assert result == {:ok, expected_view}
+  end
+
+  # Going keeps a participant on the roster, in the place they took when
+  # they joined: the first to join is Going, after which the viewer joins.
+  test "lists the participants Going on the roster with those Interested, in the order they joined, and gives a Going Person their participation" do
+    published = publish!()
+    {:ok, _first_interested} = declare(published.id.value, @first_to_join_id)
+    {:ok, first_to_join} = confirm(published.id.value, @first_to_join_id)
+    {:ok, _viewer_interested} = declare(published.id.value, @viewer_id)
+    {:ok, viewer} = confirm(published.id.value, @viewer_id)
 
     expected_view = %{
       event: published,
@@ -97,6 +118,13 @@ defmodule Server.EventPlanning.Application.GetPersonalEventViewTest do
 
   defp view(event_id, person_id) do
     GetPersonalEventView.run(EctoEventRepository, EctoParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id
+    })
+  end
+
+  defp confirm(event_id, person_id) do
+    ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
       event_id: event_id,
       acting_person_id: person_id
     })
