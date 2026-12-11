@@ -163,6 +163,16 @@ defmodule Server.EventPlanning.Domain.Event do
   end
 
   @doc """
+  Whether `event` takes a confirmation of Going, as far as the event
+  itself says: only a scheduled one does, its date fixed for good; one
+  gauging interest or picking a date is not scheduled yet
+  (`:not_scheduled`).
+  """
+  @spec takes_going(t()) :: :ok | {:error, :not_scheduled}
+  def takes_going(%__MODULE__{status: :scheduled}), do: :ok
+  def takes_going(%__MODULE__{}), do: {:error, :not_scheduled}
+
+  @doc """
   Cancels `event` for `acting_person_id`, and the `EventCancelled` it
   records. Cancelled is reachable from any status before Took place: a
   draft, an event gauging interest, picking a date or scheduled. Refused,
