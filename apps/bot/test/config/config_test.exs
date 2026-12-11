@@ -8,9 +8,11 @@ defmodule Bot.ConfigTest do
   # changes the Declined count and records no RosterChanged, an event
   # cancelled has its post redrawn, closed and locked, a place set redraws
   # its status card, and an event archived as done has its post redrawn,
-  # closed and locked. The RosterChanged that follows AttendanceConfirmed
-  # in its transaction redraws the post, once per click.
-  test "hands the domain events the server streams to the EventPublished, InterestDeclared, AttendanceConfirmed, RosterChanged, ParticipationDeclined, EventCancelled, PlaceSet and EventArchived handlers" do
+  # closed and locked, and an event whose date is set has its post drawn
+  # and everyone Interested asked to confirm. The RosterChanged that
+  # follows AttendanceConfirmed in its transaction redraws the post, once
+  # per click.
+  test "hands the domain events the server streams to the EventPublished, InterestDeclared, AttendanceConfirmed, RosterChanged, ParticipationDeclined, EventCancelled, PlaceSet, EventArchived and EventScheduled handlers" do
     expected_handlers = [
       Bot.Discord.Infrastructure.EventPublishedHandler,
       Bot.Discord.Infrastructure.InterestDeclaredHandler,
@@ -19,7 +21,8 @@ defmodule Bot.ConfigTest do
       Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
       Bot.Discord.Infrastructure.EventCancelledHandler,
       Bot.Discord.Infrastructure.PlaceSetHandler,
-      Bot.Discord.Infrastructure.EventArchivedHandler
+      Bot.Discord.Infrastructure.EventArchivedHandler,
+      Bot.Discord.Infrastructure.EventScheduledHandler
     ]
 
     assert Application.fetch_env!(:bot, :domain_event_handlers) == expected_handlers
