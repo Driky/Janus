@@ -197,10 +197,14 @@ defmodule Server.EventPlanning.Domain.Event do
   Sets the place of `event` to `place`, nil to clear it, for
   `acting_person_id`, and the `PlaceSet` it records.
   """
-  @spec set_place(t(), Place.t() | nil, PersonId.t()) :: {:ok, t(), [PlaceSet.t()]}
+  @spec set_place(t(), Place.t() | nil, PersonId.t()) ::
+          {:ok, t(), [PlaceSet.t()]} | {:error, :not_an_organizer}
   def set_place(%__MODULE__{} = event, place, %PersonId{} = acting_person_id) do
-    {:ok, %{event | place: place},
-     [%PlaceSet{event_id: event.id, person_id: acting_person_id, place: place}]}
+    if organizer?(event, acting_person_id),
+      do:
+        {:ok, %{event | place: place},
+         [%PlaceSet{event_id: event.id, person_id: acting_person_id, place: place}]},
+      else: {:error, :not_an_organizer}
   end
 
   @doc """
