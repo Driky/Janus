@@ -96,6 +96,26 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert card.fields == expected_fields
   end
 
+  # Participants learn where the event happens from its post: the place as
+  # its organizers wrote it, after when it takes place. Discord refuses a
+  # field whose value is empty once trimmed, so a blank place reads as
+  # none, as on the Overview tab.
+  for {label, place, expected_value} <- [
+        {"its place", "The boathouse, north shore", "The boathouse, north shore"},
+        {"that no place is set yet, with none", nil, "No place set yet."},
+        {"that no place is set yet, with a blank one", " \n ", "No place set yet."}
+      ] do
+    test "shows #{label} in a field named Where, after its duration and before the Interested count" do
+      expected_names = ["When", "Duration", "Where", "Interested", "Organizers"]
+      expected_field = %{name: "Where", value: unquote(expected_value)}
+
+      card = StatusCard.card(event(%{place: unquote(place)}))
+
+      assert {Enum.map(card.fields, & &1.name), Enum.at(card.fields, 2)} ==
+               {expected_names, expected_field}
+    end
+  end
+
   # Every status the post is drawn for but Cancelled offers Interested,
   # the server saying whether the event still takes interest, and Details,
   # which opens the clicker's personal event view. The custom IDs already
