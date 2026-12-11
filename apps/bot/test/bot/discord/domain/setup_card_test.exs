@@ -304,10 +304,15 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert List.last(card.fields) == expected_field
   end
 
-  # Cancelling is public and cannot be undone, so a click on Cancel event
-  # asks first, privately. The custom IDs already posted keep their
-  # actions, so this pins them.
+  # Cancelling a published event is public and cannot be undone, so a
+  # click on Cancel event asks first, privately. The custom IDs already
+  # posted keep their actions, so this pins them.
   test "asks the organizer to confirm the cancel of the event, naming it, with Yes, cancel it and Keep it" do
+    forum_post = %EventForumPost{
+      forum_channel_id: "1578694137836732426",
+      post_id: "1578694137836732500"
+    }
+
     expected_confirmation = %{
       content:
         "Cancel Picnic by the lake? Everyone will see it is off, and this cannot be undone.",
@@ -317,7 +322,8 @@ defmodule Bot.Discord.Domain.SetupCardTest do
       ]
     }
 
-    confirmation = SetupCard.cancel_confirmation(event())
+    confirmation =
+      SetupCard.cancel_confirmation(event(%{status: "scheduled", forum_post: forum_post}))
 
     assert %{
              confirmation
@@ -327,6 +333,17 @@ defmodule Bot.Discord.Domain.SetupCardTest do
                    do: {control.label, ButtonId.encode(control.button_id), control[:style]}
                  )
            } == expected_confirmation
+  end
+
+  # A draft is private to its organizers: cancelling it discards it, and
+  # nobody else ever sees it, so the confirmation does not say everyone
+  # will.
+  test "asks to confirm the cancel of a draft, saying it is discarded and nobody else ever sees it" do
+    expected_content =
+      "Cancel Picnic by the lake? It is a draft: it is discarded, nobody else ever sees it, " <>
+        "and this cannot be undone."
+
+    assert SetupCard.cancel_confirmation(event()).content == expected_content
   end
 
   # The confirmation becomes the answer: the setup card is another message,
