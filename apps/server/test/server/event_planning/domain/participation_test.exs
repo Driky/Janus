@@ -437,6 +437,19 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:error, :not_on_roster}
   end
 
+  # Turning Withdrawn into Declined would let one who withdrew skip the
+  # rule that they come back only while the event accepts new attendees (a
+  # Declined Person may click Interested at any time), and would lose that
+  # they withdrew, which keeps their expense shares.
+  test "refuses a decline to a Withdrawn participant as withdrawn" do
+    event = event(:scheduled)
+    withdrawn = participation(:withdrawn)
+
+    result = Participation.decline_participation(event, @person, withdrawn)
+
+    assert result == {:error, :withdrawn}
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
