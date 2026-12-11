@@ -55,7 +55,7 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
          current = current(participations, event.id, acting_person_id),
          {:ok, participation, recorded} <-
            Participation.declare_interest(event, acting_person_id, current) do
-      store(participations, participation, recorded)
+      store(participations, current, participation, recorded)
     end
   end
 
@@ -81,12 +81,12 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   end
 
   # A Person already Interested records nothing, and nothing changes.
-  defp store(_participations, participation, []), do: {:ok, participation}
+  defp store(_participations, _current, participation, []), do: {:ok, participation}
 
   # Another declaration of the same Person stored theirs first, between the
   # read above and this write, and recorded the one InterestDeclared and
   # RosterChanged: the Person is answered with the participation stored.
-  defp store(participations, participation, recorded) do
+  defp store(participations, nil, participation, recorded) do
     case participations.add(participation, recorded) do
       :ok ->
         {:ok, participation}
@@ -97,6 +97,15 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
       # The event was cancelled, or took place, since it was read.
       {:error, :no_longer_open} ->
         {:error, :no_longer_open}
+    end
+  end
+
+  # A participant Going is Interested again, a change of the status they
+  # were read in.
+  defp store(participations, current, participation, recorded) do
+    case participations.update(participation, current.status, recorded) do
+      :ok -> {:ok, participation}
+      {:error, :no_longer_open} -> {:error, :no_longer_open}
     end
   end
 end
