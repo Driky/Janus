@@ -472,6 +472,9 @@ defmodule ServerWeb.EventController do
        required: true},
     responses: [
       ok: {"The event, with its place", "application/json", Event},
+      forbidden:
+        {"The acting Person does not organize the event, which they may see since it is published: only its organizers set its place, whatever their role in its Discord server. Nothing is recorded",
+         "application/json", ErrorResponse},
       not_found:
         {"No event has this ID, or it is a draft, cancelled or not, the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
          "application/json", ErrorResponse}
@@ -498,6 +501,12 @@ defmodule ServerWeb.EventController do
     conn
     |> put_status(:not_found)
     |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+  end
+
+  defp place_not_set(conn, :not_an_organizer) do
+    conn
+    |> put_status(:forbidden)
+    |> json(%{errors: %{detail: "Only the event's organizers may set its place."}})
   end
 
   operation :record_forum_post,
