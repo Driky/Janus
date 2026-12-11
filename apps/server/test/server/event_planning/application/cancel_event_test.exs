@@ -54,6 +54,29 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
     assert {result, EctoEventRepository.fetch(draft.id)} == {{:error, :not_found}, {:ok, draft}}
   end
 
+  # Every reader sees a published event, but only its organizers cancel
+  # it, whatever their role in its Discord server.
+  test "refuses to cancel a published event for a Person who does not organize it, recording nothing" do
+    event = publish!()
+    other_person_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    result = cancel(event.id.value, other_person_id)
+
+    assert {result, stored_status(event), recorded("EventCancelled")} ==
+             {{:error, :not_an_organizer}, :scheduled, []}
+  end
+
+  # A retried click, or a second organizer's: the event is off already.
+  test "answers a cancel of an event cancelled already with it, recording nothing more" do
+    event = publish!()
+    {:ok, first} = cancel(event.id.value, @organizer_id)
+    expected_recorded_count = 1
+
+    result = cancel(event.id.value, @organizer_id)
+
+    assert {result, length(recorded("EventCancelled"))} == {{:ok, first}, expected_recorded_count}
+  end
+
   # The API spec takes any UUID, and EventIds are UUIDv7s only.
   for {label, event_id} <- [
         {"no event has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"},
