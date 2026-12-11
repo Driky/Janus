@@ -61,6 +61,23 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert {frozen.retries, DateTime.diff(frozen.next_retry_at, frozen.frozen_at, :millisecond)} ==
                {0, first_retry_delay}
     end
+
+    # During a deploy the old and the new bot both handle the stream: the
+    # second freeze of one Event reuses the record the first created.
+    test "reuses the frozen record of an Event frozen already for the consumer, holding both stream messages" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      first = record!(gathering_id)
+      second = record!(gathering_id)
+
+      {:ok, frozen} = FrozenEvents.freeze(consumer, first, gathering_id, @error)
+      {:ok, again} = FrozenEvents.freeze(consumer, second, gathering_id, @error)
+
+      held = Repo.all(from parked in ParkedStreamMessageRow, where: parked.consumer == ^consumer)
+
+      assert {again.id, Enum.map(held, & &1.frozen_event_id)} ==
+               {frozen.id, [frozen.id, frozen.id]}
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
