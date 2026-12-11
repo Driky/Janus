@@ -24,14 +24,19 @@ defmodule Bot.Discord.Application.DrawEventPost do
      A closed one the run stopped before reopening is left closed. A run
      that read the event before the cancel (a second bot during an
      overlapping deploy, a Refresh racing the cancel) may reopen the post
-     the cancel's run closed and locked, and redraw the status it read: so
-     a run that reopened the post of an event it read not cancelled reads
-     the event again once done with the post, and one cancelled since has
-     its post drawn again, as cancelled, which closes and locks it. A
-     cancel's run that comes after the reopen closes the post itself. A
-     read that fails fails the run, which runs again when the failure may
-     pass; one that fails for good, or with no time left to retry, leaves
-     the post to the next run for the event.
+     the cancel's run closed and locked, or find it still open and edit
+     its card after the cancel's run edited it and before that run closes
+     it, and so redraw the status it read under the Cancelled tag: so a
+     run that redrew the post of an event it read not cancelled, reopened
+     or not, reads the event again once done with the post (a server
+     call, not a Discord request), and one cancelled since has its post
+     drawn again, as cancelled, which closes and locks it. The cancel is
+     stored before its run edits the card, so a run whose edit landed
+     after that one reads it cancelled; a cancel's run that comes after
+     this run's edits draws the post itself. A read that fails fails the
+     run, which runs again when the failure may pass; one that fails for
+     good, or with no time left to retry, leaves the post to the next run
+     for the event.
   3. With none recorded, it looks in Discord first: the bot's posts titled
      as the event and created since the event was, open or among the most
      recently closed (one page, newest first; a post closed long ago is
@@ -74,9 +79,10 @@ defmodule Bot.Discord.Application.DrawEventPost do
   A run lists the forum at most twice, once to look for an unrecorded
   post and once to sweep, and reads the first message of a post at most
   once, its retry included. It makes about eight Discord and server calls
-  (one more to close a cancelled event's post, one more to read the event
-  again when it reopened a post, and a second drawing when the event was
-  cancelled since it read it),
+  (one more to close a cancelled event's post, one more, to the server,
+  to read the event again once it redrew a post of an event it read not
+  cancelled, and a second drawing when the event was cancelled since it
+  read it),
   whether it creates the post or redraws it, and up to about fifteen when
   another run's post won the record, plus a read for each of the bot's
   posts titled as the event and created since it other than the recorded

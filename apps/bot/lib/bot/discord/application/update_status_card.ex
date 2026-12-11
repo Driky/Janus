@@ -2,7 +2,8 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
   @moduledoc """
   Updates the status card of an event's post after a change to its roster,
   with one Discord request: it reads the event as a reader acting for no
-  Person and edits the status card of the post recorded in place.
+  Person, edits the status card of the post recorded in place, and reads
+  the event again, a second server call, which is no Discord request.
 
   A change to the roster changes only the counts the card shows: the
   post's title follows the event's title and its tag the event's status,
@@ -29,15 +30,20 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
      the post is reopened, its lock left as a moderator set it, and the
      card edited once more, two more requests; a second refusal fails the
      update rather than reopen the post again. The update may have read
-     the event before it was cancelled, and the post it reopened be the
-     one the cancel's run closed and locked: so, whatever the edit after
-     the reopen answered, it reads the event again, and hands one
-     cancelled since to `DrawEventPost`, which redraws its whole post and
-     closes and locks it, so a roster change never leaves a cancelled
-     event's post open. A cancel's run that comes after the reopen closes
-     the post itself. A read that fails fails the update, which runs again
-     when the failure may pass. Done, which will close its
-     post, will hand its event to `DrawEventPost` as Cancelled does. A
+     the event before it was cancelled: the post it reopened may be the
+     one the cancel's run closed and locked, and an edit of the open post
+     may land after the cancel's run edited the card and before that run
+     closes the post, leaving the old status under the Cancelled tag. So,
+     whatever the edit answered, reopened or not, it reads the event
+     again, and hands one cancelled since to `DrawEventPost`, which
+     redraws its whole post and closes and locks it, so a roster change
+     never leaves a cancelled event's post open or showing the old status.
+     The cancel is stored before its run edits the card, so an update
+     whose edit landed after that one reads it cancelled; a cancel's run
+     that comes after the update's edits draws the post itself. A read
+     that fails fails the update, which runs again when the failure may
+     pass. Done, which will close its post, will hand its event to
+     `DrawEventPost` as Cancelled does. A
      post or status card a moderator deleted, found by the edit or by the
      reopen, is left as it is and reported: the reference is first writer
      wins, so no other post can be recorded (replacing a deleted event
