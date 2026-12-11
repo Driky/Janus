@@ -124,6 +124,35 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButtonTest do
     end
   end
 
+  # A bug in the bot leaves the tab as it was too, and is logged without
+  # the arguments its stack frames carry.
+  test "says privately that the tab could not refresh, logs the crash and ends refused as crashed, when reading the view crashes" do
+    interaction = button_interaction(@custom_id)
+    expected_message = %{content: OverviewTab.refresh_failure(:crashed), flags: 64}
+
+    expected_line =
+      "[error] Refreshing the overview tab of the button interaction 1300000000000000002 " <>
+        "crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
+      raise ArgumentError, "bad port"
+    end)
+
+    expect(Bot.DiscordApiMock, :create_followup_message, fn _interaction, message ->
+      send(test_pid, {:followed_up, message})
+      {:ok}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:followed_up, ^expected_message}
+    assert log =~ expected_line
+    refute log =~ "bad port"
+    assert ended == {:refused, :crashed}
+  end
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
