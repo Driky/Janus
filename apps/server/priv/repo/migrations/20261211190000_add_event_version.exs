@@ -53,9 +53,22 @@ defmodule Server.Repo.Migrations.AddEventVersion do
     CREATE UNIQUE INDEX outbox_event_version_index
     ON domain_events.outbox ((payload->>'event_id'), event_version)
     """
+
+    # Why an Event is frozen for a consumer: a critical handler failed
+    # (every Event frozen so far), or the consumer met an early stream
+    # message of it and the server holds it back to restore the Event's
+    # order (see Server.DomainEvents.FrozenEvents).
+    execute """
+    ALTER TABLE domain_events.frozen_events
+      ADD COLUMN cause text NOT NULL DEFAULT 'critical_failure'
+        CHECK (cause IN ('critical_failure', 'out_of_order'))
+    """
+
+    execute "ALTER TABLE domain_events.frozen_events ALTER COLUMN cause DROP DEFAULT"
   end
 
   def down do
+    execute "ALTER TABLE domain_events.frozen_events DROP COLUMN cause"
     execute "DROP INDEX domain_events.outbox_event_version_index"
     execute "ALTER TABLE domain_events.outbox DROP COLUMN event_version"
     execute "ALTER TABLE event_planning.events DROP COLUMN version"

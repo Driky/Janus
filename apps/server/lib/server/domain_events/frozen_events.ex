@@ -96,6 +96,7 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   alias Server.DomainEvents.{
     ConsumerPositions,
+    Feed,
     FrozenEventRow,
     OutboxRow,
     ParkedStreamMessageRow,
@@ -109,6 +110,11 @@ defmodule Server.DomainEvents.FrozenEvents do
   # Emitted once per stream message that froze its Event, or found it
   # frozen; ServerWeb.Telemetry counts it.
   @frozen_event [:server, :domain_events, :frozen_event, :frozen]
+
+  # Why an Event is frozen: a critical handler failed, or the consumer met
+  # an early stream message of it.
+  @critical_failure "critical_failure"
+  @out_of_order "out_of_order"
 
   # Who asks for the replays of the automatic retry, and of the held
   # records after the head as the Event resumes.
@@ -159,7 +165,7 @@ defmodule Server.DomainEvents.FrozenEvents do
       {:ok, {frozen, held, notices}} =
         Repo.transact(fn ->
           now = DateTime.utc_now()
-          frozen = lock_or_create(consumer, event_id, now)
+          frozen = lock_or_create(consumer, event_id, now, @critical_failure)
           :ok = ConsumerPositions.save(consumer, position)
           {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, error)
           {:ok, {frozen, held, notices}}
@@ -235,14 +241,29 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   defp hold_if_frozen(consumer, position, event_id) do
     case lock_frozen(consumer, event_id) do
-      nil ->
-        {:ok, :not_frozen}
-
-      %FrozenEventRow{} = frozen ->
-        :ok = ConsumerPositions.save(consumer, position)
-        {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
-        {:ok, {:held, held, notices}}
+      nil -> hold_if_early(consumer, position, event_id)
+      %FrozenEventRow{} = frozen -> {:ok, hold_locked(consumer, position, frozen)}
     end
+  end
+
+  # An Event not frozen for the consumer is frozen for order when the
+  # stream message is early: the server checks it itself, never trusting
+  # the consumer's word.
+  defp hold_if_early(consumer, position, event_id) do
+    case Feed.early(position) do
+      {:early, _event_version, _awaited} ->
+        frozen = lock_or_create(consumer, event_id, DateTime.utc_now(), @out_of_order)
+        {:ok, hold_locked(consumer, position, frozen)}
+
+      :in_order ->
+        {:ok, :not_frozen}
+    end
+  end
+
+  defp hold_locked(consumer, position, frozen) do
+    :ok = ConsumerPositions.save(consumer, position)
+    {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, nil)
+    {:held, held, notices}
   end
 
   # The Event's frozen record for the consumer, locked, so that a hold, a
@@ -993,26 +1014,38 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   # One statement finds the Event's frozen record, created by an overlapping
-  # bot maybe, or creates it, and locks it either way. A new one has its
-  # first retry due after the first delay; one found keeps its schedule,
-  # which is its head's.
-  defp lock_or_create(consumer, event_id, now) do
+  # bot maybe, or creates it, and locks it either way. A new one frozen
+  # after a critical failure has its first retry due after the first delay;
+  # one frozen for order at once, since the retry job replays its head only
+  # once the lower versions are dealt with. One found keeps its schedule,
+  # which is its head's; a critical failure makes its cause
+  # critical_failure, while a freeze for order leaves the cause it has.
+  defp lock_or_create(consumer, event_id, now, cause) do
     row = %FrozenEventRow{
       consumer: consumer,
       event_id: event_id,
       status: "frozen",
+      cause: cause,
       frozen_at: now,
       retries: 0,
-      next_retry_at: DateTime.add(now, setting(:first_retry_delay), :millisecond),
+      next_retry_at: first_retry_at(cause, now),
       updated_at: now
     }
 
     Repo.insert!(row,
-      on_conflict: [set: [updated_at: now]],
+      on_conflict: [set: [updated_at: now] ++ cause_found(cause)],
       conflict_target: {:unsafe_fragment, "(consumer, event_id) WHERE status = 'frozen'"},
       returning: true
     )
   end
+
+  defp first_retry_at(@critical_failure, now),
+    do: DateTime.add(now, setting(:first_retry_delay), :millisecond)
+
+  defp first_retry_at(@out_of_order, now), do: now
+
+  defp cause_found(@critical_failure), do: [cause: @critical_failure]
+  defp cause_found(@out_of_order), do: []
 
   defp setting(:first_retry_delay), do: setting(:first_retry_delay, @default_first_retry_delay)
   defp setting(:max_retry_delay), do: setting(:max_retry_delay, @default_max_retry_delay)

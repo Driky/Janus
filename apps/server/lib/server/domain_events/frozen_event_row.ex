@@ -14,6 +14,13 @@ defmodule Server.DomainEvents.FrozenEventRow do
   is due (nil while one is replaying), `alerted_at` when the Janus admin
   was alerted, `last_error` the error of the last failed replay, and
   `resume_sent_at` when the consumer's stream sent the resume notice.
+
+  `cause` says why it is frozen: `"critical_failure"`, a critical handler
+  of the consumer failed on its head, or `"out_of_order"`, the consumer met
+  an early stream message of it (one read before a stream message of the
+  Event with a lower Event version), held back until the lower versions
+  are dealt with. A failed replay of an Event frozen for order turns its
+  cause into `"critical_failure"`.
   """
 
   use Ecto.Schema
@@ -23,6 +30,7 @@ defmodule Server.DomainEvents.FrozenEventRow do
     field :consumer, :string
     field :event_id, Ecto.UUID
     field :status, :string
+    field :cause, :string
     field :frozen_at, :utc_datetime_usec
     field :resumed_at, :utc_datetime_usec
     field :retries, :integer, default: 0

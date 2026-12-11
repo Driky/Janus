@@ -71,13 +71,16 @@ defmodule Server.EventVersionGuard do
   end
 
   # A test whose sandbox connection was lost (a process killed while it
-  # ran a query on it disconnects it) has had its transaction rolled back
-  # with everything it wrote: there is nothing left to check.
+  # ran a query on it disconnects it, which the pool may notice only once
+  # this check is allowed on it) has had its transaction rolled back with
+  # everything it wrote: there is nothing left to check.
   defp check_on(owner) do
     case Ecto.Adapters.SQL.Sandbox.allow(Repo, owner, self()) do
       :not_found -> :ok
       _allowed -> check!()
     end
+  rescue
+    DBConnection.OwnershipError -> :ok
   end
 
   defp describe([event_id, version, highest, count, distinct]) do

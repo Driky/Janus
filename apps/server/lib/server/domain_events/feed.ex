@@ -70,6 +70,19 @@ defmodule Server.DomainEvents.Feed do
   alias Server.DomainEvents.{Announcer, OutboxRow, Position, StoredEvent}
   alias Server.Repo
 
+  # The rows of the Event of the outbox row `candidate` with a lower Event
+  # version at a later position: when there is one, `candidate` is early.
+  # Once `candidate` is visible that is fixed: every lower version of its
+  # Event committed before its transaction advanced the version, so it is
+  # visible too, to every reader alike. The outbox's index on the Event
+  # and its version (outbox_event_version_index) serves it.
+  @lower_later """
+  SELECT lower.event_version FROM domain_events.outbox AS lower
+  WHERE lower.payload->>'event_id' = candidate.payload->>'event_id'
+    AND lower.event_version < candidate.event_version
+    AND (lower.transaction_id, lower.sequence) > (candidate.transaction_id, candidate.sequence)
+  """
+
   # One statement, so every part of it reads with the same snapshot, and
   # the horizon agrees with the rows read. Each branch of the page is a
   # bound on the (transaction_id, sequence) index, so a read walks at most
@@ -90,12 +103,8 @@ defmodule Server.DomainEvents.Feed do
   # sequence is cast in the CASE, its first use in the statement: bare,
   # Postgres would type it as an integer, too small for a bigint.
   #
-  # Each row comes with whether it is early: a row of the same Event with
-  # a lower Event version sits at a later position, one more probe of the
-  # outbox's index on the Event and its version
-  # (outbox_event_version_index). Once a row is visible that is fixed:
-  # every lower version of its Event committed before its transaction
-  # advanced the version, so it is visible too, to every reader alike.
+  # Each row comes with whether it is early (@lower_later), one more
+  # probe of the outbox's index on the Event and its version.
   #
   # The page joins the one row of the horizon, so a read that finds
   # nothing still returns the horizon. The horizon's column is not named
@@ -127,16 +136,11 @@ defmodule Server.DomainEvents.Feed do
      LIMIT $3)
   )
   SELECT horizon.snapshot_xmin, horizon.held_back,
-    EXISTS (
-      SELECT FROM domain_events.outbox AS lower
-      WHERE lower.payload->>'event_id' = page.payload->>'event_id'
-        AND lower.event_version < page.event_version
-        AND (lower.transaction_id, lower.sequence) > (page.transaction_id, page.sequence)
-    ) AS early,
-    page.transaction_id, page.sequence, page.event_id, page.event_version, page.type,
-    page.occurred_at, page.payload
-  FROM horizon LEFT JOIN page ON true
-  ORDER BY page.transaction_id, page.sequence
+    EXISTS (#{@lower_later}) AS early,
+    candidate.transaction_id, candidate.sequence, candidate.event_id, candidate.event_version,
+    candidate.type, candidate.occurred_at, candidate.payload
+  FROM horizon LEFT JOIN page AS candidate ON true
+  ORDER BY candidate.transaction_id, candidate.sequence
   LIMIT $3
   """
 
@@ -200,6 +204,31 @@ defmodule Server.DomainEvents.Feed do
 
   defp horizon(true, xmin), do: {:held_back, xmin}
   defp horizon(false, _xmin), do: :clear
+
+  @doc """
+  Whether the domain event at `position` is early: a domain event of the
+  same Event with a lower Event version comes after it in the outbox's
+  order. `{:early, event_version, awaited}` gives its Event version and the
+  lowest Event version after it, the one awaited; `:in_order` otherwise,
+  for a domain event about no Event, and for a position with no row.
+  """
+  @spec early(Position.t()) :: {:early, pos_integer(), pos_integer()} | :in_order
+  def early(%Position{transaction_id: transaction_id, sequence: sequence}) do
+    %{rows: rows} =
+      Repo.query!(
+        """
+        SELECT candidate.event_version, (#{@lower_later} ORDER BY lower.event_version LIMIT 1)
+        FROM domain_events.outbox AS candidate
+        WHERE (candidate.transaction_id, candidate.sequence) = ($1::xid8, $2)
+        """,
+        [transaction_id, sequence]
+      )
+
+    case rows do
+      [[event_version, awaited]] when awaited != nil -> {:early, event_version, awaited}
+      _in_order_or_gone -> :in_order
+    end
+  end
 
   @doc """
   The position of the last row in the outbox, in reading order, whether
