@@ -10,6 +10,7 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
   alias Bot.Discord.Domain.PlaceForm
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.Crash
+  alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.SetupCardMessage
 
   require Logger
@@ -24,8 +25,7 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
     case set_place(interaction, ButtonId.event_id(form_id), request) do
       {:ok, event} ->
         edit = event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()
-        {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-        :done
+        redraw_card(interaction, edit, :done)
 
       {:error, reason} ->
         say_not_set(interaction, reason)
@@ -61,6 +61,32 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
     message = %{content: PlaceForm.failure(reason), flags: 64}
     {:ok, _message} = discord_api().create_followup_message(interaction, message)
     {:refused, reason}
+  end
+
+  # The submission is a new interaction, so Discord lets the bot edit the
+  # card the form was opened from for 15 minutes from now.
+  defp redraw_card(interaction, edit, answer) do
+    case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
+      {:ok, _message} ->
+        answer
+
+      {:error, why} ->
+        Logger.error(
+          "Could not redraw the setup card of the form submission #{interaction.id} " <>
+            "after setting the place: #{inspect(why)}"
+        )
+
+        {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that redraws the setup card of the form submission " <>
+            "#{interaction.id} after setting the place crashed, so whether Discord got it " <>
+            "is unknown: " <> crash
+        )
+
+        {:answer_unknown, answer}
+    end
   end
 
   # What the member typed, by each text input's custom ID: Discord hands a
