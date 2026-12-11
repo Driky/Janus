@@ -86,7 +86,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     :ok = EctoEventRepository.add_draft(drafted, request(drafted), [event_drafted])
     with_place = %{drafted | place: place}
 
-    :ok = EctoEventRepository.set_place(with_place, [])
+    {:ok, ^with_place} = EctoEventRepository.set_place(with_place, [])
 
     assert EctoEventRepository.fetch(drafted.id) == {:ok, with_place}
   end

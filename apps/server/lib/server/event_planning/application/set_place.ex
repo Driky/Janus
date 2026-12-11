@@ -39,7 +39,7 @@ defmodule Server.EventPlanning.Application.SetPlace do
 
   defp store(events, with_place, recorded, acting_person_id) do
     case events.set_place(with_place, recorded) do
-      :ok -> {:ok, with_place}
+      {:ok, stored} -> {:ok, stored}
       {:error, :place_not_settable} -> as_it_is(events, with_place, acting_person_id)
     end
   end

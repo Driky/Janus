@@ -53,11 +53,15 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   @doc """
   Stores the place of an event and the domain events setting it
   recorded, all or nothing, provided the stored event still takes a
-  place: before Took place and not cancelled. Refused when it does not,
+  place: before Took place and not cancelled, and answers the event as
+  stored: only its place is written, so a write that committed since the
+  caller read it, such as a publish fixing its forum channel, shows.
+  Refused when it does not take one,
   which happens when a cancel or the marking as took place committed
   since the caller read it: nothing is stored then.
   """
-  @callback set_place(Event.t(), [PlaceSet.t()]) :: :ok | {:error, :place_not_settable}
+  @callback set_place(Event.t(), [PlaceSet.t()]) ::
+              {:ok, Event.t()} | {:error, :place_not_settable}
 
   @typedoc """
   Where a read of the ended scheduled events stopped: the end and the ID

@@ -156,26 +156,30 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # place and not cancelled, in one conditional statement: a cancel or a
   # marking as took place that committed since the caller read the event
   # leaves the row out, so the place is not written and the transaction
-  # rolls back, recording no PlaceSet.
+  # rolls back, recording no PlaceSet. Only the place is written, and the
+  # statement returns the row it changed, so the event answered is the one
+  # stored, with the forum channel of a publish that committed since the
+  # caller read it.
   @impl true
-  @spec set_place(Event.t(), [struct()]) :: :ok | {:error, :place_not_settable}
+  @spec set_place(Event.t(), [struct()]) :: {:ok, Event.t()} | {:error, :place_not_settable}
   def set_place(%Event{} = event, events) do
     result =
       DomainEvents.transact(fn ->
         query =
           from record in EventRecord,
-            where: record.id == ^event.id.value and record.status in ^@takes_a_place
+            where: record.id == ^event.id.value and record.status in ^@takes_a_place,
+            select: record
 
         case Repo.update_all(query,
                set: [place: event.place && event.place.value, updated_at: DateTime.utc_now()]
              ) do
-          {1, nil} -> {:ok, :stored, events}
-          {0, nil} -> {:error, :place_not_settable}
+          {1, [stored]} -> {:ok, to_domain(stored), events}
+          {0, []} -> {:error, :place_not_settable}
         end
       end)
 
     case result do
-      {:ok, :stored, _published} -> :ok
+      {:ok, stored, _published} -> {:ok, stored}
       {:error, :place_not_settable} -> {:error, :place_not_settable}
     end
   end
