@@ -500,6 +500,27 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.edit_first_message(@post_id, %{embed: embed}) == :ok
   end
 
+  # The bot makes a Person follow a post by editing its status card to
+  # mention them, the mention resolving for them alone. Only the text is
+  # sent, never the embed or the buttons, so the edit cannot undo a
+  # redraw of the card that ran meanwhile (see the follow-system-line
+  # spike).
+  test "edit_first_message_text replaces only the text of the message with the post's ID, resolving the mentions of the users it lists" do
+    discord_user_id = "80351110224678912"
+    text = %{content: "<@#{discord_user_id}>", mentions: [discord_user_id]}
+
+    expected_changes = %{
+      content: "<@#{discord_user_id}>",
+      allowed_mentions: {:users, [discord_user_id]}
+    }
+
+    expect(Bot.DiscordApiMock, :edit_message, fn
+      1_578_694_137_836_750_001, 1_578_694_137_836_750_001, ^expected_changes -> {:ok, %{}}
+    end)
+
+    assert ForumThreads.edit_first_message_text(@post_id, text) == :ok
+  end
+
   # An open post of the channel `parent_id`, with no flags and no tags.
   defp open_thread(id, parent_id) do
     %{
