@@ -86,7 +86,7 @@ defmodule Bot.Discord.Domain.EventCard do
   """
   @spec description_room([String.t()]) :: pos_integer()
   def description_room(parts) do
-    used = parts |> Enum.map(&DiscordText.character_count/1) |> Enum.sum()
+    used = Enum.reduce(parts, 0, &(DiscordText.character_count(&1) + &2))
     max(min(@max_description, @max_embed - used), 1)
   end
 
