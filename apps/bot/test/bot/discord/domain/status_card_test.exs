@@ -354,7 +354,12 @@ defmodule Bot.Discord.Domain.StatusCardTest do
       %{Enum.at(fixed.fields, 1) | name: "Duration (tentative)"}
     ]
 
-    card = StatusCard.card(event(%{status: "gauging_interest", mode: :call_for_interest}))
+    tentative = %{event().schedule | tentative: true}
+
+    card =
+      StatusCard.card(
+        event(%{status: "gauging_interest", mode: :call_for_interest, schedule: tentative})
+      )
 
     assert Enum.take(card.fields, 2) == expected_fields
   end

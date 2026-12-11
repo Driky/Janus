@@ -77,7 +77,13 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
       %{Enum.at(fixed.fields, 1) | name: "Duration (tentative)"}
     ]
 
-    tentative = %{event() | status: "gauging_interest", mode: :call_for_interest}
+    tentative = %{
+      event()
+      | status: "gauging_interest",
+        mode: :call_for_interest,
+        schedule: %{event().schedule | tentative: true}
+    }
+
     card = OverviewTab.card(view(%{event: tentative}))
 
     assert Enum.take(card.fields, 2) == expected_fields

@@ -145,7 +145,10 @@ defmodule Bot.Discord.Domain.SetupCardTest do
       %{name: "Where", value: "No place set yet."}
     ]
 
-    card = SetupCard.card(event(%{mode: :call_for_interest}), @drawn_at)
+    tentative = %{event().schedule | tentative: true}
+
+    card =
+      SetupCard.card(event(%{mode: :call_for_interest, schedule: tentative}), @drawn_at)
 
     assert card.fields == expected_fields
   end

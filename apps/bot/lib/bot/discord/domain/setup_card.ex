@@ -147,7 +147,7 @@ defmodule Bot.Discord.Domain.SetupCard do
       title: EventCard.title(event.title),
       description: description(event),
       fields:
-        schedule_fields(event.mode, event.schedule) ++
+        schedule_fields(event.schedule) ++
           [EventCard.field("Where", EventCard.place(event.place))] ++
           forum_post_fields(event.forum_post, event.status),
       footer: footer(event.status),
@@ -505,11 +505,11 @@ defmodule Bot.Discord.Domain.SetupCard do
   # is instead. The
   # date poll, which will have no start either until its date is chosen,
   # must revisit this.
-  defp schedule_fields(_mode, nil),
+  defp schedule_fields(nil),
     do: [EventCard.field("When", "No date yet: a call for interest, to see who would come.")]
 
-  defp schedule_fields(mode, %EventSchedule{} = schedule),
-    do: EventCard.schedule_fields(mode, schedule)
+  defp schedule_fields(%EventSchedule{} = schedule),
+    do: EventCard.schedule_fields(schedule)
 
   defp footer("draft"), do: "Draft: only its organizers see it until it is published."
 
