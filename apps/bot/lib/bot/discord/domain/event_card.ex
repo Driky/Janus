@@ -4,8 +4,14 @@ defmodule Bot.Discord.Domain.EventCard do
   once so the two cannot drift: its description, or a line saying it has
   none, and when it takes place, in its own time zone and in each
   viewer's (Discord timestamp markup), and how long it lasts, marked
-  tentative for a call for interest; and how a
-  field lists people, so that it stays within Discord's limits.
+  tentative for a call for interest; and how a field lists people, so
+  that it stays within Discord's limits.
+
+  The tentative marking depends on the mode alone, which holds while
+  nothing sets a date on a call for interest. The story that does, making
+  the event Scheduled with its date fixed for good, must change the mode
+  or base the marking on the status too, or the cards would keep calling
+  a fixed date tentative.
   """
 
   alias Bot.Discord.Domain.DiscordText
