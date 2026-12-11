@@ -216,9 +216,16 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   defp place(_events, nil), do: {:ok, nil}
 
   defp place(events, drafted_again_from) do
-    {:ok, source} = events.fetch(EventId.new!(drafted_again_from))
-    {:ok, source.place}
+    case events.fetch(EventId.new!(drafted_again_from)) do
+      {:ok, source} -> {:ok, source.place}
+      {:error, :not_found} -> {:error, not_a_source()}
+    end
   end
+
+  defp not_a_source,
+    do:
+      {:invalid, [:drafted_again_from],
+       "no draft you organize has this ID: draft again from one of your own"}
 
   # An event is posted in its Discord server's forum channel, which a
   # Discord server admin sets with /setup: until then, nothing is drafted
