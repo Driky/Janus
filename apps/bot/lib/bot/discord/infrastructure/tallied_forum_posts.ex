@@ -56,6 +56,10 @@ defmodule Bot.Discord.Infrastructure.TalliedForumPosts do
     do: RedrawTally.request(posts().edit_first_message(post_id, message))
 
   @impl true
+  def edit_first_message_text(post_id, text),
+    do: RedrawTally.request(posts().edit_first_message_text(post_id, text))
+
+  @impl true
   def set_post_flags(post_id, flags),
     do: RedrawTally.request(posts().set_post_flags(post_id, flags))
 

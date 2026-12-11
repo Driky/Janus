@@ -132,6 +132,17 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     |> written()
   end
 
+  # Only the content and the mentions that resolve in it: the embed and
+  # the buttons are left out, so Discord keeps them as they are.
+  @impl true
+  def edit_first_message_text(post_id, %{content: content, mentions: mentions}) do
+    id = String.to_integer(post_id)
+
+    id
+    |> discord_api().edit_message(id, %{content: content, allowed_mentions: {:users, mentions}})
+    |> written()
+  end
+
   @impl true
   def edit_post(post_id, title, tag_ids),
     do: modify(post_id, %{name: title, applied_tags: tag_ids})
