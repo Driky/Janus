@@ -71,6 +71,16 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert field.value == expected_value
   end
 
+  # Discord reads a field's name as markdown: a title shows as typed.
+  test "escapes the markdown of the title naming an event's field" do
+    title = "**Big** _night_"
+    expected_name = "\\*\\*Big\\*\\* \\_night\\_"
+
+    [field] = EventList.card(page([entry(%{title: title})]), :first).fields
+
+    assert field.name == expected_name
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
