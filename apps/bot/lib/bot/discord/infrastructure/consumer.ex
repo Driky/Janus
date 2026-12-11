@@ -191,6 +191,9 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   defp suggests?(handler, data, focused) do
     definition = handler.definition()
 
+    # The table walk test already fails for a marked option whose handler
+    # cannot answer, so the last check, function_exported?, guards a build
+    # that skipped it.
     handles?(definition, data) and focused != nil and
       CommandInvocation.autocompletes?(definition, focused) and
       function_exported?(Code.ensure_loaded!(handler), :autocomplete, 1)
