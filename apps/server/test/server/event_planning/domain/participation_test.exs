@@ -353,6 +353,17 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     end
   end
 
+  # A repeat click, or the bot and the web app both: a participant already
+  # Withdrawn stays so, and the consumers hear of it once.
+  test "leaves a Withdrawn participant Withdrawn, recording nothing" do
+    event = event(:scheduled)
+    withdrawn = participation(:withdrawn)
+
+    result = Participation.withdraw_participation(event, @person, withdrawn)
+
+    assert result == {:ok, withdrawn, []}
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
