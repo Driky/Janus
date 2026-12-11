@@ -29,7 +29,7 @@ defmodule Bot.Discord.Domain.EventList do
       entry.title,
       starts(entry.mode, entry.schedule) <>
         "\n" <>
-        in_words(entry.status) <> " · Your status: " <> in_words(entry.participation_status)
+        in_words(entry.status) <> " · Your status: " <> your_status(entry.participation_status)
     )
   end
 
@@ -40,6 +40,9 @@ defmodule Bot.Discord.Domain.EventList do
   # A call for interest's date is tentative, marked as every card marks
   # it (`EventCard.marking/1`).
   defp starts(mode, schedule), do: EventTime.start_for_viewer(schedule) <> EventCard.marking(mode)
+
+  defp your_status(nil = _no_participation), do: "Not on the roster"
+  defp your_status(status), do: in_words(status)
 
   # A status as the server names it, in words: `took_place` is "Took
   # place".
