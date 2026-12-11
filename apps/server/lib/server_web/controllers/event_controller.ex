@@ -9,6 +9,8 @@ defmodule ServerWeb.EventController do
   alias ServerWeb.EventBody
   alias ServerWeb.Schemas.CancelEventConflict
   alias ServerWeb.Schemas.CancelEventRequest
+  alias ServerWeb.Schemas.ConfirmAttendanceConflict
+  alias ServerWeb.Schemas.ConfirmAttendanceRequest
   alias ServerWeb.Schemas.DeclareInterestConflict
   alias ServerWeb.Schemas.DeclareInterestRequest
   alias ServerWeb.Schemas.DraftEventConflict
@@ -387,6 +389,47 @@ defmodule ServerWeb.EventController do
           "The event no longer takes interest: it took place, is settling up, done or cancelled.",
         reason: "no_longer_open"
       }
+    })
+  end
+
+  operation :confirm_attendance,
+    operation_id: "confirmAttendance",
+    summary:
+      "Confirm attendance at a scheduled event, a participant on its roster becoming Going",
+    description:
+      "Both clients may call it: the bot for the Person its interaction resolved (the status card's Going button), the web app for the Person of its signed-in session. Only a participant on the event's roster confirms: anyone joins it as Interested first. It records AttendanceConfirmed, then RosterChanged, from which the bot redraws the event's status card with the new counts. A participant already Going is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. No event holds the settings for accepting new attendees or a maximum headcount yet, so neither refuses Going.",
+    parameters: [event_id: @event_id_parameter],
+    request_body:
+      {"The participant confirming attendance", "application/json", ConfirmAttendanceRequest,
+       required: true},
+    responses: [
+      ok:
+        {"The participant is Going, an attendee of the event: newly, or as they were already",
+         "application/json", Participation},
+      bad_request: {"The body is not valid JSON", "application/json", ErrorResponse},
+      not_found:
+        {"No event has this ID, or it is a draft the acting Person may not see: a draft is private to its organizers until it is published. Nothing is recorded",
+         "application/json", ErrorResponse},
+      conflict:
+        {"The Person cannot be Going, and nothing is recorded: the event is a draft its organizer sees (reason not_published); it took place, is settling up, done or cancelled (reason no_longer_open); it gauges interest or picks a date, not scheduled yet (reason not_scheduled); or the Person has no participation in it, never having declared interest (reason not_on_roster). The reasons are checked in that order",
+         "application/json", ConfirmAttendanceConflict},
+      unprocessable_entity:
+        {"The event ID in the path, or the body, is not what is described here, or the acting Person does not exist (/acting_person_id). A Discord server (server) is a field described nowhere here, refused like any other. Nothing is recorded",
+         "application/json", ValidationErrorResponse}
+    ]
+
+  # The web layer checks with Identity that the acting Person exists, then
+  # Event Planning confirms the attendance of that Person.
+  def confirm_attendance(%{body_params: request} = conn, _params) do
+    %{event_id: event_id} = conn.private.open_api_spex.params
+    input = %{event_id: event_id, acting_person_id: request.acting_person_id}
+
+    {:ok, participation} = Server.EventPlanning.confirm_attendance(input)
+
+    json(conn, %{
+      event_id: participation.event_id.value,
+      person_id: participation.person_id.value,
+      status: Atom.to_string(participation.status)
     })
   end
 

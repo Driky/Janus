@@ -24,9 +24,9 @@ defmodule ServerWeb.Schemas.Participation do
         },
         status: %Schema{
           type: :string,
-          enum: ["interested"],
+          enum: ["interested", "going"],
           description:
-            "The Participation status. interested: on the event's roster, not yet committed. Going, Declined, Withdrawn and Removed arrive with the stories that add them."
+            "The Participation status. interested: on the event's roster, not yet committed. going: on the event's roster, committed, an attendee counted in its headcount and its cost splits. Declined, Withdrawn and Removed arrive with the stories that add them."
         }
       },
       required: [:event_id, :person_id, :status],
