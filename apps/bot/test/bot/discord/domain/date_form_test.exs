@@ -92,4 +92,28 @@ defmodule Bot.Discord.Domain.DateFormTest do
                unquote(Macro.escape(expected))
     end
   end
+
+  # The fields are read as the New event form's, by the same rules: the
+  # start as the server takes it, the duration in minutes, the zone
+  # trimmed; what keeps the bot from a schedule is said as there.
+  for {label, submitted, expected} <- [
+        {"a date into the schedule the server takes",
+         %{"start" => "2027-07-03 19:30", "duration" => "4h", "time_zone" => " Europe/Lisbon "},
+         {:ok,
+          %{
+            starts_at_local: "2027-07-03T19:30",
+            duration_minutes: 240,
+            time_zone: "Europe/Lisbon"
+          }}},
+        {"a start it cannot read as such",
+         %{"start" => "3 July", "duration" => "4h", "time_zone" => "Europe/Lisbon"},
+         {:error, :invalid_start}},
+        {"a missing duration as such",
+         %{"start" => "2027-07-03 19:30", "duration" => " ", "time_zone" => "Europe/Lisbon"},
+         {:error, :missing_duration}}
+      ] do
+    test "reads #{label}" do
+      assert DateForm.read(unquote(Macro.escape(submitted))) == unquote(Macro.escape(expected))
+    end
+  end
 end
