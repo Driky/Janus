@@ -584,8 +584,12 @@ defmodule Server.DomainEvents.FrozenEvents do
     {:scheduled, scheduled}
   end
 
+  # A head not ready yet is not due: it is no failed retry, and counts
+  # toward no alert.
   defp retry_head(frozen, %ParkedStreamMessageRow{status: "open"} = head, now) do
-    if frozen.next_retry_at != nil and DateTime.compare(frozen.next_retry_at, now) != :gt,
+    due? = frozen.next_retry_at != nil and DateTime.compare(frozen.next_retry_at, now) != :gt
+
+    if due? and ready?(frozen, head),
       do: request_retry(frozen, head, now, :requested),
       else: :not_due
   end
@@ -593,6 +597,35 @@ defmodule Server.DomainEvents.FrozenEvents do
   # A replay not sent yet, or sent lately: its outcome sets the next retry,
   # should it fail.
   defp retry_head(_frozen, _head, _now), do: :not_due
+
+  # Whether the head of `frozen` may be replayed: no outbox row of its
+  # Event with a lower Event version lies past the consumer's checkpoint
+  # (the start, for a consumer without one), so the consumer has reached
+  # every lower version, which it then held, parked or dealt with. Until
+  # then, replaying the head would hand it on before a lower version.
+  defp ready?(_frozen, %ParkedStreamMessageRow{event_version: nil}), do: true
+
+  defp ready?(frozen, %ParkedStreamMessageRow{event_version: event_version}) do
+    checkpoint =
+      case ConsumerPositions.fetch(frozen.consumer) do
+        {:ok, position} -> position
+        :none -> Position.start()
+      end
+
+    not Repo.exists?(
+      from row in OutboxRow,
+        where:
+          fragment("?->>'event_id'", row.payload) == ^frozen.event_id and
+            row.event_version < ^event_version and
+            fragment(
+              "(?, ?) > (?::xid8, ?)",
+              row.transaction_id,
+              row.sequence,
+              ^checkpoint.transaction_id,
+              ^checkpoint.sequence
+            )
+    )
+  end
 
   # The frozen Event's held stream message with the lowest position whose
   # replay was sent at or before stuck_before and has no outcome yet.
