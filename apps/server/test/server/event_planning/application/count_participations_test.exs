@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
   alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Application.WithdrawParticipation
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
@@ -61,6 +62,22 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
     assert counts == expected_counts
   end
 
+  # The status card's counts are Going, Interested and Declined: a
+  # participant who withdrew left the roster without answering Can't make
+  # it, and is counted in none of them.
+  test "counts a Withdrawn participant in none of Interested, Going and Declined" do
+    event_id = publish!()
+    declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a51")
+    declare!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
+    confirm!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
+    withdraw!(event_id, "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a52")
+    expected_counts = %{interested: 1, going: 0, declined: 0}
+
+    counts = CountParticipations.run(EctoParticipationRepository, event_id)
+
+    assert counts == expected_counts
+  end
+
   # A draft takes no interest, and a published event starts with nobody.
   test "counts nobody Interested, Going or Declined in an event nobody declared interest in" do
     event_id = publish!()
@@ -69,6 +86,14 @@ defmodule Server.EventPlanning.Application.CountParticipationsTest do
     counts = CountParticipations.run(EctoParticipationRepository, event_id)
 
     assert counts == expected_counts
+  end
+
+  defp withdraw!(event_id, person_id) do
+    {:ok, _participation} =
+      WithdrawParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
+        event_id: event_id,
+        acting_person_id: person_id
+      })
   end
 
   defp confirm!(event_id, person_id) do

@@ -3,8 +3,11 @@ defmodule Server.EventPlanning.Application.CountParticipations do
   How many participants an event has in each status, as its readers see
   it beside the event: so far those Interested, those Going, the
   attendees, whose count is the headcount while plus-ones do not exist,
-  and those Declined, who answered Can't make it. Withdrawn and Removed
-  join them with the stories that add them.
+  and those Declined, who answered Can't make it. A participant who
+  withdrew is counted in none of them: the status card counts who is
+  coming, who may come and who said they cannot, and a withdrawal is told
+  to the organizers apart. Removed joins them, or not, with the story that
+  adds it.
   """
 
   alias Server.EventPlanning.Domain.EventId
