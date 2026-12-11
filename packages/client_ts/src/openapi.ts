@@ -61,6 +61,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/domain-events/consumers/{consumer}/frozen-events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Freeze an Event after a critical handler of the consumer failed on its stream message
+     * @description A critical handler is one with a one-time effect that later handlers depend on, such as a direct message. When one fails on a domain event about an Event, the consumer holds back that Event's stream messages, from this one on, until it is handled. The server, in one transaction, finds or creates the Event's frozen record for the consumer (one an overlapping consumer created is reused), parks the stream message as a held parked stream message of it, and saves the consumer's checkpoint at its position, so the consumer moves past it without saving again. The server then retries the frozen Event's head (its lowest held stream message) with a growing delay, through the same `event: replay` messages as a parked stream message's replay, and resumes the Event once every held stream message is handled.
+     */
+    post: operations["freezeEvent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/domain-events/consumers/{consumer}/held": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Hold back a stream message about an Event frozen for the consumer
+     * @description The consumer holds back every stream message about an Event frozen for it, rather than handle it, so that the Event's domain events are handled once, in order, once its head is. It asks here for each such stream message: one about an Event it knows is frozen, or one the stream sent as `event: held` (see `streamDomainEvents`). The server, in one transaction with the Event's frozen record locked, parks it as a held parked stream message of the frozen Event (a position held for it already stays as it is) and saves the consumer's checkpoint at its position, answering held; or, when the Event is not frozen for the consumer any more, changes nothing and answers not_frozen.
+     */
+    post: operations["holdStreamMessage"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/domain-events/consumers/{consumer}/parked/{position}/replay": {
     parameters: {
       query?: never;
@@ -530,6 +570,8 @@ export interface components {
        */
       event_id: string;
       forum_post: components["schemas"]["EventForumPost"];
+      /** @description Whether the event is frozen: a client (the bot) holds back the event's domain events because one of its critical handlers failed on one of them, until a retry or the Janus admin settles it. Its effects are delayed, never lost, so a client says that the event's updates are paused while a problem is fixed and that nothing anyone does is lost. */
+      frozen: boolean;
       /**
        * @description How the event starts, chosen when it is drafted. fixed_date: its schedule is its date, and publishing makes it scheduled. call_for_interest: to see who would come before the date is fixed; its schedule, when it has one, is a tentative date, and publishing makes it gauge interest whether it has one or not.
        * @enum {string}
@@ -571,6 +613,11 @@ export interface components {
       data: components["schemas"]["EventCancelledData"];
       /**
        * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
        * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
        */
       id: string;
@@ -607,6 +654,11 @@ export interface components {
      */
     EventDrafted: {
       data: components["schemas"]["EventDraftedData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
       /**
        * Format: uuid
        * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
@@ -672,6 +724,11 @@ export interface components {
       data: components["schemas"]["EventPublishedData"];
       /**
        * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
        * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
        */
       id: string;
@@ -725,6 +782,11 @@ export interface components {
       data: components["schemas"]["EventTookPlaceData"];
       /**
        * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
+      /**
+       * Format: uuid
        * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
        */
       id: string;
@@ -761,11 +823,95 @@ export interface components {
       forum_channel_id: string;
     };
     /**
+     * FreezeEventRequest
+     * @description A critical handler of the consumer failed on the stream message at a position, a domain event about an Event: the consumer asks the server to freeze that Event, holding back its stream messages from this one on.
+     */
+    FreezeEventRequest: {
+      /** @description Why the critical handlers failed, naming each, formatted by the consumer without any domain event's payload, at most 8000 characters: the server truncates nothing, so the consumer cuts a longer one short. */
+      error: string;
+      /**
+       * Format: uuid
+       * @description The Event the stream message is about (its EventId), as its envelope's event_id names it.
+       */
+      event_id: string;
+      /** @description The opaque position token of the stream message a critical handler failed on, as the stream sent it as the message's id, read as the stream reads Last-Event-ID. */
+      position: string;
+    };
+    /**
+     * FreezeEventResponse
+     * @description The Event is frozen for the consumer: the stream message is held back as the first of the Event's, the server saved the consumer's checkpoint at its position, and it retries it with a growing delay.
+     */
+    FreezeEventResponse: {
+      /** @description The consumer, named after its API client, such as bot. */
+      consumer: string;
+      /**
+       * Format: uuid
+       * @description The frozen Event (its EventId).
+       */
+      event_id: string;
+      /**
+       * Format: date-time
+       * @description When the Event froze for the consumer: earlier than now when it was frozen already, as when two consumers of a deploy both freeze it.
+       */
+      frozen_at: string;
+      /** @description The opaque position token of the stream message held back. */
+      position: string;
+    };
+    /**
+     * FrozenEventResumeNotice
+     * @description The data of an `event: resumed` message of the domain event stream (`streamDomainEvents`): an Event frozen for the requesting client resumed, every stream message held back for it handled or dismissed, so the client redraws the Event from current state. Sent once per resume, with no `id`, so it moves no `Last-Event-ID`; the client reports nothing.
+     */
+    FrozenEventResumeNotice: {
+      /**
+       * Format: uuid
+       * @description The Event that resumed (its EventId).
+       */
+      event_id: string;
+    };
+    /**
+     * HoldStreamMessageRequest
+     * @description A stream message about an Event the consumer knows is frozen, or the stream sent as `event: held`: the consumer asks the server to hold it back behind the Event's head rather than handle it.
+     */
+    HoldStreamMessageRequest: {
+      /**
+       * Format: uuid
+       * @description The Event the stream message is about (its EventId), as its envelope's event_id names it.
+       */
+      event_id: string;
+      /** @description The opaque position token of the stream message to hold back, as the stream sent it as the message's id, read as the stream reads Last-Event-ID. */
+      position: string;
+    };
+    /**
+     * HoldStreamMessageResponse
+     * @description What the server made of a stream message the consumer asked it to hold back.
+     */
+    HoldStreamMessageResponse: {
+      /** @description The consumer, named after its API client, such as bot. */
+      consumer: string;
+      /**
+       * Format: uuid
+       * @description The Event the stream message is about (its EventId).
+       */
+      event_id: string;
+      /**
+       * @description held: the Event is frozen for the consumer, so the stream message is held back behind its head and the server saved the consumer's checkpoint at its position; the consumer does not handle it and does not save its position again. not_frozen: the Event is not frozen for the consumer (it resumed meanwhile), so nothing changed; the consumer handles the stream message as any other, and forgets the Event was frozen.
+       * @enum {string}
+       */
+      outcome: "held" | "not_frozen";
+      /** @description The opaque position token of the stream message. */
+      position: string;
+    };
+    /**
      * InterestDeclared
      * @description A Person declared interest in a published event: they are on its roster, Interested. A RosterChanged follows it, in the same transaction.
      */
     InterestDeclared: {
       data: components["schemas"]["InterestDeclaredData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
       /**
        * Format: uuid
        * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
@@ -941,6 +1087,11 @@ export interface components {
      */
     RosterChanged: {
       data: components["schemas"]["RosterChangedData"];
+      /**
+       * Format: uuid
+       * @description The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload.
+       */
+      event_id: string;
       /**
        * Format: uuid
        * @description Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.
@@ -1145,7 +1296,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; these messages have no `event` field, so the envelope's `type` tells them apart. The one other kind of message is a replay, which a client that never reports crashes never gets: `event: replay`, no `id` (so it moves no `Last-Event-ID`), and data a `ParkedStreamMessageReplay` (see the components), a parked stream message of the requesting client a Janus admin asked to replay, sent once, out of the stream's order; the client dispatches its domain event and reports the outcome with `reportParkedStreamMessageReplay`. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox row whose type has no `DomainEvent` variant; after such rows it may send a message with an `id` and no `data`, which carries no domain event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first. */
+      /** @description A `text/event-stream` that stays open. It starts with a `retry` field. Each message's `id` is an opaque position token, the value to send back as `Last-Event-ID`; a client must not parse it. Each message's `data` is one `DomainEvent` envelope as JSON; these messages have no `event` field, so the envelope's `type` tells them apart. One other kind of message is a replay, which a client that never reports crashes never gets: `event: replay`, no `id` (so it moves no `Last-Event-ID`), and data a `ParkedStreamMessageReplay` (see the components), a parked stream message of the requesting client a Janus admin asked to replay, sent once, out of the stream's order; the client dispatches its domain event and reports the outcome with `reportParkedStreamMessageReplay`. Two kinds concern Events frozen for the requesting client (`freezeEvent`): `event: held`, with an `id` and a `DomainEvent` envelope as data, a domain event about an Event frozen for the client, which the client holds back with `holdStreamMessage` rather than handle (a client that does not know this kind skips it and keeps its position, which is safe: only a client that knows it freezes an Event); and `event: resumed`, with no `id` and data a `FrozenEventResumeNotice` (see the components), sent once when a frozen Event resumed, after which the client redraws that Event. Comments (`: keep-alive`) arrive when the stream is quiet; a client ignores them. The server never sends an outbox row whose type has no `DomainEvent` variant; after such rows it may send a message with an `id` and no `data`, which carries no domain event and only moves the client's `Last-Event-ID` past them. A client skips the variants newer than its generated code, since the server deploys first. */
       200: {
         headers: {
           [name: string]: unknown;
@@ -1268,6 +1419,192 @@ export interface operations {
         };
       };
       /** @description Nothing is counted: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer may report the crash again. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  freezeEvent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The consumer, named after the API client that reads the stream, such as bot. */
+        consumer: string;
+      };
+      cookie?: never;
+    };
+    /** @description The stream message a critical handler failed on, its Event and why */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FreezeEventRequest"];
+      };
+    };
+    responses: {
+      /** @description The Event is frozen for the consumer */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FreezeEventResponse"];
+        };
+      };
+      /** @description Nothing is frozen: the body is not valid JSON, or its position is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster), which the stream would refuse as Last-Event-ID. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is frozen: the consumer is not the requesting client, which may freeze its own Events only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is frozen: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description Nothing is frozen: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer may ask again. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  holdStreamMessage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description The consumer, named after the API client that reads the stream, such as bot. */
+        consumer: string;
+      };
+      cookie?: never;
+    };
+    /** @description The stream message to hold back and its Event */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HoldStreamMessageRequest"];
+      };
+    };
+    responses: {
+      /** @description Whether the stream message is held back */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HoldStreamMessageResponse"];
+        };
+      };
+      /** @description Nothing is held back: the body is not valid JSON, or its position is a position of another database, one whose transaction this database has not reached (the database was restored into a new cluster), which the stream would refuse as Last-Event-ID. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request has no valid API token */
+      401: {
+        headers: {
+          /** @description Always `Bearer`, the scheme the API token is sent with (RFC 6750). */
+          "WWW-Authenticate"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is held back: the consumer is not the requesting client, which may hold back its own stream messages only */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request's Accept header takes none of the formats this operation answers in: `application/json` */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The request body is larger than the server reads */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Nothing is held back: the body is not what is described here, or its position is not one the stream reads as Last-Event-ID */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ValidationErrorResponse"];
+        };
+      };
+      /** @description Nothing is held back: the database was away for a moment, so the server could not check whether the position is one of another database. The consumer may ask again. */
       503: {
         headers: {
           [name: string]: unknown;

@@ -5,12 +5,13 @@ defmodule Janus.Client.InterestDeclared do
 
   @type t :: %__MODULE__{
           data: Janus.Client.InterestDeclaredData.t(),
+          event_id: String.t(),
           id: String.t(),
           occurred_at: DateTime.t(),
           type: String.t()
         }
 
-  defstruct [:data, :id, :occurred_at, :type]
+  defstruct [:data, :event_id, :id, :occurred_at, :type]
 
   @doc false
   @spec __fields__(atom) :: keyword
@@ -19,6 +20,7 @@ defmodule Janus.Client.InterestDeclared do
   def __fields__(:t) do
     [
       data: {Janus.Client.InterestDeclaredData, :t},
+      event_id: {:string, "uuid"},
       id: {:string, "uuid"},
       occurred_at: {:string, "date-time"},
       type: {:const, "InterestDeclared"}
@@ -30,6 +32,6 @@ defmodule Janus.Client.InterestDeclared do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:data, :id, :occurred_at, :type]
+    [:data, :event_id, :id, :occurred_at, :type]
   end
 end

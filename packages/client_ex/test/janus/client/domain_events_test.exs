@@ -64,26 +64,36 @@ defmodule Janus.Client.DomainEventsTest do
   # The envelope of `variant` as the server sends it, decoded from JSON. Its
   # type is the one the generated union maps to the variant, its `data` a
   # valid payload built from the payload's fields.
+  # A variant about an Event names it at envelope level too, as its data
+  # does; one about no Event has no event_id.
   defp envelope(variant) do
     {data, _decoded} = payload_sample(variant)
 
-    %{
-      "type" => type_of(variant),
-      "id" => @id,
-      "occurred_at" => @occurred_at,
-      "data" => data
-    }
+    Map.merge(
+      %{
+        "type" => type_of(variant),
+        "id" => @id,
+        "occurred_at" => @occurred_at,
+        "data" => data
+      },
+      Map.new(about_event(variant, data["event_id"]), fn {field, value} ->
+        {Atom.to_string(field), value}
+      end)
+    )
   end
 
   defp decoded_envelope(variant) do
-    {_data, decoded} = payload_sample(variant)
+    {data, decoded} = payload_sample(variant)
 
-    struct!(variant,
-      type: type_of(variant),
-      id: @id,
-      occurred_at: @decoded_occurred_at,
-      data: decoded
+    struct!(
+      variant,
+      [type: type_of(variant), id: @id, occurred_at: @decoded_occurred_at, data: decoded] ++
+        about_event(variant, data["event_id"])
     )
+  end
+
+  defp about_event(variant, event_id) do
+    for {:event_id, _type} <- variant.__fields__(:t), do: {:event_id, event_id}
   end
 
   defp type_of(variant) do

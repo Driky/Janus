@@ -124,6 +124,46 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Freeze an Event after a critical handler of the consumer failed on its stream message
+
+  A critical handler is one with a one-time effect that later handlers depend on, such as a direct message. When one fails on a domain event about an Event, the consumer holds back that Event's stream messages, from this one on, until it is handled. The server, in one transaction, finds or creates the Event's frozen record for the consumer (one an overlapping consumer created is reused), parks the stream message as a held parked stream message of it, and saves the consumer's checkpoint at its position, so the consumer moves past it without saving again. The server then retries the frozen Event's head (its lowest held stream message) with a growing delay, through the same `event: replay` messages as a parked stream message's replay, and resumes the Event once every held stream message is handled.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The stream message a critical handler failed on, its Event and why
+  """
+  @spec freeze_event(
+          consumer :: String.t(),
+          body :: Janus.Client.FreezeEventRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.FreezeEventResponse.t()} | {:error, Janus.Client.Error.t()}
+  def freeze_event(consumer, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, body: body],
+      call: {Janus.Client.Operations, :freeze_event},
+      url: "/api/domain-events/consumers/#{consumer}/frozen-events",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.FreezeEventRequest, :t}}],
+      response: [
+        {200, {Janus.Client.FreezeEventResponse, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {503, {Janus.Client.ErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Read the checkpoint a consumer of the domain event stream saved
   """
   @spec get_consumer_position(consumer :: String.t(), opts :: keyword) ::
@@ -271,6 +311,46 @@ defmodule Janus.Client.Operations do
         {404, {Janus.Client.ErrorResponse, :t}},
         {406, {Janus.Client.ErrorResponse, :t}},
         {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
+  Hold back a stream message about an Event frozen for the consumer
+
+  The consumer holds back every stream message about an Event frozen for it, rather than handle it, so that the Event's domain events are handled once, in order, once its head is. It asks here for each such stream message: one about an Event it knows is frozen, or one the stream sent as `event: held` (see `streamDomainEvents`). The server, in one transaction with the Event's frozen record locked, parks it as a held parked stream message of the frozen Event (a position held for it already stays as it is) and saves the consumer's checkpoint at its position, answering held; or, when the Event is not frozen for the consumer any more, changes nothing and answers not_frozen.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The stream message to hold back and its Event
+  """
+  @spec hold_stream_message(
+          consumer :: String.t(),
+          body :: Janus.Client.HoldStreamMessageRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.HoldStreamMessageResponse.t()} | {:error, Janus.Client.Error.t()}
+  def hold_stream_message(consumer, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [consumer: consumer, body: body],
+      call: {Janus.Client.Operations, :hold_stream_message},
+      url: "/api/domain-events/consumers/#{consumer}/held",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.HoldStreamMessageRequest, :t}}],
+      response: [
+        {200, {Janus.Client.HoldStreamMessageResponse, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {403, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}},
+        {503, {Janus.Client.ErrorResponse, :t}}
       ],
       opts: opts
     })

@@ -27,7 +27,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonalEventViewTest do
     "forum_post" => nil,
     "organizer_ids" => [@person_id],
     "organizers" => [],
-    "participation_counts" => %{"interested" => 2}
+    "participation_counts" => %{"interested" => 2},
+    "frozen" => false
   }
 
   setup do

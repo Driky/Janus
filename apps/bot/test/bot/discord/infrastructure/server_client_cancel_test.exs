@@ -31,7 +31,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientCancelTest do
                         "discord_user_id" => "80351110224678912"
                       }
                     ],
-                    "participation_counts" => %{"interested" => 0}
+                    "participation_counts" => %{"interested" => 0},
+                    "frozen" => false
                   })
 
   setup do

@@ -39,7 +39,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
                     "discord_user_id" => "80351110224678912"
                   }
                 ],
-                "participation_counts" => %{"interested" => 0}
+                "participation_counts" => %{"interested" => 0},
+                "frozen" => false
               })
 
   @expected_event %Event{
