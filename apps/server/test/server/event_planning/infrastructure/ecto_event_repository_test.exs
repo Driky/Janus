@@ -233,6 +233,29 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
              {{:error, :not_a_draft}, expected_outbox_count}
   end
 
+  # The outbox row is what the bot draws the post of a Done event from:
+  # the status and its EventArchived commit together.
+  test "stores an archived event as done, with its EventArchived after its EventTookPlace" do
+    event_id = Uniq.UUID.uuid7()
+    took_place = took_place!(event_id)
+    {:ok, archived, recorded} = Event.archive(took_place)
+    expected = {:done, {"EventArchived", %{"event_id" => event_id}}}
+
+    :ok = EctoEventRepository.archive(archived, recorded)
+
+    {:ok, stored} = EctoEventRepository.fetch(archived.id)
+
+    last_row =
+      Repo.one(
+        from row in OutboxRow,
+          order_by: [desc: row.sequence],
+          limit: 1,
+          select: {row.type, row.payload}
+      )
+
+    assert {stored.status, last_row} == expected
+  end
+
   test "stores the post of a published event that has none yet" do
     post_id = ChannelId.new!("1578694137836732500")
     {published, event_published} = published!(Uniq.UUID.uuid7())
@@ -462,6 +485,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
     {:ok, published, event_published} = Event.publish(event, @forum_channel_id, @now)
     {published, event_published}
+  end
+
+  # A published event, stored as published, then marked as took place
+  # once its end passed, as the scheduler stores it.
+  defp took_place!(event_id) do
+    {published, event_published} = published!(event_id)
+    :ok = EctoEventRepository.publish(published, [event_published])
+    after_its_end = DateTime.add(Schedule.ends_at(published.schedule), 1, :second)
+    {:ok, took_place, recorded} = Event.mark_took_place(published, after_its_end)
+    :ok = EctoEventRepository.mark_took_place(took_place, recorded)
+    took_place
   end
 
   # The request that drafted `event`, as the use case keeps it: by default
