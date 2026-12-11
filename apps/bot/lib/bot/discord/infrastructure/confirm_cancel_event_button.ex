@@ -91,15 +91,39 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
       {:error, :crashed}
   end
 
+  # Nothing was cancelled whatever the read answers; without the event,
+  # the setup card's Cancel event asks again. The server client logs a
+  # failed read, and a crash is logged here.
   defp ask_again(interaction, event_id, person) do
-    {:ok, event} = ReadEvent.run(server(), event_id, person)
-    confirmation = SetupCard.published_since_confirmation(event)
+    edit =
+      case read_again(interaction, event_id, person) do
+        {:ok, event} ->
+          confirmation = SetupCard.published_since_confirmation(event)
 
-    edit_reply(
-      interaction,
-      %{content: confirmation.content, components: ButtonRow.components(confirmation.controls)},
-      {:refused, :no_longer_a_draft}
-    )
+          %{
+            content: confirmation.content,
+            components: ButtonRow.components(confirmation.controls)
+          }
+
+        {:error, _reason} ->
+          %{content: SetupCard.published_since(), components: []}
+      end
+
+    edit_reply(interaction, edit, {:refused, :no_longer_a_draft})
+  end
+
+  defp read_again(interaction, event_id, person) do
+    ReadEvent.run(server(), event_id, person)
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Reading again the event the button interaction #{interaction.id} found published " <>
+          "since its confirmation crashed: #{crash}"
+      )
+
+      {:error, :crashed}
   end
 
   # Yes on a draft's confirmation was consented to for a private draft

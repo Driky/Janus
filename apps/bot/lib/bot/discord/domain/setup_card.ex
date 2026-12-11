@@ -65,6 +65,8 @@ defmodule Bot.Discord.Domain.SetupCard do
   @confirm_cancel_draft "confirm_cancel_draft"
   @keep "keep_event"
 
+  @published_since "Nothing was cancelled: this event was published since you were asked."
+
   # The statuses an event can be cancelled from: every one before Took
   # place, as the server's rule has it.
   @cancellable ["draft", "gauging_interest", "picking_a_date", "scheduled"]
@@ -175,14 +177,17 @@ defmodule Bot.Discord.Domain.SetupCard do
   @spec published_since_confirmation(Event.t()) :: message()
   def published_since_confirmation(%Event{} = event) do
     confirmation = cancel_confirmation(event)
-
-    %{
-      confirmation
-      | content:
-          "Nothing was cancelled: this event was published since you were asked. " <>
-            confirmation.content
-    }
+    %{confirmation | content: @published_since <> " " <> confirmation.content}
   end
+
+  @doc """
+  What Yes on a draft's confirmation is answered with, privately, in its
+  place, when the event was published since the organizer was asked and
+  could not be read again to ask them anew: nothing was cancelled, and
+  Cancel event on the setup card asks again.
+  """
+  @spec published_since() :: String.t()
+  def published_since, do: @published_since <> " Cancel event on the setup card asks again."
 
   defp cancel_consequence(%Event{status: "draft"}),
     do:
