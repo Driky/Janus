@@ -61,6 +61,26 @@ defmodule ServerWeb.EventRosterControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # A draft is private to its organizers, so a reader acting for no
+  # Person sees none, as a missing event.
+  for {label, kind} <- [{"a draft", :draft}, {"an ID no event has", :missing}] do
+    test "GET /api/events/:event_id/roster answers the 404 the API spec describes to #{label}",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      event_id = event_id_of_kind(unquote(kind), conn, discord_server_id)
+
+      conn = get(conn, ~p"/api/events/#{event_id}/roster")
+
+      assert json_response(conn, 404) == @not_found_body
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
+  defp event_id_of_kind(:draft, conn, discord_server_id),
+    do: draft!(conn, discord_server_id)["event_id"]
+
+  defp event_id_of_kind(:missing, _conn, _discord_server_id),
+    do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+
   defp declare_interest!(conn, event_id, person_id) do
     conn
     |> post_json(~p"/api/events/#{event_id}/declare-interest", %{"acting_person_id" => person_id})
