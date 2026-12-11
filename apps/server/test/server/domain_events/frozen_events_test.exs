@@ -264,6 +264,24 @@ defmodule Server.DomainEvents.FrozenEventsTest do
               resuming.retries, resuming.next_retry_at} ==
                {"replaying", FrozenEvents.resume(), "frozen", 0, nil}
     end
+
+    # Nothing is held back any more: the consumer handles the Event's next
+    # stream messages as any other.
+    test "resumes the frozen Event once its last held record was handled" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 1, :handled)
+
+      resumed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert {resumed.status, resumed.resumed_at != nil,
+              FrozenEvents.hold(consumer, record!(gathering_id), gathering_id)} ==
+               {"resumed", true, {:ok, :not_frozen}}
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
