@@ -66,7 +66,8 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   @doc """
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`, at `now`, the current
-  instant, reading at most `batch_size` events at a time.
+  instant, in UTC, since the ends are compared in UTC, reading at most
+  `batch_size` events at a time.
 
   `stops_run?` is given the kind and the reason of each event whose
   marking failed: one it accepts, such as the database being away, which
@@ -76,7 +77,12 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   """
   @spec run(module(), DateTime.t(), pos_integer(), (:error | :exit | :throw, term() -> boolean())) ::
           outcome()
-  def run(events, %DateTime{} = now, batch_size, stops_run? \\ &never_stops_run?/2) do
+  def run(
+        events,
+        %DateTime{time_zone: "Etc/UTC"} = now,
+        batch_size,
+        stops_run? \\ &never_stops_run?/2
+      ) do
     outcome = %{marked: 0, failed: [], stopped_by: nil}
     mark_batches(events, now, batch_size, stops_run?, nil, outcome)
   end
