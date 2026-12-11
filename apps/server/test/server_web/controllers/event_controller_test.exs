@@ -1684,6 +1684,33 @@ defmodule ServerWeb.EventControllerTest do
     end
   end
 
+  # The acting Person is checked with Identity first, then the place with
+  # the domain's bound, which counts the place trimmed, as kept.
+  for {label, acting_person, place, pointer} <- [
+        {"an acting Person ID no Person has", :unknown, "The lakeside pavilion",
+         "/acting_person_id"},
+        {"a place over 1024 characters", :organizer, String.duplicate("a", 1025), "/place"}
+      ] do
+    test "PUT /api/events/:event_id/place answers the 422 the API spec describes, naming #{pointer}, to #{label}, recording nothing",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      published = publish!(conn, discord_server_id)
+      [organizer_id] = published["organizer_ids"]
+      acting_person_id = acting_person_id(unquote(acting_person), organizer_id)
+      expected_pointers = [unquote(pointer)]
+
+      conn =
+        put_json(
+          conn,
+          ~p"/api/events/#{published["event_id"]}/place",
+          set_place_request(acting_person_id, unquote(place))
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert {Enum.map(fields, & &1["pointer"]), place_set_count()} == {expected_pointers, 0}
+      assert_operation_response(conn, @set_place_operation_id)
+    end
+  end
+
   defp put_json(conn, path, request) do
     conn
     |> put_req_header("content-type", "application/json")
@@ -1815,6 +1842,11 @@ defmodule ServerWeb.EventControllerTest do
         set: [place: place]
       )
   end
+
+  # The acting Person a test names: the event's organizer, or a PersonId
+  # no Person has.
+  defp acting_person_id(:organizer, organizer_id), do: organizer_id
+  defp acting_person_id(:unknown, _organizer_id), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
 
   # Moves the published event on past where its place can be set.
   defp move_on!(_conn, event_id, _organizer_id, "already_took_place"), do: took_place!(event_id)
