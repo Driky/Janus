@@ -471,7 +471,11 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
   # outbox is ordered by transaction ID, which a transaction takes when it
   # locks the event, not when it commits, so the transactions are checked
   # one by one rather than in order, and the stored status against the
-  # statuses the facts recorded could leave.
+  # statuses the facts recorded could leave. A decline is never refused
+  # here, the event being Scheduled, so each source's decline is answered
+  # Declined: the participation, Interested before the race, was then
+  # Declined, which only a stored decline makes it, so at least one
+  # ParticipationDeclined lands on every run.
   test "declines racing confirmations and declarations of one participant record a fact and one RosterChanged per stored change, recording nothing for a refused Going" do
     sources = 5
     turns = 4
@@ -533,9 +537,9 @@ defmodule Server.EventPlanning.ConcurrentWritesTest do
 
     stored_by_a_fact? = stored.status in Enum.map(facts, &Map.fetch!(status_by_fact, &1))
 
-    assert {MapSet.subset?(outcomes, expected_outcomes), tails, facts -- expected_facts,
-            stored_by_a_fact?} ==
-             {true, expected_tails, [], true}
+    assert {MapSet.subset?(outcomes, expected_outcomes), :declined in outcomes, tails,
+            facts -- expected_facts, "ParticipationDeclined" in facts, stored_by_a_fact?} ==
+             {true, true, expected_tails, [], true, true}
   end
 
   # Two clicks on Yes, cancel it at once, or two organizers, or the bot and
