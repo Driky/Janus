@@ -11,6 +11,18 @@ defmodule Server.EventPlanning.Application.ArchiveEvent do
   none. This use case therefore archives every event that took place, and
   checks no ledger. The story that records expenses adds the condition: an
   event that took place with expenses goes on to Settling up instead.
+
+  An archiving is refused, recording nothing, for an ID no event has
+  (`:not_found`) and for an event that did not take place
+  (`:not_took_place`). An event done already is answered so
+  (`:already_done`), recording nothing, so the policy that runs again
+  after a crash, a replay or a reset checkpoint is harmless.
+
+  The repository stores the archiving only while the stored event still
+  took place, in one conditional statement: of two archivings at once
+  (two servers side by side during a rolling deploy, a replay), the
+  second finds the event done, records nothing, reads it again and is
+  answered as done already.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -41,7 +53,23 @@ defmodule Server.EventPlanning.Application.ArchiveEvent do
   defp store(_events, _archived, []), do: {:ok, :already_done}
 
   defp store(events, archived, recorded) do
-    :ok = events.archive(archived, recorded)
-    {:ok, :archived}
+    case events.archive(archived, recorded) do
+      :ok -> {:ok, :archived}
+      {:error, :not_took_place} -> as_it_is(events, archived.id)
+    end
+  end
+
+  # Another archiving stored its own first, between the read above and the
+  # write: read again, the archiving is answered as the event now says,
+  # recording nothing. Events are never deleted, so it is found; a
+  # repository that answered it missing would find no event to archive
+  # either.
+  defp as_it_is(events, event_id) do
+    with {:ok, event} <- events.fetch(event_id) do
+      case Event.archive(event) do
+        {:ok, _as_it_is, []} -> {:ok, :already_done}
+        {:error, reason} -> {:error, reason}
+      end
+    end
   end
 end
