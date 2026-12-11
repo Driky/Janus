@@ -135,6 +135,55 @@ defmodule Bot.Discord.Domain.SetupCard do
   end
 
   @doc """
+  What the organizer is told, privately, once `event` is cancelled: it is
+  off, and the setup card, another message, shows it once refreshed.
+  """
+  @spec cancelled(Event.t()) :: String.t()
+  def cancelled(%Event{title: title}),
+    do:
+      "#{title} is cancelled: everyone will see it is off. " <>
+        "Refresh the setup card to see it."
+
+  @doc "What the organizer is told, privately, when they keep the event after all."
+  @spec kept() :: String.t()
+  def kept, do: "Nothing changed: the event is not cancelled."
+
+  @doc """
+  What the member is told, privately, when a confirmed cancel did not
+  cancel the event: only its organizers cancel it (`:not_an_organizer`);
+  it already took place (`:already_took_place`); or as for a refresh.
+  """
+  @spec cancel_failure(
+          :not_an_organizer
+          | :already_took_place
+          | :unavailable
+          | :rejected
+          | :crashed
+        ) :: String.t()
+  def cancel_failure(:not_an_organizer),
+    do: "Could not cancel this event: only its organizers can cancel it."
+
+  def cancel_failure(:already_took_place),
+    do:
+      "Could not cancel this event: it already took place, and only an event that has " <>
+        "not can be cancelled."
+
+  def cancel_failure(:unavailable),
+    do:
+      "Could not cancel this event: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def cancel_failure(:rejected),
+    do:
+      "Could not cancel this event: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def cancel_failure(:crashed),
+    do:
+      "Could not cancel this event: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
+  @doc """
   What the card shows once its event is no longer available to the Person:
   deleted, or a draft they no longer organize, which the server does not
   tell apart.
