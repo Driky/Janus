@@ -1,6 +1,10 @@
 defmodule ServerWeb.EventListControllerTest do
   use ServerWeb.ConnCase, async: true
 
+  # Listing events opens a transaction at REPEATABLE READ: see
+  # Server.DataCase.setup_sandbox/1.
+  @moduletag sandbox_isolation: "REPEATABLE READ"
+
   import OpenApiSpex.TestAssertions
   import Server.SnowflakeFixture
 

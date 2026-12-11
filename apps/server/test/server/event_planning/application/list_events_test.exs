@@ -1,6 +1,10 @@
 defmodule Server.EventPlanning.Application.ListEventsTest do
   use Server.DataCase, async: true
 
+  # Listing events opens a transaction at REPEATABLE READ: see
+  # Server.DataCase.setup_sandbox/1.
+  @moduletag sandbox_isolation: "REPEATABLE READ"
+
   import Server.SnowflakeFixture
 
   alias Server.EventPlanning.Application.CancelEvent

@@ -1,6 +1,10 @@
 defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   use Server.DataCase, async: true
 
+  # Listing events opens a transaction at REPEATABLE READ: see
+  # Server.DataCase.setup_sandbox/1.
+  @moduletag sandbox_isolation: "REPEATABLE READ"
+
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
@@ -474,6 +478,59 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       assert Enum.join(List.flatten(plan), "\n") =~ "#{unquote(scan)} #{index}"
     end
   end
+
+  # A page from a cursor reads the page, then checks whether events lie
+  # beyond the cursor: one transaction at REPEATABLE READ gives both reads
+  # one snapshot, so an event drafted or published between them cannot
+  # make the page and what it says lies beyond it disagree. Read only, as
+  # neither writes. The sandbox runs it in a savepoint, which reports its
+  # begin and commit all the same.
+  for {label, side} <- [
+        {"the older events after an EventId", :older_than},
+        {"the newer events before an EventId", :newer_than}
+      ] do
+    test "lists #{label} and checks what lies beyond them in one read-only transaction at repeatable read" do
+      limit = 25
+      cursor = EventId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e")
+      set_transaction = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+      expected_statements = ["begin", set_transaction, "SELECT", "SELECT", "commit"]
+      handler_id = {__MODULE__, make_ref()}
+
+      :ok =
+        :telemetry.attach(
+          handler_id,
+          [:server, :repo, :query],
+          &__MODULE__.forward_own_query/4,
+          self()
+        )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      _page =
+        EctoEventRepository.list_page(
+          DiscordServerId.new!(unique_snowflake()),
+          @drafter,
+          {unquote(side), cursor},
+          limit
+        )
+
+      :telemetry.detach(handler_id)
+      assert Enum.map(received_queries(), &statement/1) == expected_statements
+    end
+  end
+
+  defp received_queries do
+    receive do
+      {:query, sql, _params} -> [sql | received_queries()]
+    after
+      0 -> []
+    end
+  end
+
+  # A read is told apart from the transaction's own statements by its
+  # verb alone.
+  defp statement("SELECT " <> _read), do: "SELECT"
+  defp statement(sql), do: sql
 
   defp page(:first, _cursor), do: :first
   defp page(towards, cursor), do: {towards, cursor}
