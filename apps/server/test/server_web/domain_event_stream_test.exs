@@ -8,7 +8,7 @@ defmodule ServerWeb.DomainEventStreamTest do
   import OpenApiSpex.TestAssertions
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Announcer, Outbox, ParkedStreamMessages, Position}
+  alias Server.DomainEvents.{Announcer, FrozenEvents, Outbox, ParkedStreamMessages, Position}
   alias Server.DomainEventsFixture.WireEvent
   alias ServerWeb.{ChunkSpy, DomainEventStream, Sse, StreamPosition}
 
@@ -378,6 +378,38 @@ defmodule ServerWeb.DomainEventStreamTest do
 
     assert {:ok, %Plug.Conn{}} = result
     assert log == ""
+  end
+
+  describe "stream messages of a frozen Event" do
+    # A consumer that restarted, or an overlapping one, does not know which
+    # Events are frozen: the stream tells it, so it holds them back.
+    @tag :capture_log
+    test "sends a domain event about an Event frozen for the stream's consumer as an event: held message with its id and envelope",
+         %{pubsub: pubsub, tasks: tasks} do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      first = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
+      later = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
+      {:ok, _result, [frozen_on, held]} = record([first, later], pubsub)
+      error = "The domain event handler Bot.Notify failed: it returned :error"
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, Position.of(frozen_on), gathering_id, error)
+
+      expected = %{
+        "event" => "held",
+        "id" => id_of(held),
+        "data" => %{
+          "type" => later.type,
+          "id" => held.event_id,
+          "event_id" => gathering_id,
+          "occurred_at" => DateTime.to_iso8601(held.occurred_at),
+          "data" => later.payload
+        }
+      }
+
+      _stream = start_stream(tasks, Position.of(frozen_on), pubsub: pubsub, consumer: consumer)
+
+      assert receive_events(1) == [expected]
+    end
   end
 
   describe "replays of parked stream messages" do
