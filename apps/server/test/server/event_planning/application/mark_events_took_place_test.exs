@@ -8,6 +8,7 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.FailingEventRepository
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
 
@@ -64,6 +65,22 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlaceTest do
     _outcome = MarkEventsTookPlace.run(EctoEventRepository, after_their_end, @batch_size)
 
     assert recorded("EventTookPlace") == expected_recorded
+  end
+
+  # Each event is marked in a transaction of its own. The one that fails
+  # ends first, so it heads every batch read after it while it stays
+  # scheduled: the run must still go past it, to the others, and end.
+  test "marks the other events when marking one fails, and reports the one that failed" do
+    batch_size = 1
+    failing = publish!(@starts_at_local)
+    other = publish!("2027-06-12T19:00")
+    after_their_end = ~U[2027-06-12 20:00:01Z]
+    :ok = FailingEventRepository.fail_marking(failing.id.value)
+
+    outcome = MarkEventsTookPlace.run(FailingEventRepository, after_their_end, batch_size)
+
+    assert {outcome.marked, Enum.map(outcome.failed, & &1.event_id), stored_status(failing),
+            stored_status(other)} == {1, [failing.id.value], :scheduled, :took_place}
   end
 
   defp stored_status(event) do
