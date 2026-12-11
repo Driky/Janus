@@ -1,5 +1,6 @@
 defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   use Server.DataCase, async: true
+  use ExUnitProperties
 
   import Server.SnowflakeFixture
 
@@ -354,6 +355,25 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # The check must never refuse a place the domain keeps: Place trims the
+  # code points of Unicode's White_Space property one by one, so whatever
+  # surrounds or follows them, a combining mark that joins a space into
+  # one character as people see it included, the place kept starts and
+  # ends with none of them.
+  property "the table stores every place the domain keeps" do
+    {event, event_drafted} = draft(Uniq.UUID.uuid7())
+    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+    event_id = Ecto.UUID.dump!(event.id.value)
+
+    check all place <- kept_place() do
+      assert %Postgrex.Result{num_rows: 1} =
+               Repo.query!("UPDATE event_planning.events SET place = $1 WHERE id = $2", [
+                 place.value,
+                 event_id
+               ])
+    end
+  end
+
   # A partial index serves a query only when the planner can prove its
   # predicate from the query's. Under a generic plan, which a statement
   # prepared and run often can end up with, the parameters are unknown,
@@ -464,4 +484,31 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # The key of a Discord interaction no other test drafts with.
   defp new_idempotency_key,
     do: IdempotencyKey.new!("discord-interaction:" <> unique_snowflake())
+
+  # A place Place keeps, from text of Unicode's whitespace mixed with
+  # letters, a combining mark (U+0301), a prepended mark (U+0600), a zero
+  # width joiner and characters that look blank but are no whitespace
+  # (U+180E, U+200B, U+FEFF).
+  defp kept_place do
+    unicode_whitespace = [
+      0x9..0xD,
+      0x20,
+      0x85,
+      0xA0,
+      0x1680,
+      0x2000..0x200A,
+      0x2028,
+      0x2029,
+      0x202F,
+      0x205F,
+      0x3000
+    ]
+
+    others = [?a..?z, ?é, 0x301, 0x600, 0x200D, 0x180E, 0x200B, 0xFEFF]
+
+    string(unicode_whitespace ++ others, min_length: 1, max_length: 12)
+    |> map(&Place.new/1)
+    |> filter(&match?({:ok, %Place{}}, &1))
+    |> map(fn {:ok, place} -> place end)
+  end
 end
