@@ -299,6 +299,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     end
   end
 
+  # The ends are computed in UTC with no time zone: the wall time of an
+  # instant in another zone would move the cutoff by its offset.
+  test "refuses to read the ended scheduled events at an instant outside UTC" do
+    limit = 100
+    in_paris = DateTime.shift_zone!(@now, "Europe/Paris")
+
+    assert_raise FunctionClauseError, fn ->
+      EctoEventRepository.ended_scheduled(in_paris, nil, limit)
+    end
+  end
+
   # The record reads the start in whole seconds, so a fraction stored by
   # SQL, a migration or a backfill would make the event's date, as read,
   # differ from the stored one: the mark, conditional on the date read,
