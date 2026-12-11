@@ -91,4 +91,42 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButtonTest do
       assert ended == {:refused, refusal}
     end
   end
+
+  # Going may or may not have been recorded, and a repeat confirmation
+  # records nothing more: the member may click again.
+  for {label, arrangement, reason} <- [
+        {"the server is unavailable", :server_unavailable, :unavailable},
+        {"the Person could not be resolved", :person_unresolved, :unavailable},
+        {"resolving the Person crashed", :resolution_crashed, :crashed}
+      ] do
+    test "says privately that it could not confirm the attendance, and ends refused, when #{label}" do
+      interaction = button_interaction(@custom_id)
+      expected_edit = %{content: AttendanceReply.not_confirmed()}
+      test_pid = self()
+
+      arrange(unquote(arrangement))
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
+      assert ended == {:refused, unquote(reason)}
+    end
+  end
+
+  defp arrange(:server_unavailable),
+    do:
+      stub(Bot.ServerMock, :confirm_attendance, fn _event_id, _person_id ->
+        {:error, :unavailable}
+      end)
+
+  defp arrange(:person_unresolved),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> {:error, :timeout} end)
+
+  defp arrange(:resolution_crashed),
+    do: stub(Bot.ServerMock, :resolve_person, fn _member -> raise ArgumentError, "bad port" end)
 end
