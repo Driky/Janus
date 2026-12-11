@@ -21,6 +21,10 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
   @custom_id "refresh_setup_card:#{@event_id}"
+  @forum_id "1578694137836732426"
+  @post_id "1578694137836750001"
+  @bot_user_id "1578564390074974320"
+  @scheduled_tag_id "1578694137836731003"
 
   setup do
     stub(Bot.ServerMock, :resolve_person, fn _member ->
@@ -295,6 +299,29 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
     capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
 
     assert received_in_order(length(expected_calls)) == expected_calls
+  end
+
+  # The draw repaired what the frozen Event's head failed on, so the
+  # server need not wait for its next scheduled retry, up to an hour,
+  # while the post's counts stay paused: the bot asks for it now.
+  test "asks the server for the next retry of a frozen Event now once its post is drawn" do
+    interaction = button_interaction(@custom_id)
+    frozen = %{recorded_event() | frozen: true}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, frozen} end)
+    stub_drawing(frozen)
+
+    expect(Bot.ServerMock, :retry_frozen_event, fn @event_id ->
+      send(test_pid, :retry_asked)
+      :ok
+    end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
+
+    capture_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received :retry_asked
   end
 
   # Drawing the post is a repair: when it fails, the card still redraws,
@@ -577,6 +604,58 @@ defmodule Bot.Discord.Infrastructure.RefreshSetupCardButtonTest do
         time_zone: "Europe/Paris",
         duration_minutes: 180
       }
+    }
+  end
+
+  # A published event whose post is recorded, open, titled and tagged as
+  # its status asks.
+  defp recorded_event do
+    %{
+      event()
+      | status: "scheduled",
+        discord_server_id: "1100000000000000001",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+    }
+  end
+
+  # The draw of `recorded`'s post, read for no Person, succeeding: the
+  # post is redrawn in place and the forum holds no duplicate.
+  defp stub_drawing(recorded) do
+    post = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: StatusCard.post_title(recorded),
+      applied_tag_ids: [@scheduled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, recorded} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn _guild_id, @forum_id -> {:ok, [post]} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+  end
+
+  defp forum do
+    %Bot.Discord.Domain.Forum{
+      id: @forum_id,
+      guild_id: "1100000000000000001",
+      permission_overwrites: [],
+      available_tags: [
+        %Bot.Discord.Domain.ForumTag{
+          id: @scheduled_tag_id,
+          name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        }
+      ],
+      flags: 16
     }
   end
 end
