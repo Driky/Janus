@@ -17,7 +17,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
   """
   @spec run(DrawEventPost.ports(), String.t(), String.t()) ::
           {:ok, :followed | :not_published | :cancelled | :no_person | :no_discord_account}
-          | {:error, {:mention, term()}}
+          | {:error, {:mention | :reopen_post, term()}}
   def run(ports, event_id, person_id) do
     case follow(ports, event_id, person_id) do
       :draw_post -> draw_then_follow(ports, event_id, person_id)
@@ -69,8 +69,10 @@ defmodule Bot.Discord.Application.FollowEventPost do
       # message in it: reopened, its lock left as a moderator set it, then
       # edited once more.
       {:error, :post_closed} ->
-        :ok = posts.reopen_closed_post(post_id)
-        edited(posts.edit_first_message_text(post_id, mention))
+        case posts.reopen_closed_post(post_id) do
+          :ok -> edited(posts.edit_first_message_text(post_id, mention))
+          {:error, reason} -> {:error, {:reopen_post, reason}}
+        end
 
       answer ->
         edited(answer)
