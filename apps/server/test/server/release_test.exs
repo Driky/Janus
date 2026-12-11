@@ -369,10 +369,10 @@ defmodule Server.ReleaseTest do
              String.split(output, "\n", trim: true)
   end
 
-  # What a Janus admin needs to decide: what failed, since when, how often
-  # it was retried and whether they were alerted.
+  # What a Janus admin needs to decide: why it is frozen, what failed,
+  # since when, how often it was retried and whether they were alerted.
   @tag :capture_log
-  test "frozen_events prints each frozen Event of the consumer, with its head, how many stream messages it holds back and its retries" do
+  test "frozen_events prints each frozen Event of the consumer, with its cause, its head, how many stream messages it holds back and its retries" do
     owner = Sandbox.start_owner!(Server.Repo, shared: true)
     on_exit(fn -> Sandbox.stop_owner(owner) end)
     Application.put_env(@app, :ecto_repos, [Server.Repo])
@@ -387,8 +387,9 @@ defmodule Server.ReleaseTest do
     expected_output = """
     1 frozen Events of consumer bot:
     - bot Event #{gathering_id}: frozen since #{DateTime.to_iso8601(frozen.frozen_at)}, \
-    holds back 2 stream messages; head #{Position.to_string(Position.of(head))}: \
-    RosterChanged, envelope ID #{head.event_id}, open; 0 retries, next retry at \
+    cause critical_failure, holds back 2 stream messages; head \
+    #{Position.to_string(Position.of(head))}: RosterChanged, Event version 1, envelope ID \
+    #{head.event_id}, open; 0 retries, next retry at \
     #{DateTime.to_iso8601(frozen.next_retry_at)}, not alerted; error: #{error}
     """
 
