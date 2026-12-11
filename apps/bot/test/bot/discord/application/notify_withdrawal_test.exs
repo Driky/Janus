@@ -520,6 +520,67 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received :closed_and_locked
   end
 
+  # Closing a cancelled event's post is the EventCancelled handler's job,
+  # which logs and moves on: a run that finds nothing to close, or cannot
+  # read or close a post it did not reopen, does not hold the Event back.
+  # It reports a post it may have left open, for the caller to warn of.
+  for {label, arrangement, expected_outcome} <- [
+        {"it has no post recorded", :cancelled_without_post, :cancelled},
+        {"its post is gone", :cancelled_post_gone, :cancelled},
+        {"Discord refuses to read its post", :cancelled_post_unread,
+         {:cancelled_post_not_closed, "1578694137836750001", {:read_post, :missing_access}}},
+        {"its open post cannot be drawn again", :cancelled_post_not_drawn,
+         {:cancelled_post_not_closed, "1578694137836750001", {:fetch_forum, :missing_access}}}
+      ] do
+    test "posts nothing and does not fail for a cancelled event when #{label}" do
+      arrange(unquote(arrangement))
+      expect(Bot.PostMessagesMock, :create_message, 0, fn _post_id, _notice -> :ok end)
+
+      assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+               {:ok, unquote(Macro.escape(expected_outcome))}
+    end
+  end
+
+  defp arrange(:cancelled_without_post) do
+    unrecorded =
+      event(%{
+        status: "cancelled",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}
+      })
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, unrecorded} end)
+    expect(Bot.ForumPostsMock, :fetch_post, 0, fn _post_id -> {:error, :unknown_channel} end)
+  end
+
+  defp arrange(:cancelled_post_gone) do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :unknown_channel} end)
+  end
+
+  defp arrange(:cancelled_post_unread) do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :missing_access} end)
+  end
+
+  defp arrange(:cancelled_post_not_drawn) do
+    open = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: "Picnic by the lake",
+      applied_tag_ids: [@cancelled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: false
+    }
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
+
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:error, :missing_access} end)
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
