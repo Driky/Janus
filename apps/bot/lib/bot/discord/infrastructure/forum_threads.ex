@@ -108,9 +108,14 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
     end
   end
 
+  # The thread goes to Discord as it takes it, not through Nostrum's
+  # message options, so its first message resolves no mention with
+  # Discord's own `parse: []`, as an edit of it does (see
+  # `edit_first_message/2`).
   @impl true
   def create_post(forum_id, title, tag_ids, message) do
-    thread = %{name: title, applied_tags: tag_ids, message: discord_message(message)}
+    first_message = Map.put(discord_message(message), :allowed_mentions, %{parse: []})
+    thread = %{name: title, applied_tags: tag_ids, message: first_message}
 
     case discord_api().create_forum_thread(String.to_integer(forum_id), thread) do
       {:ok, %{"id" => post_id}} -> {:ok, post_id}

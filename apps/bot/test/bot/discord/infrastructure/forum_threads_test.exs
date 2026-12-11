@@ -204,7 +204,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
             type: 1,
             components: [%{type: 2, style: 1, label: "New event", custom_id: action}]
           }
-        ]
+        ],
+        allowed_mentions: %{parse: []}
       }
     }
 
@@ -450,7 +451,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
               }
             ]
           }
-        ]
+        ],
+        allowed_mentions: %{parse: []}
       }
     }
 
