@@ -4,8 +4,9 @@ defmodule Server.DomainEvents.Consumer do
   domain event stream that serves the bot: it hands every domain event
   past its checkpoint to its handler (`Server.DomainEvents.ConsumerHandler`),
   in reading order, and saves its checkpoint
-  (`Server.DomainEvents.ConsumerPositions`) after each one the handler
-  dealt with, so a restart resumes after it and a crash never skips one.
+  (`Server.DomainEvents.ConsumerPositions.advance/2`, which never moves
+  it back) after each one the handler dealt with, so a restart resumes
+  after it and a crash never skips one.
   With no checkpoint yet, it reads from the start of the outbox, so the
   domain events recorded before it was deployed, within the outbox's
   retention, are handled too. An effect that must survive a crash between
@@ -377,7 +378,10 @@ defmodule Server.DomainEvents.Consumer do
           do: warn_database_away(consumer, event, kind, reason),
           else: report_crash(consumer, event, kind, reason, __STACKTRACE__)
     else
-      :ok -> ConsumerPositions.save(consumer, position)
+      # Forward only: two servers side by side during a rolling deploy
+      # both run the consumer, and the one that lags behind must not move
+      # the checkpoint back, before a row the other one parked.
+      :ok -> ConsumerPositions.advance(consumer, position)
     end
   end
 
