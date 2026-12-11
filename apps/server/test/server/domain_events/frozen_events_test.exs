@@ -326,6 +326,28 @@ defmodule Server.DomainEvents.FrozenEventsTest do
               DateTime.diff(failed.next_retry_at, failed.updated_at, :millisecond)} ==
                {"frozen", replay_error, second_retry_delay}
     end
+
+    # A cause that lasts, such as Discord away for hours, is retried once
+    # an hour at most, without a limit on the count.
+    test "caps the delay to the next retry at an hour" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      many_retries = 40
+      max_retry_delay = 3_600_000
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+
+      {1, _rows} =
+        Repo.update_all(where(FrozenEventRow, id: ^frozen.id), set: [retries: many_retries])
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, 1, {:failed, @error})
+
+      failed = Repo.get!(FrozenEventRow, frozen.id)
+
+      assert DateTime.diff(failed.next_retry_at, failed.updated_at, :millisecond) ==
+               max_retry_delay
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
