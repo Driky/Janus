@@ -49,6 +49,23 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     assert found == expected
   end
 
+  # A member types the name as it comes to mind, and Discord sends what
+  # they typed, the spaces around it included.
+  for {label, name} <- [
+        {"in another case", "GAMES"},
+        {"with whitespace around it", "  games\t"}
+      ] do
+    test "finds the events whose title contains the name #{label}",
+         %{discord_server_id: discord_server_id} do
+      board_games = publish!(discord_server_id, "Board games night")
+      expected_event_ids = [board_games.id]
+
+      found = found_ids(discord_server_id, @reader_id, unquote(name))
+
+      assert found == expected_event_ids
+    end
+  end
+
   defp found_ids(discord_server_id, acting_person_id, name) do
     {:ok, found} = find(discord_server_id, acting_person_id, name)
     Enum.map(found, & &1.event.id)
