@@ -7,8 +7,11 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   `SERVER_API_TOKEN`).
 
   It also implements `Bot.Discord.Infrastructure.StreamCheckpoints`, the
-  domain event stream's checkpoint, which the server keeps per consumer:
-  those calls take the stream's own base URL and API token.
+  domain event stream's checkpoint, which the server keeps per consumer,
+  `Bot.Discord.Infrastructure.ParkedStreamMessages`, its crash reports and
+  replay outcomes, and `Bot.Discord.Infrastructure.FrozenEvents`, the
+  freezing of an Event and the holding back of its stream messages: those
+  calls take the stream's own base URL and API token.
 
   A failed call (a ping, resolving a member's Person, saving a Discord
   server's forum channel, or loading, saving or clearing the stream's
@@ -26,6 +29,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @behaviour Bot.Discord.Application.Server
   @behaviour Bot.Discord.Infrastructure.StreamCheckpoints
   @behaviour Bot.Discord.Infrastructure.ParkedStreamMessages
+  @behaviour Bot.Discord.Infrastructure.FrozenEvents
 
   require Logger
 
@@ -52,6 +56,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.EventOrganizer
   alias Janus.Client.EventSchedule
   alias Janus.Client.ForumChannelResponse
+  alias Janus.Client.FreezeEventRequest
+  alias Janus.Client.FreezeEventResponse
   alias Janus.Client.NewEventDefaults
   alias Janus.Client.Operations
   alias Janus.Client.PingResponse
@@ -792,6 +798,32 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
       _no_content ->
         :ok
+    end
+  end
+
+  @impl Bot.Discord.Infrastructure.FrozenEvents
+  def freeze_event(consumer, position, event_id, error, connection) do
+    options = stream_options(connection)
+
+    request = %FreezeEventRequest{
+      position: position,
+      event_id: event_id,
+      error: within_error_limit(error)
+    }
+
+    case Operations.freeze_event(consumer, request, options) do
+      {:ok, %FreezeEventResponse{}} ->
+        :ok
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action: "Freezing Event #{event_id} for consumer #{consumer} at position #{position}",
+          response: "FreezeEventResponse",
+          serves: "freezes no Events"
+        }
+
+        Logger.error(failure_line(call, options[:base_url], error, @timeout_ms))
+        {:error, reason}
     end
   end
 
