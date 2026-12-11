@@ -71,8 +71,18 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
   end
 
   defp edit_reply(interaction, content, answer) do
-    {:ok, _message} = discord_api().edit_interaction_response(interaction, %{content: content})
-    answer
+    case discord_api().edit_interaction_response(interaction, %{content: content}) do
+      {:ok, _message} ->
+        answer
+
+      {:error, why} ->
+        Logger.error(
+          "Could not edit the private reply of the button interaction #{interaction.id} " <>
+            "after confirming attendance: #{inspect(why)}"
+        )
+
+        {:answer_failed, answer}
+    end
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
