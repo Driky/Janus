@@ -27,7 +27,10 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   logs at info how many it marked when it marked any, a run that stopped
   early included. An event it could not mark for a reason of its own is
   logged as an error, naming it, and the run goes on; it stays
-  scheduled, and the next run reads it again. The database away
+  scheduled, and the next run reads it again. That covers an event whose
+  marking failed, one stored as the domain no longer takes it, which the
+  read answers with its ID and goes past, and one the domain refused to
+  mark, logged with the refusal's reason. The database away
   (`Server.DomainEvents.Feed.retryable?/1`, or an exit from
   DBConnection's checkout, when the pool is gone) stops the run at the
   event that met it, since every event after it would meet it too, with
