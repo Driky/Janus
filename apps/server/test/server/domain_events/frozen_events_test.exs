@@ -523,6 +523,27 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "a Janus admin's dismissal of a frozen Event's head" do
+    # Nothing is deleted, and the Event resumes as after a handled replay:
+    # the next handlers redraw it from current state.
+    test "asks at once for the replay of the next held record, as the resume" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      next = record!(gathering_id)
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      {:ok, :held} = FrozenEvents.hold(consumer, next, gathering_id)
+
+      {:ok, _dismissed} = ParkedStreamMessages.dismiss(consumer, head, @janus_admin, @reason)
+
+      next_record =
+        Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: next.sequence)
+
+      assert {next_record.status, next_record.replay_requested_by} ==
+               {"replaying", FrozenEvents.resume()}
+    end
+  end
+
   # Records one RosterChanged about the Event `gathering_id` in the outbox
   # and returns its position.
   defp record!(gathering_id) do
