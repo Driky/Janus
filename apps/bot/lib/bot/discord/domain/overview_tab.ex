@@ -10,12 +10,12 @@ defmodule Bot.Discord.Domain.OverviewTab do
   status as the server gives it (those Going, the attendees, then those
   Interested), and the viewer's own status: Going or Interested, that they
   can't make it when they declined, or that they are not on the roster
-  yet. Each group is named with how
-  many it lists, counted from the roster, which leaves
-  out a participant whose Person is gone; the status card shows the
-  server's participation counts instead, which count every participant
-  and are read apart from the roster, so the two can briefly disagree. Its
-  controls (Change RSVP, plus-ones, Refresh) come with their stories.
+  yet. Each group is named with how many it lists, counted from the
+  roster, which leaves out a participant whose Person is gone; the status
+  card shows the server's participation counts instead, which count every
+  participant and are read apart from the roster, so the two can briefly
+  disagree. Its controls (Change RSVP, plus-ones, Refresh) come with their
+  stories.
   """
 
   alias Bot.Discord.Domain.EventCard

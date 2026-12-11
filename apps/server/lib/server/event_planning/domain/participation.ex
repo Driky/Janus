@@ -67,10 +67,10 @@ defmodule Server.EventPlanning.Domain.Participation do
   leaves them with, Interested, and the domain events it records:
   `InterestDeclared`, then `RosterChanged`, since the Person joins the
   roster, Declined ones coming back to it, or, Going already, goes back to
-  Interested, a change of their status on it. A Person already Interested stays so and records nothing,
-  so a repeat click is answered as the first one was. What
-  `Server.EventPlanning.Domain.Event.takes_interest/1` refuses is
-  refused, and nothing is recorded.
+  Interested, a change of their status on it. A Person already Interested
+  stays so and records nothing, so a repeat click is answered as the first
+  one was. What `Server.EventPlanning.Domain.Event.takes_interest/1`
+  refuses is refused, and nothing is recorded.
   """
   @spec declare_interest(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [InterestDeclared.t() | RosterChanged.t()]}

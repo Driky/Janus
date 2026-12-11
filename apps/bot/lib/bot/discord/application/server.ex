@@ -201,15 +201,15 @@ defmodule Bot.Discord.Application.Server do
               :ok | {:error, declare_interest_failure()}
 
   @typedoc """
-  Why the server did not record the participant Going: no event the
-  Person may see (`:not_found`); the event is a draft its organizer sees
+  Why the server did not record the participant Going: no event the Person
+  may see (`:not_found`); the event is a draft its organizer sees
   (`:not_published`); it took place, is settling up, done or cancelled
   (`:no_longer_open`); it gauges interest or picks a date, not scheduled
   yet (`:not_scheduled`); the Person is not on its roster, never having
-  clicked Interested or having declined since (`:not_on_roster`); the server could not be
-  reached, timed out, failed, gave up waiting for the request or limited
-  the bot's rate (`:unavailable`); or it refused the request otherwise
-  (`:rejected`).
+  clicked Interested or having declined since (`:not_on_roster`); the
+  server could not be reached, timed out, failed, gave up waiting for the
+  request or limited the bot's rate (`:unavailable`); or it refused the
+  request otherwise (`:rejected`).
   """
   @type confirm_attendance_failure ::
           :not_found
