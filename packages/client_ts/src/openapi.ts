@@ -374,14 +374,19 @@ export interface components {
       | components["schemas"]["InterestDeclared"];
     /**
      * DraftAgainDefaults
-     * @description What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, duration and time zone. There is no start: the draft's has passed, and the organizer types a new one.
+     * @description What the form of a new event is prefilled with when an organizer drafts again from a draft: the draft's own title, description, mode, duration and time zone. The mode says which form to open, a fixed date's or a call for interest's, so the new draft keeps the draft's mode. There is no start: the draft's has passed, and the organizer types a new one.
      */
     DraftAgainDefaults: {
       /** @description The draft's description, which may be empty. */
       description: string;
-      /** @description The draft's duration, in whole minutes, or null for a draft with no start yet (a call for interest), which has none. */
+      /** @description The draft's duration, in whole minutes, or null for a draft with no start yet (a call for interest with no date), which has none. */
       duration_minutes: number | null;
-      /** @description The IANA time zone the draft's start was stated in, such as Europe/Paris, or null for a draft with no start yet (a call for interest), which has none. */
+      /**
+       * @description The draft's mode: fixed_date, or call_for_interest, with a tentative date or none.
+       * @enum {string}
+       */
+      mode: "fixed_date" | "call_for_interest";
+      /** @description The IANA time zone the draft's start was stated in, such as Europe/Paris, or null for a draft with no start yet (a call for interest with no date), which has none. */
       time_zone: string | null;
       /** @description The draft's title. */
       title: string;

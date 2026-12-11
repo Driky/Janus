@@ -94,10 +94,15 @@ defmodule ServerWeb.DraftAgainDefaultsController do
   end
 
   # The DraftAgainDefaults the API spec describes, mapped field by field
-  # from the draft; one with no start yet has no duration or zone either.
+  # from the draft, its mode included; one with no start yet has no
+  # duration or zone either.
   defp defaults_body(draft) do
     Map.merge(
-      %{title: draft.title.value, description: draft.description.value},
+      %{
+        title: draft.title.value,
+        description: draft.description.value,
+        mode: Atom.to_string(draft.mode)
+      },
       schedule_defaults(draft.schedule)
     )
   end

@@ -24,6 +24,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     expected_body = %{
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
+      "mode" => "fixed_date",
       "duration_minutes" => 150,
       "time_zone" => "Asia/Tokyo"
     }
@@ -46,6 +47,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     expected_body = %{
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
+      "mode" => "fixed_date",
       "duration_minutes" => 150,
       "time_zone" => "Asia/Tokyo"
     }
@@ -90,6 +92,7 @@ defmodule ServerWeb.DraftAgainDefaultsControllerTest do
     expected_body = %{
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
+      "mode" => "call_for_interest",
       "duration_minutes" => nil,
       "time_zone" => nil
     }

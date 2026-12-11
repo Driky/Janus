@@ -540,6 +540,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
           JSON.encode!(%{
             "title" => "Picnic by the lake",
             "description" => "Bring something to share.",
+            "mode" => "fixed_date",
             "duration_minutes" => 150,
             "time_zone" => "Europe/Paris"
           })

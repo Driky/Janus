@@ -6,11 +6,12 @@ defmodule Janus.Client.DraftAgainDefaults do
   @type t :: %__MODULE__{
           description: String.t(),
           duration_minutes: integer | nil,
+          mode: String.t(),
           time_zone: String.t() | nil,
           title: String.t()
         }
 
-  defstruct [:description, :duration_minutes, :time_zone, :title]
+  defstruct [:description, :duration_minutes, :mode, :time_zone, :title]
 
   @doc false
   @spec __fields__(atom) :: keyword
@@ -20,6 +21,7 @@ defmodule Janus.Client.DraftAgainDefaults do
     [
       description: :string,
       duration_minutes: {:union, [:integer, :null]},
+      mode: {:enum, ["fixed_date", "call_for_interest"]},
       time_zone: {:union, [:string, :null]},
       title: :string
     ]
@@ -30,6 +32,6 @@ defmodule Janus.Client.DraftAgainDefaults do
   def __required__(type \\ :t)
 
   def __required__(:t) do
-    [:description, :duration_minutes, :time_zone, :title]
+    [:description, :duration_minutes, :mode, :time_zone, :title]
   end
 end
