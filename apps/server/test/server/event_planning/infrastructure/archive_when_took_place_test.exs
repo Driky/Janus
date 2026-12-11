@@ -3,7 +3,7 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
 
   import Server.SnowflakeFixture
 
-  alias Server.DomainEvents.Feed
+  alias Server.DomainEvents.{Feed, StoredEvent}
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
@@ -27,6 +27,25 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
 
     {:ok, stored} = EctoEventRepository.fetch(event.id)
     assert stored.status == :done
+  end
+
+  # The consumer hands the policy every domain event of the outbox.
+  test "leaves every other domain event alone" do
+    event = publish!()
+
+    event_published = %StoredEvent{
+      transaction_id: 742,
+      sequence: 18,
+      event_id: "0193f1a2-7b3c-7def-8123-000000000001",
+      type: "EventPublished",
+      occurred_at: @now,
+      payload: %{"event_id" => event.id.value}
+    }
+
+    :ok = ArchiveWhenTookPlace.handle(event_published)
+
+    {:ok, stored} = EctoEventRepository.fetch(event.id)
+    assert stored.status == :scheduled
   end
 
   # The EventTookPlace the scheduler recorded for `event`, as the outbox
