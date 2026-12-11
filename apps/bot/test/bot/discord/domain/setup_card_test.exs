@@ -266,6 +266,14 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     end
   end
 
+  # Cancelling is public and cannot be undone: the button says so by its
+  # colour, as Discord draws a danger button.
+  test "draws Cancel event as a danger button" do
+    control = SetupCard.card(event(), @drawn_at).controls |> List.last()
+
+    assert control.style == :danger
+  end
+
   # Where the event is posted, as a channel mention Discord shows as the
   # post's title and links to.
   test "names the forum post of a published event once the server has its ID" do
