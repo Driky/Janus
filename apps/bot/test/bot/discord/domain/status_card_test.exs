@@ -96,12 +96,11 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     assert card.fields == expected_fields
   end
 
-  # Every status the post is drawn for offers Interested, the server
-  # saying whether the event still takes interest, and Details, which
-  # opens the clicker's personal event view. The custom IDs already posted
-  # keep their action and event, so this pins them.
-  for status <-
-        ~w(gauging_interest picking_a_date scheduled took_place settling_up done cancelled) do
+  # Every status the post is drawn for but Cancelled offers Interested,
+  # the server saying whether the event still takes interest, and Details,
+  # which opens the clicker's personal event view. The custom IDs already
+  # posted keep their action and event, so this pins them.
+  for status <- ~w(gauging_interest picking_a_date scheduled took_place settling_up done) do
     test "has Interested, declare_interest:<event_id>, then Details, open_event_view:<event_id>, while the event is #{status}" do
       {:ok, interested_button_id} = ButtonId.decode("declare_interest:#{@event_id}")
       {:ok, details_button_id} = ButtonId.decode("open_event_view:#{@event_id}")
@@ -125,6 +124,17 @@ defmodule Bot.Discord.Domain.StatusCardTest do
     card = StatusCard.card(event(%{status: "cancelled"}))
 
     assert card.description == expected_description
+  end
+
+  # A cancelled event takes no more interest, so its card offers no
+  # Interested button; Details still shows the clicker what the event was.
+  test "has only Details, open_event_view:<event_id>, once the event is cancelled" do
+    {:ok, details_button_id} = ButtonId.decode("open_event_view:#{@event_id}")
+    expected_controls = [%{label: "Details", button_id: details_button_id}]
+
+    card = StatusCard.card(event(%{status: "cancelled"}))
+
+    assert card.controls == expected_controls
   end
 
   # An embed's description cannot be empty.
