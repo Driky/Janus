@@ -203,6 +203,16 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     end
   end
 
+  # The drawing of the post is critical on its own: no later domain event
+  # redraws the tag, so a drawing that fails fails the run, before any
+  # request, and the server's retry draws and asks again.
+  test "fails with the drawing's failure, asking nobody, when the post cannot be drawn" do
+    stub_draw(event(%{}))
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :missing_access} end)
+
+    assert AskToConfirm.run(ports(), request()) == {:error, {:fetch_post, :missing_access}}
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
