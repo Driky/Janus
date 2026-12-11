@@ -38,6 +38,9 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
   require Logger
 
   @impl true
+  def critical?, do: true
+
+  @impl true
   def handle_event(%EventCancelled{data: %{event_id: event_id}}) do
     with {:error, failure} = failed <- EventPosts.draw(event_id) do
       Logger.error(
