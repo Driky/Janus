@@ -707,6 +707,48 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       refute_received {:saved, _position}
       assert :sys.get_state(stream).position == later_position
     end
+
+    # The Event resumed since the stream learnt it was frozen: the stream
+    # forgets it was, and handles the stream message as any other.
+    test "handles a later stream message as any other once the server answers the Event is not frozen",
+         context do
+      first = roster_changed("0193f1a2-0000-7000-8000-000000004521")
+      later = roster_changed("0193f1a2-0000-7000-8000-000000004522")
+      later_position = "7421-62"
+      test_process = self()
+      stub(Bot.CriticalDomainEventHandlerMock, :critical?, fn -> true end)
+
+      stub(Bot.CriticalDomainEventHandlerMock, :handle_event, fn
+        ^first -> {:error, :refused}
+        event -> report_handled(event, test_process)
+      end)
+
+      stub(Bot.StreamCheckpointsMock, :save_stream_checkpoint, fn "bot", position, _conn ->
+        send(test_process, {:saved, position})
+        :ok
+      end)
+
+      stub(Bot.FrozenEventsMock, :freeze_event, fn "bot", _position, _id, _error, _c -> :ok end)
+
+      stub(Bot.FrozenEventsMock, :hold_stream_message, fn "bot", _position, _id, _c ->
+        {:ok, :not_frozen}
+      end)
+
+      serve_script(context, [
+        {:last,
+         [
+           message("7421-61", roster_changed_json(first.id)),
+           message(later_position, roster_changed_json(later.id))
+         ]}
+      ])
+
+      stream = start_stream(context, handlers: [Bot.CriticalDomainEventHandlerMock])
+
+      assert_receive {:saved, ^later_position}, @network_wait
+      finish(context)
+      assert_received {:handled, ^later}
+      assert :sys.get_state(stream).frozen == MapSet.new()
+    end
   end
 
   describe "a message of an SSE event type it does not know" do
