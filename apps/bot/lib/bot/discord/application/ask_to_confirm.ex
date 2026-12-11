@@ -15,20 +15,22 @@ defmodule Bot.Discord.Application.AskToConfirm do
   # first after the domain event.
   @max_pages 5
 
-  def run(%{drawn: drawn} = ports, request) do
-    case DrawEventPost.run(Map.delete(ports, :drawn), request.event_id) do
+  def run(ports, request) do
+    case draw(ports, request.event_id) do
       # Nothing to ask in: a post a moderator deleted, which no other post
       # can replace, now or on a retry.
-      {:ok, {:post_gone, _post_id} = gone} ->
-        drawn.(gone)
-        {:ok, gone}
+      {:ok, {:post_gone, _post_id}} = gone -> gone
+      {:ok, _drawn} -> ask_if_scheduled(ports, request)
+      {:error, _failure} = failed -> failed
+    end
+  end
 
-      {:ok, outcome} ->
-        drawn.(outcome)
-        ask_if_scheduled(ports, request)
-
-      {:error, _failure} = failed ->
-        failed
+  # Draws the whole post, handing how the drawing ended to the ports'
+  # `drawn`, for the caller to log what only the log can say.
+  defp draw(%{drawn: drawn} = ports, event_id) do
+    with {:ok, outcome} = drawn_post <- DrawEventPost.run(Map.delete(ports, :drawn), event_id) do
+      drawn.(outcome)
+      drawn_post
     end
   end
 
@@ -135,18 +137,11 @@ defmodule Bot.Discord.Application.AskToConfirm do
   # the post, may have opened it again: the event is read again once the
   # request is posted, whatever its posting answered, and the whole post
   # of one cancelled or done since is drawn, which closes and locks it.
-  defp read_again(%{drawn: drawn} = ports, event, posted) do
+  defp read_again(ports, event, posted) do
     case ports.server.get_event(event.event_id, nil) do
       {:ok, %Event{} = current} ->
         if Event.post_closed_for_good?(current) do
-          case DrawEventPost.run(Map.delete(ports, :drawn), event.event_id) do
-            {:ok, outcome} ->
-              drawn.(outcome)
-              posted
-
-            {:error, _failure} = failed ->
-              failed
-          end
+          with {:ok, _outcome} <- draw(ports, event.event_id), do: posted
         else
           posted
         end
