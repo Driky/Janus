@@ -73,6 +73,26 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     assert_received {:posted, ^expected_notice}
   end
 
+  # A replay of the domain event, a retry of the frozen Event, or a second
+  # bot during a deploy: the bot's notice of this domain event is in the
+  # post already, so nothing is posted again.
+  test "posts nothing when the post holds the bot's notice of this domain event already" do
+    notice = %{
+      id: "1320598918551044100",
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      {:ok, [notice]}
+    end)
+
+    expect(Bot.PostMessagesMock, :create_message, 0, fn _post_id, _notice -> :ok end)
+
+    assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:already_posted, []}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
