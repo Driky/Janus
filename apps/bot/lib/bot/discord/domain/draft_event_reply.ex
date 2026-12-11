@@ -19,8 +19,8 @@ defmodule Bot.Discord.Domain.DraftEventReply do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DraftEventForm
-  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Domain.ModeChoice
+  alias Bot.Discord.Domain.SetupCard
 
   @typedoc """
   Why an event was not drafted:
