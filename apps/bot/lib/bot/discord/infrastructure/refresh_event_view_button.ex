@@ -8,6 +8,16 @@ defmodule Bot.Discord.Infrastructure.RefreshEventViewButton do
   in place, its Refresh included: the click is acknowledged with a
   deferred update (type 6) of the message the button sits on. It only
   reads: unlike the setup card's Refresh, it draws no forum post.
+
+  No event the Person may see turns the tab into a line saying it is no
+  longer available, with nothing left to click. When the server could
+  not be reached, failed or refused, the Person could not be resolved
+  (`:unavailable`, `:rejected`), or the bot crashed reading the view or
+  drawing the tab (`:crashed`, logged without its arguments), the tab
+  stays as it was, still true as of its last draw, and a private
+  follow-up says it was not refreshed and what may fix it
+  (`Bot.Discord.Domain.OverviewTab.refresh_failure/1`). An edit or
+  follow-up Discord refuses, or whose call crashes, is logged.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler

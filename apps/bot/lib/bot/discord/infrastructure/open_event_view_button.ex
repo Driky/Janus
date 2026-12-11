@@ -6,7 +6,9 @@ defmodule Bot.Discord.Infrastructure.OpenEventViewButton do
   server and shows it on its Overview tab (see
   `Bot.Discord.Domain.OverviewTab`). The status card is public, so the
   click is acknowledged with a deferred private reply (type 5, flag 64),
-  which is then edited to show the view.
+  which is then edited to show the view, through the same edit the tab's
+  Refresh redraws it with (`Bot.Discord.Infrastructure.RefreshEventViewButton`),
+  so the tab carries its Refresh from the start.
 
   The reply says instead that the event is no longer available when
   there is no event the Person may see, and that the event could not be
