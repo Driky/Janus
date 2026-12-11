@@ -55,12 +55,15 @@ defmodule ServerWeb.EventListController do
          "application/json", ValidationErrorResponse}
     ]
 
+  # The web layer checks with Identity that the acting Person exists, then
+  # asks Event Planning for the page: neither context calls the other.
   # CastAndValidate leaves the parameters, cast by the spec, in
   # conn.private.open_api_spex.params under atom keys.
   def index(conn, _params) do
     params = conn.private.open_api_spex.params
 
-    with {:ok, page} <- page(params) do
+    with {:ok, page} <- page(params),
+         :ok <- acting_person_exists(params.acting_person_id) do
       {:ok, page} =
         Server.EventPlanning.list_events(%{
           discord_server_id: params.discord_server_id,
@@ -77,6 +80,12 @@ defmodule ServerWeb.EventListController do
       {:error, {:invalid, field, message}} ->
         ServerWeb.RenderValidationErrors.call(conn, [%{pointer: "/#{field}", message: message}])
     end
+  end
+
+  defp acting_person_exists(acting_person_id) do
+    if Server.Identity.person_exists?(acting_person_id),
+      do: :ok,
+      else: {:error, {:invalid, :acting_person_id, "no Person has this ID"}}
   end
 
   # A page lies on one side of one event, so a request that names both
