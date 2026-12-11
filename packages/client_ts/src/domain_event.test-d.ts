@@ -31,6 +31,7 @@ export function cancelledEventId(event: DomainEvent): string | undefined {
 export const rosterChanged: DomainEvent = {
   type: "RosterChanged",
   id: domainEventId,
+  event_id: eventId,
   occurred_at: occurredAt,
   data: { event_id: eventId },
 };
@@ -39,6 +40,7 @@ export const unknownType: DomainEvent = {
   // @ts-expect-error A type the spec does not list is not a domain event.
   type: "GuestTeleported",
   id: domainEventId,
+  event_id: eventId,
   occurred_at: occurredAt,
   data: { event_id: eventId },
 };
@@ -46,6 +48,15 @@ export const unknownType: DomainEvent = {
 // @ts-expect-error Every envelope field is required: here `id` is missing.
 export const missingId: DomainEvent = {
   type: "RosterChanged",
+  event_id: eventId,
+  occurred_at: occurredAt,
+  data: { event_id: eventId },
+};
+
+// @ts-expect-error A domain event about an Event names it in the envelope: here `event_id` is missing.
+export const missingEventId: DomainEvent = {
+  type: "RosterChanged",
+  id: domainEventId,
   occurred_at: occurredAt,
   data: { event_id: eventId },
 };
@@ -53,6 +64,7 @@ export const missingId: DomainEvent = {
 export const wrongPayload: DomainEvent = {
   type: "EventCancelled",
   id: domainEventId,
+  event_id: eventId,
   occurred_at: occurredAt,
   // @ts-expect-error The payload holds `event_id` and nothing else.
   data: { eventId },
