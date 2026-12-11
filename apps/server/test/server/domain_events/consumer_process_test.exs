@@ -31,6 +31,28 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
     assert_receive {:handled, %{event_id: ^expected_envelope_id}}
   end
 
+  # The wake-up a command broadcasts once it committed domain events, so
+  # an event that took place is archived at once rather than at the poll.
+  test "reads again when a command commits new domain events" do
+    consumer = new_consumer()
+    notebook = new_notebook_reported()
+    :ok = ConsumerPositions.save(consumer, Feed.last_position())
+
+    pid =
+      start_supervised!(
+        {Consumer, consumer: consumer, handler: ConsumerSpy, poll_interval: @no_poll}
+      )
+
+    _state = :sys.get_state(pid)
+
+    {:ok, _note_ids, [written]} =
+      DomainEvents.transact(Fixture.write_notes(notebook, ["Bring the tent"]))
+
+    expected_envelope_id = written.event_id
+
+    assert_receive {:handled, %{event_id: ^expected_envelope_id}}
+  end
+
   # A consumer of its own, so no other test reads or moves its checkpoint.
   defp new_consumer, do: "test:consumer_#{System.unique_integer([:positive])}"
 
