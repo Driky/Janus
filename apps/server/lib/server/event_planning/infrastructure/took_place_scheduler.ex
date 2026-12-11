@@ -71,36 +71,9 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
 
   @impl GenServer
   def handle_info(:run, options) do
-    interval = Keyword.fetch!(options, :interval)
-    :ok = run(Keyword.fetch!(options, :batch_size), interval)
-    _timer = Process.send_after(self(), :run, interval)
+    _outcome = mark(now: DateTime.utc_now(), batch_size: Keyword.fetch!(options, :batch_size))
+    _timer = Process.send_after(self(), :run, Keyword.fetch!(options, :interval))
     {:noreply, options}
-  end
-
-  defp run(batch_size, interval) do
-    _outcome = mark(now: DateTime.utc_now(), batch_size: batch_size)
-    :ok
-  rescue
-    error -> report_run_failure(error, __STACKTRACE__, interval)
-  end
-
-  # The database away for a moment (Postgres restarting, the pool out of
-  # connections) is routine. Any other failure (a missing table or grant,
-  # a bug) would fail the same way again: a crash would only restart the
-  # process, and its first run, so it is logged as an error and tried
-  # again at the next interval, where it stays visible.
-  defp report_run_failure(error, stacktrace, interval) do
-    if Feed.retryable?(error) do
-      Logger.warning(
-        "marking events as took place could not run, the database is away; it tries " <>
-          "again in #{interval} ms: " <> Exception.message(error)
-      )
-    else
-      Logger.error(
-        "marking events as took place failed; it tries again in #{interval} ms: " <>
-          Exception.format(:error, error, stacktrace)
-      )
-    end
   end
 
   @doc """
