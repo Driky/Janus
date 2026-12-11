@@ -30,6 +30,8 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     assert FrozenEvents.resume() == "resume"
   end
 
+  @janus_admin "ada"
+  @reason "the notification went out by hand"
   @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
 
   describe "freeze/4" do
@@ -497,6 +499,30 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "a Janus admin's replay or dismissal of a held record behind the head" do
+    # Only the head is ever replayed or dismissed: the others wait in
+    # position order, so the Event's domain events are handled in order.
+    for action <- [:replay, :dismiss] do
+      test "#{action} is refused, naming the head's position" do
+        consumer = unique_consumer()
+        gathering_id = Ecto.UUID.generate()
+        head = record!(gathering_id)
+        behind = record!(gathering_id)
+        {:ok, _frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+        {:ok, :held} = FrozenEvents.hold(consumer, behind, gathering_id)
+
+        refusal = act(unquote(action), consumer, behind)
+
+        assert {refusal,
+                Repo.get_by!(ParkedStreamMessageRow,
+                  consumer: consumer,
+                  sequence: behind.sequence
+                ).status} ==
+                 {{:error, {:not_head, head}}, "open"}
+      end
+    end
+  end
+
   # Records one RosterChanged about the Event `gathering_id` in the outbox
   # and returns its position.
   defp record!(gathering_id) do
@@ -504,6 +530,12 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
     Position.of(published)
   end
+
+  defp act(:replay, consumer, position),
+    do: ParkedStreamMessages.replay(consumer, position, @janus_admin)
+
+  defp act(:dismiss, consumer, position),
+    do: ParkedStreamMessages.dismiss(consumer, position, @janus_admin, @reason)
 
   # Asks for `count` retries of the head at `head` of `frozen`, each due
   # when asked, and reports each failed.
