@@ -535,6 +535,32 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.edit_first_message_text(@post_id, text) == :ok
   end
 
+  # The status card's organizers are mentions, and a resolved mention makes
+  # its user follow the post: a redraw resolves none, so it never pulls
+  # anyone in, nor back in once they left the post.
+  test "edit_first_message resolves no mention in the status card it draws" do
+    {:ok, button_id} = ButtonId.new("declare_interest", "0193f1a2-7b3c-7def-8123-456789abcdef")
+
+    embed = %{
+      title: "Picnic",
+      description: "Bring food.",
+      fields: [%{name: "Organizers", value: "<@80351110224678912>"}],
+      footer: "Event ID x",
+      controls: [%{label: "Interested", button_id: button_id}]
+    }
+
+    expected_allowed_mentions = :none
+    test_pid = self()
+
+    expect(Bot.DiscordApiMock, :edit_message, fn _post_id, _message_id, changes ->
+      send(test_pid, {:allowed_mentions, Map.fetch(changes, :allowed_mentions)})
+      {:ok, %{}}
+    end)
+
+    assert ForumThreads.edit_first_message(@post_id, %{embed: embed}) == :ok
+    assert_received {:allowed_mentions, {:ok, ^expected_allowed_mentions}}
+  end
+
   # An open post of the channel `parent_id`, with no flags and no tags.
   defp open_thread(id, parent_id) do
     %{
