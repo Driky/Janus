@@ -88,7 +88,45 @@ defmodule Bot.Discord.Infrastructure.RosterChangedHandlerTest do
         {"EventPublished", :event_published}
       ] do
     test "leaves #{label} alone, drawing nothing" do
-      assert RosterChangedHandler.handle_event(domain_event(unquote(domain_event))) == :ok
+      task_supervisor = start_supervised!(Task.Supervisor)
+      edits = start_supervised!({StatusCardEdits, edits_options(task_supervisor, [])})
+      attach_starts(edits)
+
+      handled = RosterChangedHandler.handle_event(domain_event(unquote(domain_event)))
+      _state = :sys.get_state(edits)
+
+      assert {handled, started()} == {:ok, []}
+    end
+  end
+
+  # Sends the test `{:started, event_id}` for each redraw `edits` start,
+  # from their `:telemetry` event, emitted by the edits as they handle the
+  # mark that starts it: once the test has waited for the edits to handle
+  # what it sent them, every start is in its mailbox.
+  defp attach_starts(edits) do
+    handler_id = make_ref()
+    test_process = self()
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        StatusCardEdits.start_telemetry_event(),
+        fn _name, _measurements, %{event_id: event_id}, _config ->
+          if self() == edits, do: send(test_process, {:started, event_id})
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler_id) end)
+  end
+
+  # The events of the redraws started since the test last asked, in the
+  # order they started.
+  defp started do
+    receive do
+      {:started, event_id} -> [event_id | started()]
+    after
+      0 -> []
     end
   end
 
