@@ -696,6 +696,38 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       assert log =~ expected_line
       finish(context)
     end
+
+    # The server replays a frozen Event's head and the stream messages
+    # behind it in the Event's order: what a replay dispatched counts as
+    # dispatched for its Event, as a live stream message does.
+    test "takes the Event version of a replayed domain event as dispatched for its Event",
+         context do
+      replayed = roster_changed("0193f1a2-0000-7000-8000-000000003131", 5)
+      late = roster_changed("0193f1a2-0000-7000-8000-000000003132", 4)
+      expect_handled(Bot.DomainEventHandlerMock, 2)
+
+      stub(Bot.ParkedStreamMessagesMock, :report_replay, fn _c, _p, _r, _outcome, _conn -> :ok end)
+
+      expected_warning = "carries Event version 4 of Event #{late.event_id}, which this bot"
+
+      serve_script(context, [
+        {:last,
+         [
+           replay("7431-31", roster_changed_json(replayed.id, replayed.event_version)),
+           message("7431-32", roster_changed_json(late.id, late.event_version))
+         ]}
+      ])
+
+      log =
+        capture_log(fn ->
+          start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+          assert_receive {:handled, Bot.DomainEventHandlerMock, ^replayed}, @network_wait
+          assert_receive {:handled, Bot.DomainEventHandlerMock, ^late}, @network_wait
+        end)
+
+      assert log =~ expected_warning
+      finish(context)
+    end
   end
 
   describe "a replay of a parked stream message" do
