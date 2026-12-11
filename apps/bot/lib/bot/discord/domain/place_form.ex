@@ -123,4 +123,13 @@ defmodule Bot.Discord.Domain.PlaceForm do
     do:
       "Could not set the place: something went wrong in the bot. Try again, and if " <>
         "it happens again, ask whoever runs the bot."
+
+  @doc """
+  What the member is told, privately, when the place was set but drawing
+  the setup card again failed in the bot: the place is set, and Refresh
+  shows it, so they need not set it again.
+  """
+  @spec card_not_redrawn() :: String.t()
+  def card_not_redrawn,
+    do: "The place is set, but the bot could not redraw this card. Refresh it to see the place."
 end

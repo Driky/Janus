@@ -24,8 +24,10 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
 
     case set_place(interaction, ButtonId.event_id(form_id), request) do
       {:ok, event} ->
-        edit = event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()
-        redraw_card(interaction, edit, :done)
+        case card(interaction, event) do
+          {:ok, edit} -> redraw_card(interaction, edit, :done)
+          :crashed -> say(interaction, PlaceForm.card_not_redrawn(), "is set", :done)
+        end
 
       {:error, reason} ->
         say_not_set(interaction, reason)
@@ -39,6 +41,23 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
     do: say_not_set(interaction, :unavailable)
 
   def handle(interaction, _form_id, :error), do: say_not_set(interaction, :crashed)
+
+  # Drawing the card is a risky step too, apart from setting the place:
+  # once the server set it, a crash drawing the card must not say the
+  # place was not set.
+  defp card(interaction, event) do
+    {:ok, event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()}
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Drawing the setup card of event #{event.event_id}, whose place the form submission " <>
+          "#{interaction.id} set, crashed: #{crash}"
+      )
+
+      :crashed
+  end
 
   # Setting the place is a risky step: a crash still gets the member an
   # answer, and is logged without the arguments its stack frames carry,
@@ -60,35 +79,39 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
   # The card stays as it was, still true as of its last draw: a private
   # message beside it says why the place was not set. Editing the card
   # instead would drop the event it shows for an error.
-  defp say_not_set(interaction, reason) do
-    message = %{content: PlaceForm.failure(reason), flags: 64}
+  defp say_not_set(interaction, reason),
+    do: say(interaction, PlaceForm.failure(reason), "was not set", {:refused, reason})
+
+  # `how` says how the place went, for the log.
+  defp say(interaction, content, how, answer) do
+    message = %{content: content, flags: 64}
 
     # Nostrum answers {:ok} when it does not wait for the created message.
     case DiscordCall.guarded(fn ->
            discord_api().create_followup_message(interaction, message)
          end) do
       {:ok} ->
-        {:refused, reason}
+        answer
 
       {:ok, _message} ->
-        {:refused, reason}
+        answer
 
       {:error, why} ->
         Logger.error(
           "Could not say that the place of the form submission #{interaction.id} " <>
-            "was not set: #{inspect(why)}"
+            "#{how}: #{inspect(why)}"
         )
 
-        {:answer_failed, {:refused, reason}}
+        {:answer_failed, answer}
 
       {:crashed, crash} ->
         Logger.error(
           "The call to Discord that says the place of the form submission " <>
-            "#{interaction.id} was not set crashed, so whether Discord got it is unknown: " <>
+            "#{interaction.id} #{how} crashed, so whether Discord got it is unknown: " <>
             crash
         )
 
-        {:answer_unknown, {:refused, reason}}
+        {:answer_unknown, answer}
     end
   end
 
