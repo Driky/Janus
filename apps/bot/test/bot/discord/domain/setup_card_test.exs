@@ -378,13 +378,14 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # The event took place before any draw created its post: Took place has
   # no tag, and a locked forum requires one on every post, so no draw can
   # ever create it, and the card does not promise one.
-  test "says a took place event with no forum post will not get one" do
+  test "says a took place event with no forum post gets none until it is done" do
     forum_post = %EventForumPost{forum_channel_id: "1578694137836732426", post_id: nil}
 
     expected_field = %{
       name: "Forum post",
       value:
-        "None. The event took place before its post could be created, so it will not get one."
+        "None yet. The event took place before its post could be created: it gets one, " <>
+          "closed and locked, once it is done."
     }
 
     card = SetupCard.card(event(%{status: "took_place", forum_post: forum_post}), @drawn_at)

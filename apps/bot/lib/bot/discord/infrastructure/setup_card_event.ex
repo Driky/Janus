@@ -110,7 +110,7 @@ defmodule Bot.Discord.Infrastructure.SetupCardEvent do
   end
 
   # No draw can create the post of an event that is never tagged: the
-  # card says it will not get one, from the event as read.
+  # card says it gets none until it is done, from the event as read.
   defp no_post_ever(%Event{event_id: event_id, status: status} = event) do
     Logger.warning(EventPosts.no_post_ever(event_id, status) <> " The setup card says so.")
 

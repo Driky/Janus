@@ -490,7 +490,8 @@ defmodule Bot.Discord.Domain.SetupCard do
     value =
       if ForumLock.never_tagged?(status),
         do:
-          "None. The event took place before its post could be created, so it will not get one.",
+          "None yet. The event took place before its post could be created: it gets one, " <>
+            "closed and locked, once it is done.",
         else: "On its way to <##{forum_channel_id}>. Refresh this card to see it."
 
     [EventCard.field("Forum post", value)]
