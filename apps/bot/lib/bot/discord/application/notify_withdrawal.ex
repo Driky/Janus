@@ -147,15 +147,16 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
 
   @typedoc """
   How the sweep for duplicates of the notice ended: nothing left but the
-  oldest notice; in the post, duplicates Discord refused to delete, each
-  with why; or the sweep stopped in the post, Discord refusing to list
+  oldest notice; in the post, duplicates left, each with why: Discord
+  refused to delete it, or too little time was left before the deadline
+  to try (`:no_time_to_delete`); or the sweep stopped in the post, Discord refusing to list
   its messages or too little time left to read the next page, with how
   many pages it read. What it left stays until a moderator deletes it.
   """
   @type sweep ::
           :swept
           | {:duplicates_left, post_id :: String.t(),
-             [{message_id :: String.t(), reason :: term()}]}
+             [{message_id :: String.t(), reason :: :no_time_to_delete | term()}]}
           | {:sweep_stopped, post_id :: String.t(),
              {:read_messages, reason :: term()}
              | {:search_out_of_time, pages_read :: non_neg_integer()}}
@@ -365,14 +366,14 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # runs out of time, are handed to the ports' `swept`, for the caller to
   # warn of, rather than fail the run, which would freeze the Event for a
   # retry that posts nothing new.
-  defp sweep(%{messages: messages, swept: swept} = ports, post_id, bot_user_id, envelope_id) do
+  defp sweep(%{swept: swept} = ports, post_id, bot_user_id, envelope_id) do
     search_from = WithdrawalNotice.search_from(envelope_id)
 
     case notices(ports, post_id, bot_user_id, envelope_id, search_from, {[], 0}) do
       {:ok, found} ->
         left =
           for notice <- duplicates(found),
-              {:error, reason} <- [messages.delete_message(post_id, notice.id)],
+              {:error, reason} <- [delete(ports, post_id, notice.id)],
               # Another run's sweep deleted it first.
               reason != :unknown_message,
               do: {notice.id, reason}
@@ -385,6 +386,15 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
       {:error, refusal} ->
         swept.({:sweep_stopped, post_id, {:read_messages, refusal}})
     end
+  end
+
+  # A delete Nostrum holds for a rate limit could run past the deadline,
+  # where the stream kills the run: each duplicate is deleted only with an
+  # attempt's time left, and left otherwise, for the caller to warn of.
+  defp delete(%{messages: messages} = ports, post_id, message_id) do
+    if Retry.time_left(ports) >= ports.attempt_time,
+      do: messages.delete_message(post_id, message_id),
+      else: {:error, :no_time_to_delete}
   end
 
   defp swept(_post_id, []), do: :swept
