@@ -17,6 +17,7 @@ defmodule Server.DomainEvents.ConsumerTest do
 
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.ConsumerSpy
+  alias Server.DomainEventsFixture.FailingFeed
   alias Server.DomainEventsFixture.WireEvent
 
   describe "catch_up/3" do
@@ -278,6 +279,24 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       [record] = ParkedStreamMessages.list(consumer: consumer)
       assert {outcome, record.status, record.replay_sent_at} == {:database_away, "replaying", nil}
+    end
+
+    # A missing table or grant fails every read the same way: the consumer
+    # says so as an error and lives on, rather than crash its process,
+    # which would only restart it to fail the same way.
+    test "logs an error when a read of the outbox fails, and ends the catch-up with the failure" do
+      consumer = new_consumer()
+      failure = %RuntimeError{message: ~s|relation "domain_events.outbox" does not exist|}
+      :ok = FailingFeed.fail_with(failure)
+
+      expected_line =
+        "[error] consumer #{consumer} could not catch up with the outbox; it tries again later: " <>
+          ~s|** (RuntimeError) relation "domain_events.outbox" does not exist|
+
+      {outcome, log} =
+        with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy, feed: FailingFeed) end)
+
+      assert {outcome, log =~ expected_line} == {:failed, true}
     end
   end
 
