@@ -109,6 +109,18 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
     assert MapSet.new(found) == expected_event_ids
   end
 
+  # An EventId is a UUIDv7, which orders events by when they were drafted.
+  test "finds the events newest drafted first", %{discord_server_id: discord_server_id} do
+    name = "night"
+    first_drafted = publish!(discord_server_id, "Board games night")
+    last_drafted = publish!(discord_server_id, "Quiz night")
+    expected_event_ids = [last_drafted.id, first_drafted.id]
+
+    found = found_ids(discord_server_id, @reader_id, name)
+
+    assert found == expected_event_ids
+  end
+
   defp found_ids(discord_server_id, acting_person_id, name) do
     {:ok, found} = find(discord_server_id, acting_person_id, name)
     Enum.map(found, & &1.event.id)
