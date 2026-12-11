@@ -42,6 +42,9 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
 
       {:error, :unavailable} ->
         say_privately(interaction, WithdrawReply.not_confirmed(), {:refused, :unavailable})
+
+      {:error, :rejected} ->
+        say_privately(interaction, WithdrawReply.not_recorded(), {:refused, :rejected})
     end
   end
 
