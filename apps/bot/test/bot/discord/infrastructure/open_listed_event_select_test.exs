@@ -26,30 +26,21 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
       {:ok, %{person_id: @person_id, created?: false, roles: []}}
     end)
 
-    # The list drawn again after each pick; the tests of that redraw
-    # expect it.
-    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit -> {:ok, %{}} end)
-
     stub_guild_without_admin_rights()
   end
 
-  # The pick is acknowledged as an update of the list, which it does not
-  # replace: the view opens in a private follow-up, as Details and /event
-  # view show it, its Refresh included.
+  # The view does not replace the list: it opens in a private follow-up,
+  # as Details and /event view show it, its Refresh included.
   test "opens the picker's personal event view of the event picked, privately, on its Overview tab, and ends done" do
     interaction = select_interaction(@custom_id, [@event_id])
     view = view(@discord_server_id)
-    expected_acknowledgement = %{type: 6}
 
     expected_follow_up =
       view |> OverviewTab.card() |> OverviewTabMessage.edit() |> Map.put(:flags, 64)
 
     test_pid = self()
 
-    expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
-      send(test_pid, {:acknowledged, response})
-      {:ok}
-    end)
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
 
     expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, person_id ->
       send(test_pid, {:read_for, person_id})
@@ -66,7 +57,6 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
         Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
       end)
 
-    assert_received {:acknowledged, ^expected_acknowledgement}
     assert_received {:read_for, @person_id}
     assert_received {:followed_up, ^expected_follow_up}
     assert ended == :done
@@ -165,25 +155,34 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
 
   # Discord keeps the option picked shown in the dropdown, and sends no
   # interaction for the same option picked again, until the message is
-  # edited: the list is drawn again as the pick handed it back, which the
-  # server is not asked for, whatever the answer.
+  # edited: the pick is acknowledged as an update of the list (type 7)
+  # that draws it again as the pick handed it back, which the server is
+  # not asked for, whatever the answer. Nothing edits the list after the
+  # answer, so no later edit can undo a newer redraw, by Older, Newer or
+  # Refresh, of the same list.
   for {label, values} <- [
         {"the view of the event picked", [@event_id]},
         {"the answer to a value that is no event ID", ["Picnic by the lake"]}
       ] do
-    test "draws the list again as the pick handed it back after #{label}, so its dropdown shows no pick" do
+    test "acknowledges a pick answered with #{label} by drawing the list again as the pick handed it back, so its dropdown shows no pick, and edits it no more" do
       interaction = select_interaction(@custom_id, unquote(values))
-
       drawn = event_list_edit()
+      update_message = 7
 
-      expected_reset = %{
-        embeds: Enum.map(drawn.embeds, &Map.put(&1, :type, "rich")),
-        components: drawn.components
+      expected_acknowledgement = %{
+        type: update_message,
+        data: %{
+          embeds: Enum.map(drawn.embeds, &Map.put(&1, :type, "rich")),
+          components: drawn.components
+        }
       }
 
       test_pid = self()
 
-      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+      expect(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+        send(test_pid, {:acknowledged, response})
+        {:ok}
+      end)
 
       stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
         {:ok, view(@discord_server_id)}
@@ -191,7 +190,7 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
 
       stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> {:ok} end)
 
-      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
         send(test_pid, {:edited, edit})
         {:ok, %{}}
       end)
@@ -201,46 +200,8 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
           Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
         end)
 
-      assert_received {:edited, ^expected_reset}
-    end
-  end
-
-  # The answer is sent by then, so a list Discord will not draw again
-  # (a message deleted since) or whose call crashes leaves only the pick
-  # shown: logged, without the value picked, and the pick still done.
-  for {label, edited, expected_line} <- [
-        {"Discord refuses", {:error, :unknown_message},
-         "[error] Could not draw the event list of the dropdown interaction " <>
-           "1300000000000000012 again to clear its pick: "},
-        {"crashes", :exit,
-         "[error] Drawing the event list of the dropdown interaction 1300000000000000012 " <>
-           "again to clear its pick crashed, so whether Discord got it is unknown: " <>
-           "** (exit) time out"}
-      ] do
-    test "logs a redraw of the list whose call #{label}, without the value picked, and ends done" do
-      interaction = select_interaction(@custom_id, [@event_id])
-      edited = unquote(Macro.escape(edited))
-      expected_line = unquote(expected_line)
-      expected_ending = :done
-
-      stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
-
-      stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
-        {:ok, view(@discord_server_id)}
-      end)
-
-      stub(Bot.DiscordApiMock, :create_followup_message, fn _interaction, _message -> {:ok} end)
-
-      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
-        discord_answer(edited)
-      end)
-
-      {ended, log} =
-        with_interaction_log(fn ->
-          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
-        end)
-
-      assert {log =~ expected_line, log =~ @event_id, ended} == {true, false, expected_ending}
+      assert_received {:acknowledged, ^expected_acknowledgement}
+      refute_received {:edited, _edit}
     end
   end
 
