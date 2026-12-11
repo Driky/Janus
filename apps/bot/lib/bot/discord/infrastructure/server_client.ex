@@ -354,8 +354,23 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   def find_events_by_name(user_id, server_id, name, timeout_ms, client_options \\ []) do
     options = [name: name] ++ operation_options(timeout_ms, client_options)
 
-    {:ok, entries} = Operations.find_events_by_name(user_id, server_id, options)
-    {:ok, Enum.map(entries, &to_event_list_entry/1)}
+    case Operations.find_events_by_name(user_id, server_id, options) do
+      {:ok, entries} ->
+        {:ok, Enum.map(entries, &to_event_list_entry/1)}
+
+      # The name is what the member typed: the line names the Discord
+      # server and the user only.
+      {:error, %Error{reason: reason} = error} ->
+        call = %{
+          action:
+            "Finding the events by name of Discord server #{server_id} for Discord user " <>
+              user_id,
+          response: "EventListEntry list"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, if(may_pass?(reason), do: :unavailable, else: :rejected)}
+    end
   end
 
   defp reader(nil), do: "for a reader acting for no Person"
