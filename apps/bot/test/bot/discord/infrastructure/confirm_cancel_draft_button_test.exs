@@ -164,6 +164,44 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
     assert ended == {:refused, :not_found}
   end
 
+  # Drawing the confirmation is guarded like reading the event. A server
+  # that breaks the contract, answering an event with no title, which the
+  # generated client does not check, makes the confirmation refuse it.
+  test "says nothing was cancelled, with no button left, and logs the crash, when drawing the confirmation asked again crashes" do
+    interaction = button_interaction(@custom_id)
+    untitled = %{published() | title: nil}
+
+    expected_edit = %{
+      content:
+        "Nothing was cancelled: this event was published since you were asked. " <>
+          "Cancel event on the setup card asks again.",
+      components: []
+    }
+
+    expected_line =
+      "[error] Asking again to confirm the cancel of the button interaction " <>
+        "1300000000000000002, whose draft was published since, crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :cancel_event, fn @event_id, _request ->
+      {:error, :no_longer_a_draft}
+    end)
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, untitled} end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert_received {:edited, ^expected_edit}
+    assert log =~ expected_line
+    assert ended == {:refused, :no_longer_a_draft}
+  end
+
   # Published, then cancelled or marked as took place before the event is
   # read again: there is nothing left to confirm, so no button is offered.
   for {label, status, reason} <- [
