@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   use ExUnit.Case, async: true
 
+  import Bot.Test.Mailbox
   import ExUnit.CaptureLog
   import Mox
 
@@ -54,6 +55,41 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
 
     assert EventScheduledHandler.handle_event(event_scheduled()) == :ok
     assert_received {:asked, [@interested_user_id]}
+  end
+
+  # Two bots of an overlapping deploy both handle the same EventScheduled
+  # live, at once. The server claims the request for one of them only (a
+  # claim is one statement, as its own tests pin), which the agent stands
+  # for here: the request is posted once, and the other run fails, so its
+  # bot freezes the Event and the server's retry finds the request
+  # completed. The held run's error line is not checked here.
+  @tag :capture_log
+  test "posts the request once when two runs handle the same domain event at once" do
+    test_pid = self()
+    stub_draw()
+    claims = start_supervised!({Agent, fn -> nil end})
+
+    stub(Bot.ServerMock, :claim_one_time_effect, fn @effect, claimant, _lease ->
+      Agent.get_and_update(claims, fn
+        nil -> {{:ok, :first}, claimant}
+        holder -> {{:ok, :held}, holder}
+      end)
+    end)
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
+      send(test_pid, {:asked, message.mentions})
+      :ok
+    end)
+
+    runs =
+      for _bot <- 1..2,
+          do: Task.async(fn -> EventScheduledHandler.handle_event(event_scheduled()) end)
+
+    results = runs |> Task.await_many() |> Enum.sort()
+
+    assert {results, received_in_order(2)} ==
+             {[:ok, {:error, {:claim_request, :held}}],
+              [{:asked, [@interested_user_id]}, :nothing]}
   end
 
   # The stream hands every domain event to every handler. Any server or
