@@ -310,6 +310,14 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # A retried click, or two clicks racing: the event is off already.
+  test "answers a cancel of an event cancelled already with the event as it is, recording nothing" do
+    {event, _event_drafted} = draft()
+    cancelled = %{event | status: :cancelled}
+
+    assert Event.cancel(cancelled, @drafter) == {:ok, cancelled, []}
+  end
+
   # The invariants the table's checks hold too: a forum post reference
   # exactly when the event is past the draft, and its first post kept
   # whatever is recorded after it. Each command answers as a model of the
