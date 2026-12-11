@@ -381,7 +381,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
       ] do
     test "reports a sweep that stopped, without failing, when #{label}" do
       clock = start_supervised!({Agent, fn -> 0 end})
-      expected_sweep = {:sweep_stopped, @post_id, unquote(Macro.escape(expected_stop))}
+      expected_sweep = {:sweep_stopped, @post_id, :posted, unquote(Macro.escape(expected_stop))}
       test_pid = self()
 
       timed =

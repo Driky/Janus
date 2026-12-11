@@ -152,15 +152,17 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   How the sweep for duplicates of the notice ended: nothing left but the
   oldest notice; in the post, duplicates left, each with why: Discord
   refused to delete it, or too little time was left before the deadline
-  to try (`:no_time_to_delete`); or the sweep stopped in the post, Discord refusing to list
-  its messages or too little time left to read the next page, with how
-  many pages it read. What it left stays until a moderator deletes it.
+  to try (`:no_time_to_delete`); or the sweep stopped in the post,
+  whether this run posted the notice or found it posted already, Discord
+  refusing to list its messages or too little time left to read the next
+  page, with how many pages it read. What it left stays until a
+  moderator deletes it.
   """
   @type sweep ::
           :swept
           | {:duplicates_left, post_id :: String.t(),
              [{message_id :: String.t(), reason :: :no_time_to_delete | term()}]}
-          | {:sweep_stopped, post_id :: String.t(),
+          | {:sweep_stopped, post_id :: String.t(), :posted | :already_posted,
              {:read_messages, reason :: term()}
              | {:search_out_of_time, pages_read :: non_neg_integer()}}
 
@@ -357,7 +359,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
          {:ok, {told, _unmentionable}} = result when told in [:posted, :already_posted] <-
            post_once(ports, post_id, bot_user_id, envelope_id, {notice, unmentionable}),
          {:ok, _outcome} = ended <- told_since(told, ports, event, result) do
-      sweep(ports, post_id, bot_user_id, envelope_id)
+      sweep(ports, post_id, bot_user_id, envelope_id, told)
       ended
     end
   end
@@ -375,7 +377,9 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # runs out of time, are handed to the ports' `swept`, for the caller to
   # warn of, rather than fail the run, which would freeze the Event for a
   # retry that posts nothing new.
-  defp sweep(%{swept: swept} = ports, post_id, bot_user_id, envelope_id) do
+  # `told` says whether this run posted the notice or found it posted
+  # already: a run that posted none cannot have posted a duplicate.
+  defp sweep(%{swept: swept} = ports, post_id, bot_user_id, envelope_id, told) do
     search_from = WithdrawalNotice.search_from(envelope_id)
 
     case notices(ports, post_id, bot_user_id, envelope_id, search_from, {[], 0}) do
@@ -390,10 +394,10 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
         swept.(swept(post_id, left))
 
       {:out_of_time, pages_read} ->
-        swept.({:sweep_stopped, post_id, {:search_out_of_time, pages_read}})
+        swept.({:sweep_stopped, post_id, told, {:search_out_of_time, pages_read}})
 
       {:error, refusal} ->
-        swept.({:sweep_stopped, post_id, {:read_messages, refusal}})
+        swept.({:sweep_stopped, post_id, told, {:read_messages, refusal}})
     end
   end
 

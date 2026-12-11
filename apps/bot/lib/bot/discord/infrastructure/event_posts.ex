@@ -133,11 +133,22 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
     end
   end
 
-  defp log_sweep(event_id, {:sweep_stopped, post_id, failure}) do
+  defp log_sweep(event_id, {:sweep_stopped, post_id, :posted, failure}) do
     Logger.warning(
       "The sweep for duplicate withdrawal notices in the forum post #{post_id} of event " <>
         "#{event_id} stopped: #{describe_stopped_notice_sweep(failure)}. The notice is " <>
         "posted; duplicates may remain until a moderator deletes them."
+    )
+  end
+
+  # A run that found its notice posted already posted nothing that could
+  # be a duplicate: its stopped sweep is no sign of one.
+  defp log_sweep(event_id, {:sweep_stopped, post_id, :already_posted, failure}) do
+    Logger.info(
+      "The sweep for duplicate withdrawal notices in the forum post #{post_id} of event " <>
+        "#{event_id} stopped: #{describe_stopped_notice_sweep(failure)}. The notice was " <>
+        "posted already and this run posted none; duplicates of other runs may remain until " <>
+        "a moderator deletes them."
     )
   end
 
