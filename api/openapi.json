@@ -3385,6 +3385,16 @@
               }
             }
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing is completed: the consumer is not the requesting client, which may complete its own effects only"
+          },
           "406": {
             "content": {
               "application/json": {

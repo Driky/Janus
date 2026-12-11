@@ -65,7 +65,10 @@ defmodule ServerWeb.OneTimeEffectController do
       {"The effect and the domain event it is of", "application/json",
        CompleteOneTimeEffectRequest, required: true},
     responses: [
-      no_content: "The effect is done whole, or has no claim to complete"
+      no_content: "The effect is done whole, or has no claim to complete",
+      forbidden:
+        {"Nothing is completed: the consumer is not the requesting client, which may complete its own effects only",
+         "application/json", ErrorResponse}
     ]
 
   def complete(%{body_params: request} = conn, _params) do
