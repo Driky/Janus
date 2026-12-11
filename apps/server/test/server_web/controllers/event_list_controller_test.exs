@@ -121,6 +121,36 @@ defmodule ServerWeb.EventListControllerTest do
     end
   end
 
+  # The spec checks only that a cursor is a UUID, so the controller checks
+  # it is an EventId too: a UUIDv7 in lowercase.
+  for {label, side, cursor} <- [
+        {"an older_than that is a UUIDv4", :older_than, "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5e"},
+        {"an older_than that is an uppercase UUIDv7", :older_than,
+         "0193A3B4-7C1E-7D2F-8A9B-0C1D2E3F4A5E"},
+        {"a newer_than that is a UUIDv4", :newer_than, "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5e"},
+        {"a newer_than that is an uppercase UUIDv7", :newer_than,
+         "0193A3B4-7C1E-7D2F-8A9B-0C1D2E3F4A5E"}
+      ] do
+    test "GET /api/discord-servers/:discord_server_id/events answers the 422 the API spec describes to #{label}",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      reader_id = register_person!(unique_snowflake())
+      expected_pointers = ["/#{unquote(side)}"]
+
+      conn =
+        get(
+          conn,
+          events_path(discord_server_id, [
+            {:acting_person_id, reader_id},
+            {unquote(side), unquote(cursor)}
+          ])
+        )
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
   # The web app lists events for the Person of its signed-in session.
   test "GET /api/discord-servers/:discord_server_id/events answers the web app too",
        %{conn: conn, discord_server_id: discord_server_id} do
