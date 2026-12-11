@@ -908,6 +908,54 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
   end
 
+  # The same race with the archiving: a run that read the event took
+  # place redrew its open post after the archiving's run edited the card
+  # and before that run closed it. The event read again is done: the run
+  # draws it again, as done, which reopens the post the archiving's run
+  # closed and closes and locks it again.
+  test "draws again, then closes and locks, the open post it redrew for an event done since it read it" do
+    stale =
+      event(%{
+        status: "took_place",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+    done = %{stale | status: "done"}
+    open = post(@post_id, @bot_user_id, stale.title)
+
+    closed_by_archiving = %{
+      open
+      | applied_tag_ids: [@done_tag_id],
+        archived?: true,
+        locked?: true
+    }
+
+    expected_last_card = %{embed: StatusCard.card(done)}
+    test_pid = self()
+
+    stub_no_other_posts()
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, done} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open} end)
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed_by_archiving} end)
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:card_redrawn, message})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+    assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
+  end
+
   # The read after the reopen is what tells a run that the event was
   # cancelled since it first read it: refused for good, the run fails
   # with it, and the next run for the event repairs the post.
