@@ -42,19 +42,27 @@ defmodule Bot.Discord.Domain.WithdrawalNotice do
   withdrew knowing it already, from the domain event `envelope_id`, and
   the PersonIds of the organizers it cannot tell: those with no Discord
   account (a web-only Person), whom only email, not built yet, would
-  reach.
+  reach. With no organizer left to mention there is no notice: one would
+  notify nobody, and only add a line to the post.
   """
   @spec notice([EventOrganizer.t()], String.t(), participant(), String.t()) ::
-          {:ok, t(), [String.t()]}
+          {:ok, t(), [String.t()]} | {:nobody_to_mention, [String.t()]}
   def notice(organizers, participant_id, participant, envelope_id) do
     {mentionable, unmentionable} =
       organizers
       |> Enum.reject(&(&1.person_id == participant_id))
       |> Enum.split_with(& &1.discord_user_id)
 
-    mentions = Enum.map(mentionable, & &1.discord_user_id)
+    unmentionable_ids = Enum.map(unmentionable, & &1.person_id)
 
-    notice = %{
+    case Enum.map(mentionable, & &1.discord_user_id) do
+      [] -> {:nobody_to_mention, unmentionable_ids}
+      mentions -> {:ok, drawn(mentions, participant, envelope_id), unmentionable_ids}
+    end
+  end
+
+  defp drawn(mentions, participant, envelope_id) do
+    %{
       content: Enum.map_join(mentions, " ", &"<@#{&1}>"),
       mentions: mentions,
       embed: %{
@@ -64,7 +72,5 @@ defmodule Bot.Discord.Domain.WithdrawalNotice do
         footer: "Withdrawal #{envelope_id}"
       }
     }
-
-    {:ok, notice, Enum.map(unmentionable, & &1.person_id)}
   end
 end
