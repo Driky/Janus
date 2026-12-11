@@ -7,7 +7,7 @@ defmodule Bot.Discord.Infrastructure.PrivateAnswer do
   """
 
   alias Bot.Discord.Domain.ButtonId
-  alias Bot.Discord.Infrastructure.SetupCardMessage
+  alias Bot.Discord.Infrastructure.ButtonRow
 
   @typedoc "The interaction response of a private answer."
   @type t ::
@@ -23,7 +23,7 @@ defmodule Bot.Discord.Infrastructure.PrivateAnswer do
   def response(content, controls) do
     %{
       type: 4,
-      data: %{content: content, flags: 64, components: SetupCardMessage.components(controls)}
+      data: %{content: content, flags: 64, components: ButtonRow.components(controls)}
     }
   end
 end

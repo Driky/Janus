@@ -28,6 +28,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.ButtonRow
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DiscordCall
   alias Bot.Discord.Infrastructure.SetupCardEvent
@@ -157,7 +158,7 @@ defmodule Bot.Discord.Infrastructure.PublishEventButton do
   defp with_controls(message, []), do: message
 
   defp with_controls(message, controls),
-    do: Map.put(message, :components, SetupCardMessage.components(controls))
+    do: Map.put(message, :components, ButtonRow.components(controls))
 
   defp edit_card(interaction, edit, answer) do
     case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do

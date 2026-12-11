@@ -28,6 +28,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.ButtonRow
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.DiscordCall
@@ -136,7 +137,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
     %{
       content: DraftEventReply.failure(failure),
       embeds: [],
-      components: SetupCardMessage.components(DraftEventReply.controls(modal_id))
+      components: ButtonRow.components(DraftEventReply.controls(modal_id))
     }
   end
 
