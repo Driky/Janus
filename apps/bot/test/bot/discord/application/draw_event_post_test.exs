@@ -698,6 +698,62 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert_received :closed_and_locked
   end
 
+  # A run that read the event before the cancel (a second bot during an
+  # overlapping deploy, a Refresh racing Yes, cancel it) finds the post
+  # the cancel's run closed and locked, and reopens it to redraw it as
+  # it read it. The event read again once it is done says it is
+  # cancelled: the run draws it again, as cancelled, and closes and locks
+  # it, however its first redraw went.
+  for {label, stale_card_answer} <- [
+        {"drawn", :ok},
+        {"refused", {:error, :missing_permissions}}
+      ] do
+    test "draws again, then closes and locks, the post it reopened for an event cancelled since it read it, its first redraw #{label}" do
+      stale =
+        event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}})
+
+      cancelled = %{stale | status: "cancelled"}
+
+      closed = %{
+        post(@post_id, @bot_user_id, stale.title)
+        | applied_tag_ids: [@cancelled_tag_id],
+          archived?: true,
+          locked?: true
+      }
+
+      reopened = %{closed | applied_tag_ids: [@scheduled_tag_id], archived?: false}
+      expected_last_card = %{embed: StatusCard.card(cancelled)}
+      test_pid = self()
+
+      stub_no_other_posts()
+      stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+      expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+      expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, reopened} end)
+      expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+      expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+        unquote(stale_card_answer)
+      end)
+
+      expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+        send(test_pid, {:card_redrawn, message})
+        :ok
+      end)
+
+      stub(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
+
+      expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+        send(test_pid, :closed_and_locked)
+        :ok
+      end)
+
+      assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+      assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
+    end
+  end
+
   # An event retitled, or whose status moved on, since the post was drawn.
   for {label, post_title, post_tag_ids} <- [
         {"a title that changed", "Picnic", ["1578694137836731003"]},
