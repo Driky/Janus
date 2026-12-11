@@ -308,6 +308,27 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
              {:error, {:read_discord_account, reason}}
   end
 
+  # As a drawing of the post and an update of its card do: a failure that
+  # may pass runs the follow again once, whole, every step being
+  # idempotent.
+  test "runs again once when Discord failed for a moment" do
+    unavailable = {:discord_unavailable, :timeout}
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+      {:error, unavailable}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, _text -> :ok end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
