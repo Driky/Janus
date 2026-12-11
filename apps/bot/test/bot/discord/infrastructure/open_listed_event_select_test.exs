@@ -64,6 +64,31 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
     assert ended == :done
   end
 
+  # The bot posts each option with an event's ID as its value, but
+  # Discord hands back whatever the pick carries, so anything else is
+  # answered as an event no longer there, without asking the server.
+  test "answers privately that the event is no longer available, and ends refused, for a value that is no event ID, without asking the server" do
+    interaction = select_interaction(@custom_id, ["Picnic by the lake"])
+    expected_edit = %{content: OverviewTab.no_longer_available()}
+    test_pid = self()
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, _ -> {:ok} end)
+    expect(Bot.ServerMock, :get_personal_event_view, 0, fn _event_id, _person_id -> :unused end)
+
+    expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+      send(test_pid, {:edited, edit})
+      {:ok, %{}}
+    end)
+
+    {ended, _log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+    assert_received {:edited, ^expected_edit}
+    assert ended == {:refused, :not_found}
+  end
+
   defp view(discord_server_id) do
     %PersonalEventView{
       event: %Event{
