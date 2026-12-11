@@ -187,6 +187,13 @@ defmodule Server.EventPlanning.Domain.Event do
   end
 
   @doc """
+  Marks `event` as took place at `now`, the current instant.
+  """
+  @spec mark_took_place(t(), DateTime.t()) :: {:ok, t(), []}
+  def mark_took_place(%__MODULE__{} = event, %DateTime{} = _now),
+    do: {:ok, %{event | status: :took_place}, []}
+
+  @doc """
   Records `post_id`, the forum post the bot created for the published
   `event`, in its forum post reference. The first post recorded wins (see
   `Server.EventPlanning.Domain.ForumPostReference.record_post/2`). A draft
