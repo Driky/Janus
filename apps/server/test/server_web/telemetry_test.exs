@@ -13,4 +13,16 @@ defmodule ServerWeb.TelemetryTest do
     assert %{description: ^expected_description} =
              Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
   end
+
+  # Summed over runs: how many events the scheduler marked as took place,
+  # so a reporter shows the follow-ups the scheduler unlocked.
+  test "sums the events the scheduler marked as took place" do
+    metric_name = [:server, :event_planning, :took_place, :marked, :count]
+
+    expected_description =
+      "Scheduled events the scheduler marked as took place, their end having passed"
+
+    assert %Telemetry.Metrics.Sum{description: ^expected_description} =
+             Enum.find(ServerWeb.Telemetry.metrics(), &(&1.name == metric_name))
+  end
 end
