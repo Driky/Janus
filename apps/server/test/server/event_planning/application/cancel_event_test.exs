@@ -169,6 +169,23 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
              {{:error, :no_longer_a_draft}, :scheduled, []}
   end
 
+  # The publish stores its forum channel between this cancel's read of the
+  # draft and its write: the store must refuse the cancel, so the
+  # published event is never cancelled on a consent given for a draft.
+  test "refuses a cancel given only while a draft that a publish overtook, recording no EventCancelled" do
+    draft = draft!()
+    publish = %{event_id: draft.id.value, acting_person_id: @organizer_id}
+
+    LateEventRepository.compete_before_cancel(fn ->
+      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, publish, @now)
+    end)
+
+    result = CancelEvent.run(LateEventRepository, Map.put(publish, :only_while_draft, true))
+
+    assert {result, stored_status(draft), recorded("EventCancelled")} ==
+             {{:error, :no_longer_a_draft}, :scheduled, []}
+  end
+
   # The API spec takes any UUID, and EventIds are UUIDv7s only.
   for {label, event_id} <- [
         {"no event has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"},
