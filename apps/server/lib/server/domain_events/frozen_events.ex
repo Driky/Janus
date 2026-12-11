@@ -764,7 +764,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   defp request_retry(frozen, head, now, retried) do
-    {requested_by, counts} = asker(frozen, retried)
+    {requested_by, counts} = asker(frozen, head, retried)
 
     case ParkedStreamMessages.request_held_replay(head, requested_by, now) do
       {:ok, _replaying} ->
@@ -808,16 +808,24 @@ defmodule Server.DomainEvents.FrozenEvents do
   # due retry a consumer asked for now (retry_now/3) is no automatic retry,
   # so repeated asks never grow the delay or reach the alert threshold.
   # A stuck replay asked for again is an automatic retry, whoever asked
-  # for the one stuck. The replay of the head of an Event frozen for order
-  # is no retry either: nothing failed on it, so it hands it on as a
-  # resume does, and a failure of it starts the schedule of a critical
-  # failure from no retry.
-  defp asker(%FrozenEventRow{retry_asked_at: %DateTime{}}, :requested),
+  # for the one stuck. While no retry of the frozen Event counted yet, the
+  # first replay of a head nothing failed on (no critical handler's error,
+  # no crash, no failed replay) is no retry either: the head of an Event
+  # frozen for order, or a next head the resume found not ready, which it
+  # would have asked for as a resume had it been ready. It goes out as a
+  # resume, so a failure of it starts the schedule from no retry. Once
+  # retries counted, the schedule of the failures goes on.
+  defp asker(%FrozenEventRow{retry_asked_at: %DateTime{}}, _head, :requested),
     do: {@retry_asked_for, 0}
 
-  defp asker(%FrozenEventRow{cause: "out_of_order"}, :requested), do: {@resume, 0}
+  defp asker(
+         %FrozenEventRow{retries: 0},
+         %ParkedStreamMessageRow{replays: 0, error: nil, crashes: nil, last_replay_error: nil},
+         :requested
+       ),
+       do: {@resume, 0}
 
-  defp asker(_frozen, _retried), do: {@automatic_retry, 1}
+  defp asker(_frozen, _head, _retried), do: {@automatic_retry, 1}
 
   # After the commit: the replay sent may still be handled by a consumer
   # that is slow rather than stopped.
