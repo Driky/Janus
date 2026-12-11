@@ -296,12 +296,16 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
          unmentionable
        ) do
     with {:ok, bot_user_id} <- bot_user(forums),
-         {:ok, {:posted, _unmentionable}} = posted <-
+         {:ok, {told, _unmentionable}} = result when told in [:posted, :already_posted] <-
            post_once(ports, post_id, bot_user_id, envelope_id, {notice, unmentionable}) do
       sweep(ports, post_id, bot_user_id, envelope_id)
-      read_again(ports, event, posted)
+      told_since(told, ports, event, result)
     end
   end
+
+  # Only a run that posted may have reopened the post.
+  defp told_since(:posted, ports, event, posted), do: read_again(ports, event, posted)
+  defp told_since(:already_posted, _ports, _event, already_posted), do: already_posted
 
   # Two bots of an overlapping deploy may both search before either
   # posts, and both post. Once posted, the post is searched again for

@@ -100,7 +100,8 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
       footer: "Withdrawal #{@envelope_id}"
     }
 
-    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+    # Once for the search, once for the sweep, which finds it alone.
+    expect(Bot.PostMessagesMock, :list_messages_after, 2, fn @post_id, @search_from ->
       {:ok, [notice]}
     end)
 
@@ -198,12 +199,10 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
       footer: "Withdrawal #{@envelope_id}"
     }
 
-    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
-      {:ok, full_page}
-    end)
-
-    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, ^newest_of_full_page ->
-      {:ok, [notice]}
+    # The search, then the sweep, page the same way.
+    stub(Bot.PostMessagesMock, :list_messages_after, fn
+      @post_id, @search_from -> {:ok, full_page}
+      @post_id, ^newest_of_full_page -> {:ok, [notice]}
     end)
 
     expect(Bot.PostMessagesMock, :create_message, 0, fn _post_id, _notice -> :ok end)
