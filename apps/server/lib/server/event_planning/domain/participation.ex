@@ -158,6 +158,8 @@ defmodule Server.EventPlanning.Domain.Participation do
   `ParticipationDeclined` alone for a Person with no participation, who
   never was on the roster, and `ParticipationDeclined`, then
   `RosterChanged`, for a participant Interested or Going, who leaves it.
+  A Person already Declined stays so and records nothing, so a repeat
+  click is answered as the first one was.
   """
   @spec decline_participation(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [ParticipationDeclined.t() | RosterChanged.t()]}
@@ -186,4 +188,12 @@ defmodule Server.EventPlanning.Domain.Participation do
 
     {:ok, %{participation | status: :declined}, recorded}
   end
+
+  defp declined(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :declined} =
+           participation
+       ),
+       do: {:ok, participation, []}
 end
