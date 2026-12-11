@@ -157,8 +157,10 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
 
   @typedoc """
   Why a run failed: too little time was left before the deadline to
-  start an attempt (`:no_time_to_notify`), or to read a page of the
-  post's messages (`:out_of_time`); the server names no post for the
+  start an attempt (`:no_time_to_notify`), or to read the next page of
+  the post's messages, with how many pages the search read
+  (`{:search_out_of_time, pages_read}`), or for the drawing of the
+  post it handed over (`:out_of_time`); the server names no post for the
   event once its post was drawn (`:post_not_recorded`); the step the
   server or Discord refused, and why; a failure that may pass with no
   time left to retry; or why the drawing of the post it handed over
@@ -166,6 +168,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   """
   @type failure ::
           :no_time_to_notify
+          | {:search_out_of_time, pages_read :: non_neg_integer()}
           | :out_of_time
           | :post_not_recorded
           | {:read_event
@@ -331,7 +334,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   defp sweep(%{messages: messages, swept: swept} = ports, post_id, bot_user_id, envelope_id) do
     search_from = WithdrawalNotice.search_from(envelope_id)
 
-    case notices(ports, post_id, bot_user_id, envelope_id, search_from, []) do
+    case notices(ports, post_id, bot_user_id, envelope_id, search_from, {[], 0}) do
       {:ok, found} ->
         left =
           for notice <- duplicates(found),
@@ -395,10 +398,10 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
     {notice, unmentionable} = drawn
     search_from = WithdrawalNotice.search_from(envelope_id)
 
-    case posted?(ports, post_id, bot_user_id, envelope_id, search_from) do
+    case posted?(ports, post_id, bot_user_id, envelope_id, search_from, 0) do
       {:ok, true} -> {:ok, {:already_posted, unmentionable}}
       {:ok, false} -> posted(create(ports, post_id, notice), post_id, unmentionable)
-      :out_of_time -> {:error, :out_of_time}
+      {:out_of_time, pages_read} -> {:error, {:search_out_of_time, pages_read}}
       {:error, refusal} -> refused(:read_messages, refusal, post_id)
     end
   end
@@ -439,33 +442,59 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # Each page is read only with an attempt's time left, so a run slowed
   # while it looks for the notice posts none, as a drawing of the post
   # creates none: the stream would kill it before the post, or between
-  # the post and the end of the run.
-  defp posted?(%{messages: messages} = ports, post_id, bot_user_id, envelope_id, after_id) do
-    with :ok <- time_for_a_page(ports),
+  # the post and the end of the run. Out of time, it says how many pages
+  # it read, `pages_read` so far.
+  defp posted?(
+         %{messages: messages} = ports,
+         post_id,
+         bot_user_id,
+         envelope_id,
+         after_id,
+         pages_read
+       ) do
+    with :ok <- time_for_a_page(ports, pages_read),
          {:ok, page} <- messages.list_messages_after(post_id, after_id) do
       cond do
-        Enum.any?(page, &WithdrawalNotice.posted?(&1, bot_user_id, envelope_id)) -> {:ok, true}
-        length(page) < @page_size -> {:ok, false}
-        true -> posted?(ports, post_id, bot_user_id, envelope_id, List.last(page).id)
+        Enum.any?(page, &WithdrawalNotice.posted?(&1, bot_user_id, envelope_id)) ->
+          {:ok, true}
+
+        length(page) < @page_size ->
+          {:ok, false}
+
+        true ->
+          posted?(ports, post_id, bot_user_id, envelope_id, List.last(page).id, pages_read + 1)
       end
     end
   end
 
   # Every notice of the domain event the bot posted among the messages
   # after `after_id`, paging forward to the last page, each page read only
-  # with an attempt's time left.
-  defp notices(%{messages: messages} = ports, post_id, bot_user_id, envelope_id, after_id, found) do
-    with :ok <- time_for_a_page(ports),
+  # with an attempt's time left, as in the search, `read` holding the
+  # notices found and the number of pages read so far.
+  defp notices(%{messages: messages} = ports, post_id, bot_user_id, envelope_id, after_id, read) do
+    {found, pages_read} = read
+
+    with :ok <- time_for_a_page(ports, pages_read),
          {:ok, page} <- messages.list_messages_after(post_id, after_id) do
       found = found ++ Enum.filter(page, &WithdrawalNotice.posted?(&1, bot_user_id, envelope_id))
 
       if length(page) < @page_size,
         do: {:ok, found},
-        else: notices(ports, post_id, bot_user_id, envelope_id, List.last(page).id, found)
+        else:
+          notices(
+            ports,
+            post_id,
+            bot_user_id,
+            envelope_id,
+            List.last(page).id,
+            {found, pages_read + 1}
+          )
     end
   end
 
-  defp time_for_a_page(ports) do
-    if Retry.time_left(ports) >= ports.attempt_time, do: :ok, else: :out_of_time
+  defp time_for_a_page(ports, pages_read) do
+    if Retry.time_left(ports) >= ports.attempt_time,
+      do: :ok,
+      else: {:out_of_time, pages_read}
   end
 end
