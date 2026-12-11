@@ -8,6 +8,8 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
+  alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.PersonalEventView
 
   setup :set_mox_private
@@ -23,6 +25,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
   @forum_id "1578694137836732426"
   @post_id "1578694137836750001"
   @bot_user_id "1578564390074974320"
+  @scheduled_tag_id "1578694137836731003"
   # The snowflake of a minute before the domain event (see
   # Bot.Discord.Domain.WithdrawalNotice.search_from/1).
   @search_from "1320598918551044096"
@@ -330,6 +333,43 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
              {:error, :out_of_time}
   end
 
+  # The post the EventPublished handler should have drawn is not recorded
+  # (that run failed, or was killed before recording it). Every handler
+  # for an event makes sure its post exists: the whole post is drawn,
+  # which finds it or creates it and records it, how it ended handed to
+  # the caller for its log, and the notice then posted in it.
+  test "draws the whole post of an event with no post recorded, then posts the notice in it" do
+    unrecorded = event(%{forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: nil}})
+    test_pid = self()
+    drawn = fn outcome -> send(test_pid, {:drawn, outcome}) end
+
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, unrecorded} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, _tag_ids, _message ->
+      send(test_pid, :created)
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id -> {:ok, event(%{})} end)
+    stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice ->
+      send(test_pid, :posted)
+      :ok
+    end)
+
+    assert NotifyWithdrawal.run(ports(%{drawn: drawn}), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received :created
+    assert_received {:drawn, :drawn}
+    assert_received :posted
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
@@ -403,5 +443,23 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
       },
       changes
     )
+  end
+
+  defp forum do
+    %Forum{
+      id: @forum_id,
+      guild_id: @guild_id,
+      permission_overwrites: [],
+      available_tags: [
+        %ForumTag{
+          id: @scheduled_tag_id,
+          name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        }
+      ],
+      flags: 16
+    }
   end
 end
