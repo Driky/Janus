@@ -21,7 +21,9 @@ defmodule ServerWeb.DomainEventStreamTest do
     %{pubsub: start_pubsub(test), tasks: start_supervised!(Task.Supervisor)}
   end
 
-  test "sends each domain event past the given position as a stream message with its position as id and its envelope as data",
+  # The envelope names the Event its domain event is about, beside its
+  # type, so a consumer can hold back the stream messages of one Event.
+  test "sends each domain event past the given position as a stream message with its position as id and its envelope, naming its Event, as data",
        %{pubsub: pubsub, tasks: tasks} do
     events = [WireEvent.roster_changed(), WireEvent.roster_changed()]
     spec = ServerWeb.ApiSpec.spec()
@@ -35,6 +37,7 @@ defmodule ServerWeb.DomainEventStreamTest do
           "data" => %{
             "type" => event.type,
             "id" => published.event_id,
+            "event_id" => event.payload["event_id"],
             "occurred_at" => DateTime.to_iso8601(published.occurred_at),
             "data" => event.payload
           }
