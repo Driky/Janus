@@ -228,8 +228,16 @@ defmodule Server.EventPlanning.Domain.Participation do
     do: withdrawn(event.id, person_id, participation)
 
   # Withdrawing is leaving the roster: a Person who never joined it has
-  # nothing to withdraw from.
+  # nothing to withdraw from, and a participant who declined already left
+  # it, their Can't make it kept as it is.
   defp withdrawn(_event_id, _person_id, nil), do: {:error, :not_on_roster}
+
+  defp withdrawn(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :declined}
+       ),
+       do: {:error, :not_on_roster}
 
   defp withdrawn(
          event_id,
