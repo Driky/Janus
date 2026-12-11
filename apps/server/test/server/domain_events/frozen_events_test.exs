@@ -568,6 +568,20 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert FrozenEvents.retry_now(consumer, gathering_id) == {:ok, :not_frozen}
     end
+
+    # One replay of a frozen Event is in flight at a time: its outcome
+    # sets the next retry, or goes on with the resume.
+    test "leaves the frozen Event as it is while a held stream message of it is replaying" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+
+      answer = FrozenEvents.retry_now(consumer, gathering_id)
+
+      assert {answer, Repo.get!(FrozenEventRow, frozen.id).next_retry_at} ==
+               {{:ok, :replay_in_flight}, nil}
+    end
   end
 
   describe "a crash parked at a held stream message" do
