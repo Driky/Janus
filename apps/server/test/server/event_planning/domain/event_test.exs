@@ -370,6 +370,17 @@ defmodule Server.EventPlanning.Domain.EventTest do
     assert Event.set_place(scheduled, place, other_person) == {:error, :not_an_organizer}
   end
 
+  # Where it took place no longer helps anyone get there.
+  for status <- [:took_place, :settling_up, :done] do
+    test "refuses to set the place of an event that is #{status}, which already took place" do
+      place = Place.new!("The lakeside pavilion")
+      {event, _event_drafted} = draft()
+      took_place = %{event | status: unquote(status)}
+
+      assert Event.set_place(took_place, place, @drafter) == {:error, :already_took_place}
+    end
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
