@@ -18,16 +18,16 @@ defmodule Server.DomainEvents.ParkedStreamMessagesTest do
   describe "park/4" do
     # Record, don't reconstruct: once the record is closed, retention may
     # delete the outbox row, and the record must still say what it was.
-    test "copies the domain event type, the envelope ID and the Event it is about from the outbox row" do
+    test "copies the domain event type, the envelope ID, the Event it is about and its Event version from the outbox row" do
       consumer = unique_consumer()
       gathering_id = Ecto.UUID.generate()
       published = record!(WireEvent.new("RosterChanged", %{"event_id" => gathering_id}))
-      expected = {"RosterChanged", published.event_id, gathering_id}
+      expected = {"RosterChanged", published.event_id, gathering_id, published.event_version}
 
       {parked, _notices} =
         ParkedStreamMessages.park(consumer, Position.of(published), @error, @crashes)
 
-      assert {parked.type, parked.envelope_id, parked.event_id} == expected
+      assert {parked.type, parked.envelope_id, parked.event_id, parked.event_version} == expected
     end
 
     # Every payload about an Event names it event_id, as a UUID; a domain
