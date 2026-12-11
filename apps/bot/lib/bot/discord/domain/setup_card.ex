@@ -123,20 +123,26 @@ defmodule Bot.Discord.Domain.SetupCard do
 
   @doc """
   What a click on Cancel event is answered with, privately, before
-  anything is cancelled: cancelling `event` is public and cannot be
-  undone, so the organizer confirms it with Yes, cancel it, a danger
-  button, or answers Keep it.
+  anything is cancelled: cancelling `event` cannot be undone, and is
+  public once it is published (a draft is discarded, and nobody but its
+  organizers ever sees it), so the organizer confirms it with Yes, cancel
+  it, a danger button, or answers Keep it.
   """
   @spec cancel_confirmation(Event.t()) :: message()
-  def cancel_confirmation(%Event{event_id: event_id, title: title}) do
+  def cancel_confirmation(%Event{event_id: event_id, title: title} = event) do
     %{
-      content: "Cancel #{title}? Everyone will see it is off, and this cannot be undone.",
+      content: "Cancel #{title}? #{cancel_consequence(event)}",
       controls: [
         Map.put(control("Yes, cancel it", @confirm_cancel, event_id), :style, :danger),
         control("Keep it", @keep, event_id)
       ]
     }
   end
+
+  defp cancel_consequence(%Event{status: "draft"}),
+    do: "It is a draft: it is discarded, nobody else ever sees it, and this cannot be undone."
+
+  defp cancel_consequence(%Event{}), do: "Everyone will see it is off, and this cannot be undone."
 
   @doc """
   What the organizer is told, privately, once `event` is cancelled: it is
