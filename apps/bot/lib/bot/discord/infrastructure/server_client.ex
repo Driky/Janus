@@ -42,6 +42,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DeclareInterestConflict
   alias Janus.Client.DeclareInterestRequest
+  alias Janus.Client.DeclineParticipationConflict
   alias Janus.Client.DeclineParticipationRequest
   alias Janus.Client.DiscordPersonResponse
   alias Janus.Client.DiscordServerContext
@@ -548,16 +549,30 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       {:ok, _participation} ->
         :ok
 
-      {:error, %Error{reason: reason} = error} ->
+      {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
           action: "Declining the participation of Person #{person_id} in event #{event_id}",
           response: "Participation"
         }
 
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
-        {:error, read_failure(reason)}
+        {:error, decline_participation_failure(reason, details)}
     end
   end
+
+  # The 409 says why the event takes no decline, machine readably; a 409
+  # without that reason, which the spec does not describe, is refused
+  # otherwise.
+  defp decline_participation_failure(
+         {:error_response, 409},
+         %DeclineParticipationConflict{errors: %{reason: reason}}
+       ),
+       do: decline_conflict(reason)
+
+  defp decline_participation_failure(reason, _details), do: read_failure(reason)
+
+  defp decline_conflict("not_published"), do: :not_published
+  defp decline_conflict("no_longer_open"), do: :no_longer_open
 
   @impl true
   def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)
