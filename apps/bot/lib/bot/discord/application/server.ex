@@ -148,6 +148,33 @@ defmodule Bot.Discord.Application.Server do
               {:ok, Event.t()} | {:error, publish_failure()}
 
   @typedoc """
+  Who cancels: the acting Person. Only the event's organizers cancel it,
+  whatever their role in its Discord server, so the Discord server the
+  member acts in does not go with it.
+  """
+  @type cancel_request :: %{person_id: String.t()}
+
+  @typedoc """
+  Why the server did not cancel: no event the Person may see
+  (`:not_found`); the Person does not organize the event
+  (`:not_an_organizer`); the event took place, is settling up or done
+  (`:already_took_place`); the server could not be reached, timed out,
+  failed, gave up waiting for the request or limited the bot's rate
+  (`:unavailable`); or it refused the request otherwise (`:rejected`).
+  """
+  @type cancel_failure ::
+          :not_found | :not_an_organizer | :already_took_place | :unavailable | :rejected
+
+  @doc """
+  Cancels the event `event_id`, before it took place: it is off. An event
+  cancelled already is answered as it is, the server recording nothing.
+  Returns the event as the server cancelled it, or a coarse reason, the
+  implementation having logged the whole cause.
+  """
+  @callback cancel_event(event_id :: String.t(), cancel_request()) ::
+              {:ok, Event.t()} | {:error, cancel_failure()}
+
+  @typedoc """
   Why the server did not record the Person's interest: no event the
   Person may see (`:not_found`); the event is a draft its organizer sees
   (`:not_published`); it took place, is settling up, done or cancelled

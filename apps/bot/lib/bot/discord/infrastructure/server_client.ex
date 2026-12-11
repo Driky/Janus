@@ -35,6 +35,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Infrastructure.StreamCheckpoints
+  alias Janus.Client.CancelEventRequest
   alias Janus.Client.ConsumerPositionResponse
   alias Janus.Client.DeclareInterestConflict
   alias Janus.Client.DeclareInterestRequest
@@ -383,6 +384,24 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   defp conflict("not_a_draft"), do: :not_a_draft
   defp conflict("start_passed"), do: :start_passed
   defp conflict("no_forum_channel"), do: :no_forum_channel
+
+  @impl true
+  def cancel_event(event_id, request), do: cancel_event(event_id, request, @timeout_ms)
+
+  @doc """
+  Cancels an event like `cancel_event/2`, giving up after `timeout_ms`
+  milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec cancel_event(String.t(), Server.cancel_request(), pos_integer(), keyword()) ::
+          {:ok, Event.t()} | {:error, Server.cancel_failure()}
+  def cancel_event(event_id, request, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %CancelEventRequest{acting_person_id: request.person_id}
+
+    case Operations.cancel_event(event_id, body, options) do
+      {:ok, event} -> {:ok, to_event(event)}
+    end
+  end
 
   @impl true
   def declare_interest(event_id, person_id),
