@@ -151,6 +151,22 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # Another run holds the request's claim, a second bot of an overlapping
+  # deploy maybe posting it right now: the run fails, so the Event
+  # freezes, and the log says why and what the retry does.
+  test "returns and logs that another run holds the request when its claim is held" do
+    stub_draw()
+    stub_claim(:held)
+
+    expected_line =
+      "[error] Asking those Interested in event #{@event_id} to confirm its date failed: " <>
+        "another run holds the claim of its confirm request"
+
+    {result, log} = with_log(fn -> EventScheduledHandler.handle_event(event_scheduled()) end)
+
+    assert {result, log =~ expected_line} == {{:error, {:claim_request, :held}}, true}
+  end
+
   # A post a moderator deleted can never be asked in, now or on a retry,
   # so the Event is not frozen over it: the warning names the event and
   # the post.
