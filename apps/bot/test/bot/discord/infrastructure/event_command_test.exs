@@ -338,6 +338,39 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
     end
   end
 
+  # A bug in the bot is logged without the arguments its stack frames
+  # carry, which hold what the member typed, and the member still gets
+  # the autocomplete's one response.
+  test "/event view suggests no event, logs the crash without what the member typed, and ends refused as crashed, when reading crashes" do
+    typed = "Picnic at Ada's place"
+    interaction = autocomplete_interaction("event", "view", "name", typed)
+    expected_answer = %{type: 8, data: %{choices: []}}
+
+    expected_line =
+      "[error] Suggesting the events of the autocomplete interaction 1300000000000000008 by " <>
+        "name crashed: "
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :find_events_by_name, fn _user_id, _server_id, name ->
+      raise ArgumentError, "bad port for " <> name
+    end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {ended, log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+    assert_received {:answered, ^expected_answer}
+    assert {log =~ expected_line, log =~ typed} == {true, false}
+    assert ended == {:refused, :crashed}
+  end
+
   defp entry(event_id, title) do
     %EventListEntry{
       event_id: event_id,
