@@ -14,9 +14,12 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandler do
   marker or creates it, records it, then closes and locks it. Its post
   goes unrecorded when its `EventPublished` handler failed and a Janus
   admin dismissed that domain event, when that handler failed before it
-  was critical, or when the freeze itself failed three times (the server
-  unreachable), so that the server parked the `EventPublished` stream
-  message as a crash and the stream moved past it with no Event frozen.
+  was critical, or when the server refused the freeze, or failed it with
+  a 5xx, three times in a row while the crash reports reached it, so that
+  it parked the `EventPublished` stream message as a crash and the stream
+  moved past it with no Event frozen. Parking needs three crash reports
+  to reach the server: with the server unreachable, none does, nothing is
+  parked, and the bot retries the freeze until the server is back.
   The draw's outcomes with nothing to draw return `:ok`, so they never
   freeze the Event: the event is not published, or its post is gone,
   which the draw returns as done. A cancelled event always has the
