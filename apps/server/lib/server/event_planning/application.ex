@@ -23,6 +23,7 @@ defmodule Server.EventPlanning.Application do
       MarkEventsTookPlace,
       PublishEvent,
       RecordForumPost,
-      SetPlace
+      SetPlace,
+      WithdrawParticipation
     ]
 end

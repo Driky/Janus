@@ -219,6 +219,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   defp taking(:interested), do: EventStatus.taking_interest()
   defp taking(:going), do: EventStatus.taking_going()
   defp taking(:declined), do: EventStatus.taking_decline()
+  defp taking(:withdrawn), do: EventStatus.taking_withdrawal()
 
   # Stored values passed the domain's rules when they were written, so they
   # are trusted here.
