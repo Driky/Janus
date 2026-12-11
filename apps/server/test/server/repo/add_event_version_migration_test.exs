@@ -1,0 +1,102 @@
+defmodule Server.Repo.AddEventVersionMigrationTest do
+  # Migrates a throwaway database of its own through Server.ReleaseTestRepo,
+  # whose configuration, like the release tests', lives in the application
+  # environment the whole VM shares: not async.
+  use ExUnit.Case, async: false
+
+  alias Ecto.Adapters.Postgres
+  alias Server.ReleaseTestRepo
+
+  @app :janus_server
+  @migrations Application.app_dir(@app, "priv/repo/migrations")
+  # The last migration before Events had a version.
+  @before_version 20_261_211_180_000
+
+  setup do
+    repo_config =
+      Server.Repo.config()
+      |> Keyword.take([:username, :password, :hostname, :port])
+      |> Keyword.put(:database, "#{Server.Repo.config()[:database]}_event_version_migration")
+
+    _ = Postgres.storage_down(repo_config)
+    :ok = Postgres.storage_up(repo_config)
+    Application.put_env(@app, ReleaseTestRepo, repo_config)
+
+    # The migrator compiles the migration files again, which mix test has
+    # already compiled to migrate the test database.
+    previous_ignore_module_conflict = Code.get_compiler_option(:ignore_module_conflict)
+    Code.put_compiler_option(:ignore_module_conflict, true)
+
+    on_exit(fn ->
+      Code.put_compiler_option(:ignore_module_conflict, previous_ignore_module_conflict)
+      Application.delete_env(@app, ReleaseTestRepo)
+      :ok = Postgres.storage_down(repo_config)
+    end)
+  end
+
+  # Each Event's retained domain events take the versions 1..n in outbox
+  # order, and the Event the highest, so the guard holds from the start.
+  test "numbers the outbox rows of each Event in outbox order and gives the Event the highest" do
+    picnic_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    hike_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+    quiet_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5e"
+
+    expected = %{
+      outbox: [
+        ["EventDrafted", picnic_id, 1],
+        ["EventDrafted", hike_id, 1],
+        ["ForumChannelSet", nil, nil],
+        ["EventPublished", picnic_id, 2],
+        ["EventCancelled", picnic_id, 3]
+      ],
+      events: [[picnic_id, 3], [hike_id, 1], [quiet_id, 0]]
+    }
+
+    {:ok, migrated, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, to: @before_version, log: false)
+        Enum.each([picnic_id, hike_id, quiet_id], &insert_event!(repo, &1))
+        insert_outbox_row!(repo, "EventDrafted", %{"event_id" => picnic_id})
+        insert_outbox_row!(repo, "EventDrafted", %{"event_id" => hike_id})
+        insert_outbox_row!(repo, "ForumChannelSet", %{"forum_channel_id" => "1234"})
+        insert_outbox_row!(repo, "EventPublished", %{"event_id" => picnic_id})
+        insert_outbox_row!(repo, "EventCancelled", %{"event_id" => picnic_id})
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+        %{
+          outbox:
+            repo.query!("""
+            SELECT type, payload->>'event_id', event_version FROM domain_events.outbox
+            ORDER BY transaction_id, sequence
+            """).rows,
+          events:
+            repo.query!("""
+            SELECT id::text, version FROM event_planning.events
+            ORDER BY version DESC, id
+            """).rows
+        }
+      end)
+
+    assert migrated == expected
+  end
+
+  defp insert_event!(repo, event_id) do
+    repo.query!("""
+    INSERT INTO event_planning.events
+      (id, discord_server_id, status, title, description, mode, starts_at, time_zone,
+       duration_minutes, organizer_ids, inserted_at, updated_at)
+    VALUES
+      ('#{event_id}', '1100000000000000001', 'draft', 'Picnic by the lake', '', 'call_for_interest',
+       NULL, NULL, NULL, ARRAY['0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b']::uuid[], now(), now())
+    """)
+  end
+
+  # One statement per row, so each row is a transaction of its own, as
+  # commands recorded them.
+  defp insert_outbox_row!(repo, type, payload) do
+    repo.query!("INSERT INTO domain_events.outbox (type, payload) VALUES ($1, $2)", [
+      type,
+      payload
+    ])
+  end
+end
