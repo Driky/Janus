@@ -155,6 +155,32 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     end
   end
 
+  # The only organizer withdrew: a notice would mention nobody, notify
+  # nobody and only add a line to the post, so nothing is posted, nor
+  # read. An organizer with no Discord account is given back for the log.
+  test "posts nothing, reading nothing in the post, when no organizer is left to mention" do
+    web_only_id = "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e12"
+
+    organizers = [
+      %EventOrganizer{
+        person_id: @person_id,
+        display_name: "Bea",
+        discord_user_id: @discord_user_id
+      },
+      %EventOrganizer{person_id: web_only_id, display_name: "Cy", discord_user_id: nil}
+    ]
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      {:ok, event(%{organizers: organizers})}
+    end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, 0, fn _post_id, _after_id -> {:ok, []} end)
+    expect(Bot.PostMessagesMock, :create_message, 0, fn _post_id, _notice -> :ok end)
+
+    assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:nobody_to_mention, [web_only_id]}}
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
