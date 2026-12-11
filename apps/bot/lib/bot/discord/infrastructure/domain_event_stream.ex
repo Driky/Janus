@@ -1095,7 +1095,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     state |> remember(event) |> move_position(position)
   end
 
-  defp freeze(_event, event_id, position, error, state) do
+  defp freeze(event, event_id, position, error, state) do
     case state.frozen_events.freeze_event(
            state.consumer,
            position,
@@ -1104,6 +1104,12 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
            connection(state)
          ) do
       :ok ->
+        Logger.warning(
+          "The server froze Event #{event_id} at position #{position} (#{event.type}, " <>
+            "envelope ID #{event.id}): a critical handler failed on it. The server retries it " <>
+            "with a growing delay, and holds back the Event's later stream messages until then."
+        )
+
         :ok = redraw(event_id, state)
         moved_by_server(%{state | frozen: MapSet.put(state.frozen, event_id)}, position)
 
