@@ -33,6 +33,9 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
       {:error, :no_longer_open} ->
         edit_reply(interaction, DeclineReply.no_longer_open(), {:refused, :no_longer_open})
 
+      {:error, :rejected} ->
+        edit_reply(interaction, DeclineReply.not_recorded(), {:refused, :rejected})
+
       {:error, :unavailable} ->
         edit_reply(interaction, DeclineReply.not_confirmed(), {:refused, :unavailable})
     end
