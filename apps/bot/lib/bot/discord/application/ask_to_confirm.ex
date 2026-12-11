@@ -16,9 +16,17 @@ defmodule Bot.Discord.Application.AskToConfirm do
   @max_pages 5
 
   def run(%{drawn: drawn} = ports, request) do
-    {:ok, outcome} = DrawEventPost.run(Map.delete(ports, :drawn), request.event_id)
-    drawn.(outcome)
+    case DrawEventPost.run(Map.delete(ports, :drawn), request.event_id) do
+      {:ok, outcome} ->
+        drawn.(outcome)
+        ask_if_scheduled(ports, request)
 
+      {:error, _failure} = failed ->
+        failed
+    end
+  end
+
+  defp ask_if_scheduled(ports, request) do
     case ports.server.get_event(request.event_id, nil) do
       {:ok, %Event{status: "scheduled"} = event} ->
         if same_date?(event.schedule, request.schedule),
