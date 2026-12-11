@@ -1560,6 +1560,37 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @cancel_operation_id)
   end
 
+  # The cancel an organizer confirmed while the event was a draft still
+  # cancels it while it is one, privately, recording one EventCancelled.
+  test "POST /api/events/:event_id/cancel cancels a draft for a cancel given only while a draft, recording one EventCancelled, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    [organizer_id] = drafted["organizer_ids"]
+    request = Map.put(cancel_request(organizer_id), "only_while_draft", true)
+    expected = {"cancelled", 1}
+
+    conn = post_json(conn, ~p"/api/events/#{drafted["event_id"]}/cancel", request)
+
+    assert {json_response(conn, 200)["status"], cancelled_count()} == expected
+    assert_operation_response(conn, @cancel_operation_id)
+  end
+
+  # only_while_draft is a boolean: anything else is refused before the
+  # event is read.
+  test "POST /api/events/:event_id/cancel answers the 422 the API spec describes, naming /only_while_draft, to a value that is no boolean, cancelling nothing",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id)
+    [organizer_id] = drafted["organizer_ids"]
+    request = Map.put(cancel_request(organizer_id), "only_while_draft", "yes")
+    expected_pointers = ["/only_while_draft"]
+
+    conn = post_json(conn, ~p"/api/events/#{drafted["event_id"]}/cancel", request)
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert {Enum.map(fields, & &1["pointer"]), cancelled_count()} == {expected_pointers, 0}
+    assert_operation_response(conn, @cancel_operation_id)
+  end
+
   for {label, acting_person_id} <- [
         {"no Person has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"},
         {"is a UUID but no PersonId", "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5d"}
