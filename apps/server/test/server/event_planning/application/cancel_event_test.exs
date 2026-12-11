@@ -54,6 +54,17 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
     assert {result, EctoEventRepository.fetch(draft.id)} == {{:error, :not_found}, {:ok, draft}}
   end
 
+  # The API spec takes any UUID, and EventIds are UUIDv7s only.
+  for {label, event_id} <- [
+        {"no event has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"},
+        {"is a UUID of another version, which no event has",
+         "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"}
+      ] do
+    test "finds no event to cancel under an ID #{label}" do
+      assert cancel(unquote(event_id), @organizer_id) == {:error, :not_found}
+    end
+  end
+
   defp cancel(event_id, acting_person_id),
     do:
       CancelEvent.run(EctoEventRepository, %{
