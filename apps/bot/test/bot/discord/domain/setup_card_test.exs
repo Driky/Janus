@@ -231,6 +231,20 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert controls == expected_controls
   end
 
+  # Cancelled is reachable from any status before Took place, a draft
+  # included. The custom IDs already posted keep their action, so this
+  # pins it.
+  for status <- ["draft", "gauging_interest", "picking_a_date", "scheduled"] do
+    test "has Cancel event, cancel_event:<event_id>, last for an event that is #{status}" do
+      expected_control = {"Cancel event", "cancel_event:#{@event_id}"}
+
+      control =
+        SetupCard.card(event(%{status: unquote(status)}), @drawn_at).controls |> List.last()
+
+      assert {control.label, ButtonId.encode(control.button_id)} == expected_control
+    end
+  end
+
   # Where the event is posted, as a channel mention Discord shows as the
   # post's title and links to.
   test "names the forum post of a published event once the server has its ID" do
