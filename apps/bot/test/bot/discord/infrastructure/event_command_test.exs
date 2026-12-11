@@ -9,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
   alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventChoice
+  alias Bot.Discord.Domain.EventListEntry
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.StartHere
@@ -22,6 +23,7 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
 
   @person_id "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
+  @other_event_id "0193f1a2-7b3c-7def-8123-456789abcde0"
   @discord_server_id "1100000000000000001"
 
   setup do
@@ -270,6 +272,52 @@ defmodule Bot.Discord.Infrastructure.EventCommandTest do
       stub(Bot.ServerMock, :get_personal_event_view, fn _id, _person ->
         raise ArgumentError, "bad port"
       end)
+
+  # Discord sends an autocomplete on each keystroke, and shows the
+  # choices its one response gives: an event's title and date, sending its
+  # ID once picked.
+  test "/event view suggests, as the member types a name, the events of the Discord server the server finds by it, and ends done" do
+    typed = "games"
+    interaction = autocomplete_interaction("event", "view", "name", typed)
+    entries = [entry(@event_id, "Board games night"), entry(@other_event_id, "Board games")]
+
+    expected_answer = %{
+      type: 8,
+      data: %{choices: Enum.map(entries, &EventChoice.choice/1)}
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :find_events_by_name, fn user_id, server_id, name ->
+      send(test_pid, {:found_for, user_id, server_id, name})
+      {:ok, entries}
+    end)
+
+    stub(Bot.DiscordApiMock, :create_interaction_response, fn _interaction, response ->
+      send(test_pid, {:answered, response})
+      {:ok}
+    end)
+
+    {ended, _log} =
+      with_interaction_log(fn ->
+        Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+      end)
+
+    assert_received {:found_for, "80351110224678912", @discord_server_id, ^typed}
+    assert_received {:answered, ^expected_answer}
+    assert ended == :done
+  end
+
+  defp entry(event_id, title) do
+    %EventListEntry{
+      event_id: event_id,
+      title: title,
+      status: "scheduled",
+      mode: :fixed_date,
+      schedule: nil,
+      participation_status: nil
+    }
+  end
 
   # A view of an event of the Discord server `discord_server_id`, as the
   # server gives it to the member, who has no participation in it.
