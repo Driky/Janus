@@ -104,6 +104,16 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert_received :closed_and_locked
   end
 
+  # A later change moved the date since (a reschedule, once it exists),
+  # and asks for confirmations itself: this request, for a date gone,
+  # asks nobody.
+  test "asks nobody, reading no roster, once the event's date differs from the one set" do
+    moved = %{@schedule | starts_at: ~U[2026-12-19 18:00:00Z], ends_at: ~U[2026-12-19 21:00:00Z]}
+    stub_draw(event(%{schedule: moved}))
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, :date_moved}
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
