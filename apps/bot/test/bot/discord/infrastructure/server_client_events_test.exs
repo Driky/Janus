@@ -23,6 +23,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
                 "status" => "draft",
                 "title" => "Picnic by the lake",
                 "description" => "Bring something to share.",
+                "mode" => "fixed_date",
                 "schedule" => %{
                   "starts_at" => "2027-03-14T18:30:00Z",
                   "ends_at" => "2027-03-14T21:00:00Z",

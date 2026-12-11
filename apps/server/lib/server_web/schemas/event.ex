@@ -37,7 +37,7 @@ defmodule ServerWeb.Schemas.Event do
             "cancelled"
           ],
           description:
-            "Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with no start yet. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed start becomes scheduled when it is published. took_place: its date has passed and remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place."
+            "Where the event is in its lifecycle. draft: private to its organizers until published. gauging_interest: a call for interest, with a tentative date or none. picking_a_date: a date poll is open. scheduled: the start is fixed; an event drafted with a fixed date becomes scheduled when it is published. took_place: its date has passed and remaining expenses are recorded. settling_up: transfers are proposed, sent and confirmed. done: the post is closed and locked. cancelled: an organizer cancelled it, before it took place."
         },
         title: %Schema{
           type: :string,
@@ -46,6 +46,12 @@ defmodule ServerWeb.Schemas.Event do
         description: %Schema{
           type: :string,
           description: "What the event is about, as the organizer wrote it. May be empty."
+        },
+        mode: %Schema{
+          type: :string,
+          enum: ["fixed_date", "call_for_interest"],
+          description:
+            "How the event starts, chosen when it is drafted. fixed_date: its schedule is its date, and publishing makes it scheduled. call_for_interest: to see who would come before the date is fixed; its schedule, when it has one, is a tentative date, and publishing makes it gauge interest whether it has one or not."
         },
         schedule: ServerWeb.Schemas.EventSchedule,
         place: %Schema{
@@ -90,6 +96,7 @@ defmodule ServerWeb.Schemas.Event do
         :status,
         :title,
         :description,
+        :mode,
         :schedule,
         :place,
         :forum_post,

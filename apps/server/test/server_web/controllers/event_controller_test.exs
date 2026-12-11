@@ -37,6 +37,7 @@ defmodule ServerWeb.EventControllerTest do
       "status" => "draft",
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
+      "mode" => "fixed_date",
       "schedule" => %{
         "starts_at" => "2099-06-12T16:00:00Z",
         "ends_at" => "2099-06-12T19:00:00Z",

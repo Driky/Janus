@@ -19,6 +19,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientPublishTest do
       "status" => "scheduled",
       "title" => "Picnic by the lake",
       "description" => "Bring something to share.",
+      "mode" => "call_for_interest",
       "schedule" => nil,
       "forum_post" => %{"forum_channel_id" => "1578694137836732426", "post_id" => post_id},
       "organizer_ids" => [@person_id],

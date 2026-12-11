@@ -31,6 +31,7 @@ defmodule ServerWeb.Schemas.EventTest do
       "status" => "gauging_interest",
       "title" => "Picnic by the lake",
       "description" => "",
+      "mode" => "call_for_interest",
       "schedule" => nil,
       "place" => nil,
       "forum_post" => nil,

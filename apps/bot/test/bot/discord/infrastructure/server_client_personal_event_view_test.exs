@@ -21,6 +21,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonalEventViewTest do
     "status" => "gauging_interest",
     "title" => "Picnic by the lake",
     "description" => "Bring something to share.",
+    "mode" => "call_for_interest",
     "schedule" => nil,
     "place" => nil,
     "forum_post" => nil,
