@@ -116,7 +116,15 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   test "finds the request that drafted a call for interest, with no schedule" do
     {drafted, event_drafted} = draft(Uniq.UUID.uuid7())
     event = %{drafted | mode: :call_for_interest, schedule: nil}
-    request = %{request(drafted) | starts_at: nil, time_zone: nil, duration_minutes: nil}
+
+    request = %{
+      request(drafted)
+      | mode: "call_for_interest",
+        starts_at: nil,
+        time_zone: nil,
+        duration_minutes: nil
+    }
+
     :ok = EctoEventRepository.add_draft(event, request, [event_drafted])
 
     assert EctoEventRepository.find_draft_request(@drafter, request.idempotency_key) ==
@@ -151,6 +159,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
             discord_server_id: event.discord_server_id.value,
             title: event.title.value,
             description: event.description.value,
+            mode: "call_for_interest",
             inserted_at: DateTime.utc_now()
           },
           unquote(Macro.escape(schedule_columns))
@@ -337,6 +346,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
       discord_server_id: event.discord_server_id.value,
       title: event.title.value,
       description: event.description.value,
+      mode: Atom.to_string(event.mode),
       starts_at: event.schedule.starts_at,
       time_zone: event.schedule.time_zone.name,
       duration_minutes: event.schedule.duration.minutes

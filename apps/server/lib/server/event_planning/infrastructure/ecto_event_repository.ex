@@ -173,6 +173,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       discord_server_id: record.discord_server_id,
       title: record.title,
       description: record.description,
+      mode: record.mode,
       starts_at: record.starts_at,
       time_zone: record.time_zone,
       duration_minutes: record.duration_minutes
@@ -235,6 +236,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       discord_server_id: request.discord_server_id,
       title: request.title,
       description: request.description,
+      mode: request.mode,
       starts_at: request.starts_at,
       time_zone: request.time_zone,
       duration_minutes: request.duration_minutes,

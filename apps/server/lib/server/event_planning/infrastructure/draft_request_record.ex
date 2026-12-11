@@ -20,6 +20,7 @@ defmodule Server.EventPlanning.Infrastructure.DraftRequestRecord do
     field :discord_server_id, :string
     field :title, :string
     field :description, :string
+    field :mode, :string
     field :starts_at, :utc_datetime
     field :time_zone, :string
     field :duration_minutes, :integer

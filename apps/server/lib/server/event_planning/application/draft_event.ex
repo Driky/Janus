@@ -122,15 +122,18 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   # The request as a DraftRequest under the same key, to compare with the
   # one that drafted: its start as the instant the zone's rules give it,
   # or nil when they give none, which no stored request with a zone has.
-  # A call for interest states no schedule, a value like any other: only
-  # another call for interest compares equal to it.
+  # The mode is compared as asked, so the same date as a fixed date and as
+  # a call for interest are two drafts. A call for interest with no date
+  # states no schedule, a value like any other: only another such call for
+  # interest compares equal to it.
   defp asked(%DraftRequest{} = drafted, input) do
     struct!(
       %DraftRequest{
         drafted
         | discord_server_id: input.discord_server_id,
           title: input.title,
-          description: input.description
+          description: input.description,
+          mode: input.mode
       },
       asked_schedule(input.schedule)
     )
@@ -248,6 +251,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
           discord_server_id: input.discord_server_id,
           title: input.title,
           description: input.description,
+          mode: input.mode,
           starts_at: nil,
           time_zone: nil,
           duration_minutes: nil

@@ -13,6 +13,7 @@ defmodule Server.EventPlanning.Domain.DraftRequestTest do
     discord_server_id: "1100000000000000001",
     title: "Picnic by the lake",
     description: "Bring something to share.",
+    mode: "fixed_date",
     starts_at: ~U[2027-06-12 16:00:00Z],
     time_zone: "Europe/Paris",
     duration_minutes: 180
