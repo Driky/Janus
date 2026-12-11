@@ -155,16 +155,19 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
 
   # Nothing to follow is no failure, so the Event is not frozen; the log
   # says why nothing was done, naming the Person by PersonId alone.
-  for {label, event_read, account, expected_why} <- [
-        {"a Person with no Discord account", :published, {:ok, nil},
+  for {label, event_read, account, participation_status, expected_why} <- [
+        {"a Person with no Discord account", :published, {:ok, nil}, "interested",
          "the Person has no Discord account"},
-        {"a PersonId no Person has", :published, {:error, :not_found},
+        {"a PersonId no Person has", :published, {:error, :not_found}, "interested",
          "no Person has the PersonId any more"},
-        {"an event a reader acting for no Person does not see", :not_found, nil,
+        {"an event a reader acting for no Person does not see", :not_found, nil, "interested",
          "the event is not published, or gone"},
-        {"a cancelled event", :cancelled, nil, "the event is cancelled, its post closed"},
-        {"an event that took place", :took_place, nil,
-         "the event takes no more interest, as it took place, is settling up or done"}
+        {"a cancelled event", :cancelled, nil, "interested",
+         "the event is cancelled, its post closed"},
+        {"an event that took place", :took_place, nil, "interested",
+         "the event takes no more interest, as it took place, is settling up or done"},
+        {"a Person no longer on the roster", :published, {:ok, "80351110224678913"}, nil,
+         "the Person is no longer on the event's roster"}
       ] do
     test "succeeds, logging why there is nothing to follow, for #{label}" do
       expected_line =
@@ -175,6 +178,15 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
 
       stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
         unquote(Macro.escape(account))
+      end)
+
+      stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+        {:ok,
+         %PersonalEventView{
+           event: event(),
+           participation_status: unquote(participation_status),
+           roster: []
+         }}
       end)
 
       {result, log} =
