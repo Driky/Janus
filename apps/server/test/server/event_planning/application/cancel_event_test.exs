@@ -95,6 +95,24 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
              {EctoEventRepository.fetch(event.id), expected_recorded_count}
   end
 
+  # A cancel racing a publish of the same draft: the publish stores its
+  # forum channel between this cancel's read and its write. The event
+  # stored is a published event, cancelled, which every reader sees and
+  # whose post the bot draws, so the answer must not show the draft as
+  # read, with no forum post reference.
+  test "answers a cancel that a publish overtook with the published event it cancelled" do
+    draft = draft!()
+    publish = %{event_id: draft.id.value, acting_person_id: @organizer_id}
+
+    LateEventRepository.compete_before_cancel(fn ->
+      PublishEvent.run(EctoEventRepository, ForumChannelsStubs.WithForum, publish, @now)
+    end)
+
+    result = CancelEvent.run(LateEventRepository, publish)
+
+    assert result == EctoEventRepository.fetch(draft.id)
+  end
+
   # The API spec takes any UUID, and EventIds are UUIDv7s only.
   for {label, event_id} <- [
         {"no event has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"},
