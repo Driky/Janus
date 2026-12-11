@@ -150,6 +150,23 @@ defmodule Server.DomainEvents.ConsumerProcessTest do
     assert_receive {:handled, %{event_id: ^expected_envelope_id}}
   end
 
+  # The wake-up reaches a consumer at once; the poll catches what it
+  # missed within 5 seconds. The tests start the consumers themselves, so
+  # one of the application's own never archives their events.
+  test "polls every 5 seconds, backs off from 1 second to 1 minute, and is off in the tests" do
+    expected = [
+      enabled: false,
+      failure_backoff: 1_000,
+      held_back_retry: 50,
+      max_failure_backoff: 60_000,
+      poll_interval: 5_000
+    ]
+
+    options = Application.fetch_env!(:janus_server, Consumer)
+
+    assert Enum.sort(options) == expected
+  end
+
   # A consumer of its own, so no other test reads or moves its checkpoint.
   defp new_consumer, do: "test:consumer_#{System.unique_integer([:positive])}"
 
