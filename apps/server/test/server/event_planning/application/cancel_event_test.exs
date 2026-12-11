@@ -153,6 +153,22 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
              {{:error, :already_took_place}, :took_place, []}
   end
 
+  # The organizer confirmed cancelling a private draft, which was
+  # published since: cancelling it now would be public.
+  test "refuses a cancel given only while a draft once the event was published, recording nothing" do
+    event = publish!()
+
+    result =
+      CancelEvent.run(EctoEventRepository, %{
+        event_id: event.id.value,
+        acting_person_id: @organizer_id,
+        only_while_draft: true
+      })
+
+    assert {result, stored_status(event), recorded("EventCancelled")} ==
+             {{:error, :no_longer_a_draft}, :scheduled, []}
+  end
+
   # The API spec takes any UUID, and EventIds are UUIDv7s only.
   for {label, event_id} <- [
         {"no event has", "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"},
