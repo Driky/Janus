@@ -335,6 +335,29 @@ defmodule Bot.Discord.Domain.SetupCardTest do
            } == expected_confirmation
   end
 
+  # The confirmation is message content, which Discord reads as markdown:
+  # a title with markup characters shows them as typed, not as bold,
+  # code or italics.
+  test "names the event in the confirmation with its title's markdown escaped" do
+    title = "**Big** `night` _out_"
+
+    expected_content =
+      "Cancel \\*\\*Big\\*\\* \\`night\\` \\_out\\_? " <>
+        "Everyone will see it is off, and this cannot be undone."
+
+    forum_post = %EventForumPost{
+      forum_channel_id: "1578694137836732426",
+      post_id: "1578694137836732500"
+    }
+
+    confirmation =
+      SetupCard.cancel_confirmation(
+        event(%{title: title, status: "scheduled", forum_post: forum_post})
+      )
+
+    assert confirmation.content == expected_content
+  end
+
   # A draft is private to its organizers: cancelled, it is kept, as
   # cancelled, and stays private to them, so the confirmation does not say
   # everyone will see it.
