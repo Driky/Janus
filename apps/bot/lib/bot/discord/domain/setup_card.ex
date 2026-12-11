@@ -163,15 +163,17 @@ defmodule Bot.Discord.Domain.SetupCard do
   card, another message, shows it once refreshed.
   """
   @spec cancelled(Event.t()) :: String.t()
-  def cancelled(%Event{title: title, forum_post: nil}),
-    do:
-      "#{title} is cancelled: it was a draft, and nobody but its organizers ever sees it. " <>
-        "Refresh the setup card to see it."
+  def cancelled(%Event{title: title} = event) do
+    escaped_title = DiscordText.escape_markdown(title)
+    seen_by = seen_by(event)
 
-  def cancelled(%Event{title: title}),
-    do:
-      "#{title} is cancelled: everyone will see it is off. " <>
-        "Refresh the setup card to see it."
+    "#{escaped_title} is cancelled: #{seen_by} Refresh the setup card to see it."
+  end
+
+  defp seen_by(%Event{forum_post: nil}),
+    do: "it was a draft, and nobody but its organizers ever sees it."
+
+  defp seen_by(%Event{}), do: "everyone will see it is off."
 
   @doc """
   Whether `event` can still be cancelled, as a setup card drawn earlier
