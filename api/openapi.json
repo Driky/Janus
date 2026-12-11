@@ -809,7 +809,7 @@
             "type": "boolean"
           },
           "time_zone": {
-            "description": "The IANA time zone to prefill, such as Europe/Paris: the one the member's Person remembers (each draft with a zone remembers it as its organizer's), else the zone of the event drafted last in the Discord server that has one (a call for interest has none), a private draft included (a zone name only, tied to no event or Person), else null, when the form starts empty.",
+            "description": "The IANA time zone to prefill, such as Europe/Paris: the one the member's Person remembers (each draft with a zone remembers it as its organizer's), else the zone of the event drafted last in the Discord server that has one (a call for interest with no date has none), a private draft included (a zone name only, tied to no event or Person), else null, when the form starts empty.",
             "nullable": true,
             "type": "string"
           }

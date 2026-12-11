@@ -52,7 +52,8 @@ defmodule Server.EventPlanning.Domain.EventRepository do
 
   @doc """
   The time zone of the event drafted last in the Discord server that has
-  a schedule (a call for interest has none), or nil when none was, or
+  a schedule (a call for interest with no date has none), or nil when
+  none was, or
   none drafted there has a schedule.
   """
   @callback latest_time_zone(DiscordServerId.t()) :: String.t() | nil

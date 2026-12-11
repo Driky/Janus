@@ -109,8 +109,10 @@ defmodule ServerWeb.EventController do
   # which has committed. A retried draft remembers its zone only when the
   # organizer remembers none: a late retry of an older draft would put back
   # the zone a newer one remembered, while the first request may have
-  # committed and died before remembering. A call for interest has no
-  # zone, and leaves the organizer's as it is. Identity remembers it,
+  # committed and died before remembering. A draft with no schedule, a
+  # call for interest with no date, has no zone, and leaves the
+  # organizer's as it is; a tentative date's zone is remembered as a fixed
+  # date's is. Identity remembers it,
   # through its public API: Event Planning never reaches into another
   # context.
   defp remember_time_zone(_acting_person_id, %{schedule: nil}, _outcome), do: :ok

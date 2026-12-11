@@ -50,8 +50,8 @@ defmodule ServerWeb.NewEventDefaultsControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
-  # A call for interest has no zone: the zone comes from the last event
-  # drafted in the Discord server that has one.
+  # A call for interest with no date has no zone: the zone comes from the
+  # last event drafted in the Discord server that has one.
   test "GET /api/persons/discord/:discord_user_id/new-event-defaults skips a call for interest drafted last, answering the zone of the last event with one",
        %{conn: conn, discord_user_id: discord_user_id, discord_server_id: discord_server_id} do
     time_zone = "Asia/Tokyo"

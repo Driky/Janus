@@ -1,7 +1,8 @@
 defmodule Server.EventPlanning.Application.LatestTimeZone do
   @moduledoc """
   The time zone of the event drafted last in a Discord server that has
-  one, a call for interest having none: what the form of a new event
+  one, a call for interest with no date having none: what the form of a
+  new event
   there is prefilled with when its organizer remembers no zone of their
   own.
   """

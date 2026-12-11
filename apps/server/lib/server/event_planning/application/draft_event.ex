@@ -5,12 +5,14 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   server whose forum it will be posted in. It records `EventDrafted` in
   the same transaction.
 
-  The request states the event's mode by its schedule: a fixed date, or
-  none for a call for interest, a draft with no start, which publishing
-  makes gauge interest. For a fixed date, the organizer states the start
-  on the wall clock of an IANA time zone; the event keeps it as a UTC
-  instant, converted with the zone's rules (see
-  `Server.EventPlanning.Domain.Schedule`).
+  The request states the event's mode: a fixed date, which needs a
+  schedule and publishing makes Scheduled, or a call for interest, to see
+  who would come before the date is fixed, which publishing makes gauge
+  interest, with a tentative schedule or none. For a schedule, fixed or
+  tentative, the organizer states the start on the wall clock of an IANA
+  time zone; the event keeps it as a UTC instant, converted with the
+  zone's rules (see `Server.EventPlanning.Domain.Schedule`), and the same
+  rules apply to a tentative start as to a fixed one.
 
   An event is posted in its Discord server's forum channel, so none is
   drafted in a Discord server with no forum channel yet
