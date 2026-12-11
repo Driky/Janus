@@ -622,4 +622,55 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
       }
     }
   end
+
+  # A confirm request is a reply in the post: its text mentions those it
+  # asks, resolving their mentions alone, so they are notified and follow
+  # the post, its embed gives the date with the request's marker as its
+  # footer, and its buttons are the status card's Going and Can't make it.
+  test "post_message posts a reply in the post, resolving the mentions it lists alone" do
+    {:ok, going} = ButtonId.new("confirm_attendance", "0193f1a2-7b3c-7def-8123-456789abcdef")
+    user_ids = ["80351110224678913", "80351110224678914"]
+
+    message = %{
+      content: "The date is set.\n<@80351110224678913> <@80351110224678914>",
+      mentions: user_ids,
+      embed: %{
+        title: "The date is set",
+        fields: [%{name: "When", value: "Sat 12 Dec 2026"}],
+        footer: "Confirm request, Event version 7"
+      },
+      buttons: [%{label: "Going", button_id: going}]
+    }
+
+    expected = %{
+      content: "The date is set.\n<@80351110224678913> <@80351110224678914>",
+      embeds: [
+        %{
+          title: "The date is set",
+          fields: [%{name: "When", value: "Sat 12 Dec 2026"}],
+          footer: %{text: "Confirm request, Event version 7"}
+        }
+      ],
+      components: [
+        %{
+          type: 1,
+          components: [
+            %{
+              type: 2,
+              style: 1,
+              label: "Going",
+              custom_id: "confirm_attendance:0193f1a2-7b3c-7def-8123-456789abcdef"
+            }
+          ]
+        }
+      ],
+      allowed_mentions: {:users, user_ids}
+    }
+
+    expect(Bot.DiscordApiMock, :create_message, fn 1_578_694_137_836_750_001, ^expected ->
+      {:ok, %Nostrum.Struct.Message{}}
+    end)
+
+    assert ForumThreads.post_message(@post_id, message) == :ok
+  end
 end
