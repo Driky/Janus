@@ -185,9 +185,9 @@ config :bot, :status_card_edits,
 # EventPublished and EventCancelled handlers are critical: skipping
 # either loses the post's drawing for good in practice, since a
 # RosterChanged needs a click on the post, and a cancelled Event gets
-# almost no later domain event. The RosterChanged handler is not: the next
-# change, a Refresh or a cancel redraws the counts, so its failure is
-# logged and moved past.
+# almost no later domain event. The RosterChanged and
+# ParticipationDeclined handlers are not: the next change, a Refresh or a
+# cancel redraws the counts, so their failure is logged and moved past.
 config :bot,
   domain_event_handlers: [
     Bot.Discord.Infrastructure.EventPublishedHandler,

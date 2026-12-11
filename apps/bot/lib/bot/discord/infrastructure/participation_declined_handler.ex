@@ -17,6 +17,13 @@ defmodule Bot.Discord.Infrastructure.ParticipationDeclinedHandler do
   first mark starts a redraw at once and the second, arriving once it
   has started, has the card redrawn once more a window later, with the
   same counts (see the moduledoc of `StatusCardEdits`).
+
+  It is not critical (see `Bot.Discord.Infrastructure.DomainEventHandler`)
+  and leaves `critical?/0` out, as `RosterChangedHandler` does: it fails
+  only when marking fails, and the redraw's own failures come after it
+  returned, so marking it critical could not catch them. The counts
+  converge: the next change to the counts, a Refresh or a cancel redraws
+  them.
   """
 
   @behaviour Bot.Discord.Infrastructure.DomainEventHandler

@@ -42,9 +42,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventHandler do
   until the server's retry of the first succeeds, or a Janus admin settles
   it (see `Bot.Discord.Infrastructure.DomainEventStream`). A handler that
   converges, and whose failure a later domain event repairs, as the
-  `RosterChanged` handler's does, is not critical: it leaves `critical?/0`
-  out, and its failure is logged and moved past, the next domain event
-  about the same thing repairing what it missed.
+  `RosterChanged` and `ParticipationDeclined` handlers' do, is not
+  critical: it leaves `critical?/0` out, and its failure is logged and
+  moved past, the next domain event about the same thing repairing what
+  it missed.
   """
 
   alias Janus.Client.DomainEvent
