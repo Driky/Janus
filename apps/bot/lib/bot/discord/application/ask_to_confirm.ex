@@ -95,7 +95,8 @@ defmodule Bot.Discord.Application.AskToConfirm do
           attempt_time: non_neg_integer(),
           claimant: String.t(),
           claim_lease: pos_integer(),
-          drawn: (DrawEventPost.outcome() -> term())
+          drawn: (DrawEventPost.outcome() -> term()),
+          not_read_again: (failure() -> term())
         }
 
   @typedoc """
@@ -316,8 +317,12 @@ defmodule Bot.Discord.Application.AskToConfirm do
           do: drawn_again(ports, event, posted),
           else: posted
 
+      # Whatever the posting did stays done, the request completed when
+      # it was asked whole: only whether a cancel meanwhile needs the post
+      # closed again is left unchecked, which the caller logs.
       {:error, reason} ->
-        {:error, {:read_event, reason}}
+        ports.not_read_again.({:read_event, reason})
+        posted
     end
   end
 

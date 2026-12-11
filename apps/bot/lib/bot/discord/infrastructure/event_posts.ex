@@ -105,11 +105,21 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
     ports =
       Map.merge(ports(), %{
         drawn: &log_outcome(request.event_id, &1),
+        not_read_again: &log_not_read_again(request.event_id, &1),
         claimant: claimant(),
         claim_lease: lease
       })
 
     AskToConfirm.run(ports, request)
+  end
+
+  defp log_not_read_again(event_id, failure) do
+    Logger.warning(
+      "Posted the confirm request of event #{event_id}, but could not read the event again " <>
+        "afterwards (#{describe(failure)}), so the bot did not check whether it was cancelled " <>
+        "or done meanwhile: if it was, and posting the request reopened its post, the post " <>
+        "may stay open until a later drawing of it closes it."
+    )
   end
 
   # The name a run gives itself in its claims: random, so two runs, of one
