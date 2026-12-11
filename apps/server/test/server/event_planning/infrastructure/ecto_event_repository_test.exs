@@ -238,16 +238,23 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
     assert versions(event_id) == expected_versions
   end
 
-  test "advances the Event version by one with the EventCancelled of a cancel" do
-    event_id = Uniq.UUID.uuid7()
-    {event, event_drafted} = draft(event_id)
-    :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
-    {:ok, cancelled, event_cancelled} = Event.cancel(event, @drafter)
-    expected_versions = {2, [1, 2]}
+  for {label, only_while_draft} <- [
+        {"a cancel", false},
+        {"a cancel given only while a draft", true}
+      ] do
+    test "advances the Event version by one with the EventCancelled of #{label}" do
+      only_while_draft = unquote(only_while_draft)
+      event_id = Uniq.UUID.uuid7()
+      {event, event_drafted} = draft(event_id)
+      :ok = EctoEventRepository.add_draft(event, request(event), [event_drafted])
+      {:ok, cancelled, event_cancelled} = Event.cancel(event, @drafter)
+      expected_versions = {2, [1, 2]}
 
-    {:ok, _cancelled} = EctoEventRepository.cancel(cancelled, event_cancelled)
+      {:ok, _cancelled} =
+        EctoEventRepository.cancel(cancelled, event_cancelled, only_while_draft: only_while_draft)
 
-    assert versions(event_id) == expected_versions
+      assert versions(event_id) == expected_versions
+    end
   end
 
   test "advances the Event version by one with the EventTookPlace of an event marked took place" do
