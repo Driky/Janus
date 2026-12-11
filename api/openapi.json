@@ -690,7 +690,7 @@
       },
       "EventSchedule": {
         "additionalProperties": false,
-        "description": "When an event takes place, or null while it has no start yet (a call for interest, or a date poll still open): its start and end as UTC instants, the IANA time zone its organizer stated the start in, and its duration. A client shows the time in the event's zone (as emails do) or in the viewer's own (as the web app and Discord timestamps do) from the instants and the zone. The server keeps the start as the instant its zone's rules gave when the event was drafted: should those rules change before the event, the instant keeps its UTC moment, and the local time it shows moves.",
+        "description": "When an event takes place, or null while it has no start yet (a call for interest with no date, or a date poll still open): its start and end as UTC instants, the IANA time zone its organizer stated the start in, and its duration. A client shows the time in the event's zone (as emails do) or in the viewer's own (as the web app and Discord timestamps do) from the instants and the zone. The server keeps the start as the instant its zone's rules gave when the event was drafted: should those rules change before the event, the instant keeps its UTC moment, and the local time it shows moves.",
         "nullable": true,
         "properties": {
           "duration_minutes": {

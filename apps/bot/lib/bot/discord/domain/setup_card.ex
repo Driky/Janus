@@ -4,9 +4,10 @@ defmodule Bot.Discord.Domain.SetupCard do
   each time they refresh or publish it: the event as it is, where its
   forum post is once it is published, and the controls to set it up,
   Publish while it is a draft (Draft again in its place once its start
-  has passed, which a call for interest, with no start, never has), then
-  Refresh. A call for interest shows that it has no date yet in place of
-  its start, end and duration. Only the organizer sees it, so it is a
+  has passed, a call for interest's tentative one included, which a call
+  for interest with no date never has), then Refresh. A call for
+  interest with no date shows that it has no date yet in place of its
+  start, end and duration. Only the organizer sees it, so it is a
   snapshot. Discord lets the bot edit it for 15 minutes after the
   interaction that drew it, and each Refresh click is a new one, so it
   stays refreshable for as long as the organizer still sees it.

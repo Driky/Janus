@@ -4,7 +4,7 @@ defmodule Server.EventPlanning.Domain.EventStatus do
   `docs/design.md`):
 
     * `:draft`: private to its organizers until it is published;
-    * `:gauging_interest`: a call for interest, with no date yet;
+    * `:gauging_interest`: a call for interest, with a tentative date or none;
     * `:picking_a_date`: a date poll is open;
     * `:scheduled`: the date is fixed;
     * `:took_place`: its date has passed, and remaining expenses are recorded;

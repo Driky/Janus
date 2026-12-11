@@ -3,9 +3,11 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   The handler of a submitted form that drafts an event (see
   `Bot.Discord.Domain.DraftEventForm`): the New event form (action
   `draft_event`), which drafts a fixed date, the Call for interest form
-  (`draft_call_for_interest`), and the New event form opened by Draft
-  again (`draft_again:<event_id>`, tied to the draft it is prefilled
-  from). It acknowledges the submission with a private deferred reply,
+  (`draft_call_for_interest`), and the form opened by Draft again, the
+  New event form for a fixed date (`draft_again:<event_id>`) and the
+  Call for interest form for a call for interest
+  (`draft_again_call_for_interest:<event_id>`), each tied to the draft it
+  is prefilled from. It acknowledges the submission with a private deferred reply,
   since drafting asks the server, then, once the interaction handling
   resolved the acting Person, drafts the event the form asks for, in the
   form's mode (`Bot.Discord.Application.DraftEvent`), under the
