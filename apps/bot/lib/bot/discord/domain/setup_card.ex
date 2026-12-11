@@ -62,6 +62,7 @@ defmodule Bot.Discord.Domain.SetupCard do
   @draft_again "draft_again"
   @cancel "cancel_event"
   @confirm_cancel "confirm_cancel_event"
+  @confirm_cancel_draft "confirm_cancel_draft"
   @keep "keep_event"
 
   # The statuses an event can be cancelled from: every one before Took
@@ -89,6 +90,15 @@ defmodule Bot.Discord.Domain.SetupCard do
   """
   @spec confirm_cancel_action() :: String.t()
   def confirm_cancel_action, do: @confirm_cancel
+
+  @doc """
+  The action of the Yes, cancel it button on the confirmation drawn for a
+  draft, tied to the event, which cancels it only while it is still a
+  draft: once published since, cancelling it would be public, which the
+  organizer never agreed to. Never renamed.
+  """
+  @spec confirm_cancel_draft_action() :: String.t()
+  def confirm_cancel_draft_action, do: @confirm_cancel_draft
 
   @doc """
   The action of the Keep it button, tied to the event, which answers that
@@ -144,11 +154,16 @@ defmodule Bot.Discord.Domain.SetupCard do
     %{
       content: "Cancel #{escaped_title}? #{consequence}",
       controls: [
-        Map.put(control("Yes, cancel it", @confirm_cancel, event_id), :style, :danger),
+        Map.put(control("Yes, cancel it", confirm_action(event), event_id), :style, :danger),
         control("Keep it", @keep, event_id)
       ]
     }
   end
+
+  # A draft's organizer consents to a private cancel only: its Yes cancels
+  # it only while it is still a draft.
+  defp confirm_action(%Event{status: "draft"}), do: @confirm_cancel_draft
+  defp confirm_action(%Event{}), do: @confirm_cancel
 
   defp cancel_consequence(%Event{status: "draft"}),
     do:
