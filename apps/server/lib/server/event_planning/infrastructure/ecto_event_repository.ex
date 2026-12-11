@@ -295,19 +295,27 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   @impl true
   @spec find_by_title(DiscordServerId.t(), PersonId.t() | nil, String.t(), pos_integer()) ::
           [Event.t()]
-  def find_by_title(%DiscordServerId{value: discord_server_id}, reader, name, limit) do
+  def find_by_title(discord_server_id, reader, name, limit) do
     contains_name = "%" <> escape_like(name) <> "%"
 
-    from(event in EventRecord,
-      where:
-        event.discord_server_id == ^discord_server_id and
-          ilike(event.title, ^contains_name),
-      order_by: [desc: event.id],
-      limit: ^limit
-    )
-    |> where(^visible_to(reader))
+    discord_server_id
+    |> visible_in(reader, dynamic([event], ilike(event.title, ^contains_name)))
+    |> order_by([event], desc: event.id)
+    |> limit(^limit)
     |> Repo.all(log: false)
     |> Enum.map(&to_domain/1)
+  end
+
+  # The events of the Discord server the reader may see that meet
+  # `condition`, which every read of a Discord server's events starts
+  # from, so they all apply one rule. The visibility comes last, after
+  # the condition: the planner weighs the filters in the order written,
+  # and in this one it reads the index of the events by Discord server and
+  # ID backward.
+  defp visible_in(%DiscordServerId{value: discord_server_id}, reader, condition) do
+    EventRecord
+    |> where(^dynamic([event], event.discord_server_id == ^discord_server_id and ^condition))
+    |> where(^visible_to(reader))
   end
 
   # ILIKE reads % and _ as wildcards and the backslash as its escape
