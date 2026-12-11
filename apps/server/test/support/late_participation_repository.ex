@@ -3,10 +3,11 @@ defmodule Server.EventPlanning.LateParticipationRepository do
   A stand-in for `Server.EventPlanning.Domain.ParticipationRepository`
   that is Postgres's (`EctoParticipationRepository`), except that a
   process's first update first runs the competing write the test gave
-  `compete_before_update/1`, as if another request committed between the
+  `compete_before_update/1`, and its first add the one it gave
+  `compete_before_add/1`, as if another request committed between the
   use case's read of the participation and its write: a cancel, or
-  another change of the same participation. Later updates, and a process
-  that gave none, update at once.
+  another change of the same participation. Later writes, and a process
+  that gave none, write at once.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -23,6 +24,13 @@ defmodule Server.EventPlanning.LateParticipationRepository do
     :ok
   end
 
+  @doc "Commits `write` before this process's next add, once."
+  @spec compete_before_add((-> term())) :: :ok
+  def compete_before_add(write) do
+    Process.put(:competing_participation_add, write)
+    :ok
+  end
+
   @impl true
   defdelegate fetch(event_id, person_id), to: EctoParticipationRepository
 
@@ -33,7 +41,14 @@ defmodule Server.EventPlanning.LateParticipationRepository do
   defdelegate count_by_status(event_id), to: EctoParticipationRepository
 
   @impl true
-  defdelegate add(participation, events), to: EctoParticipationRepository
+  def add(participation, events) do
+    case Process.delete(:competing_participation_add) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoParticipationRepository.add(participation, events)
+  end
 
   @impl true
   def update(participation, from, events) do

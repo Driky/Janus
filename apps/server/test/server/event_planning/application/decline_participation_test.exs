@@ -176,6 +176,32 @@ defmodule Server.EventPlanning.Application.DeclineParticipationTest do
              {{:ok, expected_participation}, expected_declined_count}
   end
 
+  # A Person with no participation clicks Can't make it twice at once, or
+  # the bot and the web app: the other stores their participation Declined
+  # between this one's read, none, and its insert, which then stores
+  # nothing. Decided again from the participation stored, this one is
+  # answered Declined, and the bot hears of it once.
+  test "answers a first decline that lost the race to another with the Person Declined, recording nothing more" do
+    event_id = publish!()
+
+    expected_participation = %Participation{
+      event_id: EventId.new!(event_id),
+      person_id: PersonId.new!(@person_id),
+      status: :declined
+    }
+
+    expected_declined_count = 1
+
+    LateParticipationRepository.compete_before_add(fn ->
+      {:ok, _declined} = decline(event_id, @person_id)
+    end)
+
+    result = decline_late(event_id, @person_id)
+
+    assert {result, length(declined())} ==
+             {{:ok, expected_participation}, expected_declined_count}
+  end
+
   defp arrange(:own_draft), do: {draft!(:fixed_date).id.value, @organizer_id}
 
   defp arrange(:cancelled) do
