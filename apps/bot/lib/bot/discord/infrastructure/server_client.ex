@@ -40,6 +40,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.PersonalEventView
+  alias Bot.Discord.Infrastructure.DiscordAccountOnly
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.CancelEventConflict
   alias Janus.Client.CancelEventRequest
@@ -85,6 +86,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.SetPlaceRequest
   alias Janus.Client.StreamCrashResponse
   alias Janus.Client.ValidationErrorResponse
+  alias Janus.Client.WithdrawParticipationConflict
+  alias Janus.Client.WithdrawParticipationRequest
 
   @ping_call %{action: "Ping to the server", response: "PingResponse"}
 
@@ -452,11 +455,40 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   @spec get_person_discord_account(String.t(), pos_integer(), keyword()) ::
           {:ok, String.t() | nil} | {:error, Server.read_failure()}
   def get_person_discord_account(person_id, timeout_ms, client_options \\ []) do
+    # The follow reads no display name, so it decodes none: it works
+    # against a server older than the display name as it did before.
+    options = Keyword.put_new(client_options, :client, DiscordAccountOnly)
+
+    with {:ok, account} <- read_discord_account(person_id, timeout_ms, options),
+         do: {:ok, account.discord_user_id}
+  end
+
+  @impl true
+  def get_person_discord_account_and_name(person_id),
+    do: get_person_discord_account_and_name(person_id, @timeout_ms)
+
+  @doc """
+  Reads a Person's Discord account and display name like
+  `get_person_discord_account_and_name/1`, giving up after `timeout_ms`
+  milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec get_person_discord_account_and_name(String.t(), pos_integer(), keyword()) ::
+          {:ok, Server.person_naming()} | {:error, Server.read_failure()}
+  def get_person_discord_account_and_name(person_id, timeout_ms, client_options \\ []) do
+    with {:ok, %PersonDiscordAccount{} = account} <-
+           read_discord_account(person_id, timeout_ms, client_options),
+         do:
+           {:ok, %{discord_user_id: account.discord_user_id, display_name: account.display_name}}
+  end
+
+  # getPersonDiscordAccount, its answer decoded as the client in
+  # `client_options` decodes it, a failure logged.
+  defp read_discord_account(person_id, timeout_ms, client_options) do
     options = operation_options(timeout_ms, client_options)
 
     case Operations.get_person_discord_account(person_id, options) do
-      {:ok, %PersonDiscordAccount{discord_user_id: discord_user_id}} ->
-        {:ok, discord_user_id}
+      {:ok, account} ->
+        {:ok, account}
 
       {:error, %Error{reason: reason, details: details} = error} ->
         call = %{
@@ -818,6 +850,56 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
 
   defp decline_conflict("not_published"), do: :not_published
   defp decline_conflict("no_longer_open"), do: :no_longer_open
+  defp decline_conflict("withdrawn"), do: :withdrawn
+
+  @impl true
+  def withdraw_participation(event_id, person_id),
+    do: withdraw_participation(event_id, person_id, @timeout_ms)
+
+  @doc """
+  Withdraws a participant like `withdraw_participation/2`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`. A
+  failure is logged. The call is never tried again: a timeout, a lost
+  connection or a 5xx may come after the server committed it, and a retry
+  could then land after a newer answer of the same member, a click on
+  Interested, and make them Withdrawn again. Such a failure is
+  `:unavailable`, and the member's next click is their latest answer.
+  """
+  @spec withdraw_participation(String.t(), String.t(), pos_integer(), keyword()) ::
+          :ok | {:error, Server.withdraw_participation_failure()}
+  def withdraw_participation(event_id, person_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+    body = %WithdrawParticipationRequest{acting_person_id: person_id}
+
+    case Operations.withdraw_participation(event_id, body, options) do
+      {:ok, _participation} ->
+        :ok
+
+      {:error, %Error{reason: reason, details: details} = error} ->
+        call = %{
+          action: "Withdrawing Person #{person_id} from event #{event_id}",
+          response: "Participation"
+        }
+
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, withdraw_participation_failure(reason, details)}
+    end
+  end
+
+  # The 409 says why the Person cannot withdraw, machine readably; a 409
+  # without that reason, which the spec does not describe, is refused
+  # otherwise.
+  defp withdraw_participation_failure(
+         {:error_response, 409},
+         %WithdrawParticipationConflict{errors: %{reason: reason}}
+       ),
+       do: withdraw_conflict(reason)
+
+  defp withdraw_participation_failure(reason, _details), do: read_failure(reason)
+
+  defp withdraw_conflict("not_published"), do: :not_published
+  defp withdraw_conflict("no_longer_open"), do: :no_longer_open
+  defp withdraw_conflict("not_on_roster"), do: :not_on_roster
 
   @impl true
   def record_forum_post(event_id, post_id), do: record_forum_post(event_id, post_id, @timeout_ms)

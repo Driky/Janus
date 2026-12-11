@@ -14,7 +14,13 @@ defmodule Server.EventPlanning.Domain.Participation do
   (`decline_participation/3`): anyone who may see a published event that
   still takes interest becomes Declined, a participant off the roster,
   whether or not they had a participation, and comes back the way anyone
-  joins, Interested first, then Going. Withdrawn and Removed, and the
+  joins, Interested first, then Going. A participant on the roster,
+  Interested or Going, withdraws (`withdraw_participation/3`): they become
+  Withdrawn, a participant off the roster, and come back on their own the
+  same way, Interested first, while the event accepts new attendees (every
+  event does until the story that adds that setting, which adds the
+  refusal); Can't make it is refused to them, since Declined would let
+  them skip that rule and lose that they withdrew. Removed, and the
   plus-ones, join it with the stories that add them.
 
   Every change to the roster (a Person joining it or leaving it, or a
@@ -31,15 +37,16 @@ defmodule Server.EventPlanning.Domain.Participation do
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.InterestDeclared
+  alias Server.EventPlanning.Domain.ParticipantWithdrew
   alias Server.EventPlanning.Domain.ParticipationDeclined
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.RosterChanged
 
   @typedoc """
   Where the participant stands: so far Interested or Going, both on the
-  roster, or Declined, off it.
+  roster, or Declined or Withdrawn, off it.
   """
-  @type status :: roster_status() | :declined
+  @type status :: roster_status() | :declined | :withdrawn
 
   @typedoc "The statuses that put a participant on the roster: Interested and Going."
   @type roster_status :: :interested | :going
@@ -99,13 +106,16 @@ defmodule Server.EventPlanning.Domain.Participation do
        ),
        do: {:ok, participation, []}
 
-  # Going, or Declined, back on the roster.
+  # Going, or Declined or Withdrawn, back on the roster. One who withdrew
+  # comes back on their own only while the event accepts new attendees,
+  # which every event does until the story that adds that setting adds the
+  # refusal.
   defp interested(
          event_id,
          person_id,
          %__MODULE__{event_id: event_id, person_id: person_id, status: status} = participation
        )
-       when status in [:going, :declined] do
+       when status in [:going, :declined, :withdrawn] do
     recorded = [
       %InterestDeclared{event_id: event_id, person_id: person_id},
       %RosterChanged{event_id: event_id}
@@ -124,8 +134,9 @@ defmodule Server.EventPlanning.Domain.Participation do
   Refused, recording nothing, in this order: what
   `Server.EventPlanning.Domain.Event.takes_going/1` refuses (a draft, an
   event no longer open, one not scheduled yet), then a Person who is not
-  on the roster (`:not_on_roster`), with no participation or Declined:
-  anyone joins it as Interested first, one who declined included.
+  on the roster (`:not_on_roster`), with no participation, Declined or
+  Withdrawn: anyone joins it as Interested first, one who declined or
+  withdrew included.
   """
   @spec confirm_attendance(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [AttendanceConfirmed.t() | RosterChanged.t()]}
@@ -136,15 +147,16 @@ defmodule Server.EventPlanning.Domain.Participation do
   end
 
   # Anyone joins as Interested first: a Person with no participation is not
-  # on the roster, and neither is a participant who declined, who comes
-  # back Interested first.
+  # on the roster, and neither is a participant who declined or withdrew,
+  # who comes back Interested first.
   defp going(_event_id, _person_id, nil), do: {:error, :not_on_roster}
 
   defp going(
          event_id,
          person_id,
-         %__MODULE__{event_id: event_id, person_id: person_id, status: :declined}
-       ),
+         %__MODULE__{event_id: event_id, person_id: person_id, status: status}
+       )
+       when status in [:declined, :withdrawn],
        do: {:error, :not_on_roster}
 
   defp going(
@@ -176,11 +188,17 @@ defmodule Server.EventPlanning.Domain.Participation do
   never was on the roster, and `ParticipationDeclined`, then
   `RosterChanged`, for a participant Interested or Going, who leaves it.
   A Person already Declined stays so and records nothing, so a repeat
-  click is answered as the first one was.
+  click is answered as the first one was. Refused, recording nothing, in
+  this order: what `Server.EventPlanning.Domain.Event.takes_decline/1`
+  refuses, then a participant who withdrew (`:withdrawn`): Declined would
+  let them skip the rule that one who withdrew comes back on their own
+  only while the event accepts new attendees, since a Declined Person may
+  declare interest at any time, and would lose that they withdrew, which
+  keeps their expense shares.
   """
   @spec decline_participation(Event.t(), PersonId.t(), t() | nil) ::
           {:ok, t(), [ParticipationDeclined.t() | RosterChanged.t()]}
-          | {:error, :not_published | :no_longer_open}
+          | {:error, :not_published | :no_longer_open | :withdrawn}
   def decline_participation(%Event{} = event, %PersonId{} = person_id, participation) do
     with :ok <- Event.takes_decline(event),
          do: declined(event.id, person_id, participation)
@@ -210,6 +228,62 @@ defmodule Server.EventPlanning.Domain.Participation do
          event_id,
          person_id,
          %__MODULE__{event_id: event_id, person_id: person_id, status: :declined} =
+           participation
+       ),
+       do: {:ok, participation, []}
+
+  defp declined(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :withdrawn}
+       ),
+       do: {:error, :withdrawn}
+
+  @doc """
+  Withdraws `person_id` from `event`, given their participation in it:
+  the participation it leaves them with, Withdrawn, and the domain events
+  it records: `ParticipantWithdrew`, then `RosterChanged`, since they leave
+  the roster. A participant already Withdrawn stays so and records
+  nothing, so a repeat click is answered as the first one was.
+  """
+  @spec withdraw_participation(Event.t(), PersonId.t(), t() | nil) ::
+          {:ok, t(), [ParticipantWithdrew.t() | RosterChanged.t()]}
+          | {:error, :not_published | :no_longer_open | :not_on_roster}
+  def withdraw_participation(%Event{} = event, %PersonId{} = person_id, participation) do
+    with :ok <- Event.takes_withdrawal(event),
+         do: withdrawn(event.id, person_id, participation)
+  end
+
+  # Withdrawing is leaving the roster: a Person who never joined it has
+  # nothing to withdraw from, and a participant who declined already left
+  # it, their Can't make it kept as it is.
+  defp withdrawn(_event_id, _person_id, nil), do: {:error, :not_on_roster}
+
+  defp withdrawn(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :declined}
+       ),
+       do: {:error, :not_on_roster}
+
+  defp withdrawn(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: status} = participation
+       )
+       when status in @roster_statuses do
+    recorded = [
+      %ParticipantWithdrew{event_id: event_id, person_id: person_id},
+      %RosterChanged{event_id: event_id}
+    ]
+
+    {:ok, %{participation | status: :withdrawn}, recorded}
+  end
+
+  defp withdrawn(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :withdrawn} =
            participation
        ),
        do: {:ok, participation, []}

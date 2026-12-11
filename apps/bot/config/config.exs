@@ -117,12 +117,14 @@ if config_env() == :test do
   config :bot, :event_post,
     forums: Bot.ForumsMock,
     forum_posts: Bot.ForumPostsMock,
+    post_messages: Bot.PostMessagesMock,
     retry_delay: 0,
     attempt_time: 0
 else
   config :bot, :event_post,
     forums: Bot.Discord.Infrastructure.ForumChannels,
     forum_posts: Bot.Discord.Infrastructure.ForumThreads,
+    post_messages: Bot.Discord.Infrastructure.ForumThreads,
     retry_delay: :timer.seconds(1),
     attempt_time: :timer.seconds(5)
 end
@@ -176,9 +178,10 @@ config :bot, :status_card_edits,
 # collapsing the changes of a window into one edit; an EventCancelled
 # draws the event's whole post, which says it is off, then closes and
 # locks it; a PlaceSet marks the status card changed as a RosterChanged
-# does, so it shows the place; and an EventArchived draws the event's
-# whole post, which says it took place, with the Done tag, then closes
-# and locks it. ParticipationDeclined has one because a decline by a
+# does, so it shows the place; an EventArchived draws the event's whole
+# post, which says it took place, with the Done tag, then closes and
+# locks it; and a ParticipantWithdrew posts a notice in the post that
+# mentions the organizers. ParticipationDeclined has one because a decline by a
 # Person who had no participation records no RosterChanged, yet changes
 # the Declined count. AttendanceConfirmed has none: the RosterChanged
 # recorded after it has the card redrawn, so such a click costs at most
@@ -197,7 +200,9 @@ config :bot, :status_card_edits,
 # almost no later domain event, and the archiving is an Event's last. The
 # InterestDeclared handler is critical too: following is a one-time
 # effect no redraw repeats, and the post's later messages reach the
-# Person only if they follow it. The RosterChanged, ParticipationDeclined
+# Person only if they follow it. The ParticipantWithdrew handler is
+# critical as well: its notice to the organizers is a one-time message no
+# later domain event repeats. The RosterChanged, ParticipationDeclined
 # and PlaceSet handlers are not: the next change, a Refresh or a cancel
 # redraws the counts and the place, so their failure is logged and moved
 # past.
@@ -209,7 +214,8 @@ config :bot,
     Bot.Discord.Infrastructure.ParticipationDeclinedHandler,
     Bot.Discord.Infrastructure.EventCancelledHandler,
     Bot.Discord.Infrastructure.PlaceSetHandler,
-    Bot.Discord.Infrastructure.EventArchivedHandler
+    Bot.Discord.Infrastructure.EventArchivedHandler,
+    Bot.Discord.Infrastructure.ParticipantWithdrewHandler
   ]
 
 # The adapters the Discord consumer reaches the outside world through: the

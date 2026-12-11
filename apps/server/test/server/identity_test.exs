@@ -118,14 +118,13 @@ defmodule Server.IdentityTest do
   # The bot makes a Person who declares interest follow the event's post
   # by mentioning their Discord account, which other contexts never hold:
   # they name Persons by PersonId only.
-  test "gives the Discord user ID of the Discord account linked to a Person" do
+  test "gives the Discord user ID of the Discord account linked to a Person, with their display name" do
     discord_user_id = unique_snowflake()
     input = %{discord_user_id: discord_user_id, display_name: "Ada"}
     {:ok, %{person: person}} = Identity.resolve_discord_person(input)
-    expected_discord_user_id = discord_user_id
+    expected_account = %{discord_user_id: discord_user_id, display_name: "Ada"}
 
-    assert Identity.discord_account_of_person(person.id.value) ==
-             {:ok, expected_discord_user_id}
+    assert Identity.discord_account_of_person(person.id.value) == {:ok, expected_account}
   end
 
   # A merge of two Persons (PersonsMerged) will leave one gone, while

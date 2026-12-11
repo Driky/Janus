@@ -1908,6 +1908,49 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     refute log =~ "does not know"
   end
 
+  # The server records ParticipantWithdrew when a participant on the
+  # roster withdraws, followed by a RosterChanged: the bot knows the type,
+  # hands it to the handlers configured, as every known domain event is,
+  # and never logs it as unknown.
+  test "hands a ParticipantWithdrew stream message to the handlers as a domain event it knows",
+       context do
+    envelope_id = "0193f1a2-0000-7000-8000-000000000605"
+    position = "7421-16"
+
+    data =
+      JSON.encode!(%{
+        "type" => "ParticipantWithdrew",
+        "id" => envelope_id,
+        "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+        "event_version" => 1,
+        "occurred_at" => "2026-12-01T18:30:00Z",
+        "data" => %{
+          "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+          "person_id" => "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f"
+        }
+      })
+
+    Bypass.expect_once(
+      context.bypass,
+      "GET",
+      @stream_path,
+      serve(["retry: #{@never}\n\n", message(position, data)])
+    )
+
+    expect_handled(Bot.DomainEventHandlerMock)
+
+    log =
+      capture_log(fn ->
+        start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+        assert_receive {:handled, Bot.DomainEventHandlerMock,
+                        %Janus.Client.ParticipantWithdrew{}},
+                       @network_wait
+      end)
+
+    refute log =~ "does not know"
+  end
+
   # The server archives an event that took place with no expenses: the
   # bot decodes EventArchived and hands it to the handlers configured,
   # never logging it as unknown.

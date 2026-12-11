@@ -46,6 +46,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
   alias Bot.Discord.Infrastructure.RefreshSetupCardButton
   alias Bot.Discord.Infrastructure.SetPlaceButton
   alias Bot.Discord.Infrastructure.StartHereButtons
+  alias Bot.Discord.Infrastructure.WithdrawParticipationButton
   alias Nostrum.Struct.Interaction
 
   @typedoc """
@@ -84,6 +85,7 @@ defmodule Bot.Discord.Infrastructure.ButtonRouter do
     StatusCard.decline_participation_action() => {DeclineParticipationButton, :event},
     StatusCard.open_event_view_action() => {OpenEventViewButton, :event},
     OverviewTab.refresh_action() => {RefreshEventViewButton, :event},
+    OverviewTab.withdraw_action() => {WithdrawParticipationButton, :event},
     EventList.newer_action() => {EventListButton, :event},
     EventList.older_action() => {EventListButton, :event},
     EventList.refresh_action() => {EventListButton, :no_event}

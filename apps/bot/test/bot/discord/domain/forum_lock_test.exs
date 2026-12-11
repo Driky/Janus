@@ -318,12 +318,14 @@ defmodule Bot.Discord.Domain.ForumLockTest do
     end
   end
 
-  # Discord's values, as the spike observed them: the tests above use the
-  # constants, so these pin them.
+  # Discord's values, as the spike observed them, the bot's forum
+  # permissions with Read Message History, without which Discord lists a
+  # post's messages as none: the tests above use the constants, so these
+  # pin them.
   test "names Discord's bits for Send Messages, the bot's forum permissions and Require tag, and its tag limit" do
     assert {ForumLock.send_messages(), ForumLock.bot_permissions(), ForumLock.require_tag(),
             ForumLock.max_tags()} ==
-             {2048, 292_057_795_584, 16, 20}
+             {2048, 292_057_861_120, 16, 20}
   end
 
   # The outcome of ForumLock.tags/1 with the tags counted.

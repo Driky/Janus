@@ -6,12 +6,15 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   into `Bot.Discord.Domain.ForumPost`s, and the buttons of the Start here
   message and of a status card into Discord's components, so no Discord
   type crosses inward. A resolved mention makes its user follow the post,
-  so every message it creates or draws resolves none, and only the edit
-  of a first message's text alone resolves the mentions it lists (see
-  `Bot.Discord.Domain.Following`).
+  so every message it creates or draws resolves none, but the edit of a
+  first message's text alone and a notice posted in the post
+  (`Bot.Discord.Application.PostMessages`), which resolve the mentions
+  they list (see `Bot.Discord.Domain.Following` and
+  `Bot.Discord.Domain.WithdrawalNotice`).
   """
 
   @behaviour Bot.Discord.Application.ForumPosts
+  @behaviour Bot.Discord.Application.PostMessages
 
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.ForumPost
@@ -110,6 +113,51 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
         {:error, DiscordRefusal.from_error(error)}
     end
   end
+
+  # Discord gives a page newest first; the caller pages on from the last
+  # message, so it is given oldest first.
+  @impl Bot.Discord.Application.PostMessages
+  def list_messages_after(post_id, after_id) do
+    case discord_api().list_channel_messages(
+           String.to_integer(post_id),
+           String.to_integer(after_id)
+         ) do
+      {:ok, messages} ->
+        {:ok, messages |> Enum.sort_by(& &1.id) |> Enum.map(&posted_message/1)}
+
+      {:error, error} ->
+        {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  # The text resolves the mentions the notice lists, and those alone: a
+  # resolved mention notifies its user and makes them follow the post.
+  @impl Bot.Discord.Application.PostMessages
+  def create_message(post_id, notice) do
+    message = %{
+      content: notice.content,
+      allowed_mentions: resolved(notice.mentions),
+      embeds: [%{description: notice.embed.description, footer: %{text: notice.embed.footer}}]
+    }
+
+    post_id |> String.to_integer() |> discord_api().create_message(message) |> written()
+  end
+
+  # Discord answers a delete with no body, which Nostrum gives as `{:ok}`.
+  @impl Bot.Discord.Application.PostMessages
+  def delete_message(post_id, message_id) do
+    case discord_api().delete_message(String.to_integer(post_id), String.to_integer(message_id)) do
+      {:ok} -> :ok
+      {:error, error} -> {:error, DiscordRefusal.from_error(error)}
+    end
+  end
+
+  defp posted_message(%Message{id: id, author: author} = message) do
+    %{id: Integer.to_string(id), author_id: Integer.to_string(author.id), footer: footer(message)}
+  end
+
+  defp footer(%Message{embeds: [%Embed{footer: %Embed.Footer{text: text}} | _more]}), do: text
+  defp footer(%Message{}), do: nil
 
   # The thread goes to Discord as it takes it, not through Nostrum's
   # message options, so its first message resolves no mention with

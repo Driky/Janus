@@ -18,7 +18,9 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
   no event the Person may see; that it is not published yet, for a draft;
   that it took place or was cancelled, for an event that took place, is
   settling up, done or cancelled, from a card drawn before the event moved
-  on; that Janus could not record it and to ask whoever runs the bot, when
+  on; that they withdrew from the event and Interested brings them back,
+  for a member who withdrew, whom the server keeps Withdrawn; that Janus
+  could not record it and to ask whoever runs the bot, when
   the server refused it in a way that does not pass with time; and
   otherwise, when the server could not be reached or failed, the Person
   could not be resolved or the bot crashed, which is logged without its
@@ -54,6 +56,9 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
 
       {:error, :no_longer_open} ->
         edit_reply(interaction, DeclineReply.no_longer_open(), {:refused, :no_longer_open})
+
+      {:error, :withdrawn} ->
+        edit_reply(interaction, DeclineReply.withdrawn(), {:refused, :withdrawn})
 
       {:error, :rejected} ->
         edit_reply(interaction, DeclineReply.not_recorded(), {:refused, :rejected})
