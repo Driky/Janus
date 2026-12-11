@@ -190,7 +190,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
       }
     }
 
-    assert DraftEventForm.read(submitted) == {:ok, expected_draft}
+    assert DraftEventForm.read(:fixed_date, submitted) == {:ok, expected_draft}
   end
 
   # The fixed date form requires its start, so an empty one, which only
@@ -216,8 +216,8 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
     end
   end
 
-  # Leaving the start and duration empty chooses a call for interest:
-  # what the time zone holds is ignored, the zone usually being
+  # A call for interest leaving the start and duration empty has no
+  # date: what the time zone holds is ignored, the zone usually being
   # prefilled. A start of spaces only is empty (Discord hands back one of
   # 16 at least, the field's min_length), and Discord may hand back an
   # empty field or none.
@@ -226,7 +226,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
         {"a start of spaces only", %{"start" => String.duplicate(" ", 16)}},
         {"no start handed back", %{}}
       ] do
-    test "reads a submitted form with #{label} and no duration as a call for interest, with no schedule, whatever its zone" do
+    test "reads a call for interest form with #{label} and no duration as having no schedule, whatever its zone" do
       submitted =
         Map.merge(
           %{
@@ -245,20 +245,20 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
         schedule: nil
       }
 
-      assert DraftEventForm.read(submitted) == {:ok, expected_draft}
+      assert DraftEventForm.read(:call_for_interest, submitted) == {:ok, expected_draft}
     end
   end
 
-  # A duration typed with no start is a fixed date whose start was
-  # forgotten, or a call for interest whose prefilled duration was left
-  # (the Draft again form prefills it): the bot cannot tell which, so it
+  # A duration typed with no start in a call for interest form is a
+  # tentative date whose start was forgotten, or a prefilled duration left
+  # in (drafting again prefills it): the bot cannot tell which, so it
   # refuses it rather than drop the duration. The time zone, usually
   # prefilled, plays no part.
   for {label, start} <- [
         {"an empty start", %{"start" => ""}},
         {"no start handed back", %{}}
       ] do
-    test "refuses a submitted form with #{label} but a duration, as missing its start" do
+    test "refuses a call for interest form with #{label} but a duration, as missing its start" do
       submitted =
         Map.merge(
           %{
@@ -270,21 +270,22 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
           unquote(Macro.escape(start))
         )
 
-      assert DraftEventForm.read(submitted) == {:error, :missing_start}
+      assert DraftEventForm.read(:call_for_interest, submitted) == {:error, :missing_start}
     end
   end
 
-  # A fixed date needs its duration and time zone, which the form no
-  # longer requires since an empty start chooses a call for interest. A
-  # field of spaces only is empty, and Discord may hand back none.
-  for {label, changes, expected_error} <- [
+  # A date, fixed or tentative, needs its duration and time zone, which
+  # only the fixed date form requires of Discord. A field of spaces only
+  # is empty, and Discord may hand back none.
+  for mode <- [:fixed_date, :call_for_interest],
+      {label, changes, expected_error} <- [
         {"a start but no duration", %{"duration" => ""}, :missing_duration},
         {"a start but no duration handed back", %{"duration" => nil}, :missing_duration},
         {"a start but a time zone of spaces only", %{"time_zone" => "  "}, :missing_time_zone},
         {"a start but neither a duration nor a time zone", %{"duration" => "", "time_zone" => ""},
          :missing_duration_and_time_zone}
       ] do
-    test "refuses a submitted form with #{label}, naming what is missing" do
+    test "refuses a #{mode} form with #{label}, naming what is missing" do
       submitted =
         %{
           "title" => "Picnic by the lake",
@@ -295,15 +296,16 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
         |> Map.merge(unquote(Macro.escape(changes)))
         |> Map.reject(fn {_id, typed} -> typed == nil end)
 
-      assert DraftEventForm.read(submitted) == {:error, unquote(expected_error)}
+      assert DraftEventForm.read(unquote(mode), submitted) == {:error, unquote(expected_error)}
     end
   end
 
-  for {label, changes, expected_error} <- [
+  for mode <- [:fixed_date, :call_for_interest],
+      {label, changes, expected_error} <- [
         {"a start in another order", %{"start" => "14/03/2027 19:30"}, :invalid_start},
         {"a duration without units", %{"duration" => "150"}, :invalid_duration}
       ] do
-    test "refuses a submitted form with #{label}" do
+    test "refuses a #{mode} form with #{label}" do
       submitted =
         Map.merge(
           %{
@@ -316,23 +318,30 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
           unquote(Macro.escape(changes))
         )
 
-      assert DraftEventForm.read(submitted) == {:error, unquote(expected_error)}
+      assert DraftEventForm.read(unquote(mode), submitted) == {:error, unquote(expected_error)}
     end
   end
 
   # A form with several problems is refused for the first only, in the
-  # order `read/1` documents: a duration with no start, whatever it
-  # holds; then a start it cannot read; then a duration or time zone
-  # missing; then a duration it cannot read, refused on the next submit.
-  for {label, changes, expected_error} <- [
-        {"an unreadable duration, no start and no time zone",
+  # order `read/2` documents: in a call for interest form, a duration with
+  # no start, whatever it holds; then a start it cannot read; then a
+  # duration or time zone missing; then a duration it cannot read, refused
+  # on the next submit.
+  for {mode, label, changes, expected_error} <- [
+        {:call_for_interest, "an unreadable duration, no start and no time zone",
          %{"start" => "", "duration" => "150", "time_zone" => ""}, :missing_start},
-        {"an unreadable start and no duration",
+        {:fixed_date, "an unreadable duration, no start and no time zone",
+         %{"start" => "", "duration" => "150", "time_zone" => ""}, :invalid_start},
+        {:fixed_date, "an unreadable start and no duration",
          %{"start" => "14/03/2027 19:30", "duration" => ""}, :invalid_start},
-        {"an unreadable duration and no time zone", %{"duration" => "150", "time_zone" => ""},
-         :missing_time_zone}
+        {:call_for_interest, "an unreadable start and no duration",
+         %{"start" => "14/03/2027 19:30", "duration" => ""}, :invalid_start},
+        {:fixed_date, "an unreadable duration and no time zone",
+         %{"duration" => "150", "time_zone" => ""}, :missing_time_zone},
+        {:call_for_interest, "an unreadable duration and no time zone",
+         %{"duration" => "150", "time_zone" => ""}, :missing_time_zone}
       ] do
-    test "refuses a submitted form with #{label} for the first of its problems" do
+    test "refuses a #{mode} form with #{label} for the first of its problems" do
       submitted =
         Map.merge(
           %{
@@ -345,7 +354,7 @@ defmodule Bot.Discord.Domain.DraftEventFormTest do
           unquote(Macro.escape(changes))
         )
 
-      assert DraftEventForm.read(submitted) == {:error, unquote(expected_error)}
+      assert DraftEventForm.read(unquote(mode), submitted) == {:error, unquote(expected_error)}
     end
   end
 

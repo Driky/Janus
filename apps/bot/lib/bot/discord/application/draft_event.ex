@@ -12,13 +12,13 @@ defmodule Bot.Discord.Application.DraftEvent do
 
   @typedoc """
   The member who submitted the form, their Person (nil when the server
-  could not resolve it), the form's fields by
-  their IDs as Discord hands them back, and the idempotency key of this
-  submission.
+  could not resolve it), the mode of the form, its fields by their IDs as
+  Discord hands them back, and the idempotency key of this submission.
   """
   @type input :: %{
           member: DiscordMember.t(),
           person: Server.resolved_person() | nil,
+          mode: DraftEventForm.mode(),
           submitted: %{String.t() => String.t()},
           idempotency_key: String.t()
         }
@@ -29,7 +29,7 @@ defmodule Bot.Discord.Application.DraftEvent do
   """
   @spec run(module(), input()) :: {:ok, Event.t()} | {:error, DraftEventReply.failure()}
   def run(server, input) do
-    with {:ok, draft} <- DraftEventForm.read(input.submitted),
+    with {:ok, draft} <- DraftEventForm.read(input.mode, input.submitted),
          {:ok, person} <- person(input.person) do
       server.draft_event(%{
         person_id: person.person_id,

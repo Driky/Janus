@@ -46,7 +46,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     {"the Person could not be resolved", :person_unresolved, :person_unresolved,
      :person_unresolved},
     {"resolving the Person crashed", :resolution_crashed, :crashed, :crashed},
-    {"a duration comes with no start", :no_start, :missing_start, :missing_start},
+    {"the start is empty", :no_start, :invalid_start, :invalid_start},
     {"the start cannot be read", :unreadable_start, :invalid_start, :invalid_start},
     {"the duration cannot be read", :unreadable_duration, :invalid_duration, :invalid_duration},
     {"a start comes with no duration", :no_duration, :missing_duration, :missing_duration},

@@ -51,9 +51,9 @@ defmodule Bot.Discord.Application.DraftEventTest do
     assert DraftEvent.run(Bot.ServerMock, input()) == {:ok, event}
   end
 
-  # An empty start and duration choose a call for interest: the server is asked for a
-  # draft with no schedule, the prefilled zone left aside.
-  test "drafts a call for interest, with no schedule, from a form with no start and no duration" do
+  # A call for interest form with an empty start and duration asks the
+  # server for a draft with no schedule, the prefilled zone left aside.
+  test "drafts a call for interest, with no schedule, from its form with no start and no duration" do
     event = drafted_event()
     submitted = %{@submitted | "start" => "", "duration" => ""}
 
@@ -66,7 +66,11 @@ defmodule Bot.Discord.Application.DraftEventTest do
 
     expect(Bot.ServerMock, :draft_event, fn %{draft: ^expected_draft} -> {:ok, event} end)
 
-    assert DraftEvent.run(Bot.ServerMock, input(%{submitted: submitted})) == {:ok, event}
+    assert DraftEvent.run(
+             Bot.ServerMock,
+             input(%{mode: :call_for_interest, submitted: submitted})
+           ) ==
+             {:ok, event}
   end
 
   # The bot reads the form before it asks the server anything, so a
@@ -95,6 +99,7 @@ defmodule Bot.Discord.Application.DraftEventTest do
       %{
         member: @member,
         person: @person,
+        mode: :fixed_date,
         submitted: @submitted,
         idempotency_key: @idempotency_key
       },

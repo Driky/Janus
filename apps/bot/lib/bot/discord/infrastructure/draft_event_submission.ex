@@ -22,6 +22,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   require Logger
 
   alias Bot.Discord.Application.DraftEvent
+  alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.DraftEventReply
   alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.CommandHandler
@@ -56,7 +57,7 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   # was not drafted, nor offer a Try again that would draft a second one.
   # Each returns the edit and how it answers the member.
   defp drafted(interaction, modal_id, member, person) do
-    case draft_event(interaction, member, person) do
+    case draft_event(interaction, modal_id, member, person) do
       {:ok, event} -> {card(interaction, event), :done}
       {:error, failure} -> failed(modal_id, failure)
     end
@@ -70,10 +71,11 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmission do
   defp failure_reason({:refused_start, _why}), do: :refused_start
   defp failure_reason(failure), do: failure
 
-  defp draft_event(interaction, member, person) do
+  defp draft_event(interaction, modal_id, member, person) do
     DraftEvent.run(server(), %{
       member: member,
       person: person,
+      mode: DraftEventForm.mode(modal_id.action),
       submitted: submitted(interaction),
       idempotency_key: "discord-interaction:#{interaction.id}"
     })
