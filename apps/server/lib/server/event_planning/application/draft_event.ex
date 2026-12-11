@@ -168,7 +168,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
          {:ok, title} <- valid([:title], Title.new(input.title)),
          {:ok, description} <- valid([:description], Description.new(input.description)),
          {:ok, mode} <- mode(input.mode),
-         {:ok, schedule} <- schedule(input.schedule, now) do
+         {:ok, schedule} <- schedule(mode, input.schedule, now) do
       {event, event_drafted} =
         Event.draft(
           events.next_id(),
@@ -200,10 +200,14 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   defp mode(_other),
     do: {:error, {:invalid, [:mode], "the mode is fixed_date or call_for_interest"}}
 
-  # A call for interest with no date yet states no schedule, and has none.
-  defp schedule(nil, _now), do: {:ok, nil}
+  # A fixed date is its schedule; a call for interest with no date yet
+  # states none, and has none.
+  defp schedule(:fixed_date, nil, _now),
+    do: {:error, {:invalid, [:schedule], "a fixed date needs a schedule"}}
 
-  defp schedule(schedule, now) do
+  defp schedule(:call_for_interest, nil, _now), do: {:ok, nil}
+
+  defp schedule(_mode, schedule, now) do
     with {:ok, starts_at_local} <- starts_at_local(schedule.starts_at_local),
          {:ok, time_zone} <- valid([:schedule, :time_zone], TimeZone.new(schedule.time_zone)),
          {:ok, duration} <-
