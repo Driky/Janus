@@ -9,7 +9,10 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.PlaceForm
   alias Bot.Discord.Domain.SetupCard
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.SetupCardMessage
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.ModalHandler
   def acknowledgement(_interaction, _form_id), do: {:answer_later, %{type: 6}}
@@ -18,7 +21,7 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
   def handle(interaction, form_id, {:resolved, _member, person}) do
     request = %{person_id: person.person_id, place: PlaceForm.read(submitted(interaction))}
 
-    case server().set_place(ButtonId.event_id(form_id), request) do
+    case set_place(interaction, ButtonId.event_id(form_id), request) do
       {:ok, event} ->
         edit = event |> SetupCard.card(DateTime.utc_now()) |> SetupCardMessage.edit()
         {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
@@ -36,6 +39,23 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
     do: say_not_set(interaction, :unavailable)
 
   def handle(interaction, _form_id, :error), do: say_not_set(interaction, :crashed)
+
+  # Setting the place is a risky step: a crash still gets the member an
+  # answer, and is logged without the arguments its stack frames carry,
+  # which hold what the member typed.
+  defp set_place(interaction, event_id, request) do
+    server().set_place(event_id, request)
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Setting the place of the event of the form submission #{interaction.id} crashed: " <>
+          crash
+      )
+
+      {:error, :crashed}
+  end
 
   defp say_not_set(interaction, reason) do
     message = %{content: PlaceForm.failure(reason), flags: 64}
