@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Domain.EventListTest do
   use ExUnit.Case, async: true
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.EventList
   alias Bot.Discord.Domain.EventListEntry
   alias Bot.Discord.Domain.EventListPage
@@ -91,6 +92,29 @@ defmodule Bot.Discord.Domain.EventListTest do
     [field] = EventList.card(page([entry(%{title: title})]), :first).fields
 
     assert field.name == expected_name
+  end
+
+  # The option's value is the event's ID: the dropdown itself is tied to
+  # no event. Its description renders no timestamp markup, so the date is
+  # written in the event's zone, a plain date.
+  test "offers a dropdown to open an event of the page, each option its title, its date and status, and its ID" do
+    {:ok, open_id} = ButtonId.new(EventList.open_action())
+
+    expected_picker = %{
+      button_id: open_id,
+      placeholder: "Open an event",
+      options: [
+        %{
+          label: "Picnic by the lake",
+          description: "Sat 12 Dec 2026 · Scheduled",
+          value: @event_id
+        }
+      ]
+    }
+
+    card = EventList.card(page([entry(%{})]), :first)
+
+    assert card.picker == expected_picker
   end
 
   defp page(entries, beyond \\ %{}),
