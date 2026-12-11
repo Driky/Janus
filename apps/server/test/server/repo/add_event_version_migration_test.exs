@@ -110,6 +110,28 @@ defmodule Server.Repo.AddEventVersionMigrationTest do
     end
   end
 
+  test "the outbox refuses a second row of one Event with an Event version it holds already" do
+    payload = %{"event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"}
+    event_version = 1
+    expected_constraint = "outbox_event_version_index"
+
+    {:ok, error, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+        insert =
+          "INSERT INTO domain_events.outbox (type, payload, event_version) VALUES ($1, $2, $3)"
+
+        repo.query!(insert, ["InterestDeclared", payload, event_version])
+
+        assert_raise Postgrex.Error, fn ->
+          repo.query!(insert, ["RosterChanged", payload, event_version])
+        end
+      end)
+
+    assert error.postgres.constraint == expected_constraint
+  end
+
   defp insert_event!(repo, event_id) do
     repo.query!("""
     INSERT INTO event_planning.events
