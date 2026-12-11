@@ -7,6 +7,7 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
+  alias Server.EventPlanning.Application.DeclineParticipation
   alias Server.EventPlanning.Application.DraftEvent
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Domain.EventId
@@ -70,6 +71,25 @@ defmodule Server.EventPlanning.Application.ConfirmAttendanceTest do
     result = confirm(event_id, @person_id)
 
     assert {result, recorded()} == {{:error, :not_on_roster}, expected_recorded}
+  end
+
+  # A participant who declined is off the roster: they come back
+  # Interested first, then Going.
+  test "refuses Going to a Declined participant as not on the roster, recording no AttendanceConfirmed" do
+    event_id = publish!()
+    declare!(event_id, @person_id)
+
+    {:ok, _declined} =
+      DeclineParticipation.run(EctoEventRepository, EctoParticipationRepository, %{
+        event_id: event_id,
+        acting_person_id: @person_id
+      })
+
+    expected_confirmed = []
+
+    result = confirm(event_id, @person_id)
+
+    assert {result, confirmed()} == {{:error, :not_on_roster}, expected_confirmed}
   end
 
   # A draft is private to its organizers, as for declaring interest:
