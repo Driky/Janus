@@ -308,6 +308,7 @@ defmodule Server.DomainEvents.Consumer do
     case replay(consumer, handler, sources.parked) do
       :ok -> read_batch(consumer, handler, sources, position, batch_size)
       :database_away -> :database_away
+      :failed -> :failed
     end
   end
 
@@ -378,15 +379,20 @@ defmodule Server.DomainEvents.Consumer do
       replays.parked.report_replay(consumer, position, replay, outcome)
     catch
       kind, reason ->
-        cause = cause(kind, reason)
+        {level, why, failure, stopped} =
+          if database_away?(kind, reason),
+            do: {:warning, ", the database is away", cause(kind, reason), :database_away},
+            else:
+              {:error, "", Crash.format_without_arguments(kind, reason, __STACKTRACE__), :failed}
 
-        Logger.warning(
+        Logger.log(
+          level,
           "consumer #{consumer} handed the replay at position #{Position.to_string(position)} " <>
-            "to its handler but could not report how it went, the database is away, so it " <>
-            "stays replaying with no outcome until a Janus admin asks for it again: " <> cause
+            "to its handler but could not report how it went#{why}, so it stays replaying " <>
+            "with no outcome until a Janus admin asks for it again: " <> failure
         )
 
-        give_back_rest(consumer, rest, replays, cause)
+        give_back_rest(consumer, rest, replays, failure, stopped)
     else
       _reported -> replay_each(consumer, handler, rest, replays)
     end
@@ -394,10 +400,12 @@ defmodule Server.DomainEvents.Consumer do
 
   # The replay whose outcome went unreported had its effect, so it is not
   # given back; only those claimed behind it are.
-  defp give_back_rest(_consumer, [], _replays, _cause), do: :database_away
+  defp give_back_rest(_consumer, [], _replays, _failure, stopped), do: stopped
 
-  defp give_back_rest(consumer, rest, replays, cause),
-    do: give_back(consumer, rest, replays, cause)
+  defp give_back_rest(consumer, rest, replays, failure, stopped) do
+    :database_away = give_back(consumer, rest, replays, failure)
+    stopped
+  end
 
   # The database away is no outcome of a replay: the replays claimed and
   # not handled yet go back unsent, so the next catch-up claims them again.
