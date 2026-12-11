@@ -181,6 +181,37 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
              {:ok, {:nobody_to_mention, [web_only_id]}}
   end
 
+  # A moderator deleted the post: the reference is first writer wins, so
+  # no other post can be recorded, and nobody can read a notice there, now
+  # or on a retry. The run reports it rather than fail.
+  for {label, arrangement} <- [
+        {"reading its messages", :listing_finds_post_gone},
+        {"posting the notice", :posting_finds_post_gone}
+      ] do
+    test "reports the post gone, posting nothing, when Discord says so on #{label}" do
+      arrange(unquote(arrangement))
+
+      assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+               {:ok, {:post_gone, @post_id}}
+    end
+  end
+
+  defp arrange(:listing_finds_post_gone) do
+    stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id ->
+      {:error, :unknown_channel}
+    end)
+
+    expect(Bot.PostMessagesMock, :create_message, 0, fn _post_id, _notice -> :ok end)
+  end
+
+  defp arrange(:posting_finds_post_gone) do
+    stub(Bot.PostMessagesMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+
+    stub(Bot.PostMessagesMock, :create_message, fn @post_id, _notice ->
+      {:error, :unknown_channel}
+    end)
+  end
+
   defp arrange(:event_not_found),
     do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
 
