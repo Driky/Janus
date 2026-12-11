@@ -16,6 +16,7 @@ defmodule Bot.Discord.Application do
       FollowServer,
       ForumPosts,
       Forums,
+      NotifyWithdrawal,
       PingServer,
       PostMessages,
       PostStartHere,
@@ -24,6 +25,7 @@ defmodule Bot.Discord.Application do
       ResolveActingPerson,
       Server,
       SetUpForum,
-      UpdateStatusCard
+      UpdateStatusCard,
+      WithdrawalNoticeServer
     ]
 end
