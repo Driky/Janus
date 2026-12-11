@@ -137,7 +137,7 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
     Logger.warning(
       "The sweep for duplicate withdrawal notices in the forum post #{post_id} of event " <>
         "#{event_id} stopped: #{describe_stopped_notice_sweep(failure)}. The notice is " <>
-        "posted; a duplicate it left stays until a moderator deletes it."
+        "posted; duplicates may remain until a moderator deletes them."
     )
   end
 
