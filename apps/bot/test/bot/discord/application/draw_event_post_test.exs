@@ -65,6 +65,45 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert_received ^expected_create
   end
 
+  # An event cancelled before its post was recorded (its publishing's
+  # handler failed, say) still gets one, which says it is off: created with
+  # the Cancelled tag, recorded, then closed and locked.
+  test "creates the post of a cancelled event that has none with the Cancelled tag, records it, then closes and locks it" do
+    cancelled = event(%{status: "cancelled"})
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+
+    expect(Bot.ForumPostsMock, :create_post, fn @forum_id, _title, tag_ids, _message ->
+      send(test_pid, {:created, tag_ids})
+      {:ok, @post_id}
+    end)
+
+    expect(Bot.ServerMock, :record_forum_post, fn @event_id, @post_id ->
+      send(test_pid, :recorded)
+
+      {:ok,
+       %{cancelled | forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}}}
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+
+    assert received_in_order(3) == [
+             {:created, [@cancelled_tag_id]},
+             :recorded,
+             :closed_and_locked
+           ]
+  end
+
   # Another run created its post too, after this one looked: once this
   # run's post is recorded, the other is a duplicate, and this run's sweep
   # deletes it (the other run, losing the record, would sweep too).
