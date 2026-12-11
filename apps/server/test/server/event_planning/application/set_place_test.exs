@@ -191,6 +191,35 @@ defmodule Server.EventPlanning.Application.SetPlaceTest do
              {EctoEventRepository.fetch(draft.id), 1}
   end
 
+  # A retried submission of the place the event already has, racing a
+  # cancel or the scheduler's marking: it commits between this set's read
+  # and its answer. The set stores nothing, yet it is refused as a set
+  # made after it would be, never answered as if it had succeeded.
+  for {label, competing_write, refusal, status} <- [
+        {"a cancel", :cancel, :already_cancelled, :cancelled},
+        {"the scheduler's marking", :mark_took_place, :already_took_place, :took_place}
+      ] do
+    test "refuses a set of the place the event already has that #{label} overtook" do
+      event = publish!()
+      event_id = event.id.value
+      place = "The lakeside pavilion"
+      competing_write = unquote(competing_write)
+      {:ok, _with_place} = set_place(event_id, @organizer_id, place)
+
+      LateEventRepository.compete_after_fetch(fn -> compete(competing_write, event_id) end)
+
+      result =
+        SetPlace.run(LateEventRepository, %{
+          event_id: event_id,
+          acting_person_id: @organizer_id,
+          place: place
+        })
+
+      assert {result, stored(event), length(recorded("PlaceSet"))} ==
+               {{:error, unquote(refusal)}, {unquote(status), Place.new!(place)}, 1}
+    end
+  end
+
   defp compete(:cancel, event_id),
     do:
       CancelEvent.run(EctoEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
