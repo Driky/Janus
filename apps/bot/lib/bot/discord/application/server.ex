@@ -7,6 +7,7 @@ defmodule Bot.Discord.Application.Server do
   alias Bot.Discord.Domain.DiscordMember
   alias Bot.Discord.Domain.DraftEventForm
   alias Bot.Discord.Domain.Event
+  alias Bot.Discord.Domain.EventListEntry
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.PersonalEventView
 
@@ -113,6 +114,22 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback get_personal_event_view(event_id :: String.t(), person_id :: String.t()) ::
               {:ok, PersonalEventView.t()} | {:error, read_failure()}
+
+  @doc """
+  Finds at most 25 events of the Discord server `server_id` whose title
+  contains `name`, as the Discord user `user_id` may see them, newest
+  drafted first, each with their own participation status in it. The
+  server registers nobody for it, so it can come before the Person is
+  resolved, on each keystroke of an autocomplete. The implementation waits
+  briefly, since Discord takes the suggestions within its 3 seconds.
+  Returns the entries, or a coarse reason, the implementation having
+  logged the whole cause, never the name.
+  """
+  @callback find_events_by_name(
+              user_id :: String.t(),
+              server_id :: String.t(),
+              name :: String.t()
+            ) :: {:ok, [EventListEntry.t()]} | {:error, :unavailable | :rejected}
 
   @typedoc """
   Who publishes: the acting Person. Only the event's organizers publish

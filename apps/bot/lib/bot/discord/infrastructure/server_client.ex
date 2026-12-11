@@ -49,6 +49,7 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   alias Janus.Client.DraftEventSchedule
   alias Janus.Client.Error
   alias Janus.Client.EventForumPost
+  alias Janus.Client.EventListEntry
   alias Janus.Client.EventOrganizer
   alias Janus.Client.EventSchedule
   alias Janus.Client.ForumChannelResponse
@@ -338,6 +339,23 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
         Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
         {:error, read_failure(reason)}
     end
+  end
+
+  @impl true
+  def find_events_by_name(user_id, server_id, name),
+    do: find_events_by_name(user_id, server_id, name, @defaults_timeout_ms)
+
+  @doc """
+  Finds events by name like `find_events_by_name/3`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec find_events_by_name(String.t(), String.t(), String.t(), pos_integer(), keyword()) ::
+          {:ok, [Bot.Discord.Domain.EventListEntry.t()]} | {:error, :unavailable | :rejected}
+  def find_events_by_name(user_id, server_id, name, timeout_ms, client_options \\ []) do
+    options = [name: name] ++ operation_options(timeout_ms, client_options)
+
+    {:ok, entries} = Operations.find_events_by_name(user_id, server_id, options)
+    {:ok, Enum.map(entries, &to_event_list_entry/1)}
   end
 
   defp reader(nil), do: "for a reader acting for no Person"
@@ -644,6 +662,17 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       forum_post: to_forum_post(event.forum_post),
       organizers: Enum.map(event.organizers, &to_organizer/1),
       interested_count: event.participation_counts.interested
+    }
+  end
+
+  defp to_event_list_entry(%EventListEntry{} = entry) do
+    %Bot.Discord.Domain.EventListEntry{
+      event_id: entry.event_id,
+      title: entry.title,
+      status: entry.status,
+      mode: to_mode(entry.mode),
+      schedule: to_schedule(entry.schedule),
+      participation_status: entry.participation_status
     }
   end
 
