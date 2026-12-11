@@ -81,6 +81,21 @@ defmodule ServerWeb.EventListControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  # The spec's pattern ends with `$`, which lets one trailing newline
+  # through, so the controller checks the ID with the domain's rule too.
+  test "GET /api/discord-servers/:discord_server_id/events answers the 422 the API spec describes to a Discord server ID with a trailing newline",
+       %{conn: conn} do
+    reader_id = register_person!(unique_snowflake())
+    discord_server_id = "1100000000000000001\n"
+    expected_pointers = ["/discord_server_id"]
+
+    conn = get(conn, events_path(discord_server_id, acting_person_id: reader_id))
+
+    %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+    assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+    assert_operation_response(conn, @operation_id)
+  end
+
   defp events_path(discord_server_id, query),
     do: ~p"/api/discord-servers/#{discord_server_id}/events?#{query}"
 
