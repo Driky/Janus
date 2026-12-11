@@ -20,14 +20,18 @@ defmodule Server.EventPlanning.Domain.Participation do
   it, the ones later stories add included.
   """
 
+  alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.InterestDeclared
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.RosterChanged
 
-  @typedoc "Where the participant stands: so far Interested, on the roster."
-  @type status :: :interested
+  @typedoc """
+  Where the participant stands: so far Interested or Going, both on the
+  roster.
+  """
+  @type status :: :interested | :going
 
   @enforce_keys [:event_id, :person_id, :status]
   defstruct @enforce_keys
@@ -82,4 +86,26 @@ defmodule Server.EventPlanning.Domain.Participation do
            participation
        ),
        do: {:ok, participation, []}
+
+  @doc """
+  Confirms the attendance of `person_id` at `event`, given their
+  participation in it: the participation it leaves them with, Going, and
+  the domain events it records: `AttendanceConfirmed`, then
+  `RosterChanged`, since their status on the roster changes.
+  """
+  @spec confirm_attendance(Event.t(), PersonId.t(), t()) ::
+          {:ok, t(), [AttendanceConfirmed.t() | RosterChanged.t()]}
+  def confirm_attendance(
+        %Event{id: event_id},
+        %PersonId{} = person_id,
+        %__MODULE__{event_id: event_id, person_id: person_id, status: :interested} =
+          participation
+      ) do
+    recorded = [
+      %AttendanceConfirmed{event_id: event_id, person_id: person_id},
+      %RosterChanged{event_id: event_id}
+    ]
+
+    {:ok, %{participation | status: :going}, recorded}
+  end
 end
