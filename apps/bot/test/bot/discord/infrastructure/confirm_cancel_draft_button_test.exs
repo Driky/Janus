@@ -8,6 +8,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
 
   alias Bot.Discord.Domain.Event
   alias Bot.Discord.Domain.EventForumPost
+  alias Bot.Discord.Domain.SetupCard
   alias Bot.Discord.Infrastructure.ButtonRouter
 
   setup :set_mox_private
@@ -135,6 +136,43 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelDraftButtonTest do
 
       assert_received {:edited, ^expected_edit}
       refute log =~ "bad port"
+      assert ended == {:refused, :no_longer_a_draft}
+    end
+  end
+
+  # Published, then cancelled or marked as took place before the event is
+  # read again: there is nothing left to confirm, so no button is offered.
+  for {label, status, reason} <- [
+        {"cancelled", "cancelled", :already_cancelled},
+        {"marked as took place", "took_place", :already_took_place}
+      ] do
+    test "says nothing was cancelled and why nothing can be confirmed, with no button left, when the event read again was #{label} since" do
+      interaction = button_interaction(@custom_id)
+      moved_on = %{published() | status: unquote(status)}
+
+      expected_edit = %{
+        content:
+          "Nothing was cancelled: this event was published since you were asked. " <>
+            SetupCard.cancel_failure(unquote(reason)),
+        components: []
+      }
+
+      test_pid = self()
+
+      stub(Bot.ServerMock, :cancel_event, fn @event_id, _request ->
+        {:error, :no_longer_a_draft}
+      end)
+
+      stub(Bot.ServerMock, :get_event, fn @event_id, @person_id -> {:ok, moved_on} end)
+
+      expect(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, edit ->
+        send(test_pid, {:edited, edit})
+        {:ok, %{}}
+      end)
+
+      {ended, _log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+      assert_received {:edited, ^expected_edit}
       assert ended == {:refused, :no_longer_a_draft}
     end
   end
