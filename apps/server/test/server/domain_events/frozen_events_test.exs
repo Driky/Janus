@@ -239,6 +239,27 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert Repo.get_by!(ParkedStreamMessageRow, consumer: consumer).status == "open"
     end
+
+    # A bot that stopped while it handled the replay never reports its
+    # outcome: past the stuck replay timeout, 10 minutes, the retry asks
+    # for it again.
+    test "asks again for the replay of a head sent more than 10 minutes ago and still without an outcome" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      {:ok, frozen} = FrozenEvents.freeze(consumer, record!(gathering_id), gathering_id, @error)
+      1 = FrozenEvents.retry_due(frozen.next_retry_at)
+      sent_at = DateTime.add(frozen.next_retry_at, 1, :second)
+      [_claimed] = ParkedStreamMessages.claim_replays(consumer, sent_at)
+      stuck_at = DateTime.add(sent_at, 10 * 60 + 1, :second)
+
+      requested = FrozenEvents.retry_due(stuck_at)
+
+      replaying = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      assert {requested, replaying.status, replaying.replays, replaying.replay_sent_at,
+              replaying.replay_requested_by, Repo.get!(FrozenEventRow, frozen.id).retries} ==
+               {1, "replaying", 2, nil, FrozenEvents.automatic_retry(), 2}
+    end
   end
 
   describe "the outcome handled of a held record's replay" do
