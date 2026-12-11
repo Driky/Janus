@@ -49,6 +49,16 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandlerTest do
     assert expected_field in fields
   end
 
+  # The stream hands every domain event to every handler.
+  for {label, domain_event} <- [
+        {"RosterChanged", :roster_changed},
+        {"EventPublished", :event_published}
+      ] do
+    test "leaves #{label} alone, drawing nothing" do
+      assert PlaceSetHandler.handle_event(domain_event(unquote(domain_event))) == :ok
+    end
+  end
+
   # Waits for every redraw under `task_supervisor` to end, so none calls
   # a mock once the test is over.
   defp await_redraws(task_supervisor) do
@@ -69,6 +79,24 @@ defmodule Bot.Discord.Infrastructure.PlaceSetHandlerTest do
       timeout: 15_000,
       discord_server_retention: 3_600_000
     ]
+  end
+
+  defp domain_event(:roster_changed) do
+    %Janus.Client.RosterChanged{
+      id: "0193f1a2-7b3c-7def-8123-000000000004",
+      type: "RosterChanged",
+      occurred_at: ~U[2026-12-09 10:00:00Z],
+      data: %Janus.Client.RosterChangedData{event_id: @event_id}
+    }
+  end
+
+  defp domain_event(:event_published) do
+    %Janus.Client.EventPublished{
+      id: "0193f1a2-7b3c-7def-8123-000000000002",
+      type: "EventPublished",
+      occurred_at: ~U[2026-12-09 10:00:00Z],
+      data: %Janus.Client.EventPublishedData{event_id: @event_id}
+    }
   end
 
   defp place_set do
