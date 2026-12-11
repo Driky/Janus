@@ -116,8 +116,28 @@ defmodule ServerWeb.EventControllerTest do
              {:ok, expected_time_zone}
   end
 
-  # A call for interest has no zone to remember: the organizer's stays the
-  # one they had, and nothing went wrong. The log is captured from every
+  # A tentative date is stated in a zone too, which prefills the form as a
+  # fixed date's does.
+  test "POST /api/events remembers the zone of a call for interest's tentative date as its organizer's",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    discord_user_id = unique_snowflake()
+
+    request =
+      discord_user_id
+      |> register_person!()
+      |> draft_request(discord_server_id)
+      |> Map.put("mode", "call_for_interest")
+
+    expected_time_zone = request["schedule"]["time_zone"]
+
+    _conn = post_json(conn, ~p"/api/events", request)
+
+    assert Server.Identity.time_zone_for_discord_user(discord_user_id) ==
+             {:ok, expected_time_zone}
+  end
+
+  # A call for interest with no date has no zone to remember: the
+  # organizer's stays the one they had, and nothing went wrong. The log is captured from every
   # process, other tests' included, so only a line naming this organizer
   # counts.
   test "POST /api/events leaves the organizer's remembered time zone as it is when it drafts a call for interest",
