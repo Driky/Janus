@@ -349,11 +349,26 @@ defmodule Bot.Discord.Domain.SetupCardTest do
   # The confirmation becomes the answer: the setup card is another message,
   # which the organizer refreshes to see the event as it is now.
   test "says the event is cancelled, naming it" do
+    forum_post = %EventForumPost{
+      forum_channel_id: "1578694137836732426",
+      post_id: "1578694137836732500"
+    }
+
     expected =
       "Picnic by the lake is cancelled: everyone will see it is off. " <>
         "Refresh the setup card to see it."
 
-    assert SetupCard.cancelled(event()) == expected
+    assert SetupCard.cancelled(event(%{status: "cancelled", forum_post: forum_post})) == expected
+  end
+
+  # A draft cancelled before it was published keeps no forum post
+  # reference, and stays private to its organizers.
+  test "says a draft is cancelled, discarded and seen by nobody else" do
+    expected =
+      "Picnic by the lake is cancelled: the draft is discarded, and nobody else ever sees it. " <>
+        "Refresh the setup card to see it."
+
+    assert SetupCard.cancelled(event(%{status: "cancelled"})) == expected
   end
 
   test "says nothing changed when the organizer keeps the event" do
