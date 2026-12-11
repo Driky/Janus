@@ -124,6 +124,37 @@ defmodule ServerWeb.FrozenEventController do
     end
   end
 
+  operation :retry,
+    operation_id: "retryFrozenEvent",
+    summary: "Ask for the next retry of an Event frozen for the consumer now",
+    description:
+      "The consumer repaired what the frozen Event's head failed on outside the stream (the bot drew an Event's forum post from its organizer's setup card), so the retry need not wait for its schedule, up to an hour. The server, in one transaction with the Event's frozen record locked, makes its next retry due now when its head is open and no held stream message of it is replaying, so the retry job asks for the head's replay at its next tick, through the same `event: replay` messages as any retry. It does not count as a failed retry, and keeps the retry count the alert threshold reads. It answers 204 when that is done and when there is nothing to do: the Event is not frozen for the consumer, or a replay of it is already in flight, whose outcome sets the next retry.",
+    parameters: [
+      consumer: @consumer_parameter,
+      event_id: [
+        in: :path,
+        required: true,
+        description: "The frozen Event's ID (EventId), a UUIDv7.",
+        schema: %Schema{type: :string, format: :uuid}
+      ]
+    ],
+    responses: [
+      no_content:
+        "The next retry is due now, or there is nothing to do: the Event is not frozen for the consumer, or a replay of it is in flight",
+      forbidden:
+        {"Nothing changes: the consumer is not the requesting client, which may ask for its own retries only",
+         "application/json", ErrorResponse},
+      unprocessable_entity:
+        {"Nothing changes: the event_id is not a UUID", "application/json",
+         ValidationErrorResponse}
+    ]
+
+  def retry(conn, _params) do
+    %{consumer: consumer, event_id: event_id} = conn.private.open_api_spex.params
+    {:ok, _outcome} = FrozenEvents.retry_now(consumer, event_id)
+    send_resp(conn, :no_content, "")
+  end
+
   # The outbox row at the position says which Event its stream message is
   # about; the client named another.
   defp refuse_other_event(conn, about) do
