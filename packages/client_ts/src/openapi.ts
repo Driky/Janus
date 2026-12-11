@@ -1188,7 +1188,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description The Discord server ID is not a snowflake, the acting Person ID or a cursor is not a UUID, the acting Person ID is missing, the acting Person does not exist, or both older_than and newer_than are given */
+      /** @description The Discord server ID is not a snowflake, the acting Person ID is not a UUID, a cursor is not an EventId (a UUIDv7 in lowercase), the acting Person ID is missing, the acting Person does not exist, or both older_than and newer_than are given */
       422: {
         headers: {
           [name: string]: unknown;

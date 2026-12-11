@@ -3,6 +3,7 @@ defmodule ServerWeb.EventListController do
   use OpenApiSpex.ControllerSpecs
 
   alias OpenApiSpex.Schema
+  alias Server.EventPlanning.Domain.EventId
   alias Server.Identity.Domain.DiscordServerId
   alias ServerWeb.EventBody
   alias ServerWeb.Schemas.EventListPage
@@ -51,7 +52,7 @@ defmodule ServerWeb.EventListController do
         {"A page of the events, newest drafted first, each with the acting Person's own status in it, and whether events lie beyond it",
          "application/json", EventListPage},
       unprocessable_entity:
-        {"The Discord server ID is not a snowflake, the acting Person ID or a cursor is not a UUID, the acting Person ID is missing, the acting Person does not exist, or both older_than and newer_than are given",
+        {"The Discord server ID is not a snowflake, the acting Person ID is not a UUID, a cursor is not an EventId (a UUIDv7 in lowercase), the acting Person ID is missing, the acting Person does not exist, or both older_than and newer_than are given",
          "application/json", ValidationErrorResponse}
     ]
 
@@ -99,7 +100,13 @@ defmodule ServerWeb.EventListController do
   defp page(%{older_than: _older_than, newer_than: _newer_than}),
     do: {:error, {:invalid, :newer_than, "cannot be given with older_than"}}
 
-  defp page(%{older_than: event_id}), do: {:ok, {:older_than, event_id}}
-  defp page(%{newer_than: event_id}), do: {:ok, {:newer_than, event_id}}
+  defp page(%{older_than: event_id}), do: cursor(:older_than, event_id)
+  defp page(%{newer_than: event_id}), do: cursor(:newer_than, event_id)
   defp page(_params), do: {:ok, :first}
+
+  # The spec checks only that a cursor is a UUID: the domain's rule
+  # refuses one that is no EventId, such as a UUIDv4 or an uppercase one.
+  defp cursor(side, event_id) do
+    with :ok <- valid(side, EventId.new(event_id)), do: {:ok, {side, event_id}}
+  end
 end
