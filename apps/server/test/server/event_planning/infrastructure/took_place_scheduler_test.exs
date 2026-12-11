@@ -19,6 +19,8 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
   @marked_event [:server, :event_planning, :took_place, :marked]
   # 18:00 in Paris, for 180 minutes: the events end at 19:00 UTC.
   @after_their_end ~U[2027-06-12 19:00:01Z]
+  # The day after @now, so drafting takes it, long gone when a test runs.
+  @ended_long_ago "2026-12-07T18:00"
 
   describe "mark/1" do
     test "emits a telemetry event with how many events it marked" do
@@ -104,7 +106,24 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
     end
   end
 
-  defp publish! do
+  describe "the scheduler's process" do
+    # The process marks at the current instant: an event drafted on
+    # @now to start the next day has ended long before the test runs.
+    test "marks once the first run is due, then again at every interval" do
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [@marked_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      wait = 2_000
+      _first = publish!(@ended_long_ago)
+
+      start_supervised!({TookPlaceScheduler, interval: 50, first_run: 0, batch_size: @batch_size})
+
+      assert_receive {@marked_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+      _second = publish!(@ended_long_ago)
+      assert_receive {@marked_event, ^telemetry_ref, %{count: 1}, _metadata}, wait
+    end
+  end
+
+  defp publish!(starts_at_local \\ "2027-06-12T18:00") do
     {:ok, draft, :drafted} =
       DraftEvent.run(
         EctoEventRepository,
@@ -117,7 +136,7 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
           description: "Bring something to share.",
           mode: "fixed_date",
           schedule: %{
-            starts_at_local: "2027-06-12T18:00",
+            starts_at_local: starts_at_local,
             time_zone: "Europe/Paris",
             duration_minutes: 180
           }
