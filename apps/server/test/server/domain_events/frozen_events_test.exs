@@ -324,6 +324,28 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "retry_due/2, for a head a lower Event version follows" do
+    # The lower version is still ahead of the consumer: replaying the head
+    # now would hand it on before it. Not a failed retry, so nothing counts
+    # toward an alert.
+    test "asks for no replay of a head while an outbox row of its Event with a lower version lies past the checkpoint" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      early = record_version!(gathering_id, 2)
+      _awaited = record_version!(gathering_id, 1)
+      {:ok, :held} = FrozenEvents.hold(consumer, early, gathering_id)
+      [%{frozen: frozen}] = FrozenEvents.list(consumer: consumer)
+      due_at = DateTime.add(frozen.next_retry_at, 1, :second)
+
+      requested = FrozenEvents.retry_due(due_at)
+
+      not_retried = Repo.get!(FrozenEventRow, frozen.id)
+      head = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      assert {requested, head.status, not_retried.retries} == {0, "open", 0}
+    end
+  end
+
   describe "retry_due/2" do
     # The retry reuses the replay of a parked stream message: the
     # consumer's stream claims it once and sends it as event: replay.
