@@ -1,8 +1,6 @@
 defmodule Server.EventPlanning.Application.DraftEventTest do
   use Server.DataCase, async: true
 
-  import Ecto.Query
-
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
@@ -483,6 +481,25 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     end
   end
 
+  # The source is checked once every field of the request holds, as the
+  # last of its checks: a form opened by Draft again names it, and the
+  # member puts right what they typed first.
+  test "refuses a field that breaks its rule before a source the acting Person may not draft again from",
+       %{idempotency_key: idempotency_key} do
+    expected_field_path = [:title]
+    changes = %{title: "   ", drafted_again_from: source_id(:missing)}
+
+    result =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, changes),
+        @now
+      )
+
+    assert {:error, {:invalid, ^expected_field_path, _message}} = result
+  end
+
   # Only a draft the acting Person organizes is drafted again from. Any
   # other source is refused with one message, so the answer tells nothing
   # of an event the Person may not see.
@@ -545,7 +562,12 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
   test "refuses a request in a Discord server with no forum channel for that alone, whatever else breaks a rule",
        %{idempotency_key: idempotency_key} do
     expected_result = {:error, :no_forum_channel}
-    changes = %{title: "   ", schedule: %{starts_at_local: "2026-12-06T12:59"}}
+
+    changes = %{
+      title: "   ",
+      schedule: %{starts_at_local: "2026-12-06T12:59"},
+      drafted_again_from: source_id(:missing)
+    }
 
     result =
       DraftEvent.run(
