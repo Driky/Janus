@@ -12,18 +12,23 @@ defmodule Server.EventPlanning.Application.SetPlace do
   @typedoc "The event, the acting Person and the place they set."
   @type input :: %{event_id: String.t(), acting_person_id: String.t(), place: String.t() | nil}
 
+  @typedoc "Why a set was refused."
+  @type error :: :not_an_organizer | :already_took_place | :already_cancelled
+
   @doc """
   Runs the use case with `events`, an implementation of
   `Server.EventPlanning.Domain.EventRepository`.
   """
-  @spec run(module(), input()) :: {:ok, Event.t()}
+  @spec run(module(), input()) :: {:ok, Event.t()} | {:error, error()}
   def run(events, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
     {:ok, event} = events.fetch(EventId.new!(input.event_id))
     {:ok, place} = place(input.place)
-    {:ok, with_place, recorded} = Event.set_place(event, place, acting_person_id)
-    :ok = events.set_place(with_place, recorded)
-    {:ok, with_place}
+
+    with {:ok, with_place, recorded} <- Event.set_place(event, place, acting_person_id) do
+      :ok = events.set_place(with_place, recorded)
+      {:ok, with_place}
+    end
   end
 
   # The API's null is no place, as it answers one.
