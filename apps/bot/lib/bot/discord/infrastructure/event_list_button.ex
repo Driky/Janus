@@ -26,10 +26,37 @@ defmodule Bot.Discord.Infrastructure.EventListButton do
   def handle(interaction, button_id, {:resolved, _member, person}) do
     %{server_id: server_id} = ActingMember.ids(interaction)
     which = which(ButtonId.action(button_id), ButtonId.event_id(button_id))
-    {:ok, page} = server().list_events(server_id, person.person_id, which)
-    edit = page |> EventList.card(card_of(which)) |> EventListMessage.edit()
-    {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
-    :done
+
+    case server().list_events(server_id, person.person_id, which) do
+      {:ok, page} ->
+        edit = page |> EventList.card(card_of(which)) |> EventListMessage.edit()
+        {:ok, _message} = discord_api().edit_interaction_response(interaction, edit)
+        :done
+
+      {:error, reason} ->
+        say_not_redrawn(interaction, reason)
+    end
+  end
+
+  # Without the Person, the list cannot be read for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: say_not_redrawn(interaction, :unavailable)
+
+  def handle(interaction, _button_id, :error), do: say_not_redrawn(interaction, :crashed)
+
+  # The list stays as it was, still true as of its last draw: a private
+  # message beside it says it did not change. Editing the list instead
+  # would drop the events it shows for an error.
+  defp say_not_redrawn(interaction, reason) do
+    message = %{content: EventList.not_redrawn(reason), flags: 64}
+
+    # Nostrum answers {:ok} when it does not wait for the created message.
+    case discord_api().create_followup_message(interaction, message) do
+      {:ok} -> {:refused, reason}
+      {:ok, _message} -> {:refused, reason}
+    end
   end
 
   # Each button says which page it shows by its action.

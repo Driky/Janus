@@ -128,6 +128,29 @@ defmodule Bot.Discord.Domain.EventList do
         "it happens again, ask whoever runs the bot."
 
   @doc """
+  What the member is told, privately, when a click of Newer, Older or
+  Refresh left the list as it was: the server could not be reached or
+  failed, or could not say who acts (`:unavailable`), refused
+  (`:rejected`), or the bot failed (`:crashed`). Clicking again is safe,
+  since it only reads.
+  """
+  @spec not_redrawn(:unavailable | :rejected | :crashed) :: String.t()
+  def not_redrawn(:unavailable),
+    do:
+      "Could not update this list: the server could not be reached or failed. " <>
+        "Try again in a moment."
+
+  def not_redrawn(:rejected),
+    do:
+      "Could not update this list: the server refused. Ask whoever runs the bot, " <>
+        "whose log says why."
+
+  def not_redrawn(:crashed),
+    do:
+      "Could not update this list: something went wrong in the bot. Try again, and if " <>
+        "it happens again, ask whoever runs the bot."
+
+  @doc """
   The card of `page`, the first page of the list (`:first`) or one paged
   to (`:paged`).
   """
