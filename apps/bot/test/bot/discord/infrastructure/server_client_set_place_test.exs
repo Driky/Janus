@@ -3,6 +3,8 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
   # environment, which the client reads.
   use ExUnit.Case, async: false
 
+  import ExUnit.CaptureLog
+
   alias Bot.Discord.Infrastructure.ServerClient
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
@@ -57,6 +59,58 @@ defmodule Bot.Discord.Infrastructure.ServerClientSetPlaceTest do
 
       assert_received {:sent, ^expected_body}
       assert {event.event_id, event.place} == {@event_id, @place}
+    end
+  end
+
+  describe "set_place gives a coarse reason and logs why the server did not set the place" do
+    for {label, status, body, expected_reason} <- [
+          {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
+          {"a Person who does not organize the event", 403,
+           ~s({"errors":{"detail":"Only the event's organizers may set its place."}}),
+           :not_an_organizer},
+          {"an event that already took place", 409,
+           ~s({"errors":{"detail":"It took place.","reason":"already_took_place"}}),
+           :already_took_place},
+          {"a cancelled event", 409,
+           ~s({"errors":{"detail":"It is cancelled.","reason":"already_cancelled"}}),
+           :already_cancelled},
+          {"a place too long", 422,
+           ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/place","message":"a place has at most 1024 characters"}]}}),
+           :place_too_long},
+          {"another field refused", 422,
+           ~s({"errors":{"detail":"Unprocessable Entity","fields":[{"pointer":"/acting_person_id","message":"no Person has this ID"}]}}),
+           :rejected},
+          {"a failure on the server's side", 503, ~s({"errors":{}}), :unavailable},
+          {"a limit on the bot's rate", 429, ~s({"errors":{}}), :unavailable},
+          {"a refused API token", 401, ~s({"errors":{"detail":"Unauthorized"}}), :rejected},
+          {"a conflict it does not describe", 409, ~s({"errors":{"detail":"Conflict"}}),
+           :rejected},
+          # A reason a newer server adds is outside the enum the client
+          # decodes, so the body is kept raw, as for any refusal.
+          {"a conflict reason it does not know", 409,
+           ~s({"errors":{"detail":"Archived.","reason":"archived"}}), :rejected}
+        ] do
+      test "when the server answers #{label}", %{bypass: bypass, base_url: base_url} do
+        expected_reason = unquote(expected_reason)
+
+        expected_line =
+          "[warning] Setting the place of event #{@event_id} for Person #{@person_id} " <>
+            "at #{base_url} failed: "
+
+        Bypass.expect_once(
+          bypass,
+          "PUT",
+          "/api/events/#{@event_id}/place",
+          &respond(&1, unquote(status), unquote(body))
+        )
+
+        {result, log} =
+          with_log(fn ->
+            ServerClient.set_place(@event_id, %{person_id: @person_id, place: @place})
+          end)
+
+        assert {result, log =~ expected_line} == {{:error, expected_reason}, true}
+      end
     end
   end
 
