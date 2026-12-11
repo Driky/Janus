@@ -6,6 +6,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
   alias Server.DomainEvents.OutboxRow
   alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.DraftEvent
+  alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.Domain.AttendanceConfirmed
   alias Server.EventPlanning.Domain.InterestDeclared
@@ -80,6 +81,43 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
       "InterestDeclared",
       "RosterChanged",
       "EventCancelled"
+    ]
+
+    result = EctoParticipationRepository.update(going, :interested, recorded)
+
+    assert {result, EctoParticipationRepository.fetch(event.id, @person_id), outbox_types()} ==
+             {{:error, :no_longer_open}, {:ok, interested}, expected_outbox_types}
+  end
+
+  # A confirmation of attendance reads the event before it stores the
+  # change: the scheduler marking the event took place in between must not
+  # let Going and its domain events land on an event that is over.
+  test "refuses to update a participation to Going in an event marked took place since it was read, storing and recording nothing" do
+    event = publish!()
+    after_its_end = ~U[2027-06-12 22:00:00Z]
+    batch_size = 10
+    interested = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+
+    :ok =
+      EctoParticipationRepository.add(interested, [
+        %InterestDeclared{event_id: event.id, person_id: @person_id},
+        %RosterChanged{event_id: event.id}
+      ])
+
+    %{failed: []} = MarkEventsTookPlace.run(EctoEventRepository, after_its_end, batch_size)
+    going = %{interested | status: :going}
+
+    recorded = [
+      %AttendanceConfirmed{event_id: event.id, person_id: @person_id},
+      %RosterChanged{event_id: event.id}
+    ]
+
+    expected_outbox_types = [
+      "EventDrafted",
+      "EventPublished",
+      "InterestDeclared",
+      "RosterChanged",
+      "EventTookPlace"
     ]
 
     result = EctoParticipationRepository.update(going, :interested, recorded)
