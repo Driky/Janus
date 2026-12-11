@@ -138,6 +138,25 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
 
       assert log =~ expected_line
     end
+
+    # The database goes away as the run marks its first event: every
+    # event after it would fail the same way, each waiting out its own
+    # checkout and logging its own warning, so the run stops there, with
+    # one warning, and the next run tries them all again.
+    test "stops a run at the first event it could not mark because the database is away, warning once" do
+      failing = publish!("2027-06-12T17:00")
+      left_scheduled = publish!()
+      :ok = fail_marking!(failing.id.value, "connection_failure")
+      expected_warnings = 1
+
+      log =
+        capture_log(fn ->
+          TookPlaceScheduler.mark(now: @after_their_end, batch_size: @batch_size)
+        end)
+
+      warnings = Regex.scan(~r/\[warning\] marking .* could not run, the database is away/, log)
+      assert {length(warnings), stored_status(left_scheduled)} == {expected_warnings, :scheduled}
+    end
   end
 
   describe "the scheduler's process" do
@@ -262,6 +281,11 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceSchedulerTest do
       )
 
     published
+  end
+
+  defp stored_status(event) do
+    {:ok, stored} = EctoEventRepository.fetch(event.id)
+    stored.status
   end
 
   # Makes the update of the event with the ID raise the Postgres error
