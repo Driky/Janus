@@ -130,6 +130,35 @@ defmodule Bot.Discord.Infrastructure.DraftEventSubmissionTest do
     end
   end
 
+  # A form opened by Draft again names the draft it is prefilled from, so
+  # the server gives the new draft that draft's place, which the form
+  # cannot carry; a new event's form names none.
+  for {form, custom_id, expected_source} <- [
+        {"New event", "draft_event", nil},
+        {"Call for interest", "draft_call_for_interest", nil},
+        {"Draft again", "draft_again:#{@draft_id}", @draft_id},
+        {"Call for interest Draft again", "draft_again_call_for_interest:#{@draft_id}", @draft_id}
+      ] do
+    test "drafts the event of a #{form} submission naming the draft it drafts again from, if any" do
+      interaction = modal_submit_interaction(unquote(custom_id), @submitted)
+      expected_source = unquote(expected_source)
+      test_pid = self()
+
+      expect(Bot.ServerMock, :draft_event, fn request ->
+        send(test_pid, {:drafted_again_from, request.drafted_again_from})
+        {:ok, drafted_event()}
+      end)
+
+      stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+        {:ok, %{}}
+      end)
+
+      {_ended, _log} = with_interaction_log(fn -> ModalRouter.route(interaction) end)
+
+      assert_received {:drafted_again_from, ^expected_source}
+    end
+  end
+
   # The Call for interest form drafts a call for interest, with no date
   # when its start and duration are left empty, the prefilled zone left
   # aside.
