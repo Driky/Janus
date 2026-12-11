@@ -45,6 +45,20 @@ defmodule Server.DomainEvents.OneTimeEffectsTest do
 
       assert claim == {:ok, :resumed}
     end
+
+    # The claimant's own run claims again while its lease holds: the bot
+    # tries a confirm request once more, whole, after a failure that may
+    # pass, and its first attempt may have posted part of it.
+    test "answers resumed to its own claimant while its lease is not over" do
+      consumer = unique_consumer()
+      key = key()
+      claimant = Ecto.UUID.generate()
+      {:ok, :first} = OneTimeEffects.claim(consumer, key, claimant, @lease_ms)
+
+      claim = OneTimeEffects.claim(consumer, key, claimant, @lease_ms)
+
+      assert claim == {:ok, :resumed}
+    end
   end
 
   # The one-time effect of the EventScheduled of an Event, at its Event
