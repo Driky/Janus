@@ -22,10 +22,11 @@ defmodule Server.EventPlanning.Application.SetPlace do
   @spec run(module(), input()) :: {:ok, Event.t()} | {:error, error()}
   def run(events, input) do
     acting_person_id = PersonId.new!(input.acting_person_id)
-    {:ok, event} = events.fetch(EventId.new!(input.event_id))
     {:ok, place} = place(input.place)
 
-    with :ok <- may_see(event, acting_person_id),
+    with {:ok, event_id} <- event_id(input.event_id),
+         {:ok, event} <- events.fetch(event_id),
+         :ok <- may_see(event, acting_person_id),
          {:ok, with_place, recorded} <- Event.set_place(event, place, acting_person_id) do
       :ok = events.set_place(with_place, recorded)
       {:ok, with_place}
@@ -36,6 +37,14 @@ defmodule Server.EventPlanning.Application.SetPlace do
   # telling them apart would reveal it.
   defp may_see(event, acting_person_id) do
     if Event.visible_to?(event, acting_person_id), do: :ok, else: {:error, :not_found}
+  end
+
+  # No event has an ID that is no EventId.
+  defp event_id(event_id) do
+    case EventId.new(event_id) do
+      {:ok, event_id} -> {:ok, event_id}
+      {:error, {:invalid, _message}} -> {:error, :not_found}
+    end
   end
 
   # The API's null is no place, as it answers one.
