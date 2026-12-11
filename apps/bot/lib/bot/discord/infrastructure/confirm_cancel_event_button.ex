@@ -40,7 +40,7 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case cancelled(interaction, ButtonId.event_id(button_id), person) do
+    case cancelled(interaction, button_id, person) do
       {:ok, edit} ->
         edit_reply(interaction, edit, :done)
 
@@ -69,8 +69,9 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   # Cancelling and drawing the line that says so are the risky steps: a
   # crash of either still gets the member an answer, and is logged
   # without the arguments its stack frames carry.
-  defp cancelled(interaction, event_id, person) do
-    with {:ok, event} <- server().cancel_event(event_id, %{person_id: person.person_id}),
+  defp cancelled(interaction, button_id, person) do
+    with {:ok, event} <-
+           server().cancel_event(ButtonId.event_id(button_id), cancel_request(button_id, person)),
          do: {:ok, %{content: SetupCard.cancelled(event), components: []}}
   catch
     kind, reason ->
@@ -81,6 +82,14 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
       )
 
       {:error, :crashed}
+  end
+
+  # Yes on a draft's confirmation was consented to for a private draft
+  # only, so the server cancels it only while it still is one.
+  defp cancel_request(button_id, person) do
+    if ButtonId.action(button_id) == SetupCard.confirm_cancel_draft_action(),
+      do: %{person_id: person.person_id, only_while_draft: true},
+      else: %{person_id: person.person_id}
   end
 
   defp say_not_cancelled(interaction, reason),
