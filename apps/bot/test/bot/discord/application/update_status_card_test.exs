@@ -260,6 +260,54 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     end
   end
 
+  # The update read the event before the cancel committed, found the post
+  # still open, and its edit landed after the cancel's run edited the card
+  # and before that run closed the post: the post would end closed and
+  # locked under the old status card. The event read again once the edit
+  # is done says it is cancelled: its whole post is drawn, which reopens
+  # the post the cancel's run closed, redraws it as cancelled, and closes
+  # and locks it again.
+  test "draws the whole post of an event cancelled since it read it once it edited the card of the open post" do
+    stale = event(%{})
+    cancelled = %{stale | status: "cancelled"}
+
+    closed_by_cancel = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: stale.title,
+      applied_tag_ids: [@cancelled_tag_id],
+      flags: 0,
+      archived?: true,
+      locked?: true
+    }
+
+    expected_last_card = %{embed: StatusCard.card(cancelled)}
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed_by_cancel} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
+      send(test_pid, {:card_redrawn, message})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert received_in_order(2) == [{:card_redrawn, expected_last_card}, :closed_and_locked]
+  end
+
   # The read after the reopen is what tells the update the event was
   # cancelled since it first read it: refused for good, the update fails
   # with it, and the next change to the roster, or Refresh, repairs the
