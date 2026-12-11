@@ -194,7 +194,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
          {:ok, description} <- valid([:description], Description.new(input.description)),
          {:ok, mode} <- mode(input.mode),
          {:ok, schedule} <- schedule(mode, input.schedule, now),
-         {:ok, place} <- place(events, Map.get(input, :drafted_again_from)) do
+         {:ok, place} <- place(events, Map.get(input, :drafted_again_from), acting_person_id) do
       {event, event_drafted} =
         Event.draft(
           events.next_id(),
@@ -213,11 +213,11 @@ defmodule Server.EventPlanning.Application.DraftEvent do
 
   # A new event has no place; one drafted again from a draft gets the
   # place that draft holds now.
-  defp place(_events, nil), do: {:ok, nil}
+  defp place(_events, nil, _acting_person_id), do: {:ok, nil}
 
-  defp place(events, drafted_again_from) do
+  defp place(events, drafted_again_from, acting_person_id) do
     with {:ok, source_id} <- source_id(drafted_again_from),
-         {:ok, source} <- source(events, source_id) do
+         {:ok, source} <- source(events, source_id, acting_person_id) do
       {:ok, source.place}
     end
   end
@@ -230,10 +230,15 @@ defmodule Server.EventPlanning.Application.DraftEvent do
     end
   end
 
-  defp source(events, source_id) do
-    case events.fetch(source_id) do
-      {:ok, source} -> {:ok, source}
-      {:error, :not_found} -> {:error, not_a_source()}
+  # Only an organizer of the source drafts again from it. Anyone else
+  # gets what a missing event gets, so the answer reveals nothing of an
+  # event they may not see.
+  defp source(events, source_id, acting_person_id) do
+    with {:ok, source} <- events.fetch(source_id),
+         true <- Event.organizer?(source, acting_person_id) do
+      {:ok, source}
+    else
+      _not_a_source -> {:error, not_a_source()}
     end
   end
 
