@@ -724,7 +724,8 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
       forum_post: to_forum_post(event.forum_post),
       organizers: Enum.map(event.organizers, &to_organizer/1),
       interested_count: event.participation_counts.interested,
-      going_count: event.participation_counts.going
+      going_count: event.participation_counts.going,
+      declined_count: event.participation_counts.declined
     }
   end
 
