@@ -63,6 +63,26 @@ defmodule Bot.Discord.Infrastructure.ServerClientCancelTest do
     end
   end
 
+  describe "cancel_event given only while a draft" do
+    # The confirmation drawn for a draft cancels it only while it is one,
+    # so the server refuses it once the event was published since.
+    test "posts only_while_draft with the acting Person", %{bypass: bypass} do
+      expected_body = %{"acting_person_id" => @person_id, "only_while_draft" => true}
+      test_process = self()
+
+      Bypass.expect_once(bypass, "POST", "/api/events/#{@event_id}/cancel", fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_process, {:sent, JSON.decode!(body)})
+        respond(conn, 200, @cancelled_body)
+      end)
+
+      {:ok, _event} =
+        ServerClient.cancel_event(@event_id, %{person_id: @person_id, only_while_draft: true})
+
+      assert_received {:sent, ^expected_body}
+    end
+  end
+
   describe "cancel_event gives a coarse reason and logs why the server did not cancel" do
     for {label, status, body, expected_reason} <- [
           {"no event the Person may see", 404, ~s({"errors":{"detail":"Not Found"}}), :not_found},
