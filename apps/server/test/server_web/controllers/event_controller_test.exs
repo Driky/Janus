@@ -600,6 +600,30 @@ defmodule ServerWeb.EventControllerTest do
     assert_operation_response(conn, @get_operation_id)
   end
 
+  # The status card shows the Going count, the headcount while plus-ones do
+  # not exist, redrawn from this read.
+  test "GET /api/events/:event_id counts the participants Going apart from those Interested, as the API spec describes",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    expected_counts = %{"interested" => 1, "going" => 1}
+    published = publish!(conn, discord_server_id)
+    interested = register_person!()
+    going = register_person!()
+    declare_interest!(conn, published["event_id"], interested)
+    declare_interest!(conn, published["event_id"], going)
+
+    conn
+    |> post_json(
+      ~p"/api/events/#{published["event_id"]}/confirm-attendance",
+      confirm_attendance_request(going)
+    )
+    |> json_response(200)
+
+    conn = get(conn, ~p"/api/events/#{published["event_id"]}")
+
+    assert json_response(conn, 200)["participation_counts"] == expected_counts
+    assert_operation_response(conn, @get_operation_id)
+  end
+
   test "GET /api/events/:event_id gives the mode the event was drafted in, as the API spec describes",
        %{conn: conn, discord_server_id: discord_server_id} do
     expected_mode = "fixed_date"
