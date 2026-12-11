@@ -12,18 +12,20 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   - **Freeze** (`freeze/4`): the consumer's critical handler failed on the
     stream message at a position: the Event's frozen record is found or
-    created, and the stream message parked as a held record of it, in one
-    transaction.
+    created, the stream message parked as a held record of it and the
+    consumer's checkpoint saved at its position, so the consumer moves past
+    it, in one transaction.
   """
 
-  alias Server.DomainEvents.{FrozenEventRow, ParkedStreamMessages, Position}
+  alias Server.DomainEvents.{ConsumerPositions, FrozenEventRow, ParkedStreamMessages, Position}
   alias Server.Repo
 
   @doc """
   Freezes the Event `event_id` for `consumer`, whose critical handler
   failed with `error` on the stream message at `position`: finds the
   Event's frozen record, or creates it, and parks the stream message as a
-  held record of it, in one transaction.
+  held record of it, and saves the consumer's checkpoint at `position`, so
+  that it resumes after it, in one transaction.
   """
   @spec freeze(String.t(), Position.t(), Ecto.UUID.t(), String.t()) :: {:ok, FrozenEventRow.t()}
   def freeze(consumer, %Position{} = position, event_id, error)
@@ -33,6 +35,7 @@ defmodule Server.DomainEvents.FrozenEvents do
         now = DateTime.utc_now()
         frozen = lock_or_create(consumer, event_id, now)
         {held, notices} = ParkedStreamMessages.hold(consumer, position, frozen.id, error)
+        :ok = ConsumerPositions.save(consumer, position)
         {:ok, {frozen, held, notices}}
       end)
 
