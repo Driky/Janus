@@ -267,6 +267,13 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
           moderated: true,
           emoji_id: nil,
           emoji_name: nil
+        },
+        %ForumTag{
+          id: "1578694137836731006",
+          name: "Cancelled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
         }
       ],
       flags: 16

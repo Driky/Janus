@@ -67,5 +67,20 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
     )
   end
 
-  defp log_outcome(_request, _outcome), do: :ok
+  defp log_outcome(_request, {:asked, _count}), do: :ok
+
+  # Nothing to ask is no failure: the Event is not frozen over it.
+  defp log_outcome(request, nothing_to_ask) do
+    Logger.info(
+      "Asked nobody in event #{request.event_id} to confirm its date: " <>
+        "#{why_nobody(nothing_to_ask)}."
+    )
+  end
+
+  defp why_nobody(:nobody_to_ask), do: "nobody Interested has a Discord account"
+  defp why_nobody(:asked_already), do: "its request asked everyone Interested already"
+  defp why_nobody(:date_moved), do: "the event's date moved since, and its change asks for itself"
+
+  defp why_nobody({:not_scheduled, status}),
+    do: "the event is " <> String.replace(status, "_", " ")
 end
