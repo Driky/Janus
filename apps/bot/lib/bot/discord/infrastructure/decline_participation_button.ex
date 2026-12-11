@@ -20,12 +20,24 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    :ok = server().decline_participation(ButtonId.event_id(button_id), person.person_id)
+    case server().decline_participation(ButtonId.event_id(button_id), person.person_id) do
+      :ok ->
+        edit_reply(interaction, DeclineReply.declined(), :done)
 
-    {:ok, _message} =
-      discord_api().edit_interaction_response(interaction, %{content: DeclineReply.declined()})
+      {:error, :not_found} ->
+        edit_reply(interaction, DeclineReply.no_longer_available(), {:refused, :not_found})
 
-    :done
+      {:error, :not_published} ->
+        edit_reply(interaction, DeclineReply.not_published(), {:refused, :not_published})
+
+      {:error, :no_longer_open} ->
+        edit_reply(interaction, DeclineReply.no_longer_open(), {:refused, :no_longer_open})
+    end
+  end
+
+  defp edit_reply(interaction, content, answer) do
+    {:ok, _message} = discord_api().edit_interaction_response(interaction, %{content: content})
+    answer
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
