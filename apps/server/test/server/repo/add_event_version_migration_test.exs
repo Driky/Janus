@@ -80,6 +80,36 @@ defmodule Server.Repo.AddEventVersionMigrationTest do
     assert migrated == expected
   end
 
+  # The guard in the store itself: no row about an Event goes without its
+  # version, whatever writes it.
+  for {label, payload, event_version} <- [
+        {"a row about an Event without its Event version",
+         %{"event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"}, nil},
+        {"a row about no Event with an Event version", %{"forum_channel_id" => "1234"}, 1},
+        {"a row whose Event version is below 1",
+         %{"event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"}, 0}
+      ] do
+    test "the outbox refuses #{label}" do
+      payload = unquote(Macro.escape(payload))
+      event_version = unquote(event_version)
+      expected_constraint = "outbox_event_version_check"
+
+      {:ok, error, _started} =
+        Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+          _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+          assert_raise Postgrex.Error, fn ->
+            repo.query!(
+              "INSERT INTO domain_events.outbox (type, payload, event_version) VALUES ($1, $2, $3)",
+              ["RosterChanged", payload, event_version]
+            )
+          end
+        end)
+
+      assert error.postgres.constraint == expected_constraint
+    end
+  end
+
   defp insert_event!(repo, event_id) do
     repo.query!("""
     INSERT INTO event_planning.events
