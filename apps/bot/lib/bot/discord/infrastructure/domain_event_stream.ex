@@ -227,10 +227,16 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   reported failed, with the error, and the Event stays frozen. Once every
   stream message held back for the Event was handled, or dismissed by a
   Janus admin, the server sends `event: resumed`, with no `id` and data
-  naming the Event: the process forgets it was frozen and has its status
-  card redrawn, which nothing else would do, moving no position and
-  reporting nothing. The memory of frozen Events is lost on a restart,
-  which the server's `event: held` covers.
+  naming the Event: the process has its status card redrawn, which nothing
+  else would do, moving no position and reporting nothing. It keeps the
+  Event in its memory of frozen Events: the notice does not say which
+  freeze it ends, and the process may have frozen the Event again since
+  the server claimed it, so forgetting it could hand on a later stream
+  message of the Event before the new head. An Event that did resume
+  stays in the memory until its next stream message, whose hold the
+  server answers as not frozen, which costs that one call. The memory of
+  frozen Events is lost on a restart, which the server's `event: held`
+  covers.
 
   ## Reconnecting
 
@@ -638,14 +644,17 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
 
   # A frozen Event resumed: every stream message held back for it was
   # handled or dismissed. Nothing else would redraw it, so its status card
-  # is, and the stream forgets it was frozen. It moves no position and
-  # reports nothing, and never crashes the process.
+  # is. The notice does not say which freeze it ends, and the stream may
+  # have frozen the Event again since the server claimed it, so the Event
+  # stays in the memory of frozen Events: the next hold of it, answered
+  # not_frozen, drops it. It moves no position and reports nothing, and
+  # never crashes the process.
   defp handle_item({:message, "resumed", _id, data}, state) when is_binary(data) do
     case JSON.decode(data) do
       {:ok, %{"event_id" => event_id}} when is_binary(event_id) ->
         Logger.info("Event #{event_id} resumed: the stream hands on its domain events again.")
         :ok = redraw(event_id, state)
-        %{state | frozen: MapSet.delete(state.frozen, event_id)}
+        state
 
       _not_a_notice ->
         Logger.warning(

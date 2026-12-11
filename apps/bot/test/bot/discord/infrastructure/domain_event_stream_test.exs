@@ -871,9 +871,10 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
 
   describe "an event: resumed message" do
     # Every stream message held back for the Event was handled or
-    # dismissed: the stream forgets it was frozen, and has its status card
-    # redrawn, which nothing else would do. It moves no position.
-    test "forgets the Event was frozen and has its status card redrawn, moving no position",
+    # dismissed: the stream has its status card redrawn, which nothing
+    # else would do. It moves no position, and keeps the Event in its
+    # memory of frozen Events, which the next hold's not_frozen corrects.
+    test "has the Event's status card redrawn, moving no position and keeping the Event as frozen",
          context do
       held = roster_changed("0193f1a2-0000-7000-8000-000000004701")
       held_position = "7421-81"
@@ -904,7 +905,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
       refute_received {:saved, _position}
 
       assert {:sys.get_state(stream).position, :sys.get_state(stream).frozen} ==
-               {held_position, MapSet.new()}
+               {held_position, MapSet.new([gathering_id])}
     end
 
     # The notice does not say which freeze it ends: during a catch-up the
