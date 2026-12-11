@@ -26,6 +26,27 @@ defmodule Bot.Discord.Infrastructure.EventListMessage do
     }
   end
 
+  @doc """
+  The edit that draws again the event list a pick in its dropdown came
+  from, `message` as Discord handed it back: its embeds and components as
+  received, Nostrum's structs turned back into maps, without the fields
+  Discord left out. Discord keeps the option picked shown in the dropdown
+  until its message is edited, and sends no interaction for that option
+  picked again, so the edit clears the pick and lets the member pick the
+  same event again.
+  """
+  @spec as_received(Nostrum.Struct.Message.t()) :: map()
+  def as_received(message),
+    do: %{embeds: received(message.embeds), components: received(message.components)}
+
+  defp received(list) when is_list(list), do: Enum.map(list, &received/1)
+  defp received(%_struct{} = struct), do: struct |> Map.from_struct() |> received()
+
+  defp received(%{} = map),
+    do: for({key, value} <- map, value != nil, into: %{}, do: {key, received(value)})
+
+  defp received(value), do: value
+
   # A list with events has no description; Discord takes none rather
   # than an empty one.
   defp embed(%{description: nil} = card),

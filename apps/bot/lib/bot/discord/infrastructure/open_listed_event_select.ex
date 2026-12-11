@@ -26,7 +26,11 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   alias Bot.Discord.Domain.EventId
   alias Bot.Discord.Domain.OverviewTab
   alias Bot.Discord.Infrastructure.ActingMember
+  alias Bot.Discord.Infrastructure.DiscordCall
+  alias Bot.Discord.Infrastructure.EventListMessage
   alias Bot.Discord.Infrastructure.EventViewReply
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.SelectHandler
   def acknowledgement(_interaction, _button_id), do: {:answer_later, %{type: 6}}
@@ -35,13 +39,46 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   def handle(interaction, _button_id, resolution) do
     %{server_id: server_id} = ActingMember.ids(interaction)
 
-    EventViewReply.follow_up(
-      interaction,
-      "dropdown interaction #{interaction.id}",
-      resolution,
-      &read(picked_event_id(interaction.data.values), server_id, &1),
-      {OverviewTab.no_longer_available(), :not_found}
-    )
+    subject = "dropdown interaction #{interaction.id}"
+
+    answer =
+      EventViewReply.follow_up(
+        interaction,
+        subject,
+        resolution,
+        &read(picked_event_id(interaction.data.values), server_id, &1),
+        {OverviewTab.no_longer_available(), :not_found}
+      )
+
+    clear_pick(interaction, subject)
+    answer
+  end
+
+  # The list drawn again as the pick handed it back, which clears the
+  # pick; the answer is sent already, so a failure here leaves only the
+  # pick shown, and is logged.
+  defp clear_pick(interaction, subject) do
+    case DiscordCall.guarded(fn ->
+           discord_api().edit_interaction_response(
+             interaction,
+             EventListMessage.as_received(interaction.message)
+           )
+         end) do
+      {:ok, _message} ->
+        :ok
+
+      {:error, why} ->
+        Logger.error(
+          "Could not draw the event list of the #{subject} again to clear its pick: " <>
+            inspect(why)
+        )
+
+      {:crashed, crash} ->
+        Logger.error(
+          "Drawing the event list of the #{subject} again to clear its pick crashed, " <>
+            "so whether Discord got it is unknown: " <> crash
+        )
+    end
   end
 
   # The bot posts one option per event, its ID the value, and Discord
@@ -64,4 +101,6 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   end
 
   defp server, do: Application.fetch_env!(:bot, :server)
+
+  defp discord_api, do: Application.fetch_env!(:bot, :discord_api)
 end
