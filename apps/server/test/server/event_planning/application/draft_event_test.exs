@@ -77,6 +77,37 @@ defmodule Server.EventPlanning.Application.DraftEventTest do
     assert EctoEventRepository.fetch(event.id) == {:ok, event}
   end
 
+  # A call for interest may carry a tentative date: the organizer gauges
+  # interest around it, and fixes it for good later.
+  test "drafts a call for interest with a tentative date, keeping its mode and that date",
+       %{idempotency_key: idempotency_key} do
+    expected = %{
+      status: :draft,
+      mode: :call_for_interest,
+      starts_at: ~U[2027-06-12 16:00:00Z],
+      time_zone: "Europe/Paris",
+      duration_minutes: 180
+    }
+
+    {:ok, event, :drafted} =
+      DraftEvent.run(
+        EctoEventRepository,
+        ForumChannelsStubs.WithForum,
+        request(idempotency_key, %{mode: "call_for_interest"}),
+        @now
+      )
+
+    assert %{
+             status: event.status,
+             mode: event.mode,
+             starts_at: event.schedule.starts_at,
+             time_zone: event.schedule.time_zone.name,
+             duration_minutes: event.schedule.duration.minutes
+           } == expected
+
+    assert EctoEventRepository.fetch(event.id) == {:ok, event}
+  end
+
   # A client that got no answer, as after a timeout once the first request
   # committed, sends the same request again with the same key.
   test "answers a retried request with the event the first one drafted, drafting nothing more", %{
