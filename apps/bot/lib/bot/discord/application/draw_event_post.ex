@@ -248,11 +248,11 @@ defmodule Bot.Discord.Application.DrawEventPost do
   defp reopen(_ports, %ForumPost{archived?: false}), do: :ok
 
   # A cancelled event's post is closed and locked once drawn, since
-  # Discord refuses to edit a closed post, even when its status card is
-  # gone: the post is still there.
-  defp close(ports, %Event{status: "cancelled"}, post_id, {:ok, _outcome} = drawn) do
-    with :ok <- step(:close_and_lock_post, ports.posts.close_and_lock_post(post_id)),
-         do: drawn
+  # Discord refuses to edit a closed post, and whatever stopped the
+  # drawing after the post was reopened, its status card gone or a step
+  # Discord refused: the post must not stay open.
+  defp close(ports, %Event{status: "cancelled"}, post_id, drawn) do
+    with :ok <- step(:close_and_lock_post, ports.posts.close_and_lock_post(post_id)), do: drawn
   end
 
   defp close(_ports, _event, _post_id, drawn), do: drawn
