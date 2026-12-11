@@ -25,6 +25,7 @@ defmodule Server.Application do
         {Phoenix.PubSub, name: Server.PubSub}
       ] ++
         retention() ++
+        frozen_event_retries() ++
         took_place_scheduler() ++
         [
           # Start to serve requests, typically the last entry
@@ -43,6 +44,14 @@ defmodule Server.Application do
     options = Application.fetch_env!(:janus_server, Server.DomainEvents.Retention)
     {enabled?, options} = Keyword.pop!(options, :enabled)
     if enabled?, do: [{Server.DomainEvents.Retention, options}], else: []
+  end
+
+  # Retries the heads of the frozen Events, and asks again for a replay
+  # that got no outcome. The tests run it themselves.
+  defp frozen_event_retries do
+    options = Application.fetch_env!(:janus_server, Server.DomainEvents.FrozenEventRetries)
+    {enabled?, options} = Keyword.pop!(options, :enabled)
+    if enabled?, do: [{Server.DomainEvents.FrozenEventRetries, options}], else: []
   end
 
   # Marks the scheduled events whose end has passed as took place. The

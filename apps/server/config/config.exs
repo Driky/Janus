@@ -99,6 +99,12 @@ config :janus_server, Server.DomainEvents.FrozenEvents,
   alert_after_retries: 5,
   stuck_replay_timeout: :timer.minutes(10)
 
+# The retry job of the frozen Events (Server.DomainEvents.FrozenEventRetries):
+# - interval: the time between two runs, in milliseconds.
+config :janus_server, Server.DomainEvents.FrozenEventRetries,
+  enabled: true,
+  interval: :timer.seconds(5)
+
 # Where Server.DomainEvents.ParkedStreamMessages learns which domain event
 # types the stream sends, so that it never replays any other: a module
 # whose types/0 lists them, the DomainEvent schema of the API. Wired here,

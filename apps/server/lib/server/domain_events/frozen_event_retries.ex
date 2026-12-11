@@ -1,0 +1,75 @@
+defmodule Server.DomainEvents.FrozenEventRetries do
+  @moduledoc """
+  The retry job of the frozen Events: a process of the server's
+  supervision tree that runs `Server.DomainEvents.FrozenEvents.retry_due/2`
+  every `:interval` (5 seconds in `config/config.exs`), asking for the
+  replay of the head of each frozen Event whose next retry is due, or
+  whose replay was sent and got no outcome for too long.
+
+  The consumers never schedule a retry: the server drives the retries and
+  the resumes, one replay in flight per frozen Event at a time, which its
+  streams claim once per consumer, so two overlapping bots of a deploy
+  never both retry or resume one. Each frozen Event is retried in a
+  transaction of its own, with its frozen record locked, and a head is
+  asked for only while it is still open, so several server nodes running
+  this job never ask twice for one.
+
+  A run that fails because the database is away
+  (`Server.DomainEvents.Feed.retryable?/1`) logs a warning; any other
+  failure, such as a missing table or grant, logs an error with the
+  exception. Either way the process lives on and runs again at the next
+  interval, as `Server.DomainEvents.Retention` does. The tests turn the
+  process off (`enabled: false` in `config/test.exs`) and call
+  `retry_due/2` themselves, or start it.
+  """
+
+  use GenServer
+
+  require Logger
+
+  alias Server.DomainEvents.{Feed, FrozenEvents}
+
+  @typedoc "- `:interval`: the time between two runs, in ms."
+  @type option :: {:interval, pos_integer()}
+
+  @spec start_link([option()]) :: GenServer.on_start()
+  def start_link(options), do: GenServer.start_link(__MODULE__, options)
+
+  @impl GenServer
+  def init(options) do
+    interval = Keyword.fetch!(options, :interval)
+    _timer = Process.send_after(self(), :run, interval)
+    {:ok, interval}
+  end
+
+  @impl GenServer
+  def handle_info(:run, interval) do
+    :ok = run(interval)
+    _timer = Process.send_after(self(), :run, interval)
+    {:noreply, interval}
+  end
+
+  defp run(interval) do
+    _requested = FrozenEvents.retry_due(DateTime.utc_now())
+    :ok
+  rescue
+    error -> report_failure(error, __STACKTRACE__, interval)
+  end
+
+  # The database away for a moment is routine. Any other failure would fail
+  # the same way again: a crash would only restart the process, so it is
+  # logged as an error and tried again at the next interval.
+  defp report_failure(error, stacktrace, interval) do
+    if Feed.retryable?(error) do
+      Logger.warning(
+        "the retry job of the frozen Events could not run, the database is away; it tries " <>
+          "again in #{interval} ms: " <> Exception.message(error)
+      )
+    else
+      Logger.error(
+        "the retry job of the frozen Events failed; it tries again in #{interval} ms: " <>
+          Exception.format(:error, error, stacktrace)
+      )
+    end
+  end
+end
