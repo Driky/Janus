@@ -359,20 +359,24 @@ defmodule Server.DomainEvents.FrozenEvents do
 
   @doc """
   Locks the frozen record of the held record of `consumer` at `position`,
-  in the caller's transaction, and answers `:ok` when that record is its
-  frozen Event's head, or is no held record of a frozen Event, and
-  `{:error, {:not_head, head}}`, with the head's position, otherwise: only
-  the head is ever replayed or dismissed.
+  in the caller's transaction, and answers `{:ok, frozen}` when that
+  record is its frozen Event's head, `{:ok, nil}` when it is no held record
+  of a frozen Event, and `{:error, {:not_head, head}}`, with the head's
+  position, otherwise: only the head is ever replayed or dismissed.
   """
-  @spec require_head(String.t(), Position.t()) :: :ok | {:error, {:not_head, Position.t()}}
+  @spec require_head(String.t(), Position.t()) ::
+          {:ok, FrozenEventRow.t() | nil} | {:error, {:not_head, Position.t()}}
   def require_head(consumer, %Position{} = position) do
-    with %FrozenEventRow{} = frozen <- lock_of_held(consumer, position),
-         %ParkedStreamMessageRow{} = head <- head(frozen.id),
-         head_position = Position.of(head),
-         false <- head_position == position do
-      {:error, {:not_head, head_position}}
-    else
-      _head_or_not_held -> :ok
+    case lock_of_held(consumer, position) do
+      nil ->
+        {:ok, nil}
+
+      %FrozenEventRow{} = frozen ->
+        head_position = frozen.id |> head() |> Position.of()
+
+        if head_position == position,
+          do: {:ok, frozen},
+          else: {:error, {:not_head, head_position}}
     end
   end
 
@@ -402,7 +406,36 @@ defmodule Server.DomainEvents.FrozenEvents do
           followup()
   def after_outcome(nil, _outcome, _now), do: :none
 
-  def after_outcome(%FrozenEventRow{} = frozen, :handled, now) do
+  def after_outcome(%FrozenEventRow{} = frozen, :handled, now), do: after_closed(frozen, now)
+
+  def after_outcome(%FrozenEventRow{} = frozen, {:failed, error}, now) do
+    alert? = frozen.alerted_at == nil and frozen.retries >= setting(:alert_after_retries)
+
+    failed =
+      frozen
+      |> Ecto.Changeset.change(
+        last_error: error,
+        next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
+        alerted_at: if(alert?, do: now, else: frozen.alerted_at),
+        updated_at: now
+      )
+      |> Repo.update!()
+
+    if alert?, do: {:alert, failed, head(frozen.id)}, else: :none
+  end
+
+  @doc """
+  Goes on with the resume of `frozen`, locked, once its head closed, its
+  replay handled or a Janus admin dismissed it, in the caller's
+  transaction: asks at once for the replay of the next held record, as the
+  resume, its retries starting over, or resumes the frozen Event when none
+  is left. Returns what to announce with `announce_followup/2`. A record
+  whose Event is not frozen (`frozen` nil) follows nothing.
+  """
+  @spec after_closed(FrozenEventRow.t() | nil, DateTime.t()) :: followup()
+  def after_closed(nil, _now), do: :none
+
+  def after_closed(%FrozenEventRow{} = frozen, now) do
     case head(frozen.id) do
       %ParkedStreamMessageRow{status: "open"} = next ->
         {:ok, _replaying} = ParkedStreamMessages.request_held_replay(next, @resume, now)
@@ -428,22 +461,6 @@ defmodule Server.DomainEvents.FrozenEvents do
     end
   end
 
-  def after_outcome(%FrozenEventRow{} = frozen, {:failed, error}, now) do
-    alert? = frozen.alerted_at == nil and frozen.retries >= setting(:alert_after_retries)
-
-    failed =
-      frozen
-      |> Ecto.Changeset.change(
-        last_error: error,
-        next_retry_at: DateTime.add(now, retry_delay(frozen.retries), :millisecond),
-        alerted_at: if(alert?, do: now, else: frozen.alerted_at),
-        updated_at: now
-      )
-      |> Repo.update!()
-
-    if alert?, do: {:alert, failed, head(frozen.id)}, else: :none
-  end
-
   # The first delay, doubled for each automatic retry of the head so far,
   # at most the cap: 30 s, 1 min, 2 min, 4 min... up to an hour, for as
   # long as the Event stays frozen. The doublings stop once past the cap,
@@ -465,7 +482,7 @@ defmodule Server.DomainEvents.FrozenEvents do
   """
   @spec announce_followup(followup(), keyword()) :: :ok
   def announce_followup(:none, _options), do: :ok
-  def announce_followup(:next_requested, options), do: ParkedStreamMessages.wake_streams(options)
+  def announce_followup(:next_requested, options), do: wake(options)
   # The Janus admin is alerted once per frozen Event: the retries go on,
   # and the listing shows how many.
   def announce_followup({:alert, frozen, head}, _options) do
@@ -511,7 +528,15 @@ defmodule Server.DomainEvents.FrozenEvents do
       event_id: resumed.event_id
     })
 
-    ParkedStreamMessages.wake_streams(options)
+    wake(options)
+  end
+
+  # `wake: false` for a caller whose PubSub reaches no running server, such
+  # as bin/server eval: the streams then poll.
+  defp wake(options) do
+    if Keyword.get(options, :wake, true),
+      do: ParkedStreamMessages.wake_streams(options),
+      else: :ok
   end
 
   # The frozen Event's head: its open or replaying held record with the

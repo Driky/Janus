@@ -185,7 +185,7 @@ defmodule Server.Release do
           {:ok, ParkedStreamMessageRow.t()} | {:error, term()}
   def dismiss_parked_stream_message(consumer, position, janus_admin, reason) do
     with_position(position, fn position ->
-      fn -> ParkedStreamMessages.dismiss(consumer, position, janus_admin, reason) end
+      fn -> ParkedStreamMessages.dismiss(consumer, position, janus_admin, reason, wake: false) end
       |> with_repo()
       |> print_outcome(fn _dismissed ->
         "Dismissed the parked stream message at position #{Position.to_string(position)} " <>

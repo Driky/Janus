@@ -412,7 +412,7 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp request_replay(consumer, position, janus_admin) do
     now = DateTime.utc_now()
 
-    with :ok <- FrozenEvents.require_head(consumer, position) do
+    with {:ok, _frozen} <- FrozenEvents.require_head(consumer, position) do
       request_parked_replay(consumer, position, janus_admin, now)
     end
   end
@@ -764,19 +764,26 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   for the audit trail, the consumer never gets that stream message again,
   and the outbox row goes later by normal retention, once nothing open
   holds it back.
+
+  Dismissing the head of a frozen Event goes on with its resume in the
+  same transaction, as a handled replay of it would (see
+  `Server.DomainEvents.FrozenEvents`); a held record behind the head is
+  refused (`{:not_head, head}`). Options: `:pubsub` and `:wake`, as
+  `replay/4` takes them, for the replay the resume asks for.
   """
-  @spec dismiss(String.t(), Position.t(), String.t(), String.t()) ::
+  @spec dismiss(String.t(), Position.t(), String.t(), String.t(), keyword()) ::
           {:ok, ParkedStreamMessageRow.t()} | {:error, refusal()}
-  def dismiss(consumer, %Position{} = position, janus_admin, reason) do
+  def dismiss(consumer, %Position{} = position, janus_admin, reason, options \\ []) do
     with :ok <- require_text(janus_admin, :no_janus_admin),
          :ok <- require_text(reason, :no_reason),
-         {:ok, dismissed} <-
+         {:ok, {dismissed, followup}} <-
            Repo.transact(fn -> close_dismissed(consumer, position, janus_admin, reason) end) do
       Logger.info(
         "Janus admin #{janus_admin} dismissed the parked stream message at position " <>
           "#{Position.to_string(position)} of consumer #{consumer}: #{reason}"
       )
 
+      :ok = FrozenEvents.announce_followup(followup, options)
       {:ok, dismissed}
     end
     |> log_refusal("dismissal", janus_admin, consumer, position)
@@ -833,8 +840,9 @@ defmodule Server.DomainEvents.ParkedStreamMessages do
   defp close_dismissed(consumer, position, janus_admin, reason) do
     now = DateTime.utc_now()
 
-    with :ok <- FrozenEvents.require_head(consumer, position) do
-      close_parked_dismissed(consumer, position, janus_admin, reason, now)
+    with {:ok, frozen} <- FrozenEvents.require_head(consumer, position),
+         {:ok, dismissed} <- close_parked_dismissed(consumer, position, janus_admin, reason, now) do
+      {:ok, {dismissed, FrozenEvents.after_closed(frozen, now)}}
     end
   end
 
