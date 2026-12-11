@@ -34,8 +34,8 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
   of the same participation racing, the second stores nothing, and its
   declaration is decided again from the participation stored, which
   answers one Interested already with it, recording nothing, or records
-  Interested from the Going or Declined another request left, so no domain event is
-  ever recorded for a change that did not happen.
+  Interested from the Going or Declined another request left, so no
+  domain event is ever recorded for a change that did not happen.
 
   The decision is made again as often as the write loses, with no cap: a
   cap would have to answer with a status this request did not produce.
@@ -110,8 +110,8 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
     stored(result, participations, event, participation)
   end
 
-  # A participant Going is Interested again, a change from the status they
-  # were read in.
+  # A participant Going or Declined is Interested again, a change from the
+  # status they were read in.
   defp store(participations, event, current, participation, recorded) do
     result = participations.update(participation, current.status, recorded)
     stored(result, participations, event, participation)
@@ -121,9 +121,10 @@ defmodule Server.EventPlanning.Application.DeclareInterest do
 
   # Another change of the same Person's participation stored first,
   # between the read above and this write, and recorded its own domain
-  # events: another declaration that stored theirs, or changed it from
-  # Going. The declaration is decided again from the participation stored
-  # (see the moduledoc for why this ends).
+  # events: another answer of the Person that stored their first
+  # participation, or changed the one read. The declaration is decided
+  # again from the participation stored (see the moduledoc for why this
+  # ends).
   defp stored({:error, reason}, participations, event, participation)
        when reason in [:participation_exists, :status_changed],
        do: declare(participations, event, participation.person_id)
