@@ -88,6 +88,34 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepositoryTest do
              {{:error, :no_longer_open}, {:ok, interested}, expected_outbox_types}
   end
 
+  # Two changes of one participation race: each reads it in the same
+  # status, and only the first to store may change it from there, so the
+  # second records no domain event for a change that did not happen.
+  test "refuses to update a participation no longer in the status it was read in, storing and recording nothing" do
+    event = publish!()
+    interested = %Participation{event_id: event.id, person_id: @person_id, status: :interested}
+    going = %{interested | status: :going}
+
+    confirmed = [
+      %AttendanceConfirmed{event_id: event.id, person_id: @person_id},
+      %RosterChanged{event_id: event.id}
+    ]
+
+    :ok =
+      EctoParticipationRepository.add(interested, [
+        %InterestDeclared{event_id: event.id, person_id: @person_id},
+        %RosterChanged{event_id: event.id}
+      ])
+
+    :ok = EctoParticipationRepository.update(going, :interested, confirmed)
+    expected_outbox_types = outbox_types()
+
+    result = EctoParticipationRepository.update(going, :interested, confirmed)
+
+    assert {result, EctoParticipationRepository.fetch(event.id, @person_id), outbox_types()} ==
+             {{:error, :status_changed}, {:ok, going}, expected_outbox_types}
+  end
+
   defp outbox_types,
     do: Repo.all(from row in OutboxRow, order_by: row.sequence, select: row.type)
 
