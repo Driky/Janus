@@ -77,7 +77,8 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   # The interaction handling calls them through the handler module it is
   # given, which leaves no module to read, so any call naming a handler of
   # any table (buttons, forms, commands) is a step around it.
-  test "no module calls a table handler's acknowledgement or work by name", %{calls: calls} do
+  test "no module calls a table handler's acknowledgement, work or autocomplete by name",
+       %{calls: calls} do
     handlers = table_handlers()
 
     assert callers(calls, &handler_callback?(&1, handlers)) == []
@@ -98,8 +99,10 @@ defmodule Bot.Discord.Infrastructure.InteractionCallersTest do
   defp interaction_response?({Nostrum.Api.Interaction, :create_response, _arity}), do: true
   defp interaction_response?(_call), do: false
 
+  # A command handler's autocomplete is one of them: the interaction
+  # handling answers an autocomplete with it, resolving no Person.
   defp handler_callback?({module, function, _arity}, handlers),
-    do: module in handlers and function in [:acknowledgement, :handle]
+    do: module in handlers and function in [:acknowledgement, :handle, :autocomplete]
 
   defp table_handlers do
     button_handlers = for {_action, {handler, _event_tie}} <- ButtonRouter.routes(), do: handler

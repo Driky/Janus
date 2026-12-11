@@ -4,7 +4,8 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
   # or command, fed to the consumer as Nostrum delivers it, reaches its
   # work only once acknowledged and once the acting Person is resolved; a
   # handler whose acknowledgement is the whole answer has no work, and the
-  # Person is resolved all the same. A handler
+  # Person is resolved all the same. An autocomplete, answered with its
+  # choices only, resolves no Person and reaches no work. A handler
   # added to a table later is checked here too, and so is a consumer clause
   # that would take a click or a command away from its table.
   use ExUnit.Case, async: true
@@ -80,6 +81,7 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
     stub(Bot.ServerMock, :publish_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :cancel_event, fn _event_id, _request -> {:ok, event()} end)
     stub(Bot.ServerMock, :declare_interest, fn _event_id, _person_id -> :ok end)
+    stub(Bot.ServerMock, :find_events_by_name, fn _user_id, _server_id, _name -> {:ok, []} end)
 
     stub(Bot.ServerMock, :get_personal_event_view, fn _event_id, _person_id ->
       {:ok, %PersonalEventView{event: event(), participation_status: nil, roster: []}}
@@ -209,6 +211,36 @@ defmodule Bot.Discord.Infrastructure.InteractionTablesTest do
           {Bot.DiscordApiMock, :create_interaction_response},
           {Bot.ServerMock, :resolve_person}
         ] ++ command_work(handler, acknowledgement)
+
+      assert calls == expected_calls
+    end
+  end
+
+  # An autocomplete is walked for every option a command's definition
+  # marks for it, in each subcommand: Discord sends one on each
+  # keystroke, and takes its choices as its one response, so no Person is
+  # resolved and no work follows.
+  for handler <- Consumer.commands(),
+      definition = handler.definition(),
+      %{type: type, name: subcommand, options: options} <- definition[:options] || [],
+      type == CommandInvocation.subcommand_type(),
+      %{name: option, autocomplete: true} <- options do
+    name = definition.name
+
+    test "an autocomplete of /#{name} #{subcommand}'s #{option} is answered with its choices, without resolving the acting Person or reaching its handler's work" do
+      handler = unquote(handler)
+
+      interaction = %{
+        autocomplete_interaction(unquote(name), unquote(subcommand), unquote(option), "pic")
+        | id: @interaction_id
+      }
+
+      expected_calls = [{Bot.DiscordApiMock, :create_interaction_response}]
+
+      calls =
+        traced_calls(handler, fn ->
+          Consumer.handle_event({:INTERACTION_CREATE, interaction, %WSState{}})
+        end)
 
       assert calls == expected_calls
     end
