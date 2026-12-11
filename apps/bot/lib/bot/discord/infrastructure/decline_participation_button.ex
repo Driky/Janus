@@ -13,6 +13,9 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
   alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DeclineReply
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.Crash
+
+  require Logger
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def acknowledgement(_interaction, _button_id),
@@ -20,7 +23,7 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
 
   @impl Bot.Discord.Infrastructure.ButtonHandler
   def handle(interaction, button_id, {:resolved, _member, person}) do
-    case server().decline_participation(ButtonId.event_id(button_id), person.person_id) do
+    case declined(interaction, ButtonId.event_id(button_id), person) do
       :ok ->
         edit_reply(interaction, DeclineReply.declined(), :done)
 
@@ -36,8 +39,8 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
       {:error, :rejected} ->
         edit_reply(interaction, DeclineReply.not_recorded(), {:refused, :rejected})
 
-      {:error, :unavailable} ->
-        edit_reply(interaction, DeclineReply.not_confirmed(), {:refused, :unavailable})
+      {:error, reason} when reason in [:unavailable, :crashed] ->
+        edit_reply(interaction, DeclineReply.not_confirmed(), {:refused, reason})
     end
   end
 
@@ -49,6 +52,21 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButton do
 
   def handle(interaction, _button_id, :error),
     do: edit_reply(interaction, DeclineReply.not_confirmed(), {:refused, :crashed})
+
+  # A crash of the decline still gets the member an answer, and is logged
+  # without the arguments its stack frames carry.
+  defp declined(interaction, event_id, person) do
+    server().decline_participation(event_id, person.person_id)
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Declining participation from the button interaction #{interaction.id} crashed: #{crash}"
+      )
+
+      {:error, :crashed}
+  end
 
   defp edit_reply(interaction, content, answer) do
     {:ok, _message} = discord_api().edit_interaction_response(interaction, %{content: content})
