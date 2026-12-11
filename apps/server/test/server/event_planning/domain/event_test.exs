@@ -537,6 +537,20 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # A call for interest's date is the organizers' guess so far, until one
+  # of them sets the date, which fixes it for good; a fixed date is fixed
+  # from the start, and an event with no date has nothing to mark.
+  for {label, kind, tentative?} <- [
+        {"a call for interest drafted with a date", :call_for_interest_with_a_date, true},
+        {"a call for interest whose date was set", :call_for_interest_dated, false},
+        {"a call for interest with no date", :call_for_interest_with_no_date, false},
+        {"a fixed date", :fixed_date, false}
+      ] do
+    test "says whether the date of #{label} is tentative" do
+      assert Event.tentative_date?(event_of_kind(unquote(kind))) == unquote(tentative?)
+    end
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
@@ -770,6 +784,39 @@ defmodule Server.EventPlanning.Domain.EventTest do
   defp model_command(%{first_post: post_id} = model, {:record, post_id}), do: {{:ok, []}, model}
 
   defp model_command(model, {:record, _post_id}), do: {{:error, :another_post_recorded}, model}
+
+  defp event_of_kind(:call_for_interest_with_a_date) do
+    {event, _event_drafted} = draft(:call_for_interest)
+    %{event | status: :gauging_interest}
+  end
+
+  defp event_of_kind(:call_for_interest_dated) do
+    {:ok, scheduled, _recorded} =
+      Event.set_date(event_of_kind(:call_for_interest_with_a_date), @schedule, @drafter)
+
+    scheduled
+  end
+
+  defp event_of_kind(:call_for_interest_with_no_date) do
+    {event, _event_drafted} =
+      Event.draft(
+        @event_id,
+        @discord_server_id,
+        @drafter,
+        @title,
+        @description,
+        :call_for_interest,
+        nil,
+        nil
+      )
+
+    event
+  end
+
+  defp event_of_kind(:fixed_date) do
+    {event, _event_drafted} = draft(:fixed_date)
+    event
+  end
 
   defp draft(mode \\ :fixed_date),
     do:
