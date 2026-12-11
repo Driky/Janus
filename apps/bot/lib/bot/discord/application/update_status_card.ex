@@ -102,17 +102,20 @@ defmodule Bot.Discord.Application.UpdateStatusCard do
         end
 
       answer ->
-        edited(post_id, answer)
+        read_again(ports, event, edited(post_id, answer))
     end
   end
 
   # The update may have read the event before it was cancelled, and the
-  # post it reopened be the one the cancel's run had closed and locked:
-  # whatever the edit after the reopen answered, the event is read again,
-  # and one cancelled since has its whole post drawn, which closes and
-  # locks it. A cancel's run that comes after the reopen closes the post
-  # itself. A read that fails fails the update, which runs again when the
-  # failure may pass.
+  # post it reopened be the one the cancel's run had closed and locked,
+  # or its edit of the open post have landed after the cancel's run edited
+  # the card and before that run closed the post: whatever the edit
+  # answered, the event is read again, and one cancelled since has its
+  # whole post drawn, which closes and locks it. The cancel is stored
+  # before its run edits the card, so an update whose edit landed after
+  # that one reads it cancelled. A cancel's run that comes after the
+  # update's edits draws the post itself. A read that fails fails the
+  # update, which runs again when the failure may pass.
   defp read_again(%{server: server}, %Event{event_id: event_id}, edited) do
     case server.get_event(event_id, nil) do
       {:ok, %Event{status: "cancelled"}} -> :whole_post

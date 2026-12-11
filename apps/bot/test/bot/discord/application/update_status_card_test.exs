@@ -34,7 +34,9 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     expected_message = %{embed: StatusCard.card(recorded)}
     test_pid = self()
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, recorded} end)
+    # Read again once the card is edited, as every update does: a server
+    # call, not a Discord request.
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, recorded} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, message ->
       send(test_pid, {:edited, message})
@@ -130,7 +132,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   test "fails at once, with the step and why, when Discord refuses the edit for good" do
     refusal = :missing_permissions
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> {:error, refusal} end)
 
@@ -146,7 +148,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
         {"the status card", :unknown_message}
       ] do
     test "reports the post gone when Discord no longer has #{label}, creating none" do
-      expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+      expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
 
       expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
         {:error, unquote(refusal)}
@@ -407,7 +409,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   test "runs again once when Discord failed for a moment" do
     unavailable = {:discord_unavailable, :timeout}
 
-    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
+    expect(Bot.ServerMock, :get_event, 4, fn @event_id, nil -> {:ok, event(%{})} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
       {:error, unavailable}
@@ -420,7 +422,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
   test "runs again once when the server could not be reached" do
     expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :unavailable} end)
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
     assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
@@ -459,7 +461,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
     deadline = System.monotonic_time(:millisecond) + 1_000
     attempt_time = 5_000
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, event(%{})} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
       {:error, unavailable}

@@ -61,7 +61,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     expected_line =
       "[warning] The forum post #{@post_id} of event #{@event_id} is gone from Discord"
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
       {:error, :unknown_channel}
@@ -89,7 +89,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
 
     expected_requests = 3
 
-    # Read again once the post is reopened, which is no Discord request.
+    # Read again once the card is edited, which is no Discord request.
     expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
@@ -121,7 +121,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     passing_failure = {:discord_unavailable, :timeout}
     expected_requests = 2
 
-    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, 4, fn @event_id, nil -> {:ok, published} end)
 
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
       {:error, passing_failure}
@@ -162,7 +162,7 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
       forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
     }
 
-    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, published} end)
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, published} end)
     expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
 
     {result, spent} = EventPosts.update_status_card(@event_id)
