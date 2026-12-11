@@ -35,4 +35,18 @@ defmodule Bot.Discord.Domain.DeclineReply do
   """
   @spec no_longer_open() :: String.t()
   def no_longer_open, do: "This event took place or was cancelled: it takes no more answers."
+
+  @doc """
+  What a member is told, privately, when Janus could not record their
+  decline: the server could not be reached or failed, the acting Person
+  could not be resolved, or the bot failed. The decline may or may not
+  have been recorded: one that timed out may have committed after all,
+  and a crash may have come after the call reached the server. Clicking
+  again is safe either way: the click is the member's latest answer, and
+  the server records it only when it changes their status, a Person
+  already Declined being answered the same with nothing recorded.
+  """
+  @spec not_confirmed() :: String.t()
+  def not_confirmed,
+    do: "Janus could not mark you as not coming. Clicking Can't make it again is safe."
 end
