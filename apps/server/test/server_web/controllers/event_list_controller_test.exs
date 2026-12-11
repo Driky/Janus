@@ -96,6 +96,78 @@ defmodule ServerWeb.EventListControllerTest do
     assert_operation_response(conn, @operation_id)
   end
 
+  for {label, discord_server_id, query, pointer} <- [
+        {"a Discord server ID that is not a snowflake", "0123",
+         [acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f"], "/discord_server_id"},
+        {"no acting Person ID", "1100000000000000001", [], "/acting_person_id"},
+        {"an acting Person ID that is not a UUID", "1100000000000000001",
+         [acting_person_id: "ada"], "/acting_person_id"},
+        {"an older_than that is not a UUID", "1100000000000000001",
+         [acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f", older_than: "last"],
+         "/older_than"},
+        {"a newer_than that is not a UUID", "1100000000000000001",
+         [acting_person_id: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5f", newer_than: "first"],
+         "/newer_than"}
+      ] do
+    test "GET /api/discord-servers/:discord_server_id/events answers the 422 the API spec describes to #{label}",
+         %{conn: conn} do
+      expected_pointers = [unquote(pointer)]
+
+      conn = get(conn, events_path(unquote(discord_server_id), unquote(query)))
+
+      %{"errors" => %{"fields" => fields}} = json_response(conn, 422)
+      assert Enum.map(fields, & &1["pointer"]) == expected_pointers
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
+  # The web app lists events for the Person of its signed-in session.
+  test "GET /api/discord-servers/:discord_server_id/events answers the web app too",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    reader_id = register_person!(unique_snowflake())
+    board_games = publish!(discord_server_id, "Board games night")
+    expected_event_ids = [board_games.id.value]
+
+    conn =
+      conn
+      |> put_api_token(:web)
+      |> get(events_path(discord_server_id, acting_person_id: reader_id))
+
+    assert Enum.map(json_response(conn, 200)["events"], & &1["event_id"]) == expected_event_ids
+    assert_operation_response(conn, @operation_id)
+  end
+
+  # The Older button carries the oldest event of the page it sits under,
+  # the Newer button its newest.
+  for {label, side, cursor_index, expected_index} <- [
+        {"older_than the events drafted before it", :older_than, 0, 1},
+        {"newer_than the events drafted after it", :newer_than, 1, 0}
+      ] do
+    test "GET /api/discord-servers/:discord_server_id/events answers with #{label}",
+         %{conn: conn, discord_server_id: discord_server_id} do
+      reader_id = register_person!(unique_snowflake())
+      first = publish!(discord_server_id, "Board games night")
+      second = publish!(discord_server_id, "Quiz night")
+      newest_first = Enum.sort_by([first.id.value, second.id.value], & &1, :desc)
+      cursor = Enum.at(newest_first, unquote(cursor_index))
+      expected_event_ids = [Enum.at(newest_first, unquote(expected_index))]
+
+      conn =
+        get(
+          conn,
+          events_path(discord_server_id, [
+            {:acting_person_id, reader_id},
+            {unquote(side), cursor}
+          ])
+        )
+
+      assert Enum.map(json_response(conn, 200)["events"], & &1["event_id"]) ==
+               expected_event_ids
+
+      assert_operation_response(conn, @operation_id)
+    end
+  end
+
   defp events_path(discord_server_id, query),
     do: ~p"/api/discord-servers/#{discord_server_id}/events?#{query}"
 
