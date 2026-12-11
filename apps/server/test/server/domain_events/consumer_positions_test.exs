@@ -41,6 +41,22 @@ defmodule Server.DomainEvents.ConsumerPositionsTest do
     end
   end
 
+  describe "advance/2" do
+    # Two servers side by side during a rolling deploy run the same
+    # consumer: the one that lags behind must not move the checkpoint
+    # back, before a row the other one parked.
+    test "keeps a later checkpoint when given an earlier position" do
+      consumer = unique_consumer()
+      later = %Position{transaction_id: 742, sequence: 18}
+      earlier = %Position{transaction_id: 742, sequence: 17}
+      :ok = ConsumerPositions.save(consumer, later)
+
+      :ok = ConsumerPositions.advance(consumer, earlier)
+
+      assert ConsumerPositions.fetch(consumer) == {:ok, later}
+    end
+  end
+
   describe "save/2, with a crash record" do
     # The stream got past the stream message it crashed on, so a later
     # crash there no longer counts as one more in a row.
