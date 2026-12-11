@@ -63,6 +63,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   alias Bot.Discord.Infrastructure.InteractionLog
   alias Bot.Discord.Infrastructure.ModalRouter
   alias Bot.Discord.Infrastructure.PingCommand
+  alias Bot.Discord.Infrastructure.SelectRouter
   alias Bot.Discord.Infrastructure.SetupCommand
   alias Nostrum.Struct.Event.Ready
   alias Nostrum.Struct.Guild
@@ -76,6 +77,7 @@ defmodule Bot.Discord.Infrastructure.Consumer do
   @application_command 2
   @message_component 3
   @button 2
+  @string_select 3
   @application_command_autocomplete 4
   @modal_submit 5
 
@@ -161,6 +163,13 @@ defmodule Bot.Discord.Infrastructure.Consumer do
          _ws_state}
       ),
       do: InteractionLog.run(interaction, fn -> ButtonRouter.route(interaction) end)
+
+  def handle_event(
+        {:INTERACTION_CREATE,
+         %Interaction{type: @message_component, data: %{component_type: @string_select}} =
+           interaction, _ws_state}
+      ),
+      do: InteractionLog.run(interaction, fn -> SelectRouter.route(interaction) end)
 
   def handle_event(
         {:INTERACTION_CREATE, %Interaction{type: @modal_submit} = interaction, _ws_state}

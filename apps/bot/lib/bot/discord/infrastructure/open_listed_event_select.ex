@@ -1,0 +1,36 @@
+defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
+  @moduledoc """
+  The handler of the dropdown under the event list (`open_listed_event`,
+  tied to no event, see `Bot.Discord.Domain.EventList`), whose option
+  picked carries the event's ID. A pick opens the picker's personal event
+  view of that event on its Overview tab, in a new private reply, as
+  Details and `/event view` open it
+  (`Bot.Discord.Infrastructure.EventViewReply`), the list staying as it
+  is: the pick is acknowledged with a deferred private reply (type 5,
+  flag 64), which is then edited to show the view.
+  """
+
+  @behaviour Bot.Discord.Infrastructure.SelectHandler
+
+  alias Bot.Discord.Application.ReadPersonalEventView
+  alias Bot.Discord.Domain.OverviewTab
+  alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.EventViewReply
+
+  @impl Bot.Discord.Infrastructure.SelectHandler
+  def acknowledgement(_interaction, _button_id),
+    do: {:answer_later, CommandHandler.deferred_private_response()}
+
+  @impl Bot.Discord.Infrastructure.SelectHandler
+  def handle(%{data: %{values: [event_id]}} = interaction, _button_id, resolution) do
+    EventViewReply.show(
+      interaction,
+      "dropdown interaction #{interaction.id}",
+      resolution,
+      &ReadPersonalEventView.run(server(), event_id, &1),
+      {OverviewTab.no_longer_available(), :not_found}
+    )
+  end
+
+  defp server, do: Application.fetch_env!(:bot, :server)
+end

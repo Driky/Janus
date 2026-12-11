@@ -111,6 +111,22 @@ defmodule Bot.Discord.Infrastructure.InteractionHandling do
   end
 
   @doc """
+  Runs the pick `interaction` in a dropdown, on `select_id`, through its
+  `handler`.
+  """
+  @spec run_select(module(), Interaction.t(), ButtonId.t()) :: InteractionOutcome.t()
+  def run_select(handler, interaction, select_id) do
+    action = ButtonId.action(select_id)
+
+    run(
+      interaction,
+      "dropdown interaction #{interaction.id} (action #{action})",
+      fn -> handler.acknowledgement(interaction, select_id) end,
+      fn resolution -> handler.handle(interaction, select_id, resolution) end
+    )
+  end
+
+  @doc """
   Runs the form submission `interaction`, on the form `modal_id`, through
   its `handler`.
   """
