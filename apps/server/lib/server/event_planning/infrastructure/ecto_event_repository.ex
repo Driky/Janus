@@ -19,6 +19,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventDuration
   alias Server.EventPlanning.Domain.EventId
+  alias Server.EventPlanning.Domain.EventRepository
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.IdempotencyKey
   alias Server.EventPlanning.Domain.PersonId
@@ -152,10 +153,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   # prove the predicate under a generic plan too, which knows no
   # parameter's value. Each row comes with the end Postgres computed for
   # it, which the cursor keeps, rather than an end rebuilt from the event
-  # read: the store, not the domain's copy of it, orders the rows.
+  # read: the store, not the domain's copy of it, orders the rows. A row
+  # the domain no longer takes is answered as such, with its ID, and the
+  # cursor still goes past it, so it never stops a run reading on.
   @impl true
   @spec ended_scheduled(DateTime.t(), cursor() | nil, pos_integer()) ::
-          {[Event.t()], cursor() | nil}
+          {[EventRepository.read()], cursor() | nil}
   def ended_scheduled(%DateTime{} = now, cursor, limit) do
     naive_now = DateTime.to_naive(now)
 
@@ -171,7 +174,17 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
       |> after_cursor(cursor)
       |> Repo.all()
 
-    {Enum.map(rows, fn {record, _ends_at} -> to_domain(record) end), last_cursor(rows)}
+    {Enum.map(rows, fn {record, _ends_at} -> read(record) end), last_cursor(rows)}
+  end
+
+  # The domain's rules may have changed since the row was written (a rule
+  # tightened, a time zone dropped from the time zone database), or the
+  # row was written past the repository: whatever mapping it raises names
+  # the row.
+  defp read(%EventRecord{} = record) do
+    {:ok, to_domain(record)}
+  rescue
+    exception -> {:error, record.id, exception}
   end
 
   # The first batch starts from the oldest end; a later one goes on past
@@ -286,7 +299,8 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
   end
 
   # Stored values passed the domain's rules when they were written, so they
-  # are trusted here.
+  # are trusted here; the read of the ended scheduled events, which a run
+  # of the scheduler must get past, answers a row that no longer does.
   defp to_domain(%EventRecord{} = record) do
     %Event{
       id: EventId.new!(record.id),

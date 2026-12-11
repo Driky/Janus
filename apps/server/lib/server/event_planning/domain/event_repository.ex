@@ -58,15 +58,25 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   """
   @type cursor :: term()
 
+  @typedoc """
+  An event the read of the ended scheduled events read: the event, or,
+  for one stored as the domain no longer takes it (a rule tightened since
+  it was written, or a row written past the repository), its ID and what
+  mapping it raised.
+  """
+  @type read :: {:ok, Event.t()} | {:error, String.t(), Exception.t()}
+
   @doc """
   The scheduled events whose end has passed at `now`, at most `limit`,
   oldest end first, then by ID: from the first, or past `cursor`, where
   the caller's last read stopped, in that order, so a caller that leaves
-  one scheduled still reads on past it. Answers the cursor of the last
-  event read with them, nil when it read none.
+  one scheduled still reads on past it. Each is answered as read, an
+  event the domain no longer takes included, so that one never stops the
+  caller reading on. Answers the cursor of the last event read with them,
+  nil when it read none.
   """
   @callback ended_scheduled(DateTime.t(), cursor() | nil, pos_integer()) ::
-              {[Event.t()], cursor() | nil}
+              {[read()], cursor() | nil}
 
   @doc """
   Stores the marking of an event as took place, its new status, and the
