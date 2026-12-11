@@ -445,7 +445,9 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
         {{:search_out_of_time, 42},
          "the search for the notice in the post ran out of time after reading 42 pages of its messages since the withdrawal; the retry of the frozen event searches again, but a post with more messages since the withdrawal than a run can read in time keeps the event frozen until a Janus admin dismisses the held domain event"},
         {:out_of_time,
-         "too little time was left before the handler timeout to draw the post; the retry of the frozen event draws it and tells the organizers"}
+         "too little time was left before the handler timeout to draw the post; the retry of the frozen event draws it and tells the organizers"},
+        {:no_time_to_close,
+         "the notice is posted, but too little time was left before the handler timeout to close the post of the event, cancelled or done since; the retry of the frozen event finds the notice posted and closes the post"}
       ] do
     test "says why a withdrawal notice ran out of time: #{inspect(failure)}" do
       assert EventPosts.describe_notify(unquote(Macro.escape(failure))) == unquote(expected)
