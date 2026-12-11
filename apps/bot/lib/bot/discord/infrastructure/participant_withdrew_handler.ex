@@ -23,4 +23,6 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandler do
     {:ok, _outcome} = EventPosts.notify_withdrawal(envelope_id, event_id, person_id)
     :ok
   end
+
+  def handle_event(_domain_event), do: :ok
 end
