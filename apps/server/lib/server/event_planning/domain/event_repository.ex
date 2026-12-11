@@ -9,6 +9,7 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   alias Server.EventPlanning.Domain.DiscordServerId
   alias Server.EventPlanning.Domain.DraftRequest
   alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.EventCancelled
   alias Server.EventPlanning.Domain.EventDrafted
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.EventPublished
@@ -34,6 +35,12 @@ defmodule Server.EventPlanning.Domain.EventRepository do
   when two publishes of one draft race: nothing is stored then.
   """
   @callback publish(Event.t(), [EventPublished.t()]) :: :ok | {:error, :not_a_draft}
+
+  @doc """
+  Stores the cancelling of an event, its new status, and the domain events
+  cancelling it recorded, all or nothing.
+  """
+  @callback cancel(Event.t(), [EventCancelled.t()]) :: :ok
 
   @doc """
   Stores `post_id` as the forum post of the published event with the ID,

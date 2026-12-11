@@ -96,6 +96,22 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepository do
     end
   end
 
+  @impl true
+  @spec cancel(Event.t(), [struct()]) :: :ok
+  def cancel(%Event{} = event, events) do
+    {:ok, :cancelled, _published} =
+      DomainEvents.transact(fn ->
+        query = from record in EventRecord, where: record.id == ^event.id.value
+
+        {1, nil} =
+          Repo.update_all(query, set: [status: event.status, updated_at: DateTime.utc_now()])
+
+        {:ok, :cancelled, events}
+      end)
+
+    :ok
+  end
+
   # First writer wins in the statement itself: a row that has a post keeps
   # it, so of two records racing with different posts, the second waits
   # for the first one's row lock, finds a post and updates nothing. The
