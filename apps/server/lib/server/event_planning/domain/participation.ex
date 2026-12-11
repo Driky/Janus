@@ -31,6 +31,7 @@ defmodule Server.EventPlanning.Domain.Participation do
   alias Server.EventPlanning.Domain.Event
   alias Server.EventPlanning.Domain.EventId
   alias Server.EventPlanning.Domain.InterestDeclared
+  alias Server.EventPlanning.Domain.ParticipantWithdrew
   alias Server.EventPlanning.Domain.ParticipationDeclined
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.RosterChanged
@@ -39,7 +40,7 @@ defmodule Server.EventPlanning.Domain.Participation do
   Where the participant stands: so far Interested or Going, both on the
   roster, or Declined, off it.
   """
-  @type status :: roster_status() | :declined
+  @type status :: roster_status() | :declined | :withdrawn
 
   @typedoc "The statuses that put a participant on the roster: Interested and Going."
   @type roster_status :: :interested | :going
@@ -213,4 +214,26 @@ defmodule Server.EventPlanning.Domain.Participation do
            participation
        ),
        do: {:ok, participation, []}
+
+  @doc """
+  Withdraws `person_id` from `event`, given their participation in it:
+  the participation it leaves them with, Withdrawn, and the domain events
+  it records: `ParticipantWithdrew`, then `RosterChanged`, since they leave
+  the roster.
+  """
+  @spec withdraw_participation(Event.t(), PersonId.t(), t()) ::
+          {:ok, t(), [ParticipantWithdrew.t() | RosterChanged.t()]}
+  def withdraw_participation(
+        %Event{id: event_id},
+        %PersonId{} = person_id,
+        %__MODULE__{event_id: event_id, person_id: person_id, status: :interested} =
+          participation
+      ) do
+    recorded = [
+      %ParticipantWithdrew{event_id: event_id, person_id: person_id},
+      %RosterChanged{event_id: event_id}
+    ]
+
+    {:ok, %{participation | status: :withdrawn}, recorded}
+  end
 end
