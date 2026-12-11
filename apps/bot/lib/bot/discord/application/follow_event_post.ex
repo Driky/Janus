@@ -234,6 +234,9 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # closed and locked: an earlier follow may have reopened it and stopped
   # before it could close it again. A post found open has its whole post
   # drawn, which closes and locks it.
+  defp cancelled(_ports, %Event{forum_post: %EventForumPost{post_id: nil}}),
+    do: {:ok, :cancelled}
+
   defp cancelled(%{posts: posts}, %Event{forum_post: %EventForumPost{post_id: post_id}}) do
     case posts.fetch_post(post_id) do
       {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, :cancelled}
