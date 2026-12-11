@@ -11,9 +11,14 @@ defmodule Server.Repo.Migrations.CreateDomainEventsFrozenEvents do
   # The stream messages held back for a frozen Event are parked stream
   # messages of their own reason, "held", tied to it by frozen_event_id, so
   # that retention, the fold, the listing, replay and dismissal keep working
-  # for them. A held stream message did not crash the consumer's stream: it has no
-  # crash count, and only the one a critical handler failed on has an
-  # error. Existing records were all parked after crashes.
+  # for them. A held stream message has no crash count until the consumer's
+  # stream crashes on it too many times in a row (see
+  # Server.DomainEvents.ParkedStreamMessages.park/4): it then stays held,
+  # with the crashes and the last crash's error. Only the held stream
+  # message a critical handler failed on has an error otherwise. So crashes
+  # is required on a crash record, and present on a held one only when it
+  # crashed, and then with its error. Existing records were all parked
+  # after crashes.
   #
   # Reverting drops every held stream message with the table it points at: a server
   # older than the frozen Events knows none.
@@ -63,7 +68,9 @@ defmodule Server.Repo.Migrations.CreateDomainEventsFrozenEvents do
       ADD CONSTRAINT parked_stream_messages_held_frozen_event_check
         CHECK ((reason = 'held') = (frozen_event_id IS NOT NULL)),
       ADD CONSTRAINT parked_stream_messages_crash_check
-        CHECK (reason = 'held' OR (crashes IS NOT NULL AND error IS NOT NULL))
+        CHECK (reason = 'held' OR (crashes IS NOT NULL AND error IS NOT NULL)),
+      ADD CONSTRAINT parked_stream_messages_crashed_check
+        CHECK (crashes IS NULL OR (crashes > 0 AND error IS NOT NULL))
     """
 
     execute "ALTER TABLE domain_events.parked_stream_messages ALTER COLUMN reason DROP DEFAULT"
@@ -81,6 +88,7 @@ defmodule Server.Repo.Migrations.CreateDomainEventsFrozenEvents do
 
     execute """
     ALTER TABLE domain_events.parked_stream_messages
+      DROP CONSTRAINT parked_stream_messages_crashed_check,
       DROP CONSTRAINT parked_stream_messages_crash_check,
       DROP CONSTRAINT parked_stream_messages_held_frozen_event_check,
       ALTER COLUMN error SET NOT NULL,
