@@ -9,6 +9,7 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
   alias Bot.Discord.Domain.EventForumPost
   alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.StatusCard
+  alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.EventCancelledHandler
   alias Janus.Client.EventCancelled
   alias Janus.Client.EventCancelledData
@@ -101,6 +102,36 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
   # would redraw it.
   test "is critical, so its failure freezes the Event" do
     assert EventCancelledHandler.critical?()
+  end
+
+  # A lasting cause, such as a tag renamed, heals on the server's next
+  # retry once /setup is run again, so the dispatcher hands the failure on
+  # for the stream to freeze the Event, rather than move past it.
+  test "has the dispatcher return a critical failure naming it when the draw fails" do
+    untagged_forum = %{forum() | available_tags: []}
+    position = "7421-32"
+    task_supervisor = start_supervised!(Task.Supervisor)
+
+    expected_error =
+      "The domain event handler Bot.Discord.Infrastructure.EventCancelledHandler failed on " <>
+        "EventCancelled #{event_cancelled().id} (position #{position}): " <>
+        "it returned {:error, {:tag_missing, a binary}}"
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, untagged_forum} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open_post()} end)
+    stub(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id -> :ok end)
+
+    {result, _log} =
+      with_log(fn ->
+        DomainEventDispatcher.dispatch(event_cancelled(), position,
+          handlers: [EventCancelledHandler],
+          task_supervisor: task_supervisor,
+          timeout: 15_000
+        )
+      end)
+
+    assert result == {:critical_failure, expected_error}
   end
 
   # The stream hands every domain event to every handler.
