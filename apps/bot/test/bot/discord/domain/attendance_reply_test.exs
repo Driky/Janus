@@ -10,4 +10,13 @@ defmodule Bot.Discord.Domain.AttendanceReplyTest do
 
     assert AttendanceReply.not_on_roster() == expected
   end
+
+  # Going is offered on a scheduled event only, but a card drawn before
+  # can still be clicked, and the web app may ask early: the member learns
+  # Going opens later, not that it never will.
+  test "says an event not scheduled yet takes Going once its date is fixed" do
+    expected = "This event's date is not fixed yet: Going opens once it is scheduled."
+
+    assert AttendanceReply.not_scheduled() == expected
+  end
 end
