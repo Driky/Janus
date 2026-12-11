@@ -11,6 +11,26 @@ defmodule Bot.Discord.Domain.EventListTest do
 
   @event_id "0193f1a2-7b3c-7def-8123-456789abcdef"
 
+  # The lists already shown carry these custom IDs, so they are never
+  # renamed: the other tests name them through the functions.
+  test "names its dropdown's and buttons' actions as the lists already shown carry them" do
+    expected_actions = %{
+      open: "open_listed_event",
+      newer: "list_newer_events",
+      older: "list_older_events",
+      refresh: "refresh_event_list"
+    }
+
+    actions = %{
+      open: EventList.open_action(),
+      newer: EventList.newer_action(),
+      older: EventList.older_action(),
+      refresh: EventList.refresh_action()
+    }
+
+    assert actions == expected_actions
+  end
+
   # Sat 12 Dec 2026, 19:00 in Paris, as each viewer's Discord writes it
   # in their own zone.
   test "lists each event of the page in a field named by its title, with when it starts for the viewer, its status and theirs" do
