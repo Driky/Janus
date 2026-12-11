@@ -135,6 +135,19 @@ defmodule Bot.Discord.Domain.EventListTest do
     end
   end
 
+  # Discord takes an option's label of at most 100 characters, counted in
+  # code points, while a title holds 100 graphemes, an accent written
+  # with a combining mark taking two.
+  test "cuts the title labelling an event's option to 100 characters, on whole graphemes" do
+    accented = "e\u0301"
+    title = String.duplicate(accented, 100)
+    expected_label = String.duplicate(accented, 49) <> "…"
+
+    %{picker: %{options: [option]}} = EventList.card(page([entry(%{title: title})]), :first)
+
+    assert option.label == expected_label
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
