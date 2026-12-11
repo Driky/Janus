@@ -65,6 +65,36 @@ defmodule Server.Repo.AddModeMigrationTest do
     assert modes == expected_modes
   end
 
+  # The stream sends an outbox row's payload as it was recorded, and its
+  # EventDrafted now names the mode: a row recorded before the mode gets
+  # the mode of the event it names, so every EventDrafted matches the spec.
+  test "names in each EventDrafted already in the outbox the mode of the event it names" do
+    fixed_date_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+    call_for_interest_id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d"
+
+    expected_payloads = [
+      %{"event_id" => fixed_date_id, "mode" => "fixed_date"},
+      %{"event_id" => call_for_interest_id, "mode" => "call_for_interest"},
+      %{"event_id" => fixed_date_id}
+    ]
+
+    {:ok, payloads, _started} =
+      Ecto.Migrator.with_repo(ReleaseTestRepo, fn repo ->
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, to: @before_mode, log: false)
+        insert_drafted!(repo, fixed_date_id, "'2027-06-12 16:00:00Z', 'Europe/Paris', 180")
+        insert_drafted!(repo, call_for_interest_id, "NULL, NULL, NULL")
+        insert_outbox_row!(repo, "EventDrafted", fixed_date_id)
+        insert_outbox_row!(repo, "EventDrafted", call_for_interest_id)
+        insert_outbox_row!(repo, "EventPublished", fixed_date_id)
+        _versions = Ecto.Migrator.run(repo, @migrations, :up, all: true, log: false)
+
+        repo.query!("SELECT payload FROM domain_events.outbox ORDER BY sequence").rows
+        |> List.flatten()
+      end)
+
+    assert payloads == expected_payloads
+  end
+
   # An event and the request that drafted it, with `schedule`, its start,
   # zone and duration as SQL values.
   defp insert_drafted!(repo, event_id, schedule) do
@@ -85,6 +115,13 @@ defmodule Server.Repo.AddModeMigrationTest do
       ('0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b', 'key-#{event_id}', '#{event_id}',
        '1100000000000000001', 'Picnic by the lake', '', #{schedule}, now())
     """)
+  end
+
+  defp insert_outbox_row!(repo, type, event_id) do
+    repo.query!(
+      "INSERT INTO domain_events.outbox (type, payload) VALUES ($1, $2)",
+      [type, %{"event_id" => event_id}]
+    )
   end
 
   defp modes!(repo, query), do: repo.query!(query).rows
