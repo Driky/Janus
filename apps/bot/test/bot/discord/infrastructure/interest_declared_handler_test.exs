@@ -154,6 +154,25 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandlerTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # Closing a cancelled event's post is the EventCancelled handler's job,
+  # which logs and moves on: a follow that could not check or close it,
+  # and did not reopen it, warns of it and does not freeze the event.
+  test "succeeds, warning that the post of a cancelled event may be left open, when Discord refuses to read it" do
+    expected_line =
+      "[warning] Event #{@event_id} is cancelled, and its forum post #{@post_id} may be left " <>
+        "open: Discord refused at read_post: :missing_access."
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      {:ok, %{event() | status: "cancelled"}}
+    end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:error, :missing_access} end)
+
+    {result, log} = with_log(fn -> InterestDeclaredHandler.handle_event(interest_declared()) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   # Nothing to follow is no failure, so the Event is not frozen; the log
   # says why nothing was done, naming the Person by PersonId alone.
   for {label, event_read, account, participation_status, expected_why} <- [
