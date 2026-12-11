@@ -415,7 +415,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
 
   # Nothing waits on a redraw's result: the log is where a failed one
   # shows, with what fixes it.
-  test "logs a redraw that failed as an error, saying why and that the next change to the roster or the organizer's Refresh redraws it" do
+  test "logs a redraw that failed as an error, saying why and that the next change to its counts or the organizer's Refresh redraws it" do
     failure = {:tag_missing, "Gauging interest"}
 
     expected_line =
@@ -757,7 +757,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEditsTest do
   # `why` it failed and what redraws the card.
   defp failure_line(why) do
     "[error] Redrawing the status card of event #{@event_id} after a change to its " <>
-      "roster failed: #{why}. The next change to the event's roster, or the organizer's " <>
+      "counts failed: #{why}. The next change to the event's counts, or the organizer's " <>
       "Refresh of its setup card while they still have it, redraws it."
   end
 end
