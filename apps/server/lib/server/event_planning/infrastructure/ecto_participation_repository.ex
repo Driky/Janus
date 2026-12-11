@@ -17,6 +17,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   alias Server.EventPlanning.Domain.Participation
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Infrastructure.EventRecord
+  alias Server.EventPlanning.Infrastructure.EventVersions
   alias Server.EventPlanning.Infrastructure.ParticipationRecord
   alias Server.Repo
 
@@ -83,9 +84,10 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
 
     result =
       DomainEvents.transact(fn ->
-        if open_for?(participation.event_id, participation.status),
-          do: insert(row, events),
-          else: {:error, :no_longer_open}
+        case advance_if_open(participation.event_id, participation.status, events) do
+          {:ok, event_version} -> insert(row, EventVersions.pair(events, event_version))
+          :no_longer_open -> {:error, :no_longer_open}
+        end
       end)
 
     case result do
@@ -94,12 +96,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
     end
   end
 
-  defp insert(row, events) do
+  defp insert(row, versioned) do
     case Repo.insert_all(ParticipationRecord, [row],
            on_conflict: :nothing,
            conflict_target: [:event_id, :person_id]
          ) do
-      {1, nil} -> {:ok, :stored, events}
+      {1, nil} -> {:ok, :stored, versioned}
       {0, nil} -> {:error, :participation_exists}
     end
   end
@@ -161,6 +163,31 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
       {true, false} -> [joined_at: now]
       {false, _from_on_roster} -> [joined_at: nil]
       {true, true} -> []
+    end
+  end
+
+  # The transaction's first statement, one UPDATE: it checks that the
+  # event still takes the participation's status and advances its Event
+  # version by the domain events recorded, under the row's exclusive lock
+  # until the transaction ends, and returns the new version, or nothing
+  # when the event no longer takes that status. A cancel, the scheduler
+  # marking it took place, or another change of a participation of the
+  # same event, which all update the row, waits for this transaction, or
+  # this one for theirs, and then reads the row they committed: so a
+  # participation never lands in a status the event no longer takes,
+  # whatever the use case read before, and the commands on one event are
+  # serialized, each taking its versions after the last one committed. A
+  # read FOR SHARE followed by this update would deadlock two changes of
+  # one event, each waiting for the other's share lock to upgrade.
+  defp advance_if_open(%EventId{value: event_id}, participation_status, events) do
+    query =
+      from event in EventRecord,
+        where: event.id == ^event_id and event.status in ^taking(participation_status),
+        select: event.version
+
+    case Repo.update_all(query, inc: [version: EventVersions.advance_by(events)]) do
+      {1, [event_version]} -> {:ok, event_version}
+      {0, []} -> :no_longer_open
     end
   end
 
