@@ -44,7 +44,7 @@ defmodule Bot.Discord.Domain.OverviewTab do
       title: EventCard.title(event.title),
       fields:
         schedule_fields(event.mode, event.schedule) ++
-          [EventCard.field("Place", place(event.place))] ++
+          [EventCard.field("Place", EventCard.place(event.place))] ++
           roster_fields(view.roster) ++
           [EventCard.field("Your status", your_status(view.participation_status))],
       footer: "Overview"
@@ -88,15 +88,6 @@ defmodule Bot.Discord.Domain.OverviewTab do
 
   defp schedule_fields(mode, %EventSchedule{} = schedule),
     do: EventCard.schedule_fields(mode, schedule)
-
-  # Nothing sets a place yet, and Discord refuses a field whose value is
-  # empty once trimmed, so a blank place is shown as none. A place longer
-  # than a field takes is cut to it.
-  defp place(nil), do: "No place set yet."
-
-  defp place(place) do
-    if String.trim(place) == "", do: place(nil), else: place
-  end
 
   # One group per status on the roster, so far Interested only, shown
   # even while nobody is in it. The generated client refuses a status the
