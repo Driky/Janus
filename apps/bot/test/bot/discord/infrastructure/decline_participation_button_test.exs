@@ -188,6 +188,29 @@ defmodule Bot.Discord.Infrastructure.DeclineParticipationButtonTest do
     assert ended == {:answer_failed, :done}
   end
 
+  # An exit is not Discord refusing: the member may have been told, and
+  # the decline was recorded, which the line must not hide behind a crash.
+  test "logs a reply whose call crashes and ends done, with whether its answer arrived unknown" do
+    interaction = button_interaction(@custom_id)
+
+    expected_line =
+      "[error] The call to Discord that edits the private reply of the button interaction " <>
+        "1300000000000000002 after declining participation crashed, so whether Discord got it " <>
+        "is unknown: ** (exit) time out"
+
+    stub(Bot.ServerMock, :decline_participation, fn @event_id, @person_id -> :ok end)
+
+    stub(Bot.DiscordApiMock, :edit_interaction_response, fn _interaction, _edit ->
+      exit(:timeout)
+    end)
+
+    {ended, log} = with_interaction_log(fn -> ButtonRouter.route(interaction) end)
+
+    assert log =~ expected_line
+    refute log =~ "The handler of"
+    assert ended == {:answer_unknown, :done}
+  end
+
   defp arrange(:server_unavailable),
     do:
       stub(Bot.ServerMock, :decline_participation, fn _event_id, _person_id ->
