@@ -124,6 +124,65 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
              {:ok, {:already_posted, []}}
   end
 
+  # The domain event may be handled long after the click, by a replay or
+  # by the server's retry of a frozen Event, hours later: the notice is
+  # posted only while it still makes sense. A draft or a gone event has
+  # no post; an event that took place or is settling up takes no more
+  # withdrawals, and its post was likely closed for quiet; a Person gone
+  # (a merge will leave one gone) cannot be named; and a participant who
+  # came back since by clicking Interested is no news to the organizers.
+  # Nothing is read in the post, and nothing posted.
+  for {label, arrangement, expected_outcome} <- [
+        {"the event is not one a reader acting for no Person sees", :event_not_found,
+         :not_published},
+        {"the event took place", :took_place, :no_longer_open},
+        {"the event is settling up", :settling_up, :no_longer_open},
+        {"no Person has the PersonId any more", :person_gone, :no_person},
+        {"the participant came back since", :came_back, :not_withdrawn},
+        {"the participant's view of the event is gone", :view_not_found, :not_published}
+      ] do
+    test "posts nothing when #{label}" do
+      arrange(unquote(arrangement))
+
+      expect(Bot.PostMessagesMock, :list_messages_after, 0, fn _post_id, _after_id ->
+        {:ok, []}
+      end)
+
+      expect(Bot.PostMessagesMock, :create_message, 0, fn _post_id, _notice -> :ok end)
+
+      assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+               {:ok, unquote(expected_outcome)}
+    end
+  end
+
+  defp arrange(:event_not_found),
+    do: stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:error, :not_found} end)
+
+  defp arrange(status) when status in [:took_place, :settling_up],
+    do:
+      stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+        {:ok, event(%{status: Atom.to_string(status)})}
+      end)
+
+  defp arrange(:person_gone),
+    do:
+      stub(Bot.ServerMock, :get_person_discord_account_and_name, fn @person_id ->
+        {:error, :not_found}
+      end)
+
+  defp arrange(:came_back),
+    do:
+      stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+        {:ok,
+         %PersonalEventView{event: event(%{}), participation_status: "interested", roster: []}}
+      end)
+
+  defp arrange(:view_not_found),
+    do:
+      stub(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+        {:error, :not_found}
+      end)
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
