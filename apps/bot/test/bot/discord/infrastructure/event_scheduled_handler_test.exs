@@ -91,6 +91,35 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     assert {result, log =~ expected_line} == {{:error, {:post_request, :missing_access}}, true}
   end
 
+  # Past the lookup's bound the run asks nobody rather than mention
+  # people twice: only the log can say that the request may be missing,
+  # so it warns, naming the event and the Event version.
+  test "succeeds, warning that it asked nobody, when the lookup for its request was cut" do
+    stub_draw()
+
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, after_id ->
+      next = String.to_integer(after_id)
+
+      {:ok,
+       for n <- 1..100 do
+         %Bot.Discord.Domain.PostMessage{
+           id: Integer.to_string(next + n),
+           own?: false,
+           content: "",
+           footer: nil
+         }
+       end}
+    end)
+
+    expected_line =
+      "[warning] Asked nobody in event #{@event_id} to confirm its date (Event version 7): " <>
+        "the first 500 messages posted in its post since the date was set hold no end of them"
+
+    {result, log} = with_log(fn -> EventScheduledHandler.handle_event(event_scheduled()) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   defp event_scheduled do
     %EventScheduled{
       id: "0193f1a2-7b3c-7def-8123-000000000001",
