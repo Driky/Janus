@@ -39,7 +39,14 @@ defmodule ServerWeb.EventRosterController do
   def show(conn, _params) do
     %{event_id: event_id} = conn.private.open_api_spex.params
 
-    {:ok, roster} = Server.EventPlanning.get_roster(event_id)
-    json(conn, %{roster: EventBody.roster(event_id, roster)})
+    case Server.EventPlanning.get_roster(event_id) do
+      {:ok, roster} ->
+        json(conn, %{roster: EventBody.roster(event_id, roster)})
+
+      {:error, :not_found} ->
+        conn
+        |> put_status(:not_found)
+        |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
+    end
   end
 end
