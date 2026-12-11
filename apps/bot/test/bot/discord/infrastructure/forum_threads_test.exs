@@ -426,6 +426,38 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
     assert ForumThreads.list_messages_after(@post_id, after_id) == {:ok, expected}
   end
 
+  # A notice notifies the users its text mentions, and resolves those
+  # alone: inside its embed a mention notifies nobody. Nostrum turns
+  # `{:users, ids}` into Discord's `users: ids` (see
+  # nostrum_allowed_mentions_test.exs).
+  test "create_message posts the notice's text, resolving the mentions it lists alone, and its embed" do
+    notice = %{
+      content: "<@80351110224678913> <@80351110224678914>",
+      mentions: ["80351110224678913", "80351110224678914"],
+      embed: %{
+        description: "<@80351110224678912> withdrew from this event.",
+        footer: "Withdrawal 0193f1a2-7b3c-7def-8123-456789abcd01"
+      }
+    }
+
+    expected_message = %{
+      content: "<@80351110224678913> <@80351110224678914>",
+      allowed_mentions: {:users, ["80351110224678913", "80351110224678914"]},
+      embeds: [
+        %{
+          description: "<@80351110224678912> withdrew from this event.",
+          footer: %{text: "Withdrawal 0193f1a2-7b3c-7def-8123-456789abcd01"}
+        }
+      ]
+    }
+
+    expect(Bot.DiscordApiMock, :create_message, fn
+      1_578_694_137_836_750_001, ^expected_message -> {:ok, %Nostrum.Struct.Message{}}
+    end)
+
+    assert ForumThreads.create_message(@post_id, notice) == :ok
+  end
+
   # Closed posts come newest first. An event's post the bot created but
   # could not record is recent, so one page is all it reads; an unrecorded
   # post deep in the archive is not looked for.
