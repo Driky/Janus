@@ -11,11 +11,14 @@ defmodule Bot.Discord.Domain.StatusCard do
   participant, so it can briefly disagree with the Overview tab's count,
   taken from the roster), and its organizers. It never shows money. The Going and
   Declined counts come with the stories that add those statuses, and open
-  tasks with tasks. Its buttons so far are Interested, then Details,
-  which opens the clicker's personal event view, on every status the post
-  is drawn for, since the server says whether the event still takes
-  interest; each other control comes with the feature that adds it,
-  since a button with no handler would answer that it no longer works.
+  tasks with tasks. A cancelled event's card leads its description with
+  the line "Cancelled: this event is off.", the whole cut to what Discord
+  takes. Its buttons so far are Interested, then Details, which opens the
+  clicker's personal event view, on every status the post is drawn for
+  but Cancelled, since the server says whether the event still takes
+  interest; a cancelled event takes none, so its card offers Details
+  alone. Each other control comes with the feature that adds it, since a
+  button with no handler would answer that it no longer works.
 
   Its footer is the post marker, `Event ID <event_id>`, which says which
   event the post is about: the bot holds no state, so it finds a post it
