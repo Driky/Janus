@@ -9,6 +9,8 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
   alias Server.EventPlanning.Application.FindEventsByName
   alias Server.EventPlanning.Application.MarkEventsTookPlace
   alias Server.EventPlanning.Application.PublishEvent
+  alias Server.EventPlanning.Domain.Event
+  alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
@@ -184,6 +186,38 @@ defmodule Server.EventPlanning.Application.FindEventsByNameTest do
       assert found == expected_event_ids
     end
   end
+
+  # The read restates Event.visible_to?/2 in SQL; the two must agree on
+  # every status and every kind of reader, a cancelled draft above all,
+  # which stays private to its organizers.
+  for {label, reader} <- [
+        {"its organizer", @organizer_id},
+        {"another Person", @reader_id},
+        {"a reader with no Person", nil}
+      ] do
+    test "finds for #{label} exactly the events Event.visible_to?/2 lets them see",
+         %{discord_server_id: discord_server_id} do
+      name = "Board games"
+      reader = unquote(reader)
+
+      events =
+        for arrangement <- [:draft, :cancelled_draft, :published, :cancelled, :took_place],
+            do: arrange(arrangement, discord_server_id, "Board games #{arrangement}")
+
+      expected_event_ids =
+        events |> Enum.filter(&Event.visible_to?(&1, person_id(reader))) |> MapSet.new(& &1.id)
+
+      found = found_ids(discord_server_id, reader, name)
+
+      assert MapSet.new(found) == expected_event_ids
+    end
+  end
+
+  defp person_id(nil = _no_person), do: nil
+  defp person_id(person_id), do: PersonId.new!(person_id)
+
+  defp arrange(:draft, discord_server_id, title), do: draft!(discord_server_id, title)
+  defp arrange(:published, discord_server_id, title), do: publish!(discord_server_id, title)
 
   defp arrange(:cancelled, discord_server_id, title),
     do: cancel!(publish!(discord_server_id, title))
