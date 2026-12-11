@@ -6,9 +6,15 @@ defmodule Server.DomainEventsTest do
 
   alias Ecto.Adapters.SQL.Sandbox
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Bus, Feed}
+  alias Server.DomainEvents.{Bus, Feed, VersionedDomainEvent}
   alias Server.DomainEventsFixture, as: Fixture
-  alias Server.DomainEventsFixture.{NoteWithoutContract, NoteWithUnencodablePayload, NoteWritten}
+
+  alias Server.DomainEventsFixture.{
+    NoteWithoutContract,
+    NoteWithUnencodablePayload,
+    NoteWritten,
+    WireEvent
+  }
 
   describe "transact/2" do
     test "commits the state change with one outbox row per recorded domain event" do
@@ -110,6 +116,26 @@ defmodule Server.DomainEventsTest do
         end)
 
       assert {:ok, {:ok, :recorded, [_published]}} = Task.yield(other_test, record_limit)
+    end
+
+    test "records the Event version a domain event about an Event comes with, on its row and as published" do
+      gathering_id = Ecto.UUID.generate()
+      event_version = 4
+      domain_event = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
+
+      {:ok, :recorded, [published]} =
+        DomainEvents.transact(fn ->
+          {:ok, :recorded, [VersionedDomainEvent.new(domain_event, event_version)]}
+        end)
+
+      %{rows: [[stored_version]]} =
+        Repo.query!(
+          "SELECT event_version FROM domain_events.outbox WHERE sequence = $1",
+          [published.sequence]
+        )
+
+      assert {published.event, published.event_version, stored_version} ==
+               {domain_event, event_version, event_version}
     end
 
     test "gives each published domain event a UUIDv7 envelope ID" do
