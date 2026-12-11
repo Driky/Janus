@@ -423,9 +423,16 @@ defmodule ServerWeb.EventController do
     %{event_id: event_id} = conn.private.open_api_spex.params
     input = %{event_id: event_id, acting_person_id: request.acting_person_id}
 
-    with {:ok, event} <- Server.EventPlanning.cancel_event(input) do
-      json(conn, EventBody.event(event))
+    case Server.EventPlanning.cancel_event(input) do
+      {:ok, event} -> json(conn, EventBody.event(event))
+      {:error, reason} -> not_cancelled(conn, reason)
     end
+  end
+
+  defp not_cancelled(conn, :not_found) do
+    conn
+    |> put_status(:not_found)
+    |> json(ServerWeb.ErrorJSON.render("404.json", %{}))
   end
 
   operation :record_forum_post,
