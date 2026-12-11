@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Application do
       ConfirmAttendance,
       CountParticipations,
       DeclareInterest,
+      DeclineParticipation,
       DraftEvent,
       GetDraftToDraftAgain,
       GetEvent,

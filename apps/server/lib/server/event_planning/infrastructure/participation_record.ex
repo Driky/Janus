@@ -15,7 +15,7 @@ defmodule Server.EventPlanning.Infrastructure.ParticipationRecord do
   schema "participations" do
     field :event_id, :binary_id, primary_key: true
     field :person_id, :binary_id, primary_key: true
-    field :status, Ecto.Enum, values: [:interested, :going]
+    field :status, Ecto.Enum, values: [:interested, :going, :declined]
 
     timestamps()
   end

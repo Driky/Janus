@@ -152,7 +152,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   # waits for this transaction, or this one for theirs, so a participation
   # never lands in a status the event no longer takes, whatever the use
   # case read before: Interested while it takes interest, Going while it
-  # takes Going.
+  # takes Going, Declined while it takes a decline.
   defp open_for?(%EventId{value: event_id}, participation_status) do
     status =
       Repo.one(
@@ -167,6 +167,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
 
   defp taking(:interested), do: EventStatus.taking_interest()
   defp taking(:going), do: EventStatus.taking_going()
+  defp taking(:declined), do: EventStatus.taking_decline()
 
   # Stored values passed the domain's rules when they were written, so they
   # are trusted here.
