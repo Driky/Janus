@@ -103,6 +103,19 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:ok, expected_participation, expected_recorded}
   end
 
+  # Going is offered once the date is fixed for good: a call for interest's
+  # tentative date, or a date poll's options, may still move.
+  for status <- [:gauging_interest, :picking_a_date] do
+    test "refuses Going in an event that is #{status} as not scheduled" do
+      event = event(unquote(status))
+      interested = participation(:interested)
+
+      result = Participation.confirm_attendance(event, @person, interested)
+
+      assert result == {:error, :not_scheduled}
+    end
+  end
+
   # An event as Event Planning would hold it in each status: a draft has no
   # forum channel, every later status has one.
   defp event(status) do
