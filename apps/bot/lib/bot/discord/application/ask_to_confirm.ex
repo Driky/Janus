@@ -211,7 +211,9 @@ defmodule Bot.Discord.Application.AskToConfirm do
       {:ok, :first} -> post(ports, event, request, user_ids)
       # Another run may be posting it right now.
       {:ok, :held} -> {:error, {:claim_request, :held}}
-      {:ok, _claim} -> ask_missing(ports, event, request, user_ids)
+      {:ok, :completed} -> {:ok, :asked_already}
+      # A run claimed it and never completed it: it may have posted part.
+      {:ok, :resumed} -> ask_missing(ports, event, request, user_ids)
     end
   end
 
