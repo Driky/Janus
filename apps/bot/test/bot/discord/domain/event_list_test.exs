@@ -25,6 +25,24 @@ defmodule Bot.Discord.Domain.EventListTest do
     assert card.fields == expected_fields
   end
 
+  # A call for interest with no date yet, or a date poll still open, has
+  # no start.
+  test "says an event with no start yet has no date" do
+    expected_value = "No date yet\nGauging interest · Your status: Interested"
+
+    no_date =
+      entry(%{
+        status: "gauging_interest",
+        mode: :call_for_interest,
+        schedule: nil,
+        participation_status: "interested"
+      })
+
+    [field] = EventList.card(page([no_date]), :first).fields
+
+    assert field.value == expected_value
+  end
+
   defp page(entries, beyond \\ %{}),
     do:
       struct!(
