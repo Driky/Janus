@@ -12,6 +12,8 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandler do
   alias Bot.Discord.Infrastructure.EventPosts
   alias Janus.Client.ParticipantWithdrew
 
+  require Logger
+
   @impl true
   def critical?, do: true
 
@@ -20,8 +22,19 @@ defmodule Bot.Discord.Infrastructure.ParticipantWithdrewHandler do
         id: envelope_id,
         data: %{event_id: event_id, person_id: person_id}
       }) do
-    {:ok, _outcome} = EventPosts.notify_withdrawal(envelope_id, event_id, person_id)
-    :ok
+    case EventPosts.notify_withdrawal(envelope_id, event_id, person_id) do
+      {:ok, _outcome} ->
+        :ok
+
+      {:error, failure} = failed ->
+        Logger.error(
+          "Telling the organizers of event #{event_id} that Person #{person_id} withdrew " <>
+            "failed: #{EventPosts.describe_notify(failure)}. The event is frozen until it " <>
+            "succeeds."
+        )
+
+        failed
+    end
   end
 
   def handle_event(_domain_event), do: :ok

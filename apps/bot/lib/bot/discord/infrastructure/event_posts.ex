@@ -168,7 +168,11 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "the post closed and locked."
 
   @doc "Why a run failed, in words for the log, saying what fixes it where something does."
-  @spec describe(DrawEventPost.failure() | FollowEventPost.failure()) :: String.t()
+  @spec describe(
+          DrawEventPost.failure()
+          | FollowEventPost.failure()
+          | NotifyWithdrawal.failure()
+        ) :: String.t()
   def describe({:tag_missing, name}),
     do:
       "the forum has no #{name} tag (someone renamed or deleted it): " <>
@@ -198,7 +202,13 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "retry of the frozen event follows again"
 
   def describe({step, reason})
-      when step in [:read_event, :read_discord_account, :read_participation, :record_post],
+      when step in [
+             :read_event,
+             :read_discord_account,
+             :read_person,
+             :read_participation,
+             :record_post
+           ],
       do: "the server failed at #{step}: #{inspect(reason)}"
 
   def describe({step, reason}), do: "Discord refused at #{step}: #{inspect(reason)}"
@@ -221,6 +231,29 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
         "to try again"
 
   def describe_follow(failure), do: describe(failure)
+
+  @doc """
+  Why a withdrawal notice failed, in words for the log, as `describe/1`
+  says it, but for time running out, which the retry of the frozen event
+  repairs, not a Refresh, which does not unfreeze it.
+  """
+  @spec describe_notify(NotifyWithdrawal.failure()) :: String.t()
+  def describe_notify(:no_time_to_notify),
+    do:
+      "too little time was left before the handler timeout to start telling the organizers; " <>
+        "the retry of the frozen event tells them"
+
+  def describe_notify(:out_of_time),
+    do:
+      "too little time was left before the handler timeout to go on looking for the notice " <>
+        "in the post, or to draw the post; the retry of the frozen event looks again"
+
+  def describe_notify({:no_time_to_retry, failure}),
+    do:
+      "#{describe_notify(failure)}, and too little time was left before the handler timeout " <>
+        "to try again"
+
+  def describe_notify(failure), do: describe(failure)
 
   @doc """
   Why a sweep for duplicates stopped, in words for the log: the post is
