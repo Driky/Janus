@@ -80,6 +80,9 @@ defmodule Server.DomainEvents.Consumer do
       `Feed.subscribe/1`.
     * `:feed`: the read side of the outbox, `Server.DomainEvents.Feed`
       unless given.
+    * `:parked_stream_messages`: where the replays are claimed, reported
+      and given back, `Server.DomainEvents.ParkedStreamMessages` unless
+      given.
   """
 
   use GenServer
@@ -132,7 +135,7 @@ defmodule Server.DomainEvents.Consumer do
       max_failure_backoff:
         Keyword.get(options, :max_failure_backoff, @default_max_failure_backoff),
       held_back_retry: Keyword.get(options, :held_back_retry, @default_held_back_retry),
-      catch_up_options: Keyword.take(options, [:batch_size, :feed]),
+      catch_up_options: Keyword.take(options, [:batch_size, :feed, :parked_stream_messages]),
       backoff: nil,
       retry_after: nil,
       timer: nil
@@ -219,12 +222,17 @@ defmodule Server.DomainEvents.Consumer do
   @doc """
   Hands every domain event past the checkpoint of `consumer` to `handler`,
   and the replays a Janus admin asked for it, once, and says how it ended
-  (see the moduledoc). Takes `:batch_size` and `:feed`.
+  (see the moduledoc). Takes `:batch_size`, `:feed` and
+  `:parked_stream_messages`.
   """
   @spec catch_up(String.t(), module(), keyword()) :: outcome()
   def catch_up(consumer, handler, options \\ []) do
     batch_size = Keyword.get(options, :batch_size, @default_batch_size)
-    feed = Keyword.get(options, :feed, Feed)
+
+    sources = %{
+      feed: Keyword.get(options, :feed, Feed),
+      parked: Keyword.get(options, :parked_stream_messages, ParkedStreamMessages)
+    }
 
     try do
       position =
@@ -233,7 +241,7 @@ defmodule Server.DomainEvents.Consumer do
           :none -> Position.start()
         end
 
-      read_from(consumer, handler, feed, position, batch_size)
+      read_from(consumer, handler, sources, position, batch_size)
     catch
       kind, reason -> report_failure(consumer, kind, reason, __STACKTRACE__)
     end
@@ -262,15 +270,15 @@ defmodule Server.DomainEvents.Consumer do
     end
   end
 
-  defp read_from(consumer, handler, feed, position, batch_size) do
-    case replay(consumer, handler) do
-      :ok -> read_batch(consumer, handler, feed, position, batch_size)
+  defp read_from(consumer, handler, sources, position, batch_size) do
+    case replay(consumer, handler, sources.parked) do
+      :ok -> read_batch(consumer, handler, sources, position, batch_size)
       :database_away -> :database_away
     end
   end
 
-  defp read_batch(consumer, handler, feed, position, batch_size) do
-    {events, horizon} = feed.list_after(position, batch_size)
+  defp read_batch(consumer, handler, sources, position, batch_size) do
+    {events, horizon} = sources.feed.list_after(position, batch_size)
 
     handled =
       Enum.reduce_while(events, {:ok, position}, fn event, _handled ->
@@ -285,7 +293,7 @@ defmodule Server.DomainEvents.Consumer do
 
     case handled do
       {:ok, position} when length(events) == batch_size ->
-        read_from(consumer, handler, feed, position, batch_size)
+        read_from(consumer, handler, sources, position, batch_size)
 
       {:ok, _position} ->
         {:caught_up, horizon}
@@ -303,20 +311,15 @@ defmodule Server.DomainEvents.Consumer do
   # handed to the handler again, out of the outbox's order and moving no
   # checkpoint, and its outcome reported: handled, or failed with the
   # error, which opens the record again for the Janus admin.
-  defp replay(consumer, handler) do
+  defp replay(consumer, handler, parked) do
     claimed_at = DateTime.utc_now()
-
-    replay_each(
-      consumer,
-      handler,
-      ParkedStreamMessages.claim_replays(consumer, claimed_at),
-      claimed_at
-    )
+    replays = %{parked: parked, claimed_at: claimed_at}
+    replay_each(consumer, handler, parked.claim_replays(consumer, claimed_at), replays)
   end
 
-  defp replay_each(_consumer, _handler, [], _claimed_at), do: :ok
+  defp replay_each(_consumer, _handler, [], _replays), do: :ok
 
-  defp replay_each(consumer, handler, [claimed | rest] = unhandled, claimed_at) do
+  defp replay_each(consumer, handler, [claimed | rest] = unhandled, replays) do
     %ClaimedReplay{event: event, replay: replay} = claimed
 
     try do
@@ -324,26 +327,26 @@ defmodule Server.DomainEvents.Consumer do
     catch
       kind, reason ->
         if database_away?(kind, reason) do
-          give_back(consumer, unhandled, claimed_at, cause(kind, reason))
+          give_back(consumer, unhandled, replays, cause(kind, reason))
         else
           error = Exception.format(kind, reason, without_arguments(__STACKTRACE__))
-          report_replay(consumer, event, replay, {:failed, error}, rest, handler, claimed_at)
+          report_replay(consumer, event, replay, {:failed, error}, rest, handler, replays)
         end
     else
-      :ok -> report_replay(consumer, event, replay, :handled, rest, handler, claimed_at)
+      :ok -> report_replay(consumer, event, replay, :handled, rest, handler, replays)
     end
   end
 
-  defp report_replay(consumer, event, replay, outcome, rest, handler, claimed_at) do
-    _reported = ParkedStreamMessages.report_replay(consumer, Position.of(event), replay, outcome)
-    replay_each(consumer, handler, rest, claimed_at)
+  defp report_replay(consumer, event, replay, outcome, rest, handler, replays) do
+    _reported = replays.parked.report_replay(consumer, Position.of(event), replay, outcome)
+    replay_each(consumer, handler, rest, replays)
   end
 
   # The database away is no outcome of a replay: the replays claimed and
   # not handled yet go back unsent, so the next catch-up claims them again.
   # Should the give back fail too, they stay claimed, which nothing hands
   # on again, so the warning names them for a Janus admin to ask again.
-  defp give_back(consumer, unhandled, claimed_at, cause) do
+  defp give_back(consumer, unhandled, replays, cause) do
     tokens = Enum.map_join(unhandled, ", ", &Position.to_string(Position.of(&1.event)))
 
     Logger.warning(
@@ -352,7 +355,7 @@ defmodule Server.DomainEvents.Consumer do
     )
 
     try do
-      :ok = ParkedStreamMessages.give_back_replays(consumer, unhandled, claimed_at)
+      :ok = replays.parked.give_back_replays(consumer, unhandled, replays.claimed_at)
     rescue
       error ->
         if not Feed.retryable?(error), do: reraise(error, __STACKTRACE__)
