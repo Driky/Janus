@@ -10,6 +10,7 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumTag
 
   setup :set_mox_private
@@ -23,6 +24,7 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
   @post_id "1578694137836750001"
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
+  @cancelled_tag_id "1578694137836731006"
 
   # The follow-system-line spike's finding: a resolved mention in a message
   # the bot edits makes the person follow the post, and they still follow
@@ -329,6 +331,68 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
   end
 
+  # The follow read the event before the cancel committed; the cancel's
+  # run then closed and locked the post, so the mention was refused, and
+  # the follow reopened it (or its edits landed on the open post after the
+  # cancel's run drew it). The event read again once the edits are done
+  # says it is cancelled: its whole post is drawn, which closes and locks
+  # it again, so a follow never leaves a cancelled event's post open.
+  test "draws the whole post of an event cancelled since it read it once the Person follows, closing and locking it" do
+    stale = event(%{})
+    cancelled = %{stale | status: "cancelled"}
+
+    reopened = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: stale.title,
+      applied_tag_ids: [@cancelled_tag_id],
+      flags: 0,
+      archived?: false,
+      locked?: true
+    }
+
+    test_pid = self()
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, stale} end)
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, reopened} end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, fn @post_id, _text ->
+      {:error, :post_closed}
+    end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id -> :ok end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->
+      send(test_pid, {:text_edited, text})
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      send(test_pid, :card_redrawn)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
+
+    assert [_mention, {:text_edited, %{content: ""}}, :card_redrawn, :closed_and_locked] =
+             received_in_order(4)
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
@@ -383,6 +447,13 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
         %ForumTag{
           id: @scheduled_tag_id,
           name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
+        %ForumTag{
+          id: @cancelled_tag_id,
+          name: "Cancelled",
           moderated: true,
           emoji_id: nil,
           emoji_name: nil
