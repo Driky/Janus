@@ -374,6 +374,26 @@ defmodule Bot.Discord.Infrastructure.ServerClientEventsTest do
     assert event.place == expected_place
   end
 
+  # The cards mark the date of a call for interest as tentative.
+  for {mode, expected_mode} <- [
+        {"fixed_date", :fixed_date},
+        {"call_for_interest", :call_for_interest}
+      ] do
+    test "get_event gives the event's mode, #{mode}", %{bypass: bypass} do
+      body =
+        @event_body
+        |> JSON.decode!()
+        |> Map.put("mode", unquote(mode))
+        |> JSON.encode!()
+
+      Bypass.expect_once(bypass, "GET", "/api/events/#{@event_id}", &respond(&1, 200, body))
+
+      {:ok, event} = ServerClient.get_event(@event_id, @person_id)
+
+      assert event.mode == unquote(expected_mode)
+    end
+  end
+
   # The bot's domain event handlers act for no Person, and see published
   # events only.
   test "get_event reads the event for a reader acting for no Person, naming none", %{
