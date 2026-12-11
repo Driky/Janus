@@ -15,6 +15,7 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   alias Bot.Discord.Application.ReadPersonalEventView
   alias Bot.Discord.Domain.EventId
   alias Bot.Discord.Domain.OverviewTab
+  alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.CommandHandler
   alias Bot.Discord.Infrastructure.EventViewReply
 
@@ -24,11 +25,13 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
 
   @impl Bot.Discord.Infrastructure.SelectHandler
   def handle(interaction, _button_id, resolution) do
+    %{server_id: server_id} = ActingMember.ids(interaction)
+
     EventViewReply.show(
       interaction,
       "dropdown interaction #{interaction.id}",
       resolution,
-      &read(picked_event_id(interaction.data.values), &1),
+      &read(picked_event_id(interaction.data.values), server_id, &1),
       {OverviewTab.no_longer_available(), :not_found}
     )
   end
@@ -39,8 +42,18 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelect do
   defp picked_event_id(_values), do: :none
 
   # A value that is no event's ID is not sent to the server.
-  defp read(:none, _person), do: {:error, :not_found}
-  defp read({:ok, event_id}, person), do: ReadPersonalEventView.run(server(), event_id, person)
+  defp read(:none, _server_id, _person), do: {:error, :not_found}
+
+  # The list holds the events of the Discord server it was run in, so an
+  # event of another, which the member may see as anyone sees a
+  # published event, is no event it listed.
+  defp read({:ok, event_id}, server_id, person) do
+    case ReadPersonalEventView.run(server(), event_id, person) do
+      {:ok, %{event: %{discord_server_id: ^server_id}} = view} -> {:ok, view}
+      {:ok, _elsewhere} -> {:error, :not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
 
   defp server, do: Application.fetch_env!(:bot, :server)
 end
