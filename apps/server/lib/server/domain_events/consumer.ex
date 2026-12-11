@@ -372,14 +372,32 @@ defmodule Server.DomainEvents.Consumer do
   end
 
   defp report_replay(consumer, event, replay, outcome, rest, handler, replays) do
+    position = Position.of(event)
+
     try do
-      replays.parked.report_replay(consumer, Position.of(event), replay, outcome)
+      replays.parked.report_replay(consumer, position, replay, outcome)
     catch
-      kind, reason -> give_back(consumer, rest, replays, cause(kind, reason))
+      kind, reason ->
+        cause = cause(kind, reason)
+
+        Logger.warning(
+          "consumer #{consumer} handed the replay at position #{Position.to_string(position)} " <>
+            "to its handler but could not report how it went, the database is away, so it " <>
+            "stays replaying with no outcome until a Janus admin asks for it again: " <> cause
+        )
+
+        give_back_rest(consumer, rest, replays, cause)
     else
       _reported -> replay_each(consumer, handler, rest, replays)
     end
   end
+
+  # The replay whose outcome went unreported had its effect, so it is not
+  # given back; only those claimed behind it are.
+  defp give_back_rest(_consumer, [], _replays, _cause), do: :database_away
+
+  defp give_back_rest(consumer, rest, replays, cause),
+    do: give_back(consumer, rest, replays, cause)
 
   # The database away is no outcome of a replay: the replays claimed and
   # not handled yet go back unsent, so the next catch-up claims them again.
