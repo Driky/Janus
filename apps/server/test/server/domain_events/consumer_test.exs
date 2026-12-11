@@ -121,6 +121,22 @@ defmodule Server.DomainEvents.ConsumerTest do
 
       assert {handled(), ConsumerPositions.fetch(consumer), parked} == expected
     end
+
+    # The database away for a moment is no bug of the handler: counted as
+    # a crash, it would park a domain event that only had to wait.
+    test "stops at a domain event the database being away kept it from handling, reporting no crash" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["database away"]
+      checkpoint = Feed.last_position()
+      :ok = ConsumerPositions.save(consumer, checkpoint)
+      {:ok, _note_ids, _published} = DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      {outcome, _log} = with_log(fn -> Consumer.catch_up(consumer, ConsumerSpy) end)
+
+      assert {outcome, ConsumerPositions.fetch(consumer), crash_records(consumer)} ==
+               {:database_away, {:ok, checkpoint}, []}
+    end
   end
 
   # A consumer of its own, so no other test reads or moves its checkpoint.
