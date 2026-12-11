@@ -3,9 +3,9 @@ defmodule Bot.Discord.Infrastructure.ButtonRow do
   Buttons as Discord components: each control a secondary-style button
   carrying its encoded button ID, or a danger-style one for a control
   whose effect is public and cannot be undone (`style: :danger`), all of
-  them in one action row. The
-  setup card, the mode choice and the private replies that offer a way on
-  render their buttons through it.
+  them in one action row. The setup card, the Overview tab, the mode
+  choice and the private replies that offer a way on render their buttons
+  through it.
   """
 
   alias Bot.Discord.Domain.ButtonId
