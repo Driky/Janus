@@ -418,6 +418,21 @@ defmodule Bot.Discord.Infrastructure.EventPostsTest do
     end
   end
 
+  # What the error line of a failed follow says: a drawing inside it that
+  # ran out of time is repaired by the retry of the frozen event, not by
+  # a Refresh, which does not unfreeze it.
+  for {failure, expected} <- [
+        {:out_of_time,
+         "too little time was left before the handler timeout to draw the post; the retry of the frozen event draws it and follows again"},
+        {{:no_time_to_retry, {:read_event, :unavailable}},
+         "the server failed at read_event: :unavailable, and too little time was left before the handler timeout to try again"},
+        {{:mention, :missing_permissions}, "Discord refused at mention: :missing_permissions"}
+      ] do
+    test "says why a follow failed: #{inspect(failure)}" do
+      assert EventPosts.describe_follow(unquote(Macro.escape(failure))) == unquote(expected)
+    end
+  end
+
   # What the log line of a stopped sweep says: the post is drawn, so time
   # running out only cut the sweep short.
   for {failure, expected} <- [
