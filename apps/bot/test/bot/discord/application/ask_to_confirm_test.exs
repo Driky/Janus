@@ -131,6 +131,27 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, :asked_already}
   end
 
+  # Discord gives at most 100 messages a page: a full page may have more
+  # after it, read from its greatest ID on, until a page that is not full,
+  # the end of the post. The request a first run posted after a long chat
+  # (its Event frozen meanwhile) is found that way.
+  test "reads the post on, a page at a time, past a full page, to find its request" do
+    stub_draw(event(%{}))
+    stub_roster([@interested_user_id])
+    full_page = chat_page(1..100)
+    last_of_page = "1578694137836760100"
+
+    stub(Bot.ForumPostsMock, :list_messages_after, fn
+      @post_id, @lookup_after ->
+        {:ok, full_page}
+
+      @post_id, ^last_of_page ->
+        {:ok, [posted_request([@interested_user_id], @event_version, "1578694137836760101")]}
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, :asked_already}
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
@@ -164,6 +185,19 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   defp posted_request(user_ids, event_version, id \\ "1578694137836760001") do
     [message] = ConfirmRequest.messages(@event_id, @schedule, event_version, user_ids)
     %PostMessage{id: id, own?: true, content: message.content, footer: message.embed.footer}
+  end
+
+  # A page of members' messages, numbered `numbers` after the lookup's
+  # start, in the order Discord gives a page: newest first.
+  defp chat_page(numbers) do
+    for number <- Enum.reverse(Enum.to_list(numbers)) do
+      %PostMessage{
+        id: Integer.to_string(1_578_694_137_836_760_000 + number),
+        own?: false,
+        content: "See you there",
+        footer: nil
+      }
+    end
   end
 
   defp participant(person_id, discord_user_id, status),
