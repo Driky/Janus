@@ -12,8 +12,10 @@ defmodule Bot.Discord.Domain.StatusCard do
   taken from the roster), and its organizers. It never shows money. The Going and
   Declined counts come with the stories that add those statuses, and open
   tasks with tasks. A cancelled event's card leads its description with
-  the line "Cancelled: this event is off.", the whole cut to what Discord
-  takes. Its buttons so far are Interested, then Details, which opens the
+  the line "Cancelled: this event is off.", and a frozen event's (the bot
+  holds back its domain events behind a failed critical handler) with the
+  line saying its updates are paused while a problem is fixed and nothing
+  anyone does is lost, the whole cut to what Discord takes. Its buttons so far are Interested, then Details, which opens the
   clicker's personal event view, on every status the post is drawn for
   but Cancelled, since the server says whether the event still takes
   interest; a cancelled event takes none, so its card offers Details
@@ -112,10 +114,17 @@ defmodule Bot.Discord.Domain.StatusCard do
   @spec post_marker(String.t()) :: String.t()
   def post_marker(event_id), do: "Event ID " <> event_id
 
-  defp description(%Event{status: "cancelled", description: description}),
-    do: EventCard.description("Cancelled: this event is off.", description)
+  # The lines that lead the description: that a cancelled event is off,
+  # then that a frozen event's updates are paused.
+  defp description(%Event{description: description} = event) do
+    case cancelled_lines(event) ++ EventCard.paused_lines(event) do
+      [] -> EventCard.description(description)
+      lines -> EventCard.description(Enum.join(lines, "\n\n"), description)
+    end
+  end
 
-  defp description(%Event{description: description}), do: EventCard.description(description)
+  defp cancelled_lines(%Event{status: "cancelled"}), do: ["Cancelled: this event is off."]
+  defp cancelled_lines(%Event{}), do: []
 
   defp control(label, action, event_id) do
     {:ok, button_id} = ButtonId.new(action, event_id)

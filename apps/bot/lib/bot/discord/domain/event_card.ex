@@ -49,6 +49,20 @@ defmodule Bot.Discord.Domain.EventCard do
       else: DiscordText.cut(description, @max_description)
   end
 
+  # What both cards say of a frozen event, in their tone: its organizers
+  # need not act, and lose nothing.
+  @paused "Updates to this event are paused while a problem is fixed. Nothing you do is lost."
+
+  @doc """
+  The line both cards lead their description with while `event` is
+  frozen (the bot holds back its domain events behind a failed critical
+  handler), or none: its updates are paused while a problem is fixed, and
+  nothing anyone does is lost.
+  """
+  @spec paused_lines(Event.t()) :: [String.t()]
+  def paused_lines(%Event{frozen: true}), do: [@paused]
+  def paused_lines(%Event{}), do: []
+
   @doc """
   The card's description led by `line`, a paragraph of its own: the
   whole cut to the 4096 characters Discord takes, so the event's
