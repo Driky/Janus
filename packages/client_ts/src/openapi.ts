@@ -346,11 +346,8 @@ export interface components {
        * @description The internal ID of the Person cancelling the event (PersonId, never a Discord ID): the bot sends the Person its interaction resolved, the web app the Person of its signed-in session.
        */
       acting_person_id: string;
-      /**
-       * @description Whether the cancel was consented to only while the event is a draft, private to its organizers, as on the bot's confirmation drawn for a draft: true refuses it, recording nothing, once the event was published (409, reason no_longer_a_draft), since cancelling it would then be public. An event cancelled already is still answered as it is. False, or left out, cancels the event whatever its status before Took place.
-       * @default false
-       */
-      only_while_draft: boolean;
+      /** @description Whether the cancel was consented to only while the event is a draft, private to its organizers, as on the bot's confirmation drawn for a draft: true refuses it, recording nothing, once the event was published (409, reason no_longer_a_draft), since cancelling it would then be public. An event cancelled already is still answered as it is. False, or left out, cancels the event whatever its status before Took place. */
+      only_while_draft?: boolean;
     };
     /**
      * ConsumerPositionResponse
