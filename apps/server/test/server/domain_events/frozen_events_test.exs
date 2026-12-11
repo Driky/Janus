@@ -108,6 +108,29 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       assert log =~ expected_line
       assert log =~ expected_command
     end
+
+    test "emits a telemetry event naming the consumer, the Event and the stream message" do
+      frozen_event = [:server, :domain_events, :frozen_event, :frozen]
+      telemetry_ref = :telemetry_test.attach_event_handlers(self(), [frozen_event])
+      on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      position = record!(gathering_id)
+
+      {:ok, _frozen} = FrozenEvents.freeze(consumer, position, gathering_id, @error)
+
+      held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+      expected_metadata = %{
+        consumer: consumer,
+        event_id: gathering_id,
+        position: Position.to_string(position),
+        type: "RosterChanged",
+        envelope_id: held.envelope_id
+      }
+
+      assert_received {^frozen_event, ^telemetry_ref, %{count: 1}, ^expected_metadata}
+    end
   end
 
   # Records one RosterChanged about the Event `gathering_id` in the outbox
