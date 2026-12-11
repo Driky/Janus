@@ -700,6 +700,65 @@ defmodule Bot.Discord.Application.DrawEventPostTest do
     assert_received :closed_and_locked
   end
 
+  # A cancelled event's post left open is what the run must report, so a
+  # close Discord refuses fails the run with the close's step, though the
+  # redraw before it succeeded, and the post is not swept.
+  test "fails with the close's step when Discord refuses for good to close a cancelled event's redrawn post" do
+    cancelled =
+      event(%{
+        status: "cancelled",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+    refusal = :missing_permissions
+
+    expect(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+
+    expect(Bot.ForumPostsMock, :fetch_post, fn @post_id ->
+      {:ok, post(@post_id, @bot_user_id, cancelled.title)}
+    end)
+
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+    expect(Bot.ForumPostsMock, :edit_post, fn @post_id, _title, _tag_ids -> :ok end)
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id -> {:error, refusal} end)
+    expect(Bot.ForumPostsMock, :list_open_posts, 0, fn _guild_id, _forum_id -> {:ok, []} end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:error, {:close_and_lock_post, refusal}}
+  end
+
+  # Discord failing for a moment on the close of a cancelled event's
+  # redrawn post: the run runs again, whole, and its retry closes and
+  # locks the post the first attempt left open.
+  test "runs again when the close of a cancelled event's redrawn post fails for a moment, closing it" do
+    cancelled =
+      event(%{
+        status: "cancelled",
+        forum_post: %EventForumPost{forum_channel_id: @forum_id, post_id: @post_id}
+      })
+
+    open = %{post(@post_id, @bot_user_id, cancelled.title) | applied_tag_ids: [@cancelled_tag_id]}
+    test_pid = self()
+
+    stub_no_other_posts()
+    expect(Bot.ServerMock, :get_event, 2, fn @event_id, nil -> {:ok, cancelled} end)
+    expect(Bot.ForumPostsMock, :fetch_post, 2, fn @post_id -> {:ok, open} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    expect(Bot.ForumPostsMock, :edit_first_message, 2, fn @post_id, _message -> :ok end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      {:error, {:discord_unavailable, :timeout}}
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert DrawEventPost.run(ports(), @event_id) == {:ok, :drawn}
+    assert_received :closed_and_locked
+  end
+
   # A run that read the event before the cancel (a second bot during an
   # overlapping deploy, a Refresh racing Yes, cancel it) finds the post
   # the cancel's run closed and locked, and reopens it to redraw it as
