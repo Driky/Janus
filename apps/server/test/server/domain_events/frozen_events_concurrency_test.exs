@@ -1,0 +1,157 @@
+defmodule Server.DomainEvents.FrozenEventsConcurrencyTest do
+  # A hold and the outcome of a frozen Event's last replay must each commit
+  # on a connection of their own, as in production, so this test runs
+  # outside the SQL sandbox, against real Postgres, and deletes what it
+  # stored. Not async: the sandbox mode is global while it runs, and ExUnit
+  # runs sync tests after async ones.
+  use ExUnit.Case, async: false
+
+  # Freezing and resuming log, which these tests do not check.
+  @moduletag :capture_log
+
+  import Ecto.Query
+
+  alias Ecto.Adapters.SQL.Sandbox
+
+  alias Server.DomainEvents.{
+    FrozenEventRow,
+    FrozenEvents,
+    Outbox,
+    ParkedStreamMessageRow,
+    ParkedStreamMessages,
+    Position
+  }
+
+  alias Server.DomainEventsFixture.WireEvent
+  alias Server.Repo
+
+  @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
+
+  setup do
+    Sandbox.mode(Repo, :auto)
+    on_exit(fn -> Sandbox.mode(Repo, :manual) end)
+  end
+
+  # Both lock the frozen record first: the outcome that took it resumes
+  # the Event, and the hold waiting for it then finds the Event resumed.
+  test "a hold that waits for the last replay's outcome finds the Event resumed, and holds nothing" do
+    %{consumer: consumer, gathering_id: gathering_id, head: head, frozen: frozen} = frozen!()
+    later = record!(gathering_id)
+
+    outcome =
+      Task.async(fn ->
+        pause_once_locked()
+        ParkedStreamMessages.report_replay(consumer, head, 1, :handled)
+      end)
+
+    assert_receive {:locked, outcome_pid}, 5_000
+    hold = Task.async(fn -> FrozenEvents.hold(consumer, later, gathering_id) end)
+    :ok = wait_until_a_lock_is_waited_for()
+    send(outcome_pid, :go)
+
+    held =
+      Repo.all(
+        from parked in ParkedStreamMessageRow,
+          where: parked.consumer == ^consumer and parked.sequence == ^later.sequence
+      )
+
+    assert {Task.await(outcome), Task.await(hold), held,
+            Repo.get!(FrozenEventRow, frozen.id).status} ==
+             {:ok, {:ok, :not_frozen}, [], "resumed"}
+  end
+
+  # The hold that took the frozen record first lands before the outcome
+  # waiting for it, which then hands on the stream message it held next.
+  test "a hold the last replay's outcome waits for is replayed next, and the Event stays frozen" do
+    %{consumer: consumer, gathering_id: gathering_id, head: head, frozen: frozen} = frozen!()
+    later = record!(gathering_id)
+
+    hold =
+      Task.async(fn ->
+        pause_once_locked()
+        FrozenEvents.hold(consumer, later, gathering_id)
+      end)
+
+    assert_receive {:locked, hold_pid}, 5_000
+
+    outcome =
+      Task.async(fn -> ParkedStreamMessages.report_replay(consumer, head, 1, :handled) end)
+
+    :ok = wait_until_a_lock_is_waited_for()
+    send(hold_pid, :go)
+
+    {hold_answer, outcome_answer} = {Task.await(hold), Task.await(outcome)}
+    next = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: later.sequence)
+
+    assert {hold_answer, outcome_answer, next.status, next.replay_requested_by,
+            Repo.get!(FrozenEventRow, frozen.id).status} ==
+             {{:ok, :held}, :ok, "replaying", FrozenEvents.resume(), "frozen"}
+  end
+
+  # A frozen Event whose head's retry is replaying, the replay number 1:
+  # its outcome handled is the last, with nothing else held back.
+  defp frozen! do
+    consumer = "consumer_#{System.unique_integer([:positive])}"
+    gathering_id = Ecto.UUID.generate()
+    on_exit(fn -> delete_stored(consumer, gathering_id) end)
+    head = record!(gathering_id)
+    {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+    1 = FrozenEvents.retry_due(frozen.next_retry_at)
+    %{consumer: consumer, gathering_id: gathering_id, head: head, frozen: frozen}
+  end
+
+  # Once the calling process locked a frozen record, it tells the test and
+  # waits, holding the lock, until the test lets it go on.
+  defp pause_once_locked do
+    test_process = Process.get(:"$callers") |> List.first()
+    task = self()
+    handler_id = {:pause_once_locked, task}
+
+    :ok =
+      :telemetry.attach(
+        handler_id,
+        [:server, :repo, :query],
+        fn _event, _measurements, metadata, _config ->
+          if self() == task and metadata.query =~ ~s|"domain_events"."frozen_events"| and
+               metadata.query =~ "FOR UPDATE" do
+            :telemetry.detach(handler_id)
+            send(test_process, {:locked, task})
+
+            receive do
+              :go -> :ok
+            end
+          end
+        end,
+        nil
+      )
+  end
+
+  # Until a backend waits for a lock, which is the other task waiting for
+  # the frozen record the paused one holds.
+  defp wait_until_a_lock_is_waited_for(attempts_left \\ 5_000)
+
+  defp wait_until_a_lock_is_waited_for(0), do: flunk("no task waited for the frozen record")
+
+  defp wait_until_a_lock_is_waited_for(attempts_left) do
+    %{rows: [[waiting]]} = Repo.query!("SELECT count(*) FROM pg_locks WHERE NOT granted")
+    if waiting > 0, do: :ok, else: wait_until_a_lock_is_waited_for(attempts_left - 1)
+  end
+
+  defp record!(gathering_id) do
+    event = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
+    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    Position.of(published)
+  end
+
+  defp delete_stored(consumer, gathering_id) do
+    Repo.delete_all(from parked in ParkedStreamMessageRow, where: parked.consumer == ^consumer)
+    Repo.delete_all(from frozen in FrozenEventRow, where: frozen.consumer == ^consumer)
+
+    Repo.query!("DELETE FROM domain_events.consumer_positions WHERE consumer = $1", [consumer])
+    Repo.query!("DELETE FROM domain_events.stream_crashes WHERE consumer = $1", [consumer])
+
+    Repo.query!("DELETE FROM domain_events.outbox WHERE payload->>'event_id' = $1", [
+      gathering_id
+    ])
+  end
+end
