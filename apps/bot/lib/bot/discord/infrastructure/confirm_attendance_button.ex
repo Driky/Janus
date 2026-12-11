@@ -34,8 +34,20 @@ defmodule Bot.Discord.Infrastructure.ConfirmAttendanceButton do
 
       {:error, :not_on_roster} ->
         edit_reply(interaction, AttendanceReply.not_on_roster(), {:refused, :not_on_roster})
+
+      {:error, :unavailable} ->
+        edit_reply(interaction, AttendanceReply.not_confirmed(), {:refused, :unavailable})
     end
   end
+
+  # Without the Person, no attendance can be recorded for them; the server
+  # client and ActingPerson logged why. An unresolved Person is the
+  # server's failure, and `:error` a crash of the resolution in the bot.
+  def handle(interaction, _button_id, {:unresolved, _member}),
+    do: edit_reply(interaction, AttendanceReply.not_confirmed(), {:refused, :unavailable})
+
+  def handle(interaction, _button_id, :error),
+    do: edit_reply(interaction, AttendanceReply.not_confirmed(), {:refused, :crashed})
 
   defp edit_reply(interaction, content, answer) do
     {:ok, _message} = discord_api().edit_interaction_response(interaction, %{content: content})
