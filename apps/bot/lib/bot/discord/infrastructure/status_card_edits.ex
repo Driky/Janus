@@ -229,8 +229,9 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
   end
 
   # Each card: when its last redraw started; when it was first marked
-  # since, while a change waits; when it was last marked; and the
-  # reference of its redraw in flight. Each redraw in flight, by its
+  # since, while a change waits; when it was last marked; the reference
+  # of its redraw in flight; and what its next redraw does for an event
+  # with no post recorded (`:draw` once a change marked since asks it). Each redraw in flight, by its
   # task's reference: its card's event ID and its task's pid. The
   # requests charged to the budget in the last second, each as the
   # instant it was charged and how many, oldest first. The Discord server
@@ -277,7 +278,7 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
       card
       | marked_at: card.marked_at || now,
         changed_at: now,
-        missing_post: missing_post
+        missing_post: merged_missing_post(card, missing_post)
     }
 
     discord_servers =
@@ -296,6 +297,13 @@ defmodule Bot.Discord.Infrastructure.StatusCardEdits do
          discord_servers: discord_servers
      })}
   end
+
+  # The changes a redraw is for, marked since the card's last redraw
+  # started: a change to the roster draws an event's missing post, so
+  # once one of them asks for it, the redraw draws it.
+  defp merged_missing_post(%{marked_at: nil}, missing_post), do: missing_post
+  defp merged_missing_post(%{missing_post: :draw}, _missing_post), do: :draw
+  defp merged_missing_post(_card, missing_post), do: missing_post
 
   @impl GenServer
   def handle_info({:wake, token}, %{wake: {token, _at}} = state),
