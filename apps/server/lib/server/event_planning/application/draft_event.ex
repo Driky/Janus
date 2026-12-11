@@ -30,8 +30,8 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   the new draft is drafted with the place that draft holds when the
   request is drafted, since the form the organizer typed in cannot carry
   it (see `Server.EventPlanning.Domain.Event.draft/8`); a new event has
-  none. Only a draft the acting Person organizes is drafted again from: a
-  source no event has, or one they do not organize, is refused as invalid
+  none. Only an event the acting Person organizes is drafted again from:
+  any other ID, one that is no EventId included, is refused as invalid
   with one message, so the answer reveals nothing of an event they may
   not see. Its status is not checked: a draft published or cancelled since
   the form opened still holds what its organizer typed. The source is

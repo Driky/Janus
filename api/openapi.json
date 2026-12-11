@@ -335,7 +335,7 @@
             "type": "string"
           },
           "drafted_again_from": {
-            "description": "The internal ID (EventId) of the draft this one is drafted again from, with Draft again, absent or null for a new event. The new draft gets the place that draft holds when this request is drafted, since the form the organizer types in cannot carry it, and no PlaceSet is recorded for it. Only a draft the acting Person organizes may be named: an ID no event has, or an event the acting Person does not organize, is refused with one 422 naming /drafted_again_from, so the answer reveals nothing of an event they may not see, checked after every other field. Its status is not checked: a draft published or cancelled since the form opened still holds what its organizer typed. The bot sends it for a form opened by Draft again.",
+            "description": "The internal ID (EventId) of the draft this one is drafted again from, with Draft again, absent or null for a new event. The new draft gets the place that draft holds when this request is drafted, since the form the organizer types in cannot carry it, and no PlaceSet is recorded for it. Only an event the acting Person organizes may be named: any ID that is not one, a UUID that is not an EventId (version 7) included, is refused with one 422 naming /drafted_again_from, so the answer reveals nothing of an event they may not see, checked after every other field. Its status is not checked: a draft published or cancelled since the form opened still holds what its organizer typed. The bot sends it for a form opened by Draft again.",
             "format": "uuid",
             "nullable": true,
             "type": "string"
@@ -2394,7 +2394,7 @@
                 }
               }
             },
-            "description": "The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), an idempotency key the acting Person already used for another request (/idempotency_key), or a draft to draft again from that no event is or the acting Person does not organize (/drafted_again_from, one message for both). Nothing is recorded"
+            "description": "The body is not the request described here, or the domain refuses it, naming the field: an acting Person who does not exist (/acting_person_id), a title that is only whitespace (/title), a fixed date with a null schedule (/schedule), a start, fixed or tentative, the calendar or the zone's clocks do not have or one before the current instant (/schedule/starts_at_local), a time zone the server's database does not know (/schedule/time_zone), an idempotency key the acting Person already used for another request (/idempotency_key), or an ID to draft again from that is not an event the acting Person organizes, a UUID that is not an EventId (version 7) included (/drafted_again_from, one message for every such ID). Nothing is recorded"
           }
         },
         "summary": "Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published",
