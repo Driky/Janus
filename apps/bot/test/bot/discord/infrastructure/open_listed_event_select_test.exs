@@ -174,41 +174,11 @@ defmodule Bot.Discord.Infrastructure.OpenListedEventSelectTest do
     test "draws the list again as the pick handed it back after #{label}, so its dropdown shows no pick" do
       interaction = select_interaction(@custom_id, unquote(values))
 
+      drawn = event_list_edit()
+
       expected_reset = %{
-        embeds: [
-          %{
-            type: "rich",
-            title: "Events",
-            fields: [%{name: "Picnic by the lake", value: "Scheduled", inline: false}]
-          }
-        ],
-        components: [
-          %{
-            type: 1,
-            components: [
-              %{
-                type: 3,
-                custom_id: "open_listed_event",
-                placeholder: "Open an event",
-                min_values: 1,
-                max_values: 1,
-                options: [
-                  %{
-                    label: "Picnic by the lake",
-                    value: "0193f1a2-7b3c-7def-8123-456789abcdef",
-                    description: "Scheduled"
-                  }
-                ]
-              }
-            ]
-          },
-          %{
-            type: 1,
-            components: [
-              %{type: 2, style: 2, label: "Refresh", custom_id: "refresh_event_list"}
-            ]
-          }
-        ]
+        embeds: Enum.map(drawn.embeds, &Map.put(&1, :type, "rich")),
+        components: drawn.components
       }
 
       test_pid = self()

@@ -10,12 +10,14 @@ defmodule Bot.Test.Interactions do
   import ExUnit.Assertions
   import ExUnit.CaptureLog
 
+  alias Bot.Discord.Domain.EventList
+  alias Bot.Discord.Domain.EventListEntry
+  alias Bot.Discord.Domain.EventListPage
   alias Bot.Discord.Infrastructure.CommandInvocation
+  alias Bot.Discord.Infrastructure.EventListMessage
   alias Nostrum.Struct.ApplicationCommandInteractionData
   alias Nostrum.Struct.ApplicationCommandInteractionDataOption
   alias Nostrum.Struct.Component
-  alias Nostrum.Struct.Component.Option
-  alias Nostrum.Struct.Embed
   alias Nostrum.Struct.Guild
   alias Nostrum.Struct.Guild.Member
   alias Nostrum.Struct.Guild.Role
@@ -109,58 +111,33 @@ defmodule Bot.Test.Interactions do
   end
 
   @doc """
-  The event list as Discord hands it back with a pick in its dropdown,
-  decoded by Nostrum into its structs, every field Discord left out nil:
-  an embed of one event, the dropdown in an action row, then Refresh in
-  another.
+  The event list as Discord hands it back with a pick in its dropdown
+  (`as_handed_back/1`): the list the bot draws (`event_list_edit/0`).
   """
-  def event_list_message do
-    %Message{
-      id: 1_400_000_000_000_000_001,
-      channel_id: 1_400_000_000_000_000_002,
-      content: "",
-      embeds: [
-        %Embed{
-          type: "rich",
-          title: "Events",
-          fields: [
-            %Embed.Field{name: "Picnic by the lake", value: "Scheduled", inline: false}
-          ]
+  def event_list_message, do: as_handed_back(event_list_edit())
+
+  @doc """
+  The event list as the bot draws it, a page of one event paged to, with
+  events beyond it both ways: an embed of the event, the dropdown in an
+  action row, then Newer, Older and Refresh in another.
+  """
+  def event_list_edit do
+    page = %EventListPage{
+      entries: [
+        %EventListEntry{
+          event_id: "0193f1a2-7b3c-7def-8123-456789abcdef",
+          title: "Picnic by the lake",
+          status: "scheduled",
+          mode: :fixed_date,
+          schedule: nil,
+          participation_status: nil
         }
       ],
-      components: [
-        %Component{
-          type: @action_row,
-          components: [
-            %Component{
-              type: @string_select,
-              custom_id: "open_listed_event",
-              placeholder: "Open an event",
-              min_values: 1,
-              max_values: 1,
-              options: [
-                %Option{
-                  label: "Picnic by the lake",
-                  value: "0193f1a2-7b3c-7def-8123-456789abcdef",
-                  description: "Scheduled"
-                }
-              ]
-            }
-          ]
-        },
-        %Component{
-          type: @action_row,
-          components: [
-            %Component{
-              type: @button,
-              style: 2,
-              label: "Refresh",
-              custom_id: "refresh_event_list"
-            }
-          ]
-        }
-      ]
+      has_older: true,
+      has_newer: true
     }
+
+    page |> EventList.card(:paged) |> EventListMessage.edit()
   end
 
   @doc """
