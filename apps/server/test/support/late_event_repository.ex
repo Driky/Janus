@@ -1,9 +1,16 @@
 defmodule Server.EventPlanning.LateEventRepository do
   @moduledoc """
-  The real Postgres repository, except that a process's first lookup of a
-  draft request finds none, as if the other request of a race committed
-  just after it looked: the draft that follows then meets the key in the
-  table and is refused. Later lookups read the table.
+  The real Postgres repository, except where the other request of a race
+  commits just after this one read:
+
+  - a process's first lookup of a draft request finds none, as if the
+    other request committed just after it looked: the draft that follows
+    then meets the key in the table and is refused. Later lookups read the
+    table.
+  - a process's first cancel first runs the competing write the test gave
+    `compete_before_cancel/1`, as if the other request committed between
+    the use case's read of the event and its cancel. Later cancels, and a
+    process that gave none, cancel at once.
   """
 
   # Test support, outside the layers, like the other case templates.
@@ -22,8 +29,22 @@ defmodule Server.EventPlanning.LateEventRepository do
   @impl true
   def publish(event, events), do: EctoEventRepository.publish(event, events)
 
+  @doc "Commits `write` before this process's next cancel, once."
+  @spec compete_before_cancel((-> term())) :: :ok
+  def compete_before_cancel(write) do
+    Process.put(:competing_write, write)
+    :ok
+  end
+
   @impl true
-  def cancel(event, events), do: EctoEventRepository.cancel(event, events)
+  def cancel(event, events) do
+    case Process.delete(:competing_write) do
+      nil -> :ok
+      write -> write.()
+    end
+
+    EctoEventRepository.cancel(event, events)
+  end
 
   @impl true
   def record_forum_post(event_id, post_id),

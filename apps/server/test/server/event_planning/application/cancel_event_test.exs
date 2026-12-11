@@ -10,6 +10,7 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
   alias Server.EventPlanning.Application.PublishEvent
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
+  alias Server.EventPlanning.LateEventRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -75,6 +76,23 @@ defmodule Server.EventPlanning.Application.CancelEventTest do
     result = cancel(event.id.value, @organizer_id)
 
     assert {result, length(recorded("EventCancelled"))} == {{:ok, first}, expected_recorded_count}
+  end
+
+  # Two clicks on Yes, cancel it at once: the other one stores its cancel
+  # between this cancel's read and its write, which the repository then
+  # refuses, so this one reads the event again and is answered with it.
+  test "answers a cancel that another cancel overtook with the event it cancelled, recording nothing more" do
+    event = publish!()
+    event_id = event.id.value
+    expected_recorded_count = 1
+
+    LateEventRepository.compete_before_cancel(fn -> cancel(event_id, @organizer_id) end)
+
+    result =
+      CancelEvent.run(LateEventRepository, %{event_id: event_id, acting_person_id: @organizer_id})
+
+    assert {result, length(recorded("EventCancelled"))} ==
+             {EctoEventRepository.fetch(event.id), expected_recorded_count}
   end
 
   # The API spec takes any UUID, and EventIds are UUIDv7s only.
