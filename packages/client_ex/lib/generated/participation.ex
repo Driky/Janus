@@ -15,7 +15,7 @@ defmodule Janus.Client.Participation do
     [
       event_id: {:string, "uuid"},
       person_id: {:string, "uuid"},
-      status: {:enum, ["interested", "going"]}
+      status: {:enum, ["interested", "going", "declined"]}
     ]
   end
 

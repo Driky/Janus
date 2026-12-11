@@ -127,6 +127,46 @@ defmodule Janus.Client.Operations do
   end
 
   @doc """
+  Decline a published event, Can't make it, the Person becoming Declined
+
+  Both clients may call it: the bot for the Person its interaction resolved (the status card's Can't make it button), the web app for the Person of its signed-in session. Anyone who may see the event may decline, whether or not they have a participation in it. It records ParticipationDeclined, then, for a participant who was on the roster (Interested or Going), RosterChanged; a Person with no participation never was on the roster, and only ParticipationDeclined is recorded. The bot redraws the event's status card with the new counts from either. A Person already Declined is answered the same, and nothing more is recorded, so a repeat click reads as the first one did. A Declined participant comes back by declaring interest (declareInterest), as anyone joins; confirmAttendance refuses them as not on the roster.
+
+  ## Request Body
+
+  **Content Types**: `application/json`
+
+  The Person declining
+  """
+  @spec decline_participation(
+          event_id :: String.t(),
+          body :: Janus.Client.DeclineParticipationRequest.t(),
+          opts :: keyword
+        ) :: {:ok, Janus.Client.Participation.t()} | {:error, Janus.Client.Error.t()}
+  def decline_participation(event_id, body, opts \\ []) do
+    client = opts[:client] || @default_client
+
+    client.request(%{
+      args: [event_id: event_id, body: body],
+      call: {Janus.Client.Operations, :decline_participation},
+      url: "/api/events/#{event_id}/decline-participation",
+      body: body,
+      method: :post,
+      request: [{"application/json", {Janus.Client.DeclineParticipationRequest, :t}}],
+      response: [
+        {200, {Janus.Client.Participation, :t}},
+        {400, {Janus.Client.ErrorResponse, :t}},
+        {401, {Janus.Client.ErrorResponse, :t}},
+        {404, {Janus.Client.ErrorResponse, :t}},
+        {406, {Janus.Client.ErrorResponse, :t}},
+        {409, {Janus.Client.DeclineParticipationConflict, :t}},
+        {413, {Janus.Client.ErrorResponse, :t}},
+        {422, {Janus.Client.ValidationErrorResponse, :t}}
+      ],
+      opts: opts
+    })
+  end
+
+  @doc """
   Draft an event, with a fixed date or as a call for interest, private to its organizers until it is published
 
   Only the bot may call it: an event belongs to the Discord server whose forum it is posted in, so the request states that Discord server (server), which only the bot may state. The mode states how the event starts: a fixed date, which needs its schedule and publishing makes scheduled, or a call for interest, with a tentative date or none (a null schedule), which publishing makes gauge interest. A request that states no mode is in the mode its schedule states.
