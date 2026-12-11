@@ -4,6 +4,7 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
   import Server.SnowflakeFixture
 
   alias Server.DomainEvents.OutboxRow
+  alias Server.EventPlanning.Application.CancelEvent
   alias Server.EventPlanning.Application.ConfirmAttendance
   alias Server.EventPlanning.Application.DeclareInterest
   alias Server.EventPlanning.Application.DraftEvent
@@ -14,6 +15,7 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
   alias Server.EventPlanning.ForumChannelsStubs
   alias Server.EventPlanning.Infrastructure.EctoEventRepository
   alias Server.EventPlanning.Infrastructure.EctoParticipationRepository
+  alias Server.EventPlanning.LateParticipationRepository
 
   @now ~U[2026-12-06 12:00:00Z]
   @organizer_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
@@ -111,6 +113,29 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
     assert {result, recorded()} == {{:error, :not_published}, expected_recorded}
   end
 
+  # The event is read, open, before the participation repository's
+  # transaction opens; a cancel committed in between is caught by the
+  # write that takes a Going participant back to Interested, which checks
+  # the status again under a lock on the event's row.
+  test "refuses a Going participant Interested again in an event cancelled between its read and the write as no longer open, recording nothing" do
+    event_id = publish!()
+    {:ok, _interested} = declare(event_id, @person_id)
+    confirm!(event_id, @person_id)
+    expected_recorded = recorded()
+
+    LateParticipationRepository.compete_before_update(fn ->
+      {:ok, _cancelled} =
+        CancelEvent.run(EctoEventRepository, %{
+          event_id: event_id,
+          acting_person_id: @organizer_id
+        })
+    end)
+
+    result = declare_late(event_id, @person_id)
+
+    assert {result, recorded()} == {{:error, :no_longer_open}, expected_recorded}
+  end
+
   defp event_id(:draft), do: draft!().id.value
   defp event_id(:no_event), do: "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
   defp event_id(:other_version), do: "0193a3b4-7c1e-4d2f-8a9b-0c1d2e3f4a5c"
@@ -120,6 +145,23 @@ defmodule Server.EventPlanning.Application.DeclareInterestTest do
       event_id: event_id,
       acting_person_id: person_id
     })
+  end
+
+  # A declaration whose write is preceded by the competing write given to
+  # LateParticipationRepository.
+  defp declare_late(event_id, person_id) do
+    DeclareInterest.run(EctoEventRepository, LateParticipationRepository, %{
+      event_id: event_id,
+      acting_person_id: person_id
+    })
+  end
+
+  defp confirm!(event_id, person_id) do
+    {:ok, _going} =
+      ConfirmAttendance.run(EctoEventRepository, EctoParticipationRepository, %{
+        event_id: event_id,
+        acting_person_id: person_id
+      })
   end
 
   # The domain events a declaration of interest records, in the outbox,
