@@ -26,8 +26,11 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
   alias Bot.Discord.Domain.EventChoice
   alias Bot.Discord.Infrastructure.ActingMember
   alias Bot.Discord.Infrastructure.CommandHandler
+  alias Bot.Discord.Infrastructure.Crash
   alias Bot.Discord.Infrastructure.EventViewReply
   alias Bot.Discord.Infrastructure.NewEventForm
+
+  require Logger
 
   # Anyone may draft an event, so every member sees it, but only in a
   # Discord server (context 0): an event belongs to the Discord server
@@ -90,10 +93,27 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
     %{value: typed} = Enum.find(options, & &1.focused)
     %{user_id: user_id, server_id: server_id} = ActingMember.ids(interaction)
 
-    case server().find_events_by_name(user_id, server_id, typed) do
+    case found(interaction, user_id, server_id, typed) do
       {:ok, entries} -> suggest(Enum.map(entries, &EventChoice.choice/1), :done)
       {:error, reason} -> suggest([], {:refused, reason})
     end
+  end
+
+  # The server client logs a read that fails; a crash is logged here,
+  # without the arguments its stack frames carry, which hold what the
+  # member typed.
+  defp found(interaction, user_id, server_id, typed) do
+    server().find_events_by_name(user_id, server_id, typed)
+  catch
+    kind, reason ->
+      crash = Crash.format_without_arguments(kind, reason, __STACKTRACE__)
+
+      Logger.error(
+        "Suggesting the events of the autocomplete interaction #{interaction.id} by name " <>
+          "crashed: #{crash}"
+      )
+
+      {:error, :crashed}
   end
 
   # The autocomplete's one response: no choice at all, rather than no
