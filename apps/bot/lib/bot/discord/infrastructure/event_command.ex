@@ -72,14 +72,14 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
 
   @impl CommandHandler
   def handle(%{data: %{options: [%{name: "view", options: options}]}} = interaction, resolution) do
-    [%{name: "name", value: event_id}] = options
+    [%{name: "name", value: name}] = options
     %{server_id: server_id} = ActingMember.ids(interaction)
 
     EventViewReply.show(
       interaction,
       "/event view interaction #{interaction.id}",
       resolution,
-      &read_here(event_id, server_id, &1),
+      &read_here(EventChoice.picked_event_id(name), server_id, &1),
       {EventChoice.no_such_event(), :no_such_event}
     )
   end
@@ -87,7 +87,11 @@ defmodule Bot.Discord.Infrastructure.EventCommand do
   # The command opens an event of the Discord server it runs in only: one
   # of another, which the member may see as anyone sees a published
   # event, is answered as no event.
-  defp read_here(event_id, server_id, person) do
+  # Text the member typed without picking a suggestion names no event, so
+  # the server is not asked.
+  defp read_here(:none, _server_id, _person), do: {:error, :not_found}
+
+  defp read_here({:ok, event_id}, server_id, person) do
     case ReadPersonalEventView.run(server(), event_id, person) do
       {:ok, %{event: %{discord_server_id: ^server_id}} = view} -> {:ok, view}
       {:ok, _elsewhere} -> {:error, :not_found}

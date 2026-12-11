@@ -14,6 +14,7 @@ defmodule Bot.Discord.Domain.EventChoice do
   it always show.
   """
 
+  alias Bot.Discord.Domain.ButtonId
   alias Bot.Discord.Domain.DiscordText
   alias Bot.Discord.Domain.EventListEntry
   alias Bot.Discord.Domain.EventTime
@@ -26,6 +27,14 @@ defmodule Bot.Discord.Domain.EventChoice do
 
   @typedoc "An autocomplete choice as Discord takes it: what it shows, and what it sends."
   @type t :: %{name: String.t(), value: String.t()}
+
+  @doc """
+  The event ID a member sent as the value of `/event view`'s name: the
+  value of the choice they picked, or, when they sent what they typed
+  without picking one, `:none`, since it names no event.
+  """
+  @spec picked_event_id(term()) :: {:ok, String.t()} | :none
+  def picked_event_id(value), do: if(ButtonId.event_id?(value), do: {:ok, value}, else: :none)
 
   @doc """
   The private answer to `/event view` sent with no event the member may

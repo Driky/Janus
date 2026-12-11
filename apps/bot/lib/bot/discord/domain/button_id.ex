@@ -80,5 +80,12 @@ defmodule Bot.Discord.Domain.ButtonId do
   end
 
   defp valid_event_id?(nil = _no_event), do: true
-  defp valid_event_id?(event_id), do: Regex.match?(@event_id_format, event_id)
+  defp valid_event_id?(event_id), do: event_id?(event_id)
+
+  @doc """
+  Whether `value` is an event ID as the server writes it, the form a
+  button's event ID takes: a UUID, lowercase and hyphenated.
+  """
+  @spec event_id?(term()) :: boolean()
+  def event_id?(value), do: is_binary(value) and Regex.match?(@event_id_format, value)
 end
