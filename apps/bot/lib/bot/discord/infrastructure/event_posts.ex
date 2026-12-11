@@ -240,7 +240,8 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
   @doc """
   Why a withdrawal notice failed, in words for the log, as `describe/1`
   says it, but for time running out, which the retry of the frozen event
-  repairs, not a Refresh, which does not unfreeze it.
+  repairs, not a Refresh, which does not unfreeze it: the search for the
+  notice says it ran out of time and how many pages it read.
   """
   @spec describe_notify(NotifyWithdrawal.failure()) :: String.t()
   def describe_notify(:no_time_to_notify),
@@ -248,10 +249,21 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
       "too little time was left before the handler timeout to start telling the organizers; " <>
         "the retry of the frozen event tells them"
 
+  # Each run reads pages only while an attempt's time is left, so the
+  # search covers about the messages it can page through in that time: a
+  # post with more since the withdrawal ends every run so, the event
+  # frozen until a Janus admin dismisses the held domain event.
+  def describe_notify({:search_out_of_time, pages_read}),
+    do:
+      "the search for the notice in the post ran out of time after reading #{pages_read} " <>
+        "pages of its messages since the withdrawal; the retry of the frozen event searches " <>
+        "again, but a post with more messages since the withdrawal than a run can read in " <>
+        "time keeps the event frozen until a Janus admin dismisses the held domain event"
+
   def describe_notify(:out_of_time),
     do:
-      "too little time was left before the handler timeout to go on looking for the notice " <>
-        "in the post, or to draw the post; the retry of the frozen event looks again"
+      "too little time was left before the handler timeout to draw the post; the retry of " <>
+        "the frozen event draws it and tells the organizers"
 
   def describe_notify({:no_time_to_retry, failure}),
     do:
