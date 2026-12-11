@@ -162,13 +162,20 @@ defmodule Server.EventPlanning.Domain.Event do
       do: {:error, :no_longer_open}
 
   @doc """
-  Cancels `event` for `acting_person_id`, one of its organizers.
+  Cancels `event` for `acting_person_id`, who must be one of its
+  organizers (`:not_an_organizer` otherwise, whatever their role in its
+  Discord server), and the `EventCancelled` it records.
   """
-  @spec cancel(t(), PersonId.t()) :: {:ok, t(), [EventCancelled.t()]}
-  def cancel(%__MODULE__{} = event, %PersonId{} = acting_person_id),
-    do:
+  @spec cancel(t(), PersonId.t()) ::
+          {:ok, t(), [EventCancelled.t()]} | {:error, :not_an_organizer}
+  def cancel(%__MODULE__{} = event, %PersonId{} = acting_person_id) do
+    if organizer?(event, acting_person_id) do
       {:ok, %{event | status: :cancelled},
        [%EventCancelled{event_id: event.id, person_id: acting_person_id}]}
+    else
+      {:error, :not_an_organizer}
+    end
+  end
 
   @doc """
   Records `post_id`, the forum post the bot created for the published
