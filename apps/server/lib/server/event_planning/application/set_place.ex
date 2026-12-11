@@ -1,7 +1,37 @@
 defmodule Server.EventPlanning.Application.SetPlace do
   @moduledoc """
-  Sets the place of an event, for one of its organizers, recording
-  `PlaceSet` in the same transaction.
+  Sets the place of an event, for one of its organizers, so that its
+  participants know where it happens: a place
+  (`Server.EventPlanning.Domain.Place`), or none, null or blank, which
+  clears it. It records `PlaceSet` in the same transaction, which the bot
+  reads from the domain event stream to redraw the event's status card.
+
+  A place over its bound is refused first, naming the field
+  (`{:invalid, [:place], message}`), whatever the event. Then the set is
+  refused, recording nothing, in this order: an event the acting Person
+  may not see is not found (`:not_found`), a draft being private to its
+  organizers, as for cancelling; a Person who does not organize the event
+  is refused (`:not_an_organizer`), whatever their role in its Discord
+  server; an event that took place, is settling up or done is refused
+  (`:already_took_place`); and a cancelled event is refused
+  (`:already_cancelled`). The place the event already has, none
+  included, is answered with the event as it is, and nothing is recorded,
+  so a retried submission is harmless.
+
+  Only an organizer of the event sets its place, so this context asks the
+  Identity and Access context nothing, not even whether the acting Person
+  exists, which the web layer checks.
+
+  The repository stores the place only while the stored event still
+  takes one, before Took place and not cancelled, in one conditional
+  statement: a cancel or the marking as took place that commits between
+  the read of the event and the write refuses the set, as one made after
+  it would be, rather than overwriting the event it changed. Two sets at
+  once both store, the last one to commit winning, each recording its
+  `PlaceSet`. A set racing a publish of the same draft stores either way,
+  and is answered with the event as stored: when the publish commits in
+  between, a published event with the forum channel the publish fixed,
+  never the draft as it read it.
   """
 
   alias Server.EventPlanning.Domain.Event
@@ -36,6 +66,9 @@ defmodule Server.EventPlanning.Application.SetPlace do
       store(events, with_place, recorded, acting_person_id)
     end
   end
+
+  # The place it already has records nothing, and nothing changes.
+  defp store(_events, as_it_is, [], _acting_person_id), do: {:ok, as_it_is}
 
   defp store(events, with_place, recorded, acting_person_id) do
     case events.set_place(with_place, recorded) do
