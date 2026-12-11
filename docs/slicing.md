@@ -4,7 +4,7 @@ Dec 3, 2026 · @Driky
 
 ## How to read this
 
-The project is cut into 134 thin stories under 13 epics, ordered in waves. Stories in the same wave with no dependency between them can run in parallel. Source of truth: [Event planner: Discord bot and web app design](design.md).
+The project is cut into 135 thin stories under 13 epics, ordered in waves. Stories in the same wave with no dependency between them can run in parallel. Source of truth: [Event planner: Discord bot and web app design](design.md).
 
 **One story = one observable behaviour**, cut vertically through every layer it needs (domain, API, bot or web), with its tests, mergeable on its own. When a feature's contract unlocks two clients, the contract is its own story (`C` stories).
 
@@ -67,7 +67,7 @@ The critical path is 21 waves long and runs through the walking skeleton, the do
 | 11 | S-042, S-071, S-077, S-078, S-125 |
 | 12 | S-043, S-044, S-126 |
 | 13 | S-045, S-049, S-050, S-055, S-058, S-059, S-109, S-111, S-122, S-127 |
-| 14 | S-046, S-047, S-048, S-051, S-052, S-053, S-054, S-060, S-062, S-081, S-087, S-113 |
+| 14 | S-046, S-047, S-048, S-051, S-052, S-053, S-054, S-060, S-062, S-081, S-087, S-113, S-135 |
 | 15 | S-056, S-063, S-066, S-074, S-082, S-083, S-088, S-092, S-114, S-116 |
 | 16 | S-057, S-064, S-065, S-068, S-072, S-075, S-076, S-084, S-085, S-089, S-093, S-094, S-098, S-099, S-107, S-110, S-117, S-120, S-121, S-133 |
 | 17 | S-067, S-079, S-095, S-096, S-097, S-101, S-118 |
@@ -164,6 +164,7 @@ Each table is sorted by wave, so reading top to bottom is chronological within t
 | S-053 | Open an event with /event view | /event view autocompletes the name and opens my private view | S-050 | 14 |
 | S-054 | List events with /events | /events lists server events with my status and a dropdown to open one | S-050 | 14 |
 | S-060 | Archive events with no money | After it took place with no expenses: Done tag, post closed and locked | S-059 | 14 |
+| S-135 | Set the place of an event | Organizer sets or clears the place from the setup card; PlaceSet; status card and Overview show it | S-050 | 14 |
 | S-056 | Set a date on a call-for-interest event | Organizer sets a date; EventScheduled; interested people asked to confirm | S-055, S-047 | 15 |
 | S-057 | Reschedule an event | New date; confirmations requested again | S-056 | 16 |
 
