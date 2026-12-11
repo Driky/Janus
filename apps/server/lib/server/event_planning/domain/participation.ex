@@ -118,4 +118,11 @@ defmodule Server.EventPlanning.Domain.Participation do
 
     {:ok, %{participation | status: :going}, recorded}
   end
+
+  defp going(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: :going} = participation
+       ),
+       do: {:ok, participation, []}
 end
