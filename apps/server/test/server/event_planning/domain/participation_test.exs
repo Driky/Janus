@@ -336,19 +336,21 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
 
   # The fact first, then the roster change it caused: a participant on the
   # roster who withdraws leaves it, and stays a participant, Withdrawn.
-  test "makes an Interested participant Withdrawn, recording ParticipantWithdrew, then RosterChanged" do
-    event = event(:scheduled)
-    interested = participation(:interested)
-    expected_participation = participation(:withdrawn)
+  for status <- [:interested, :going] do
+    test "makes a participant #{status} Withdrawn, recording ParticipantWithdrew, then RosterChanged" do
+      event = event(:scheduled)
+      on_roster = participation(unquote(status))
+      expected_participation = participation(:withdrawn)
 
-    expected_recorded = [
-      %ParticipantWithdrew{event_id: @event_id, person_id: @person},
-      %RosterChanged{event_id: @event_id}
-    ]
+      expected_recorded = [
+        %ParticipantWithdrew{event_id: @event_id, person_id: @person},
+        %RosterChanged{event_id: @event_id}
+      ]
 
-    result = Participation.withdraw_participation(event, @person, interested)
+      result = Participation.withdraw_participation(event, @person, on_roster)
 
-    assert result == {:ok, expected_participation, expected_recorded}
+      assert result == {:ok, expected_participation, expected_recorded}
+    end
   end
 
   defp answer(:interested, event, participation),
