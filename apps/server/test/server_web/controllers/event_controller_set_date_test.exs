@@ -25,6 +25,7 @@ defmodule ServerWeb.EventControllerSetDateTest do
   end
 
   @set_date_operation_id "setDate"
+  @not_found_body %{"errors" => %{"detail" => "Not Found"}}
   # 19:30 in Lisbon on July 3, 2099, is 18:30 UTC (summer time).
   @set_date_schedule %{
     "starts_at_local" => "2099-07-03T19:30",
@@ -64,6 +65,24 @@ defmodule ServerWeb.EventControllerSetDateTest do
 
       assert_operation_response(conn, @set_date_operation_id)
     end
+  end
+
+  # A draft is private to its organizers; telling it apart from a missing
+  # event would reveal it.
+  test "PUT /api/events/:event_id/date answers the 404 the API spec describes to a Person who does not organize the draft, setting no date",
+       %{conn: conn, discord_server_id: discord_server_id} do
+    drafted = draft!(conn, discord_server_id, "call_for_interest")
+    other_person_id = register_person!()
+
+    conn =
+      put_json(
+        conn,
+        ~p"/api/events/#{drafted["event_id"]}/date",
+        set_date_request(other_person_id, @set_date_schedule)
+      )
+
+    assert {json_response(conn, 404), scheduled_count()} == {@not_found_body, 0}
+    assert_operation_response(conn, @set_date_operation_id)
   end
 
   # As the clients send it: a JSON body, said to be one.
