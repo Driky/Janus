@@ -70,11 +70,12 @@ defmodule Server.DomainEvents.FrozenEvents do
   record, then the parked record. A freeze and a hold save the checkpoint
   before they park; a crash report
   (`Server.DomainEvents.StreamCrashes`) locks the frozen record of a held
-  position and the checkpoint before it counts the crash. So two
-  overlapping consumers never wait on each other in a circle, but for a
-  consumer with no checkpoint yet, which has no row to lock: its first
-  save can meet a crash report the other way round, which Postgres
-  aborts. Which frozen Event a parked record is held for is read before
+  position and the checkpoint before it counts the crash. The checkpoint's
+  lock is an advisory one keyed on the consumer
+  (`Server.DomainEvents.ConsumerPositions.lock/1`), which exists before
+  the consumer saved a checkpoint, so two overlapping consumers never wait
+  on each other in a circle, with or without a checkpoint row. Which
+  frozen Event a parked record is held for is read before
   that frozen record is locked, so `lock_of_held/2` reads it again once it
   is, and starts over when a hold changed it in between; a write that then
   locks a record held for a frozen Event it did not lock starts its

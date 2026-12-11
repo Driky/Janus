@@ -560,7 +560,11 @@ defmodule Server.DomainEvents.FrozenEventsTest do
       queries =
         record_queries(fn -> StreamCrashes.report(consumer, head, "** (RuntimeError) boom") end)
 
-      assert queries |> Enum.map(&lock_taken/1) |> Enum.reject(&is_nil/1) |> Enum.take(3) ==
+      assert queries
+             |> Enum.map(&lock_taken/1)
+             |> Enum.reject(&is_nil/1)
+             |> Enum.dedup()
+             |> Enum.take(3) ==
                expected_order
     end
 
@@ -1220,7 +1224,7 @@ defmodule Server.DomainEvents.FrozenEventsTest do
   defp locks do
     [
       frozen_record: ~r/FROM "domain_events"\."frozen_events".*FOR UPDATE/s,
-      checkpoint: ~r/"domain_events"\."consumer_positions"/,
+      checkpoint: ~r/pg_advisory_xact_lock|"domain_events"\."consumer_positions"/,
       crash_record: ~r/domain_events"?\."?stream_crashes/,
       parked_record:
         ~r/INSERT INTO "domain_events"\."parked_stream_messages"|"domain_events"\."parked_stream_messages".*FOR UPDATE/s

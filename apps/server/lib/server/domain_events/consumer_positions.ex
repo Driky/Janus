@@ -17,12 +17,28 @@ defmodule Server.DomainEvents.ConsumerPositions do
   checkpoint deletes the crash record too, in the same transaction. The
   server itself saves a consumer's checkpoint when it parks a stream
   message, so the consumer resumes after it.
+
+  A consumer's checkpoint is locked with a transaction-level advisory lock
+  keyed on its name (`lock/1`), which every write of the checkpoint takes
+  first (`save/2`, `reset/1`): unlike the lock of its row, it exists before
+  the consumer saved anything, so the writes that take the checkpoint
+  before the crash record (see `Server.DomainEvents.FrozenEvents`) keep
+  that order for a consumer with no checkpoint yet too, and never wait on
+  each other in a circle.
   """
 
   import Ecto.Query
 
   alias Server.DomainEvents.{ConsumerPositionRow, Position, StreamCrashRow}
   alias Server.Repo
+
+  # The first key of the advisory locks of checkpoints, a fixed number that
+  # names their namespace ("Janu" in ASCII); the second is the hash of the
+  # consumer's name. Postgres keeps two-key advisory locks apart from
+  # one-key ones, and nothing else in the server takes an advisory lock, so
+  # none collides with them. Two consumers whose names hash alike only take
+  # turns.
+  @checkpoint_lock_namespace 0x4A616E75
 
   @doc "The position `consumer` saved last, or `:none` when it saved none, or it was reset."
   @spec fetch(String.t()) :: {:ok, Position.t()} | :none
@@ -54,6 +70,8 @@ defmodule Server.DomainEvents.ConsumerPositions do
 
     {:ok, :ok} =
       Repo.transact(fn ->
+        :ok = lock_checkpoint(consumer)
+
         _row =
           Repo.insert!(row,
             on_conflict: {:replace, [:transaction_id, :sequence, :updated_at]},
@@ -81,13 +99,18 @@ defmodule Server.DomainEvents.ConsumerPositions do
   end
 
   @doc """
-  Locks the checkpoint of `consumer`, in the caller's transaction, so that
-  a write that takes the crash record or a parked record after it (a crash
-  report) takes the locks in the order a save does: the checkpoint first,
-  then the crash record. A consumer with no checkpoint has nothing to lock.
+  Locks the checkpoint of `consumer`, in the caller's transaction, until
+  it ends, so that a write that takes the crash record or a parked record
+  after it (a crash report) takes the locks in the order a save does: the
+  checkpoint first, then the crash record. The lock is an advisory one,
+  keyed on the consumer's name, so a consumer with no checkpoint yet has
+  one to lock too; the checkpoint's row, when there is one, is locked
+  after it.
   """
   @spec lock(String.t()) :: :ok
   def lock(consumer) when is_binary(consumer) do
+    :ok = lock_checkpoint(consumer)
+
     _row =
       Repo.one(
         from row in ConsumerPositionRow,
@@ -95,6 +118,18 @@ defmodule Server.DomainEvents.ConsumerPositions do
           lock: "FOR UPDATE",
           select: row.consumer
       )
+
+    :ok
+  end
+
+  # Taken again in one transaction, it stacks, and goes with the
+  # transaction.
+  defp lock_checkpoint(consumer) do
+    _locked =
+      Repo.query!("SELECT pg_advisory_xact_lock($1, hashtext($2))", [
+        @checkpoint_lock_namespace,
+        consumer
+      ])
 
     :ok
   end
@@ -115,6 +150,7 @@ defmodule Server.DomainEvents.ConsumerPositions do
 
     {:ok, cleared} =
       Repo.transact(fn ->
+        :ok = lock_checkpoint(consumer)
         {_count, cleared} = Repo.delete_all(query)
         _deleted = Repo.delete_all(crashes)
         {:ok, cleared}
