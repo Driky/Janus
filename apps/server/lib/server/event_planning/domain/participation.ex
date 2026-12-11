@@ -39,10 +39,10 @@ defmodule Server.EventPlanning.Domain.Participation do
   @type t :: %__MODULE__{event_id: EventId.t(), person_id: PersonId.t(), status: status()}
 
   # The statuses that put a participant on the roster: Interested and
-  # Going, so far Interested only.
-  @roster_statuses [:interested]
+  # Going.
+  @roster_statuses [:interested, :going]
 
-  @doc "The statuses that put a participant on the roster, so far Interested only."
+  @doc "The statuses that put a participant on the roster: Interested and Going."
   @spec roster_statuses() :: [status(), ...]
   def roster_statuses, do: @roster_statuses
 
