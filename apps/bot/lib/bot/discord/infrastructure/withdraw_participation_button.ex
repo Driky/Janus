@@ -13,6 +13,26 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
   nobody else: the server records `ParticipantWithdrew`, from which the
   bot tells the organizers in the event's post, then `RosterChanged`,
   from which it redraws the status card.
+
+  Every other answer is a private message beside the tab, which stays as
+  it was, still true as of its last draw (see
+  `Bot.Discord.Domain.WithdrawReply`): that the event is no longer
+  available, when there is no event the Person may see; that it is not
+  published yet, for a draft; that it took place or was cancelled, for an
+  event that took place, is settling up, done or cancelled since the tab
+  was drawn; that the member is not on the roster, for one who declined
+  on the status card since; that Janus could not record it and to ask
+  whoever runs the bot, when the server refused it in a way that does not
+  pass with time; and otherwise, when the server could not be reached or
+  failed, the Person could not be resolved or the bot crashed, which is
+  logged without its arguments, that Janus could not withdraw them and
+  that clicking Withdraw again is safe. The call is made once, never
+  tried again (see `Bot.Discord.Infrastructure.ServerClient`). Once the
+  server recorded the withdrawal, a view that cannot be read again, or a
+  tab that cannot be drawn, leaves the tab as it was, now out of date,
+  with a private message that the member withdrew and that Refresh shows
+  where they stand. An edit or message Discord refuses, or whose call
+  crashes, is logged.
   """
 
   @behaviour Bot.Discord.Infrastructure.ButtonHandler
@@ -114,8 +134,28 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
     case DiscordCall.guarded(fn ->
            discord_api().create_followup_message(interaction, message)
          end) do
-      {:ok} -> answer
-      {:ok, _message} -> answer
+      {:ok} ->
+        answer
+
+      {:ok, _message} ->
+        answer
+
+      {:error, why} ->
+        Logger.error(
+          "Could not answer the withdrawal from the button interaction #{interaction.id} " <>
+            "privately: #{inspect(why)}"
+        )
+
+        {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that answers the withdrawal from the button interaction " <>
+            "#{interaction.id} privately crashed, so whether Discord got it is unknown: " <>
+            crash
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
@@ -123,7 +163,25 @@ defmodule Bot.Discord.Infrastructure.WithdrawParticipationButton do
   # for 15 minutes from now, however old the tab is.
   defp edit_tab(interaction, edit, answer) do
     case DiscordCall.guarded(fn -> discord_api().edit_interaction_response(interaction, edit) end) do
-      {:ok, _message} -> answer
+      {:ok, _message} ->
+        answer
+
+      {:error, why} ->
+        Logger.error(
+          "Could not redraw the overview tab after a withdrawal from the button interaction " <>
+            "#{interaction.id}: #{inspect(why)}"
+        )
+
+        {:answer_failed, answer}
+
+      {:crashed, crash} ->
+        Logger.error(
+          "The call to Discord that redraws the overview tab after a withdrawal from the " <>
+            "button interaction #{interaction.id} crashed, so whether Discord got it is " <>
+            "unknown: #{crash}"
+        )
+
+        {:answer_unknown, answer}
     end
   end
 
