@@ -118,11 +118,37 @@ defmodule Bot.Discord.Application.AskToConfirm do
     messages =
       ConfirmRequest.messages(event.event_id, event.schedule, request.event_version, user_ids)
 
-    Enum.reduce_while(messages, {:ok, {:asked, length(user_ids)}}, fn message, asked ->
-      case ports.posts.post_message(event.forum_post.post_id, message) do
-        :ok -> {:cont, asked}
-        {:error, reason} -> {:halt, {:error, {:post_request, reason}}}
-      end
-    end)
+    case post_each(ports, event.forum_post.post_id, messages) do
+      :ok -> {:ok, {:asked, length(user_ids)}}
+      {:error, _failure} = failed -> failed
+    end
+  end
+
+  defp post_each(_ports, _post_id, []), do: :ok
+
+  defp post_each(ports, post_id, [message | more] = messages) do
+    case ports.posts.post_message(post_id, message) do
+      :ok ->
+        post_each(ports, post_id, more)
+
+      # Discord closes a post that goes quiet, and refuses a message in it:
+      # reopened, its lock left as a moderator set it, then posted in once
+      # more; refused again, the run fails rather than reopen it again.
+      {:error, :post_closed} ->
+        case ports.posts.reopen_closed_post(post_id) do
+          :ok -> post_after_reopen(ports, post_id, messages)
+          {:error, reason} -> {:error, {:reopen_post, reason}}
+        end
+
+      {:error, reason} ->
+        {:error, {:post_request, reason}}
+    end
+  end
+
+  defp post_after_reopen(ports, post_id, [message | more]) do
+    case ports.posts.post_message(post_id, message) do
+      :ok -> post_each(ports, post_id, more)
+      {:error, reason} -> {:error, {:post_request, reason}}
+    end
   end
 end
