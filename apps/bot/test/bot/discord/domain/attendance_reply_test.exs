@@ -19,4 +19,12 @@ defmodule Bot.Discord.Domain.AttendanceReplyTest do
 
     assert AttendanceReply.not_scheduled() == expected
   end
+
+  # Both attempts timing out may still have recorded Going, so the reply
+  # cannot say it was not; a repeat confirmation records nothing more.
+  test "says it could not confirm the attendance and that clicking Going again is safe" do
+    expected = "Janus could not confirm your attendance. Clicking Going again is safe."
+
+    assert AttendanceReply.not_confirmed() == expected
+  end
 end
