@@ -79,6 +79,16 @@ defmodule Bot.Discord.Infrastructure.InterestDeclaredHandler do
 
   defp log_outcome(_event_id, _person_id, :followed), do: :ok
 
+  # Nobody can follow a post a moderator deleted, now or on a retry, so
+  # the event is not frozen over it.
+  defp log_outcome(event_id, person_id, {:post_gone, post_id}) do
+    Logger.warning(
+      "Person #{person_id}, who declared interest in event #{event_id}, cannot follow its " <>
+        "forum post #{post_id}: the post is gone from Discord (a moderator deleted it or its " <>
+        "status card), and no other post can be recorded for the event."
+    )
+  end
+
   # Nothing to follow is no failure: the Event is not frozen over it.
   defp log_outcome(event_id, person_id, nothing_to_follow) do
     Logger.info(
