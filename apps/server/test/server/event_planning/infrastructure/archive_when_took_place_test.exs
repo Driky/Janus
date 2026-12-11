@@ -48,6 +48,19 @@ defmodule Server.EventPlanning.Infrastructure.ArchiveWhenTookPlaceTest do
     assert log =~ expected_line
   end
 
+  test "emits a telemetry event for each event it archived" do
+    archived_event = [:server, :event_planning, :archiving, :archived]
+    telemetry_ref = :telemetry_test.attach_event_handlers(self(), [archived_event])
+    on_exit(fn -> :telemetry.detach(telemetry_ref) end)
+    event = publish!()
+    event_took_place = mark_took_place!(event)
+    expected_metadata = %{event_id: event.id.value}
+
+    :ok = ArchiveWhenTookPlace.handle(event_took_place)
+
+    assert_received {^archived_event, ^telemetry_ref, %{count: 1}, ^expected_metadata}
+  end
+
   # Delivery is at least once: a crash before the checkpoint's save, a
   # replay or a cleared checkpoint hands the same EventTookPlace on again.
   test "deals with an EventTookPlace whose event is done already, archiving nothing more" do
