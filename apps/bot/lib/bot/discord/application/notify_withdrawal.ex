@@ -340,11 +340,15 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
          notice,
          unmentionable
        ) do
+    # The closing of a post cancelled since can fail the run, while the
+    # sweep never does: the closing runs first, so the sweep cannot use up
+    # its time.
     with {:ok, bot_user_id} <- bot_user(forums),
          {:ok, {told, _unmentionable}} = result when told in [:posted, :already_posted] <-
-           post_once(ports, post_id, bot_user_id, envelope_id, {notice, unmentionable}) do
+           post_once(ports, post_id, bot_user_id, envelope_id, {notice, unmentionable}),
+         {:ok, _outcome} = ended <- told_since(told, ports, event, result) do
       sweep(ports, post_id, bot_user_id, envelope_id)
-      told_since(told, ports, event, result)
+      ended
     end
   end
 
