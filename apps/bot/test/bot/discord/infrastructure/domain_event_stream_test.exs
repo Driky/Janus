@@ -1278,6 +1278,50 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
     refute log =~ "does not know"
   end
 
+  # An organizer set, changed or cleared the place of an event: the bot
+  # decodes PlaceSet, its place null once cleared, and hands it to the
+  # handlers configured, never logging it as unknown.
+  for {label, place} <- [{"a place", "The boathouse, north shore"}, {"a cleared place", nil}] do
+    test "hands a PlaceSet stream message with #{label} to the handlers as a domain event it knows",
+         context do
+      place = unquote(place)
+      envelope_id = "0193f1a2-0000-7000-8000-000000000603"
+      position = "7421-14"
+
+      data =
+        JSON.encode!(%{
+          "type" => "PlaceSet",
+          "id" => envelope_id,
+          "occurred_at" => "2026-12-01T18:30:00Z",
+          "data" => %{
+            "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+            "person_id" => "01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e0f",
+            "place" => place
+          }
+        })
+
+      Bypass.expect_once(
+        context.bypass,
+        "GET",
+        @stream_path,
+        serve(["retry: #{@never}\n\n", message(position, data)])
+      )
+
+      expect_handled(Bot.DomainEventHandlerMock)
+
+      log =
+        capture_log(fn ->
+          start_stream(context, handlers: [Bot.DomainEventHandlerMock])
+
+          assert_receive {:handled, Bot.DomainEventHandlerMock,
+                          %Janus.Client.PlaceSet{data: %{place: ^place}}},
+                         @network_wait
+        end)
+
+      refute log =~ "does not know"
+    end
+  end
+
   # The server deploys before the bot, so it can publish a type this bot's
   # client does not know yet.
   test "skips a domain event of a type it does not know and moves its position past it",
