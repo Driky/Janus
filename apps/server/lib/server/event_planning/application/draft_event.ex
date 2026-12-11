@@ -263,7 +263,7 @@ defmodule Server.EventPlanning.Application.DraftEvent do
   defp not_a_source,
     do:
       {:invalid, [:drafted_again_from],
-       "no draft you organize has this ID: draft again from one of your own"}
+       "no event you organize has this ID: draft again from one of your own"}
 
   # An event is posted in its Discord server's forum channel, which a
   # Discord server admin sets with /setup: until then, nothing is drafted
