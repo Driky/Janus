@@ -319,6 +319,56 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 1}}
   end
 
+  # More people Interested than one message's 2000 characters mention are
+  # asked over several messages, each a whole request, all posted.
+  test "asks a roster too long for one message over several, each posted" do
+    test_pid = self()
+    user_ids = for n <- 1..100, do: Integer.to_string(80_351_110_224_600_000 + n)
+    stub_draw(event(%{}))
+    stub_roster(user_ids)
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, _after_id -> {:ok, []} end)
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
+      send(test_pid, {:posted, message.mentions})
+      :ok
+    end)
+
+    expected =
+      for message <- ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids),
+          do: {:posted, message.mentions}
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, 100}}
+    assert length(expected) > 1
+    assert received_in_order(length(expected)) == expected
+  end
+
+  # A run stopped between two messages of its request (the handler killed
+  # at its timeout, a Discord failure on the second) left the first
+  # posted: the replay finds whom it asked, and asks only the others.
+  test "asks only those its request did not ask yet on a replay that finds part of it posted" do
+    test_pid = self()
+    user_ids = for n <- 1..100, do: Integer.to_string(80_351_110_224_600_000 + n)
+    [first | _more] = ConfirmRequest.messages(@event_id, @schedule, @event_version, user_ids)
+    stub_draw(event(%{}))
+    stub_roster(user_ids)
+
+    stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, @lookup_after ->
+      {:ok, [posted_request(first.mentions, @event_version)]}
+    end)
+
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, message ->
+      send(test_pid, {:posted, message.mentions})
+      :ok
+    end)
+
+    not_asked = user_ids -- first.mentions
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:asked, length(not_asked)}}
+
+    assert Enum.flat_map(received_in_order(1), fn {:posted, mentions} -> mentions end) ==
+             not_asked
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
