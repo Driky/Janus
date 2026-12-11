@@ -27,18 +27,25 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
       {:ok, %Event{status: status}} ->
         {:ok, {:not_scheduled, status}}
+
+      {:error, reason} ->
+        {:error, {:read_event, reason}}
     end
   end
 
   defp ask_interested(ports, event, request) do
-    {:ok, roster} = ports.server.get_event_roster(request.event_id)
+    case ports.server.get_event_roster(request.event_id) do
+      {:ok, roster} ->
+        user_ids =
+          for %{status: "interested", discord_user_id: user_id} <- roster,
+              user_id != nil,
+              do: user_id
 
-    user_ids =
-      for %{status: "interested", discord_user_id: user_id} <- roster,
-          user_id != nil,
-          do: user_id
+        ask(ports, event, request, user_ids)
 
-    ask(ports, event, request, user_ids)
+      {:error, reason} ->
+        {:error, {:read_roster, reason}}
+    end
   end
 
   # The date the domain event set, as the event has it now.
@@ -64,6 +71,9 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
       :cut ->
         {:ok, :lookup_cut}
+
+      {:error, _failure} = failed ->
+        failed
     end
   end
 
@@ -73,11 +83,16 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp posted_since(_ports, _post_id, _after_id, 0 = _pages_left, _read), do: :cut
 
   defp posted_since(ports, post_id, after_id, pages_left, read) do
-    {:ok, page} = ports.posts.list_messages_after(post_id, after_id)
+    case ports.posts.list_messages_after(post_id, after_id) do
+      {:ok, page} when length(page) == @page ->
+        posted_since(ports, post_id, greatest_id(page), pages_left - 1, page ++ read)
 
-    if length(page) == @page,
-      do: posted_since(ports, post_id, greatest_id(page), pages_left - 1, page ++ read),
-      else: {:ok, page ++ read}
+      {:ok, page} ->
+        {:ok, page ++ read}
+
+      {:error, reason} ->
+        {:error, {:read_messages, reason}}
+    end
   end
 
   # Snowflakes grow with time, compared as numbers, since one with more
@@ -89,7 +104,11 @@ defmodule Bot.Discord.Application.AskToConfirm do
     messages =
       ConfirmRequest.messages(event.event_id, event.schedule, request.event_version, user_ids)
 
-    Enum.each(messages, &(:ok = ports.posts.post_message(event.forum_post.post_id, &1)))
-    {:ok, {:asked, length(user_ids)}}
+    Enum.reduce_while(messages, {:ok, {:asked, length(user_ids)}}, fn message, asked ->
+      case ports.posts.post_message(event.forum_post.post_id, message) do
+        :ok -> {:cont, asked}
+        {:error, reason} -> {:halt, {:error, {:post_request, reason}}}
+      end
+    end)
   end
 end
