@@ -11,6 +11,7 @@ defmodule Bot.Discord.Application.Server do
   alias Bot.Discord.Domain.EventListPage
   alias Bot.Discord.Domain.ForumSetup
   alias Bot.Discord.Domain.PersonalEventView
+  alias Bot.Discord.Domain.RosterParticipant
 
   @typedoc """
   A role a member holds in the Discord server they act in, as the server's
@@ -119,6 +120,17 @@ defmodule Bot.Discord.Application.Server do
   """
   @callback get_personal_event_view(event_id :: String.t(), person_id :: String.t()) ::
               {:ok, PersonalEventView.t()} | {:error, read_failure()}
+
+  @doc """
+  Reads the roster of the event `event_id` as a reader acting for no
+  Person, as the domain event handlers do, who sees published events
+  only: the participants Interested or Going, in the order they joined
+  it, each with their Discord user ID, nil for a web-only Person.
+  Returns it, or a coarse reason, as for `c:get_event/2`, the
+  implementation having logged the whole cause.
+  """
+  @callback get_event_roster(event_id :: String.t()) ::
+              {:ok, [RosterParticipant.t()]} | {:error, read_failure()}
 
   @doc """
   Finds at most 25 events of the Discord server `server_id` whose title

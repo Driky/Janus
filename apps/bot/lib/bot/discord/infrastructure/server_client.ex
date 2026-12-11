@@ -363,6 +363,29 @@ defmodule Bot.Discord.Infrastructure.ServerClient do
   end
 
   @impl true
+  def get_event_roster(event_id), do: get_event_roster(event_id, @timeout_ms)
+
+  @doc """
+  Reads an event's roster like `get_event_roster/1`, giving up after
+  `timeout_ms` milliseconds, with `client_options` as for `ping/2`.
+  """
+  @spec get_event_roster(String.t(), pos_integer(), keyword()) ::
+          {:ok, [Bot.Discord.Domain.RosterParticipant.t()]} | {:error, Server.read_failure()}
+  def get_event_roster(event_id, timeout_ms, client_options \\ []) do
+    options = operation_options(timeout_ms, client_options)
+
+    case Operations.get_event_roster(event_id, options) do
+      {:ok, roster} ->
+        {:ok, Enum.map(roster.roster, &to_roster_participant/1)}
+
+      {:error, %Error{reason: reason} = error} ->
+        call = %{action: "Reading the roster of event #{event_id}", response: "EventRoster"}
+        Logger.warning(failure_line(call, options[:base_url], error, timeout_ms))
+        {:error, read_failure(reason)}
+    end
+  end
+
+  @impl true
   def find_events_by_name(user_id, server_id, name),
     do: find_events_by_name(user_id, server_id, name, @defaults_timeout_ms)
 
