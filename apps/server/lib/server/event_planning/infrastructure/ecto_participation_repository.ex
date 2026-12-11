@@ -82,7 +82,7 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
 
     result =
       DomainEvents.transact(fn ->
-        if takes_interest?(participation.event_id),
+        if open_for?(participation.event_id, participation.status),
           do: insert(row, events),
           else: {:error, :no_longer_open}
       end)
@@ -104,31 +104,43 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
   end
 
   @impl true
-  @spec update(Participation.t(), Participation.status(), [struct()]) :: :ok
+  @spec update(Participation.t(), Participation.status(), [struct()]) ::
+          :ok | {:error, :no_longer_open}
   def update(%Participation{} = participation, _from, events) do
-    {:ok, :stored, _published} =
+    result =
       DomainEvents.transact(fn ->
-        Repo.update_all(
-          from(stored in ParticipationRecord,
-            where:
-              stored.event_id == ^participation.event_id.value and
-                stored.person_id == ^participation.person_id.value
-          ),
-          set: [status: participation.status, updated_at: DateTime.utc_now()]
-        )
-
-        {:ok, :stored, events}
+        if open_for?(participation.event_id, participation.status),
+          do: change_status(participation, events),
+          else: {:error, :no_longer_open}
       end)
 
-    :ok
+    case result do
+      {:ok, :stored, _published} -> :ok
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp change_status(participation, events) do
+    Repo.update_all(
+      from(stored in ParticipationRecord,
+        where:
+          stored.event_id == ^participation.event_id.value and
+            stored.person_id == ^participation.person_id.value
+      ),
+      set: [status: participation.status, updated_at: DateTime.utc_now()]
+    )
+
+    {:ok, :stored, events}
   end
 
   # The event's status, read in the transaction that stores the
   # participation, its row locked FOR SHARE until the transaction ends: a
-  # cancel, which updates the row, waits for this transaction, or this one
-  # for the cancel's, so a participation never lands on an event that no
-  # longer takes interest, whatever the use case read before.
-  defp takes_interest?(%EventId{value: event_id}) do
+  # cancel, or the scheduler marking it took place, which update the row,
+  # waits for this transaction, or this one for theirs, so a participation
+  # never lands in a status the event no longer takes, whatever the use
+  # case read before: Interested while it takes interest, Going while it
+  # takes Going.
+  defp open_for?(%EventId{value: event_id}, participation_status) do
     status =
       Repo.one(
         from event in EventRecord,
@@ -137,8 +149,11 @@ defmodule Server.EventPlanning.Infrastructure.EctoParticipationRepository do
           select: event.status
       )
 
-    status in EventStatus.taking_interest()
+    status in taking(participation_status)
   end
+
+  defp taking(:interested), do: EventStatus.taking_interest()
+  defp taking(:going), do: EventStatus.taking_going()
 
   # Stored values passed the domain's rules when they were written, so they
   # are trusted here.
