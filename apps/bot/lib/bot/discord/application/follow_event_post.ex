@@ -142,8 +142,12 @@ defmodule Bot.Discord.Application.FollowEventPost do
   @type failure ::
           :no_time_to_follow
           | :post_not_recorded
-          | {:read_event | :read_discord_account | :read_participation | :mention | :reopen_post,
-             reason :: term()}
+          | {:read_event
+             | :read_discord_account
+             | :read_participation
+             | :read_post
+             | :mention
+             | :reopen_post, reason :: term()}
           | {:no_time_to_retry, failure()}
           | DrawEventPost.failure()
 
@@ -241,6 +245,7 @@ defmodule Bot.Discord.Application.FollowEventPost do
     case posts.fetch_post(post_id) do
       {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, :cancelled}
       {:ok, %ForumPost{}} -> {:cancelled_since, {:ok, :cancelled}}
+      {:error, reason} -> {:error, {:read_post, reason}}
     end
   end
 
