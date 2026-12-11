@@ -424,13 +424,17 @@ defmodule ServerWeb.EventController do
     %{event_id: event_id} = conn.private.open_api_spex.params
     input = %{event_id: event_id, acting_person_id: request.acting_person_id}
 
-    case Server.EventPlanning.confirm_attendance(input) do
-      {:ok, participation} ->
-        json(conn, %{
-          event_id: participation.event_id.value,
-          person_id: participation.person_id.value,
-          status: Atom.to_string(participation.status)
-        })
+    with :ok <- acting_person_exists(request.acting_person_id),
+         {:ok, participation} <- Server.EventPlanning.confirm_attendance(input) do
+      json(conn, %{
+        event_id: participation.event_id.value,
+        person_id: participation.person_id.value,
+        status: Atom.to_string(participation.status)
+      })
+    else
+      {:error, {:invalid, field_path, message}} ->
+        pointer = "/" <> Enum.join(field_path, "/")
+        ServerWeb.RenderValidationErrors.call(conn, [%{pointer: pointer, message: message}])
 
       {:error, reason} ->
         not_going(conn, reason)
