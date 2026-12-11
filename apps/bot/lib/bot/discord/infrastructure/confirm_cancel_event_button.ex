@@ -108,21 +108,34 @@ defmodule Bot.Discord.Infrastructure.ConfirmCancelEventButton do
   # the setup card's Cancel event asks again. The server client logs a
   # failed read, and a crash is logged here.
   defp ask_again(interaction, event_id, person) do
-    edit =
-      case read_again(interaction, event_id, person) do
-        {:ok, event} ->
-          confirmation = SetupCard.published_since_confirmation(event)
+    case read_again(interaction, event_id, person) do
+      {:ok, event} ->
+        confirmation = SetupCard.published_since_confirmation(event)
 
+        edit_reply(
+          interaction,
           %{
             content: confirmation.content,
             components: ButtonRow.components(confirmation.controls)
-          }
+          },
+          {:refused, :no_longer_a_draft}
+        )
 
-        {:error, _reason} ->
-          %{content: SetupCard.published_since(), components: []}
-      end
+      # No event the Person may see any more: nothing is left to ask about.
+      {:error, :not_found} ->
+        edit_reply(
+          interaction,
+          %{content: SetupCard.no_longer_available(), components: []},
+          {:refused, :not_found}
+        )
 
-    edit_reply(interaction, edit, {:refused, :no_longer_a_draft})
+      {:error, _reason} ->
+        edit_reply(
+          interaction,
+          %{content: SetupCard.published_since(), components: []},
+          {:refused, :no_longer_a_draft}
+        )
+    end
   end
 
   defp read_again(interaction, event_id, person) do
