@@ -402,7 +402,7 @@ defmodule Janus.Client.Operations do
   @doc """
   Read the Discord account linked to a Person
 
-  Domain events and every context but Identity and Access name Persons by PersonId alone; a client that mentions a Person in Discord reads their Discord account here. The bot reads it when a Person declared interest, to make them follow the event's post.
+  Domain events and every context but Identity and Access name Persons by PersonId alone; a client that mentions a Person in Discord, or names one it cannot mention, reads their Discord account and display name here. The bot reads it when a Person declared interest, to make them follow the event's post, and when a participant withdrew, to name them to the organizers.
   """
   @spec get_person_discord_account(person_id :: String.t(), opts :: keyword) ::
           {:ok, Janus.Client.PersonDiscordAccount.t()} | {:error, Janus.Client.Error.t()}

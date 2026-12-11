@@ -21,7 +21,7 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonDiscordAccountTest do
   test "get_person_discord_account reads the Discord user ID of the Person's Discord account",
        %{bypass: bypass} do
     discord_user_id = "80351110224678912"
-    body = JSON.encode!(%{"discord_user_id" => discord_user_id})
+    body = JSON.encode!(%{"discord_user_id" => discord_user_id, "display_name" => "Ada"})
 
     Bypass.expect_once(
       bypass,
