@@ -248,6 +248,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   alias Bot.Discord.Infrastructure.DomainEventDispatcher
   alias Bot.Discord.Infrastructure.RecentEventIds
   alias Bot.Discord.Infrastructure.ServerSentEvents
+  alias Bot.Discord.Infrastructure.StatusCardEdits
   alias Bot.Discord.Infrastructure.StreamCheckpoints
   alias Janus.Client.DomainEvents
   alias Janus.Client.Error
@@ -291,6 +292,9 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     replays are reported to.
   - `:frozen_events`: the `FrozenEvents` an Event is frozen through, and its
     stream messages held back.
+  - `:status_card_edits`: the `StatusCardEdits` that redraw a frozen or
+    resumed Event's status card, those running under their module's name
+    unless a test gives others.
   - `:crash_restart_delay`: how long the process waits after a crash on a
     stream message before it crashes for good, in ms.
   - `:dispatcher`: a test seam, which only tests set: the module whose
@@ -317,6 +321,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
           | {:checkpoint_retry, pos_integer()}
           | {:parked_stream_messages, module()}
           | {:frozen_events, module()}
+          | {:status_card_edits, GenServer.server()}
           | {:crash_restart_delay, non_neg_integer()}
           | {:dispatcher, module()}
 
@@ -331,6 +336,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     :checkpoint_timer,
     :parked_stream_messages,
     :frozen_events,
+    :status_card_edits,
     :crash_restart_delay,
     :dispatch_options,
     :dispatcher,
@@ -367,6 +373,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
       checkpoint_retry: Keyword.fetch!(options, :checkpoint_retry),
       parked_stream_messages: Keyword.fetch!(options, :parked_stream_messages),
       frozen_events: Keyword.fetch!(options, :frozen_events),
+      status_card_edits: Keyword.get(options, :status_card_edits, StatusCardEdits),
       crash_restart_delay: Keyword.fetch!(options, :crash_restart_delay),
       dispatcher: Keyword.get(options, :dispatcher, DomainEventDispatcher),
       dispatch_options: [
@@ -1017,6 +1024,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
            connection(state)
          ) do
       :ok ->
+        :ok = redraw(event_id, state)
         moved_by_server(%{state | frozen: MapSet.put(state.frozen, event_id)}, position)
 
       {:error, reason} ->
@@ -1032,6 +1040,11 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
   end
 
   defp held(_undecoded, state), do: state
+
+  # The status card says whether the Event is frozen: nothing else would
+  # redraw it now, so the status card edits do, as for a roster change,
+  # converging with the other redraws.
+  defp redraw(event_id, state), do: StatusCardEdits.mark(state.status_card_edits, event_id)
 
   # The Event a domain event is about, named at envelope level.
   defp about_event(event), do: Map.get(event, :event_id)
