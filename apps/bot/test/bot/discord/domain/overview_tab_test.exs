@@ -299,6 +299,21 @@ defmodule Bot.Discord.Domain.OverviewTabTest do
     end
   end
 
+  # An event that took place, is settling up, done or cancelled takes no
+  # more withdrawals, which the server would refuse: the tab offers none,
+  # Refresh alone. A tab drawn before can still be clicked, which the
+  # server refuses.
+  for status <- ~w(took_place settling_up done cancelled) do
+    test "offers no Withdraw to a viewer on the roster while the event is #{status}" do
+      {:ok, refresh_button_id} = ButtonId.decode("refresh_event_view:#{@event_id}")
+      expected_controls = [%{label: "Refresh", button_id: refresh_button_id}]
+
+      card = OverviewTab.card(view(%{event: %{event() | status: unquote(status)}}))
+
+      assert card.controls == expected_controls
+    end
+  end
+
   defp participant(person_id, discord_user_id, status) do
     %RosterParticipant{
       person_id: person_id,
