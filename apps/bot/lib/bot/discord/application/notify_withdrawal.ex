@@ -70,24 +70,31 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
     {:ok, bot_user_id} = forums.bot_user_id()
     search_from = WithdrawalNotice.search_from(envelope_id)
 
-    if posted?(messages, post_id, bot_user_id, envelope_id, search_from) do
-      {:ok, {:already_posted, unmentionable}}
-    else
-      :ok = messages.create_message(post_id, notice)
-      {:ok, {:posted, unmentionable}}
+    case posted?(messages, post_id, bot_user_id, envelope_id, search_from) do
+      {:ok, true} -> {:ok, {:already_posted, unmentionable}}
+      {:ok, false} -> posted(messages.create_message(post_id, notice), post_id, unmentionable)
+      {:error, refusal} -> refused(refusal, post_id)
     end
   end
+
+  defp posted(:ok, _post_id, unmentionable), do: {:ok, {:posted, unmentionable}}
+  defp posted({:error, refusal}, post_id, _unmentionable), do: refused(refusal, post_id)
+
+  # A moderator deleted the post: the reference is first writer wins, so
+  # no other post can be recorded, and nobody can read a notice in this
+  # one, now or on a retry. Reported, not failed.
+  defp refused(:unknown_channel, post_id), do: {:ok, {:post_gone, post_id}}
 
   # Whether the post holds the bot's notice of the domain event among the
   # messages after `after_id`, paging forward from the newest of each full
   # page.
   defp posted?(messages, post_id, bot_user_id, envelope_id, after_id) do
-    {:ok, page} = messages.list_messages_after(post_id, after_id)
-
-    cond do
-      Enum.any?(page, &WithdrawalNotice.posted?(&1, bot_user_id, envelope_id)) -> true
-      length(page) < @page_size -> false
-      true -> posted?(messages, post_id, bot_user_id, envelope_id, List.last(page).id)
+    with {:ok, page} <- messages.list_messages_after(post_id, after_id) do
+      cond do
+        Enum.any?(page, &WithdrawalNotice.posted?(&1, bot_user_id, envelope_id)) -> {:ok, true}
+        length(page) < @page_size -> {:ok, false}
+        true -> posted?(messages, post_id, bot_user_id, envelope_id, List.last(page).id)
+      end
     end
   end
 end
