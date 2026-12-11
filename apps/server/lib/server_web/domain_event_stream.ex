@@ -160,7 +160,15 @@ defmodule ServerWeb.DomainEventStream do
 
   require Logger
 
-  alias Server.DomainEvents.{ClaimedReplay, Feed, ParkedStreamMessages, Position, StoredEvent}
+  alias Server.DomainEvents.{
+    ClaimedReplay,
+    Feed,
+    FrozenEvents,
+    ParkedStreamMessages,
+    Position,
+    StoredEvent
+  }
+
   alias ServerWeb.Schemas.DomainEvent
   alias ServerWeb.StreamPosition
 
@@ -365,16 +373,16 @@ defmodule ServerWeb.DomainEventStream do
 
   defp catch_up_batch(state) do
     case list_after(state) do
-      {:ok, {events, horizon}} -> send_batch(state, events, horizon)
+      {:ok, {events, horizon, frozen}} -> send_batch(state, events, horizon, frozen)
       # The database is away: reading again soon would only fail again.
       :error -> {:ok, %{state | retry_after: nil}}
     end
   end
 
-  defp send_batch(state, events, horizon) do
+  defp send_batch(state, events, horizon, frozen) do
     sent =
       Enum.reduce_while(events, {:ok, state}, fn event, {:ok, state} ->
-        case send_event(state, event) do
+        case send_event(state, event, frozen) do
           {:ok, state} -> {:cont, {:ok, %{state | after_position: Position.of(event)}}}
           {:closed, conn} -> {:halt, {:closed, conn}}
         end
@@ -487,8 +495,19 @@ defmodule ServerWeb.DomainEventStream do
 
   defp send_position(step), do: step
 
-  defp list_after(state),
-    do: read_outbox(state, fn -> Feed.list_after(state.after_position, state.batch_size) end)
+  # The batch, and the Events frozen for the stream's consumer, read once
+  # per batch, after it: a freeze committed before the batch was read is
+  # seen, and one committed since is the consumer's own to know.
+  defp list_after(state) do
+    read_outbox(state, fn ->
+      {events, horizon} = Feed.list_after(state.after_position, state.batch_size)
+      {events, horizon, frozen_events(state.consumer, events)}
+    end)
+  end
+
+  defp frozen_events(nil = _consumer, _events), do: MapSet.new()
+  defp frozen_events(_consumer, []), do: MapSet.new()
+  defp frozen_events(consumer, _events), do: FrozenEvents.frozen_event_ids(consumer)
 
   # A client resuming past the outbox's last row hears nothing until the
   # outbox passes its position. It is still served, but the log says why
@@ -532,10 +551,10 @@ defmodule ServerWeb.DomainEventStream do
 
   # A row whose type has no DomainEvent variant is passed over, its payload
   # kept out of the log.
-  @spec send_event(state(), StoredEvent.t()) :: step()
-  defp send_event(state, %StoredEvent{} = event) do
+  @spec send_event(state(), StoredEvent.t(), MapSet.t(Ecto.UUID.t())) :: step()
+  defp send_event(state, %StoredEvent{} = event, frozen) do
     if MapSet.member?(state.wire_types, event.type) do
-      with {:ok, state} <- write(state, message(event)),
+      with {:ok, state} <- write(state, message(event, frozen)),
            do: {:ok, %{state | client_position: Position.of(event)}}
     else
       Logger.warning(
@@ -547,8 +566,23 @@ defmodule ServerWeb.DomainEventStream do
     end
   end
 
-  defp message(%StoredEvent{} = event) do
-    ["id: ", event_id(Position.of(event)), "\ndata: ", JSON.encode!(envelope(event)), "\n\n"]
+  # A domain event about an Event frozen for the consumer goes out as
+  # event: held, so the consumer holds it back rather than handle it.
+  defp message(%StoredEvent{} = event, frozen) do
+    [
+      kind(event, frozen),
+      "id: ",
+      event_id(Position.of(event)),
+      "\ndata: ",
+      JSON.encode!(envelope(event)),
+      "\n\n"
+    ]
+  end
+
+  defp kind(event, frozen) do
+    if MapSet.member?(frozen, StoredEvent.about_event(event.payload)),
+      do: "event: held\n",
+      else: []
   end
 
   # A domain event about an Event names it at envelope level too, so a

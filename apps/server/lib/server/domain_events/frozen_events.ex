@@ -170,6 +170,21 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   @doc """
+  The Events frozen for `consumer`, by their IDs: the domain event stream
+  reads them once per batch, and sends a stream message about one of them
+  as `event: held`.
+  """
+  @spec frozen_event_ids(String.t()) :: MapSet.t(Ecto.UUID.t())
+  def frozen_event_ids(consumer) when is_binary(consumer) do
+    from(frozen in FrozenEventRow,
+      where: frozen.consumer == ^consumer and frozen.status == "frozen",
+      select: frozen.event_id
+    )
+    |> Repo.all()
+    |> MapSet.new()
+  end
+
+  @doc """
   Who asks for the replays of the automatic retry, in a parked stream
   message's `replay_requested_by`: a fixed marker, not a Janus admin.
   """
