@@ -33,6 +33,24 @@ defmodule Bot.Discord.Infrastructure.ServerClientPersonDiscordAccountTest do
     assert ServerClient.get_person_discord_account(@person_id) == {:ok, discord_user_id}
   end
 
+  # The follow reads the Discord account alone: a server older than the
+  # display name, which answers without it, still gives the follow its
+  # Discord account.
+  test "get_person_discord_account reads the Discord user ID from an answer without a display name",
+       %{bypass: bypass} do
+    discord_user_id = "80351110224678912"
+    body = JSON.encode!(%{"discord_user_id" => discord_user_id})
+
+    Bypass.expect_once(
+      bypass,
+      "GET",
+      "/api/persons/#{@person_id}/discord-account",
+      &respond(&1, 200, body)
+    )
+
+    assert ServerClient.get_person_discord_account(@person_id) == {:ok, discord_user_id}
+  end
+
   # ParticipantWithdrew names the participant by PersonId alone; the bot
   # names them to the organizers by a mention of their Discord account, or
   # by their display name when they have none.
