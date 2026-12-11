@@ -25,9 +25,10 @@ defmodule Bot.Discord.Infrastructure.SetPlaceSubmission do
   crash in the bot (`:crashed`, logged without its arguments). A crash
   drawing the card once the place is set says the place is set and to
   refresh the card. Submitting the same place again is safe: the server
-  answers the place an event already has with the event as it is. What
-  the member typed never reaches the log. An answer Discord refuses, or
-  whose call crashes, is logged.
+  answers the place an event already has with the event as it stores it.
+  This handler never logs what the member typed (the server port's
+  `set_place/2` says what its implementation's warning holds). An answer
+  Discord refuses, or whose call crashes, is logged.
   """
 
   @behaviour Bot.Discord.Infrastructure.ModalHandler
