@@ -99,6 +99,42 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
              {:ok, {:already_posted, []}}
   end
 
+  # Two bots of an overlapping deploy both searched before either posted,
+  # and both posted. Once posted, the run searches the post again and
+  # keeps the oldest notice of the domain event, the lowest snowflake,
+  # deleting the others, so every run that ends leaves the same one. It
+  # cannot tell its own notice from the other bot's, and needs not: the
+  # newer is deleted whichever run posted it. The last of the two to post
+  # sees both, since its search follows its own post.
+  test "deletes the newer of two notices of the domain event found once it posted" do
+    older_notice = %{
+      id: "1320598918551044100",
+      author_id: @bot_user_id,
+      footer: "Withdrawal #{@envelope_id}"
+    }
+
+    newer_notice = %{older_notice | id: "1320598918551044101"}
+    newer_notice_id = newer_notice.id
+    test_pid = self()
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from -> {:ok, []} end)
+    expect(Bot.PostMessagesMock, :create_message, fn @post_id, _notice -> :ok end)
+
+    expect(Bot.PostMessagesMock, :list_messages_after, fn @post_id, @search_from ->
+      {:ok, [older_notice, newer_notice]}
+    end)
+
+    expect(Bot.PostMessagesMock, :delete_message, fn @post_id, message_id ->
+      send(test_pid, {:deleted, message_id})
+      :ok
+    end)
+
+    assert NotifyWithdrawal.run(ports(), @envelope_id, @event_id, @person_id) ==
+             {:ok, {:posted, []}}
+
+    assert_received {:deleted, ^newer_notice_id}
+  end
+
   # A busy post holds more messages since the domain event than a page
   # gives: a full page of 100 may not be the last, so the search pages on
   # from its newest message, until a page shorter than 100.
