@@ -359,6 +359,17 @@ defmodule Server.EventPlanning.Domain.EventTest do
     end
   end
 
+  # Being Discord server admin of its Discord server makes nobody an
+  # organizer: only the event's organizers set its place.
+  test "refuses to set the place of an event for a Person who does not organize it" do
+    other_person = PersonId.new!("0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5d")
+    place = Place.new!("The lakeside pavilion")
+    {event, _event_drafted} = draft()
+    scheduled = %{event | status: :scheduled}
+
+    assert Event.set_place(scheduled, place, other_person) == {:error, :not_an_organizer}
+  end
+
   # The follow-ups it unlocks, remaining expenses, make sense once it is
   # over: its end, the start plus the duration, has passed.
   test "marks a scheduled event as took place once its end has passed" do
