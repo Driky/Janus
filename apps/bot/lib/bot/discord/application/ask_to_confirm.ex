@@ -204,9 +204,11 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp ask(_ports, _event, _request, []), do: {:ok, :nobody_to_ask}
 
   defp ask(ports, event, request, user_ids) do
-    effect = %{effect: @effect, event_id: request.event_id, event_version: request.event_version}
-
-    case ports.server.claim_one_time_effect(effect, ports.claimant, ports.claim_lease) do
+    case ports.server.claim_one_time_effect(
+           effect_of(request),
+           ports.claimant,
+           ports.claim_lease
+         ) do
       # No run claimed it before: none can have posted any of it.
       {:ok, :first} -> post(ports, event, request, user_ids)
       # Another run may be posting it right now.
@@ -217,6 +219,10 @@ defmodule Bot.Discord.Application.AskToConfirm do
       {:error, reason} -> {:error, {:claim_request, reason}}
     end
   end
+
+  # The confirm request of the domain event, as the server records it.
+  defp effect_of(request),
+    do: %{effect: @effect, event_id: request.event_id, event_version: request.event_version}
 
   defp ask_missing(ports, event, request, user_ids) do
     post_id = event.forum_post.post_id
@@ -268,11 +274,17 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
     posted =
       case post_each(ports, event.forum_post.post_id, messages) do
-        :ok -> {:ok, {:asked, length(user_ids)}}
+        :ok ->
+          _completed = ports.server.complete_one_time_effect(effect_of(request))
+          {:ok, {:asked, length(user_ids)}}
+
         # A moderator deleted the post: nobody can be asked in it, now or
         # on a retry.
-        {:error, {_step, :unknown_channel}} -> {:ok, {:post_gone, event.forum_post.post_id}}
-        {:error, _failure} = failed -> failed
+        {:error, {_step, :unknown_channel}} ->
+          {:ok, {:post_gone, event.forum_post.post_id}}
+
+        {:error, _failure} = failed ->
+          failed
       end
 
     read_again(ports, event, posted)

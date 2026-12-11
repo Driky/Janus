@@ -236,6 +236,7 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
   defp stub_draw do
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event()} end)
     stub_claim(:first)
+    stub(Bot.ServerMock, :complete_one_time_effect, fn @effect -> :ok end)
 
     stub(Bot.ServerMock, :get_event_roster, fn @event_id ->
       {:ok,

@@ -553,6 +553,7 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
   defp stub_draw(event) do
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event} end)
     stub_claim(:first)
+    stub(Bot.ServerMock, :complete_one_time_effect, fn @effect -> :ok end)
     stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
     stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
     stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, post()} end)
