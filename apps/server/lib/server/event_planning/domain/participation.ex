@@ -156,12 +156,31 @@ defmodule Server.EventPlanning.Domain.Participation do
   participation in it, nil while they have none: the participation it
   leaves them with, Declined, and the domain events it records:
   `ParticipationDeclined` alone for a Person with no participation, who
-  never was on the roster.
+  never was on the roster, and `ParticipationDeclined`, then
+  `RosterChanged`, for a participant Interested or Going, who leaves it.
   """
   @spec decline_participation(Event.t(), PersonId.t(), t() | nil) ::
-          {:ok, t(), [ParticipationDeclined.t()]}
-  def decline_participation(%Event{} = event, %PersonId{} = person_id, nil) do
-    participation = %__MODULE__{event_id: event.id, person_id: person_id, status: :declined}
-    {:ok, participation, [%ParticipationDeclined{event_id: event.id, person_id: person_id}]}
+          {:ok, t(), [ParticipationDeclined.t() | RosterChanged.t()]}
+  def decline_participation(%Event{} = event, %PersonId{} = person_id, participation),
+    do: declined(event.id, person_id, participation)
+
+  # A Person who never was on the roster leaves the roster as it was.
+  defp declined(event_id, person_id, nil) do
+    participation = %__MODULE__{event_id: event_id, person_id: person_id, status: :declined}
+    {:ok, participation, [%ParticipationDeclined{event_id: event_id, person_id: person_id}]}
+  end
+
+  defp declined(
+         event_id,
+         person_id,
+         %__MODULE__{event_id: event_id, person_id: person_id, status: status} = participation
+       )
+       when status in @roster_statuses do
+    recorded = [
+      %ParticipationDeclined{event_id: event_id, person_id: person_id},
+      %RosterChanged{event_id: event_id}
+    ]
+
+    {:ok, %{participation | status: :declined}, recorded}
   end
 end
