@@ -155,6 +155,27 @@ defmodule Server.DomainEventsTest do
       assert {Fixture.notes(notebook), Fixture.outbox(notebook)} == {[], []}
     end
 
+    test "rolls back a command that gives an Event version to a domain event about no Event" do
+      notebook = Fixture.create_notebook!()
+      event_version = 1
+      advice = ~r/about no Event/
+
+      work = fn ->
+        note_id = Fixture.write_note(notebook, "Bring the tent")
+
+        {:ok, :recorded,
+         [
+           VersionedDomainEvent.new(
+             NoteWritten.new(notebook, note_id, "Bring the tent"),
+             event_version
+           )
+         ]}
+      end
+
+      assert_raise ArgumentError, advice, fn -> DomainEvents.transact(work) end
+      assert {Fixture.notes(notebook), Fixture.outbox(notebook)} == {[], []}
+    end
+
     test "gives each published domain event a UUIDv7 envelope ID" do
       notebook = Fixture.create_notebook!()
       uuid_version = 7
