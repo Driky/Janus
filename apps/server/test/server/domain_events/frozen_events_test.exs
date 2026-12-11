@@ -456,6 +456,34 @@ defmodule Server.DomainEvents.FrozenEventsTest do
               DateTime.diff(scheduled.next_retry_at, parked.parked_at, :millisecond)} ==
                {"held", frozen.id, "open", park_after_crashes, crash_error, second_retry_delay}
     end
+
+    # The consumer reads a held stream message of a resumed Event again
+    # (a Janus admin cleared its checkpoint, or a restore brought an older
+    # one back) and crashes on it three times in a row: the Event is not
+    # frozen any more, so the stream message is parked as any crash is,
+    # for a Janus admin to replay or dismiss.
+    for action <- [:replay, :dismiss] do
+      test "parks it as a crash record once its Event resumed, which a Janus admin can #{action}" do
+        consumer = unique_consumer()
+        gathering_id = Ecto.UUID.generate()
+        head = record!(gathering_id)
+        crash_error = "** (RuntimeError) the server answered 500"
+        park_after_crashes = 3
+        {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+        1 = FrozenEvents.retry_due(frozen.next_retry_at)
+        :ok = ParkedStreamMessages.report_replay(consumer, head, 1, :handled)
+
+        for _crash <- 1..park_after_crashes,
+            do: {:ok, _report} = StreamCrashes.report(consumer, head, crash_error)
+
+        {:ok, _acted} = act(unquote(action), consumer, head)
+
+        parked = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer)
+
+        assert {parked.reason, parked.frozen_event_id, parked.crashes, parked.error} ==
+                 {"crash", nil, park_after_crashes, crash_error}
+      end
+    end
   end
 
   describe "the outcome handled of a held stream message's replay" do
