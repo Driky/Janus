@@ -59,6 +59,15 @@ defmodule Server.EventPlanning.Domain.Schedule do
   def start_passed?(%__MODULE__{starts_at: starts_at}, %DateTime{} = now),
     do: DateTime.before?(starts_at, now)
 
+  @doc """
+  Whether the end of `schedule` has passed at `now`, the current instant:
+  it is before it. An end at `now` has not passed, as a start at it has
+  not: the event is over only once its last moment is behind it.
+  """
+  @spec end_passed?(t(), DateTime.t()) :: boolean()
+  def end_passed?(%__MODULE__{} = schedule, %DateTime{} = now),
+    do: DateTime.before?(ends_at(schedule), now)
+
   defp not_past(schedule, now) do
     if start_passed?(schedule, now),
       do: {:error, {:invalid, "the start is in the past"}},

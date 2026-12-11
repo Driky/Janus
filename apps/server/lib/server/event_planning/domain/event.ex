@@ -190,9 +190,13 @@ defmodule Server.EventPlanning.Domain.Event do
   @doc """
   Marks `event` as took place at `now`, the current instant.
   """
-  @spec mark_took_place(t(), DateTime.t()) :: {:ok, t(), [EventTookPlace.t()]}
-  def mark_took_place(%__MODULE__{} = event, %DateTime{} = _now),
-    do: {:ok, %{event | status: :took_place}, [%EventTookPlace{event_id: event.id}]}
+  @spec mark_took_place(t(), DateTime.t()) ::
+          {:ok, t(), [EventTookPlace.t()]} | {:error, :not_ended}
+  def mark_took_place(%__MODULE__{schedule: schedule} = event, %DateTime{} = now) do
+    if Schedule.end_passed?(schedule, now),
+      do: {:ok, %{event | status: :took_place}, [%EventTookPlace{event_id: event.id}]},
+      else: {:error, :not_ended}
+  end
 
   @doc """
   Records `post_id`, the forum post the bot created for the published
