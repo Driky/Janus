@@ -597,6 +597,22 @@ defmodule Server.DomainEvents.FrozenEventsTest do
     end
   end
 
+  describe "a Janus admin's replay of a frozen Event's head" do
+    # Once the cause is fixed, the Janus admin need not wait for the next
+    # retry: their replay's outcome resumes the Event as the retry's would.
+    test "resumes the frozen Event once handled, as an automatic retry's would" do
+      consumer = unique_consumer()
+      gathering_id = Ecto.UUID.generate()
+      head = record!(gathering_id)
+      {:ok, frozen} = FrozenEvents.freeze(consumer, head, gathering_id, @error)
+      {:ok, replaying} = ParkedStreamMessages.replay(consumer, head, @janus_admin)
+
+      :ok = ParkedStreamMessages.report_replay(consumer, head, replaying.replays, :handled)
+
+      assert Repo.get!(FrozenEventRow, frozen.id).status == "resumed"
+    end
+  end
+
   # Records one RosterChanged about the Event `gathering_id` in the outbox
   # and returns its position.
   defp record!(gathering_id) do
