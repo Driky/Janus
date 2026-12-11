@@ -2,7 +2,7 @@ defmodule Server.DomainEvents.ConsumerTest do
   use Server.DataCase, async: true
 
   alias Server.DomainEvents
-  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed}
+  alias Server.DomainEvents.{Consumer, ConsumerPositions, Feed, Position}
   alias Server.DomainEventsFixture, as: Fixture
   alias Server.DomainEventsFixture.ConsumerSpy
 
@@ -18,6 +18,22 @@ defmodule Server.DomainEvents.ConsumerTest do
       _outcome = Consumer.catch_up(consumer, ConsumerSpy)
 
       assert handled() == expected
+    end
+
+    # The checkpoint is what a restart resumes after: once a domain event
+    # was dealt with, the consumer never hands it on again.
+    test "saves its checkpoint at the last domain event it handled" do
+      consumer = new_consumer()
+      notebook = new_notebook_reported()
+      bodies = ["Bring the tent", "Bring the stove"]
+      :ok = ConsumerPositions.save(consumer, Feed.last_position())
+
+      {:ok, _note_ids, [_first, last]} =
+        DomainEvents.transact(Fixture.write_notes(notebook, bodies))
+
+      _outcome = Consumer.catch_up(consumer, ConsumerSpy)
+
+      assert ConsumerPositions.fetch(consumer) == {:ok, Position.of(last)}
     end
   end
 
