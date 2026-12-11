@@ -281,6 +281,32 @@ defmodule Server.DomainEvents.FrozenEventsTest do
 
       assert log =~ expected_line
     end
+
+    # Retention keeps a held record's row, but a Janus admin can delete it
+    # by hand: the head cannot be replayed, and must not stop the retries
+    # of the other frozen Events.
+    test "warns of a head whose outbox row is gone, schedules its next retry and retries the others" do
+      consumer = unique_consumer()
+      gone_id = Ecto.UUID.generate()
+      other_id = Ecto.UUID.generate()
+      gone = record!(gone_id)
+      {:ok, gone_frozen} = FrozenEvents.freeze(consumer, gone, gone_id, @error)
+      {:ok, _other_frozen} = FrozenEvents.freeze(consumer, record!(other_id), other_id, @error)
+
+      {1, _rows} =
+        Repo.delete_all(
+          from row in Server.DomainEvents.OutboxRow,
+            where: row.transaction_id == ^gone.transaction_id and row.sequence == ^gone.sequence
+        )
+
+      due_at = DateTime.add(gone_frozen.next_retry_at, 1, :second)
+
+      log = capture_log(fn -> 1 = FrozenEvents.retry_due(due_at) end)
+
+      assert {log =~ "cannot replay the head of Event #{gone_id} of consumer #{consumer}",
+              DateTime.after?(Repo.get!(FrozenEventRow, gone_frozen.id).next_retry_at, due_at)} ==
+               {true, true}
+    end
   end
 
   describe "the outcome handled of a held record's replay" do
