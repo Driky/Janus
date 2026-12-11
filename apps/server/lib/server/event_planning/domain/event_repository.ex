@@ -60,9 +60,13 @@ defmodule Server.EventPlanning.Domain.EventRepository do
 
   @doc """
   Stores the marking of an event as took place, its new status, and the
-  domain events marking it recorded, all or nothing.
+  domain events marking it recorded, all or nothing, provided the stored
+  event is still scheduled, with the date the caller read. Refused when
+  it is not, which happens when another run marked it first (two servers
+  side by side), or a cancel or a change of its date committed since the
+  caller read it: nothing is stored then.
   """
-  @callback mark_took_place(Event.t(), [EventTookPlace.t()]) :: :ok
+  @callback mark_took_place(Event.t(), [EventTookPlace.t()]) :: :ok | {:error, :not_scheduled}
 
   @doc """
   Stores `post_id` as the forum post of the published event with the ID,

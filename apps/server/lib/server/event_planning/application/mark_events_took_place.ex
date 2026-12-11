@@ -38,12 +38,16 @@ defmodule Server.EventPlanning.Application.MarkEventsTookPlace do
   end
 
   defp tally(:marked, outcome), do: %{outcome | marked: outcome.marked + 1}
+  defp tally(:skipped, outcome), do: outcome
   defp tally({:failed, failure}, outcome), do: %{outcome | failed: [failure | outcome.failed]}
 
   defp mark(events, event, now) do
     {:ok, took_place, recorded} = Event.mark_took_place(event, now)
-    :ok = events.mark_took_place(took_place, recorded)
-    :marked
+
+    case events.mark_took_place(took_place, recorded) do
+      :ok -> :marked
+      {:error, :not_scheduled} -> :skipped
+    end
   catch
     kind, reason ->
       {:failed,
