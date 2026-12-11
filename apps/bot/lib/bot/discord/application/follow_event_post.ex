@@ -21,8 +21,13 @@ defmodule Bot.Discord.Application.FollowEventPost do
      earlier follow may have reopened it and stopped before it closed it
      again: found open, it has its whole post drawn by
      `Bot.Discord.Application.DrawEventPost`, which closes and locks it;
-     found gone, a moderator deleted it, which is reported. An
-     event that took place, is settling up or done takes no more
+     found gone, a moderator deleted it, and nothing is left to close.
+     This run did not reopen that post, and closing a cancelled event's
+     post is the `EventCancelled` handler's job, which logs a failure and
+     moves on: so a read of the post refused, or a drawing of an open
+     post that fails, does not fail the follow, which reports it
+     (`:cancelled_post_not_closed`) for the caller to warn of. An event
+     that took place, is settling up or done takes no more
      interest, and its post was likely closed for quiet long ago: nothing
      to follow either.
   2. It reads the Person's Discord account. No Person has the PersonId (a
@@ -61,7 +66,12 @@ defmodule Bot.Discord.Application.FollowEventPost do
      fails, and whichever run comes next, its own retry or the server's
      retry of the frozen event, reads the event cancelled and so reads
      its post and closes it as in 1, so a cancelled event's post a follow
-     reopened never stays open.
+     reopened never stays open while the bot can read and close it. Only
+     a cancel's post is closed again: a post Discord closed for quiet,
+     which a failed attempt reopened, stays open when the next attempt
+     ends with nothing to follow (the Person no longer on the roster, the
+     event no longer taking interest, or gone), until Discord closes it
+     again for quiet.
 
   Any read the follow needs that the server refuses, and a mention or
   reopen Discord refuses, fail the follow with the step and why. Each
@@ -71,7 +81,10 @@ defmodule Bot.Discord.Application.FollowEventPost do
   clearing. A follow stopped by a failure that may pass is run again
   once, whole, the retry started only with an attempt's time left (see
   `Bot.Discord.Application.Retry`): every step is idempotent. A drawing it
-  hands over keeps its own rules, and its failure is the follow's.
+  hands over keeps its own rules, and its failure is the follow's, but
+  for the closing of a cancelled event's post the follow did not reopen
+  (see 1); how each drawing ended goes to the ports' `drawn`, for the
+  caller to log what only the log can say.
 
   A Person still on the roster who left the post themselves is made to
   follow it again by a replay of their `InterestDeclared`, as any mention
@@ -91,7 +104,13 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # aside: declaring interest is refused then.
   @no_longer_open ["took_place", "settling_up", "done"]
 
-  # The participation statuses of the roster.
+  # The participation statuses of the roster: Interested and Going. The
+  # API's participation status enum (`PersonalEventView`'s
+  # `participation_status`, `Participation`'s and `RosterParticipant`'s
+  # `status`) lists `interested` alone so far: `going` is anticipated as
+  # the wire name of Going, after the status's ubiquitous name, and the
+  # story that adds Going must check it is the name the server sends, or
+  # the follow would take a Person who is Going for one off the roster.
   @on_roster ["interested", "going"]
 
   @typedoc """
