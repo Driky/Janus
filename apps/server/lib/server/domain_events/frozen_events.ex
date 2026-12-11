@@ -256,7 +256,7 @@ defmodule Server.DomainEvents.FrozenEvents do
          stuck_before
        ) do
     if DateTime.compare(sent_at, stuck_before) != :gt,
-      do: request_retry(frozen, head, now, {:stuck, head}),
+      do: request_retry(frozen, head, now, {:stuck, head, frozen}),
       else: :not_due
   end
 
@@ -272,6 +272,18 @@ defmodule Server.DomainEvents.FrozenEvents do
     |> Repo.update!()
 
     retried
+  end
+
+  # After the commit: the replay sent may still be handled by a consumer
+  # that is slow rather than stopped.
+  defp warn_retried({:stuck, head, frozen}) do
+    Logger.warning(
+      "asked again for the replay of the head of Event #{frozen.event_id} of consumer " <>
+        "#{frozen.consumer}, the stream message at position " <>
+        "#{Position.to_string(Position.of(head))}: its replay was sent at " <>
+        "#{DateTime.to_iso8601(head.replay_sent_at)} and has no outcome yet, so the consumer " <>
+        "may have stopped while it handled it, and may handle it twice"
+    )
   end
 
   defp warn_retried(_retried), do: :ok
