@@ -96,6 +96,25 @@ defmodule Bot.Discord.Domain.SetupCardTest do
     assert Enum.sum_by(parts, &length(String.to_charlist(&1))) <= max_embed
   end
 
+  # A call for interest's date is tentative: the card shows it as a fixed
+  # date's, its fields marked tentative, as the status card and the
+  # Overview tab mark them.
+  test "marks a call for interest's date and duration as tentative" do
+    expected_fields = [
+      %{
+        name: "When (tentative)",
+        value:
+          "Sat 12 Dec 2026, 19:00 to 22:00, Europe/Paris\n" <>
+            "In your time zone: <t:1797098400:F> (<t:1797098400:R>)"
+      },
+      %{name: "Duration (tentative)", value: "3 hours"}
+    ]
+
+    card = SetupCard.card(event(%{mode: :call_for_interest}), @drawn_at)
+
+    assert card.fields == expected_fields
+  end
+
   # A call for interest has no date yet, so nothing to write in either
   # zone, nor a duration: the card says what it is instead.
   test "says an event with no schedule is a call for interest, with no date yet" do
