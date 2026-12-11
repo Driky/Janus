@@ -591,6 +591,27 @@ defmodule Bot.Discord.Infrastructure.DomainEventStream do
     state
   end
 
+  # A frozen Event resumed: every stream message held back for it was
+  # handled or dismissed. Nothing else would redraw it, so its status card
+  # is, and the stream forgets it was frozen. It moves no position and
+  # reports nothing, and never crashes the process.
+  defp handle_item({:message, "resumed", _id, data}, state) when is_binary(data) do
+    case JSON.decode(data) do
+      {:ok, %{"event_id" => event_id}} when is_binary(event_id) ->
+        Logger.info("Event #{event_id} resumed: the stream hands on its domain events again.")
+        :ok = redraw(event_id, state)
+        %{state | frozen: MapSet.delete(state.frozen, event_id)}
+
+      _not_a_notice ->
+        Logger.warning(
+          "Skipped a resumed message of the domain event stream whose data is not a " <>
+            "FrozenEventResumeNotice."
+        )
+
+        state
+    end
+  end
+
   # A replay of a parked stream message, which a Janus admin asked for:
   # out of the stream's order, so it moves no position and saves no
   # checkpoint, and it never crashes the process.
