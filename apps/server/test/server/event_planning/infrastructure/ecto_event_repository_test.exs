@@ -388,10 +388,12 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
   # so the read filters the index's rows by it. Planned as above, with no
   # values and sequential scans turned off, for a reader with a Person,
   # whose visibility adds their drafts. Sorts and bitmap scans are turned
-  # off too: on the few rows a test database holds, whatever its other
-  # tests left in its statistics, reading the index of the events by
-  # Discord server and time then sorting them can cost less, while the
-  # read must never need a sort, which is what this asks.
+  # off too, so what this proves is that a plan reading the index in the
+  # query's order exists for it, with no Sort node even with sorts turned
+  # off; not that the planner prefers it under real statistics, which the
+  # few rows of a test database, whatever its other tests left in them,
+  # cannot stand for (on them, reading the index of the events by Discord
+  # server and time then sorting can cost less).
   test "finds events by title along the index of the events by their Discord server and ID, under a generic plan" do
     index = "events_by_discord_server_index"
     limit = 25
@@ -432,7 +434,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   # A page of the event list reads the same index, backward for the first
   # page and the older events after a cursor, forward for the newer ones
-  # before it, so each read stops at its limit; planned as above.
+  # before it, so each read stops at its limit; planned as above, so this
+  # too proves that such a plan exists, with no Sort node, not that the
+  # planner prefers it under real statistics.
   for {label, page, scan} <- [
         {"the first page", :first, "Index Scan Backward using"},
         {"the older events after an EventId", :older_than, "Index Scan Backward using"},
@@ -482,7 +486,9 @@ defmodule Server.EventPlanning.Infrastructure.EctoEventRepositoryTest do
 
   # A page from a cursor then checks whether any event the reader may see
   # lies on the cursor's side: it reads the same index, from the cursor
-  # on, and stops at the first such event; planned as above.
+  # outward, and stops at the first such event; planned as above, proving
+  # that such a plan exists, not that the planner prefers it under real
+  # statistics.
   for {label, side} <- [
         {"the older events after an EventId", :older_than},
         {"the newer events before an EventId", :newer_than}
