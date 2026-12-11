@@ -530,7 +530,8 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
         {"Discord refuses to read its post", :cancelled_post_unread,
          {:cancelled_post_not_closed, "1578694137836750001", {:read_post, :missing_access}}},
         {"its open post cannot be drawn again", :cancelled_post_not_drawn,
-         {:cancelled_post_not_closed, "1578694137836750001", {:fetch_forum, :missing_access}}}
+         {:cancelled_post_not_closed, "1578694137836750001",
+          {:close_and_lock_post, :missing_permissions}}}
       ] do
     test "posts nothing and does not fail for a cancelled event when #{label}" do
       arrange(unquote(arrangement))
@@ -578,7 +579,14 @@ defmodule Bot.Discord.Application.NotifyWithdrawalTest do
     stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{status: "cancelled"})} end)
 
     stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, open} end)
-    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:error, :missing_access} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message -> :ok end)
+
+    stub(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      {:error, :missing_permissions}
+    end)
   end
 
   defp arrange(:event_not_found),

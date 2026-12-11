@@ -36,9 +36,11 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # A cancelled or done event's post found open, which an earlier run
   # reopened to post its notice and could not close again: drawn, which
   # closes and locks it.
-  defp closed_since({:close_for_good, _post_id, nothing}, ports, event_id) do
-    {:ok, _drawn} = draw(ports, event_id)
-    {:ok, nothing}
+  defp closed_since({:close_for_good, post_id, nothing}, ports, event_id) do
+    case draw(ports, event_id) do
+      {:ok, _drawn} -> {:ok, nothing}
+      {:error, failure} -> {:ok, {:cancelled_post_not_closed, post_id, failure}}
+    end
   end
 
   defp closed_since(result, _ports, _event_id), do: result
@@ -97,6 +99,9 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   # Nothing is posted on a cancelled or done event, whose post must stay
   # closed and locked (`Event.post_closed_for_good?/1`). `nothing` is the
   # outcome that says why.
+  defp closed_for_good(_ports, %Event{forum_post: %EventForumPost{post_id: nil}}, nothing),
+    do: {:ok, nothing}
+
   defp closed_for_good(
          %{posts: posts},
          %Event{forum_post: %EventForumPost{post_id: post_id}},
@@ -105,6 +110,12 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
     case posts.fetch_post(post_id) do
       {:ok, %ForumPost{archived?: true, locked?: true}} -> {:ok, nothing}
       {:ok, %ForumPost{}} -> {:close_for_good, post_id, nothing}
+      # A moderator deleted it: nothing to close.
+      {:error, :unknown_channel} -> {:ok, nothing}
+      # This run did not reopen the post: closing a cancelled or done
+      # event's post is its own handler's job, so the notice does not hold
+      # the event back over it, and reports it.
+      {:error, reason} -> {:ok, {:cancelled_post_not_closed, post_id, {:read_post, reason}}}
     end
   end
 
