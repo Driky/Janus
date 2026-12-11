@@ -4,7 +4,9 @@ defmodule ServerWeb.EventBody do
   field from the domain's event, for every operation that answers one.
 
   Event Planning knows Persons by PersonId only: Identity says who they
-  are. The web layer asks both, so neither context calls the other.
+  are. Whether the event is frozen comes from the domain events platform,
+  which holds back its domain events, not from Event Planning. The web
+  layer asks each, so none calls another.
   """
 
   require Logger
@@ -28,7 +30,8 @@ defmodule ServerWeb.EventBody do
       forum_post: forum_post_body(event.forum_post),
       organizer_ids: Enum.map(event.organizer_ids, & &1.value),
       organizers: organizers(event.id.value, event.organizer_ids),
-      participation_counts: Server.EventPlanning.participation_counts(event.id.value)
+      participation_counts: Server.EventPlanning.participation_counts(event.id.value),
+      frozen: Server.DomainEvents.FrozenEvents.frozen?(event.id.value)
     }
   end
 

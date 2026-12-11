@@ -88,6 +88,11 @@ defmodule ServerWeb.Schemas.Event do
           },
           required: [:interested],
           additionalProperties: false
+        },
+        frozen: %Schema{
+          type: :boolean,
+          description:
+            "Whether the event is frozen: a client (the bot) holds back the event's domain events because one of its critical handlers failed on one of them, until a retry or the Janus admin settles it. Its effects are delayed, never lost, so a client says that the event's updates are paused while a problem is fixed and that nothing anyone does is lost."
         }
       },
       required: [
@@ -102,7 +107,8 @@ defmodule ServerWeb.Schemas.Event do
         :forum_post,
         :organizer_ids,
         :organizers,
-        :participation_counts
+        :participation_counts,
+        :frozen
       ],
       additionalProperties: false
     },

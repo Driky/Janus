@@ -43,7 +43,8 @@ defmodule ServerWeb.Schemas.EventTest do
           "discord_user_id" => nil
         }
       ],
-      "participation_counts" => %{"interested" => 0}
+      "participation_counts" => %{"interested" => 0},
+      "frozen" => false
     }
 
     OpenApiSpex.TestAssertions.assert_schema(event_without_start, "Event", ApiSpec.spec())

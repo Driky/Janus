@@ -170,6 +170,19 @@ defmodule Server.DomainEvents.FrozenEvents do
   end
 
   @doc """
+  Whether the Event `event_id` is frozen for any consumer: a consumer
+  holds back its domain events behind a failed critical handler, so its
+  organizers are told its updates are paused.
+  """
+  @spec frozen?(Ecto.UUID.t()) :: boolean()
+  def frozen?(event_id) do
+    Repo.exists?(
+      from frozen in FrozenEventRow,
+        where: frozen.event_id == ^event_id and frozen.status == "frozen"
+    )
+  end
+
+  @doc """
   The Events frozen for `consumer`, by their IDs: the domain event stream
   reads them once per batch, and sends a stream message about one of them
   as `event: held`.

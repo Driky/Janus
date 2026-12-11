@@ -55,7 +55,8 @@ defmodule ServerWeb.EventControllerTest do
           "discord_user_id" => discord_user_id
         }
       ],
-      "participation_counts" => %{"interested" => 0}
+      "participation_counts" => %{"interested" => 0},
+      "frozen" => false
     }
 
     conn = post_json(conn, ~p"/api/events", draft_request(acting_person_id, discord_server_id))
