@@ -619,6 +619,23 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :not_on_roster}
   end
 
+  test "fails with the read's step when the server refuses to read the Person's participation" do
+    reason = :rejected
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:error, reason}
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) ==
+             {:error, {:read_participation, reason}}
+  end
+
   # The ports of a run: the mocks, a retry at once, and an attempt given
   # no time, with a deadline a minute away, with `changes`.
   defp ports(changes \\ %{}) do
