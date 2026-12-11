@@ -213,6 +213,19 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert AskToConfirm.run(ports(), request()) == {:error, {:fetch_post, :missing_access}}
   end
 
+  # Nothing to draw is nothing to ask in: a post a moderator deleted
+  # (its status card gone), which no other post can replace, asks
+  # nobody, and does not fail the run, since no retry could post in it.
+  test "asks nobody, failing nothing, when a moderator deleted the post" do
+    stub_draw(event(%{}))
+
+    stub(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      {:error, :unknown_message}
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, {:post_gone, @post_id}}
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
