@@ -7,6 +7,7 @@ defmodule ServerWeb.OneTimeEffectController do
   alias ServerWeb.Schemas.ClaimOneTimeEffectRequest
   alias ServerWeb.Schemas.ClaimOneTimeEffectResponse
   alias ServerWeb.Schemas.ErrorResponse
+  alias ServerWeb.Schemas.ValidationErrorResponse
 
   # Before the cast, so a client gets 403 for any consumer but its own,
   # whatever its body.
@@ -33,7 +34,10 @@ defmodule ServerWeb.OneTimeEffectController do
       ok: {"What the run may do", "application/json", ClaimOneTimeEffectResponse},
       forbidden:
         {"Nothing is claimed: the consumer is not the requesting client, which may claim its own effects only",
-         "application/json", ErrorResponse}
+         "application/json", ErrorResponse},
+      unprocessable_entity:
+        {"Nothing is claimed: the body is not what is described here", "application/json",
+         ValidationErrorResponse}
     ]
 
   def claim(%{body_params: request} = conn, _params) do
