@@ -122,13 +122,18 @@ defmodule Bot.Discord.Infrastructure.ForumThreads do
   def delete_post(post_id),
     do: post_id |> String.to_integer() |> discord_api().delete_channel() |> written()
 
-  # A post's first message has the post's ID.
+  # A post's first message has the post's ID. A resolved mention makes its
+  # user follow the post, so the message is drawn resolving none, such as
+  # a status card's organizers: Nostrum's `:none` is Discord's
+  # `parse: []`. Only a follow resolves one (see
+  # `edit_first_message_text/2`).
   @impl true
   def edit_first_message(post_id, message) do
     id = String.to_integer(post_id)
+    changes = Map.put(discord_message(message), :allowed_mentions, :none)
 
     id
-    |> discord_api().edit_message(id, discord_message(message))
+    |> discord_api().edit_message(id, changes)
     |> written()
   end
 

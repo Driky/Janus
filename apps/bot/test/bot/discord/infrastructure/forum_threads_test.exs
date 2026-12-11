@@ -231,7 +231,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
           type: 1,
           components: [%{type: 2, style: 1, label: "My to-do list", custom_id: action}]
         }
-      ]
+      ],
+      allowed_mentions: :none
     }
 
     expect(Bot.DiscordApiMock, :edit_message, fn
@@ -490,7 +491,8 @@ defmodule Bot.Discord.Infrastructure.ForumThreadsTest do
             }
           ]
         }
-      ]
+      ],
+      allowed_mentions: :none
     }
 
     expect(Bot.DiscordApiMock, :edit_message, fn
