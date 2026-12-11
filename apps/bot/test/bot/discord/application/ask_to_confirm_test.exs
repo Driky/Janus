@@ -71,6 +71,22 @@ defmodule Bot.Discord.Application.AskToConfirmTest do
     assert received_in_order(1) == Enum.map(expected, &{:posted, &1})
   end
 
+  # Nobody to ask: those on the roster are all Going already, or have no
+  # Discord account. No message is read nor posted.
+  test "asks nobody, posting nothing, when nobody Interested has a Discord account" do
+    stub_draw(event(%{}))
+
+    stub(Bot.ServerMock, :get_event_roster, fn @event_id ->
+      {:ok,
+       [
+         participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e11", "80351110224678914", "going"),
+         participant("01937f2c-6a1b-7c3d-8e4f-5a6b7c8d9e12", nil, "interested")
+       ]}
+    end)
+
+    assert AskToConfirm.run(ports(), request()) == {:ok, :nobody_to_ask}
+  end
+
   # What the handler hands the use case of its EventScheduled.
   defp request do
     %{
