@@ -1,6 +1,7 @@
 defmodule Bot.Discord.Application.UpdateStatusCardTest do
   use ExUnit.Case, async: true
 
+  import Bot.Test.Mailbox
   import Mox
 
   alias Bot.Discord.Application.UpdateStatusCard
@@ -9,6 +10,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   alias Bot.Discord.Domain.EventOrganizer
   alias Bot.Discord.Domain.EventSchedule
   alias Bot.Discord.Domain.Forum
+  alias Bot.Discord.Domain.ForumPost
   alias Bot.Discord.Domain.ForumTag
   alias Bot.Discord.Domain.StatusCard
 
@@ -21,6 +23,7 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
   @post_id "1578694137836750001"
   @bot_user_id "1578564390074974320"
   @scheduled_tag_id "1578694137836731003"
+  @cancelled_tag_id "1578694137836731006"
 
   # A change to the roster changes only the counts on the card: the title
   # and the tag follow the event's title and status, and duplicates arise
@@ -67,6 +70,51 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
 
     assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
     assert_received :created
+  end
+
+  # A roster change can land after the cancel, when its handler ran last
+  # or the stream was replayed. The card edit alone would leave the post
+  # reopened (the edit-reopen-edit path), so a cancelled event's post is
+  # drawn whole instead, which closes and locks it again once redrawn.
+  test "draws the whole post of a cancelled event, so that it ends closed and locked" do
+    cancelled = event(%{status: "cancelled"})
+
+    closed = %ForumPost{
+      id: @post_id,
+      owner_id: @bot_user_id,
+      name: cancelled.title,
+      applied_tag_ids: [@cancelled_tag_id],
+      flags: 0,
+      archived?: true,
+      locked?: true
+    }
+
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, cancelled} end)
+    stub(Bot.ForumsMock, :bot_user_id, fn -> {:ok, @bot_user_id} end)
+    stub(Bot.ForumsMock, :fetch_forum, fn @forum_id -> {:ok, forum()} end)
+    stub(Bot.ForumPostsMock, :list_open_posts, fn @guild_id, @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :list_recent_closed_posts, fn @forum_id -> {:ok, []} end)
+    stub(Bot.ForumPostsMock, :fetch_post, fn @post_id -> {:ok, closed} end)
+
+    expect(Bot.ForumPostsMock, :reopen_closed_post, fn @post_id ->
+      send(test_pid, :reopened)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message, fn @post_id, _message ->
+      send(test_pid, :card_redrawn)
+      :ok
+    end)
+
+    expect(Bot.ForumPostsMock, :close_and_lock_post, fn @post_id ->
+      send(test_pid, :closed_and_locked)
+      :ok
+    end)
+
+    assert UpdateStatusCard.run(ports(), @event_id) == {:ok, :drawn}
+    assert received_in_order(3) == [:reopened, :card_redrawn, :closed_and_locked]
   end
 
   # A draft, or an event no longer there: a reader acting for no Person
@@ -309,6 +357,13 @@ defmodule Bot.Discord.Application.UpdateStatusCardTest do
         %ForumTag{
           id: @scheduled_tag_id,
           name: "Scheduled",
+          moderated: true,
+          emoji_id: nil,
+          emoji_name: nil
+        },
+        %ForumTag{
+          id: @cancelled_tag_id,
+          name: "Cancelled",
           moderated: true,
           emoji_id: nil,
           emoji_name: nil
