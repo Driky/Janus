@@ -1,0 +1,65 @@
+defmodule ServerWeb.FrozenEventControllerTest do
+  # Not async: the API takes a client's own consumer only, so these tests
+  # freeze the bot's Events and save its checkpoint under the consumer
+  # "bot", a key no test can make its own (see StreamCrashControllerTest).
+  use ServerWeb.ConnCase, async: false
+
+  # Freezing logs a warning, which these tests do not check.
+  @moduletag :capture_log
+
+  import OpenApiSpex.TestAssertions
+
+  alias Server.DomainEvents.{
+    ConsumerPositions,
+    Outbox,
+    ParkedStreamMessageRow,
+    Position
+  }
+
+  alias Server.DomainEventsFixture.WireEvent
+  alias Server.Repo
+
+  @error "The domain event handler Bot.Notify failed on RosterChanged: it returned :error"
+
+  setup %{conn: conn}, do: {:ok, conn: put_api_token(conn, :bot)}
+
+  describe "POST /api/domain-events/consumers/:consumer/frozen-events" do
+    test "freezes the Event, holds back the stream message, saves the checkpoint and answers 200, as the API spec describes",
+         %{conn: conn} do
+      consumer = "bot"
+      gathering_id = Ecto.UUID.generate()
+      position = record!(gathering_id)
+      token = Position.to_string(position)
+      expected_status = 200
+
+      conn =
+        post_json(conn, ~p"/api/domain-events/consumers/#{consumer}/frozen-events", %{
+          "position" => token,
+          "event_id" => gathering_id,
+          "error" => @error
+        })
+
+      held = Repo.get_by!(ParkedStreamMessageRow, consumer: consumer, sequence: position.sequence)
+
+      assert %{"consumer" => ^consumer, "event_id" => ^gathering_id, "position" => ^token} =
+               json_response(conn, expected_status)
+
+      assert_operation_response(conn, "freezeEvent")
+      assert {held.reason, ConsumerPositions.fetch(consumer)} == {"held", {:ok, position}}
+    end
+  end
+
+  # Records one RosterChanged about the Event `gathering_id` and returns its
+  # position.
+  defp record!(gathering_id) do
+    event = WireEvent.new("RosterChanged", %{"event_id" => gathering_id})
+    {:ok, [published]} = Repo.transact(fn -> {:ok, Outbox.append([event])} end)
+    Position.of(published)
+  end
+
+  defp post_json(conn, path, body) do
+    conn
+    |> put_req_header("content-type", "application/json")
+    |> post(path, Jason.encode!(body))
+  end
+end
