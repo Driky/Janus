@@ -127,6 +127,30 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     assert {result, log =~ expected_line} == {:ok, true}
   end
 
+  # Everyone is asked: a read of the event afterwards that the server
+  # refuses fails nothing, and only the log can say that a cancel
+  # meanwhile may have left the post open.
+  test "succeeds, warning that the event was not read again, when that read fails once everyone is asked" do
+    stub_draw()
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
+
+    # The drawing reads the event twice and the request once before it
+    # posts: the fourth read, after, is refused.
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil ->
+      reads = Process.get(:event_reads, 0) + 1
+      Process.put(:event_reads, reads)
+      if reads > 3, do: {:error, :rejected}, else: {:ok, event()}
+    end)
+
+    expected_line =
+      "[warning] Posted the confirm request of event #{@event_id}, but could not read the " <>
+        "event again afterwards (the server failed at read_event: :rejected)"
+
+    {result, log} = with_log(fn -> EventScheduledHandler.handle_event(event_scheduled()) end)
+
+    assert {result, log =~ expected_line} == {:ok, true}
+  end
+
   # A post a moderator deleted can never be asked in, now or on a retry,
   # so the Event is not frozen over it: the warning names the event and
   # the post.
