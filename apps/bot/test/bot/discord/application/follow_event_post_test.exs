@@ -648,6 +648,50 @@ defmodule Bot.Discord.Application.FollowEventPostTest do
     assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :not_on_roster}
   end
 
+  # A Declined participant answered Can't make it and is off the roster,
+  # which the server names `declined`: a replay of their InterestDeclared
+  # from before they declined follows nothing.
+  test "follows nothing, touching no post, for a Person who declined since" do
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, %PersonalEventView{event: event(%{}), participation_status: "declined", roster: []}}
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :not_on_roster}
+  end
+
+  # Going, which the server names `going`, is on the roster: a Person who
+  # confirmed attendance after declaring interest still follows the post
+  # when their InterestDeclared is handled late.
+  test "makes a Person who is Going since follow the post" do
+    mention = %{content: "<@#{@discord_user_id}>", mentions: [@discord_user_id]}
+    cleared = %{content: "", mentions: []}
+    test_pid = self()
+
+    stub(Bot.ServerMock, :get_event, fn @event_id, nil -> {:ok, event(%{})} end)
+
+    stub(Bot.ServerMock, :get_person_discord_account, fn @person_id ->
+      {:ok, @discord_user_id}
+    end)
+
+    expect(Bot.ServerMock, :get_personal_event_view, fn @event_id, @person_id ->
+      {:ok, %PersonalEventView{event: event(%{}), participation_status: "going", roster: []}}
+    end)
+
+    expect(Bot.ForumPostsMock, :edit_first_message_text, 2, fn @post_id, text ->
+      send(test_pid, {:text_edited, text})
+      :ok
+    end)
+
+    assert FollowEventPost.run(ports(), @event_id, @person_id) == {:ok, :followed}
+    assert received_in_order(2) == [{:text_edited, mention}, {:text_edited, cleared}]
+  end
+
   test "fails with the read's step when the server refuses to read the Person's participation" do
     reason = :rejected
 

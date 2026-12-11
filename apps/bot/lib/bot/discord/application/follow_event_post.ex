@@ -104,13 +104,9 @@ defmodule Bot.Discord.Application.FollowEventPost do
   # aside: declaring interest is refused then.
   @no_longer_open ["took_place", "settling_up", "done"]
 
-  # The participation statuses of the roster: Interested and Going. The
-  # API's participation status enum (`PersonalEventView`'s
-  # `participation_status`, `Participation`'s and `RosterParticipant`'s
-  # `status`) lists `interested` alone so far: `going` is anticipated as
-  # the wire name of Going, after the status's ubiquitous name, and the
-  # story that adds Going must check it is the name the server sends, or
-  # the follow would take a Person who is Going for one off the roster.
+  # The participation statuses of the roster, as `PersonalEventView`'s
+  # `participation_status` names them: Interested and Going. `declined`,
+  # a Person who answered Can't make it, is off the roster, as is nil.
   @on_roster ["interested", "going"]
 
   @typedoc """
