@@ -11,6 +11,7 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
   alias Server.EventPlanning.Domain.ForumPostReference
   alias Server.EventPlanning.Domain.InterestDeclared
   alias Server.EventPlanning.Domain.Participation
+  alias Server.EventPlanning.Domain.ParticipationDeclined
   alias Server.EventPlanning.Domain.PersonId
   alias Server.EventPlanning.Domain.RosterChanged
   alias Server.EventPlanning.Domain.Title
@@ -224,6 +225,19 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
       assert {participation && participation.status, recorded} ==
                {expected_status, expected_recorded}
     end
+  end
+
+  # A Person who never clicked Interested can say they are not coming:
+  # they become a participant, Declined, but they never were on the
+  # roster, so the roster does not change.
+  test "makes a Person with no participation Declined, recording ParticipationDeclined only" do
+    event = event(:scheduled)
+    expected_participation = participation(:declined)
+    expected_recorded = [%ParticipationDeclined{event_id: @event_id, person_id: @person}]
+
+    result = Participation.decline_participation(event, @person, nil)
+
+    assert result == {:ok, expected_participation, expected_recorded}
   end
 
   defp answer(:interested, event, participation),
