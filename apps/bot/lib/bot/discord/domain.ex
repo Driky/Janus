@@ -42,6 +42,7 @@ defmodule Bot.Discord.Domain do
       SetupCard,
       StartHere,
       StatusCard,
+      WithdrawalNotice,
       WithdrawReply
     ]
 end
