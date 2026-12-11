@@ -139,7 +139,15 @@ defmodule Server.EventPlanning.Infrastructure.TookPlaceScheduler do
   end
 
   # An event that failed otherwise stays scheduled, and the next run reads
-  # it again.
+  # it again. One the domain refused raised nothing, so its reason alone
+  # says why.
+  defp report_failed(%{event_id: event_id, kind: :refused, reason: reason}) do
+    Logger.error(
+      "marking event #{event_id} as took place failed; the next run tries it again: " <>
+        "the domain refused it, #{reason}"
+    )
+  end
+
   defp report_failed(%{event_id: event_id} = failure) do
     Logger.error(
       "marking event #{event_id} as took place failed; the next run tries it again: " <>
