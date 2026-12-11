@@ -100,7 +100,9 @@ defmodule Bot.Discord.Infrastructure.EventCancelledHandlerTest do
   # Skipping a failed draw leaves the post open, saying the Event is on,
   # for good: a cancelled Event gets almost no later domain event that
   # would redraw it.
-  test "is critical, so its failure freezes the Event" do
+  # That its failure freezes the Event is what the dispatcher test below
+  # checks.
+  test "says it is critical" do
     assert EventCancelledHandler.critical?()
   end
 
