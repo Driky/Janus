@@ -95,6 +95,7 @@ defmodule ServerWeb.Schemas.DomainEventTest do
       id = "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
       occurred_at = "2026-12-05T10:00:00Z"
       expected_occurred_at = ~U[2026-12-05 10:00:00Z]
+      event_version = 3
 
       spec = ApiSpec.spec()
       variant = spec.components.schemas[type]
@@ -108,6 +109,7 @@ defmodule ServerWeb.Schemas.DomainEventTest do
         "type" => type,
         "id" => id,
         "event_id" => data["event_id"],
+        "event_version" => event_version,
         "occurred_at" => occurred_at,
         "data" => data
       }
@@ -117,6 +119,7 @@ defmodule ServerWeb.Schemas.DomainEventTest do
           type: type,
           id: id,
           event_id: data["event_id"],
+          event_version: event_version,
           occurred_at: expected_occurred_at,
           data: expected_data
         )
@@ -143,7 +146,14 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     end
   end
 
-  for path <- [["id"], ["occurred_at"], ["data"], ["data", "event_id"]] do
+  for path <- [
+        ["id"],
+        ["event_id"],
+        ["event_version"],
+        ["occurred_at"],
+        ["data"],
+        ["data", "event_id"]
+      ] do
     test "rejects an envelope without #{Enum.join(path, ".")}" do
       path = unquote(path)
       expected_reason = :missing_field
@@ -172,6 +182,17 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     end
   end
 
+  # Versions count the domain events recorded about an Event from 1.
+  test "rejects an envelope whose event_version is below 1" do
+    below_first = 0
+    expected_reason = :minimum
+
+    envelope = Map.put(valid_envelope(), "event_version", below_first)
+
+    assert {:error, [%Cast.Error{reason: ^expected_reason}]} =
+             OpenApiSpex.cast_value(envelope, @domain_event_ref, ApiSpec.spec())
+  end
+
   # The contract is closed at both levels, so a field the server adds by
   # mistake fails its own tests instead of reaching the clients undeclared.
   for path <- [["sequence"], ["data", "title"]] do
@@ -188,9 +209,9 @@ defmodule ServerWeb.Schemas.DomainEventTest do
   end
 
   # The contract says exactly what each variant carries: a later domain
-  # event about no Event has no event_id at envelope level, rather than one
-  # that may be null on every variant.
-  test "variant_schema/4 gives a variant about no Event no event_id" do
+  # event about no Event has no event_id nor event_version at envelope
+  # level, rather than ones that may be null on every variant.
+  test "variant_schema/4 gives a variant about no Event no event_id and no event_version" do
     title = "ForumChannelSet"
     description = "A Discord server's forum channel was set."
     # Any payload schema stands in for the new domain event's own.
@@ -200,8 +221,8 @@ defmodule ServerWeb.Schemas.DomainEventTest do
     variant =
       DomainEvent.variant_schema(title, description, data_module, :no_event)
 
-    assert {Map.has_key?(variant.properties, :event_id), variant.required} ==
-             {false, expected_required}
+    assert {Map.take(variant.properties, [:event_id, :event_version]), variant.required} ==
+             {%{}, expected_required}
   end
 
   defp properties(schema), do: Map.to_list(schema.properties || %{})
@@ -218,6 +239,7 @@ defmodule ServerWeb.Schemas.DomainEventTest do
       "type" => "RosterChanged",
       "id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b",
       "event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c",
+      "event_version" => 2,
       "occurred_at" => "2026-12-05T10:00:00Z",
       "data" => %{"event_id" => "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"}
     }

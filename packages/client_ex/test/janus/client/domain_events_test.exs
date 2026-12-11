@@ -8,6 +8,7 @@ defmodule Janus.Client.DomainEventsTest do
 
   @id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5b"
   @event_id "0193a3b4-7c1e-7d2f-8a9b-0c1d2e3f4a5c"
+  @event_version 2
   @occurred_at "2026-12-05T10:00:00Z"
   @decoded_occurred_at ~U[2026-12-05 10:00:00Z]
 
@@ -65,7 +66,7 @@ defmodule Janus.Client.DomainEventsTest do
   # type is the one the generated union maps to the variant, its `data` a
   # valid payload built from the payload's fields.
   # A variant about an Event names it at envelope level too, as its data
-  # does; one about no Event has no event_id.
+  # does, with its Event version; one about no Event has neither.
   defp envelope(variant) do
     {data, _decoded} = payload_sample(variant)
 
@@ -93,7 +94,11 @@ defmodule Janus.Client.DomainEventsTest do
   end
 
   defp about_event(variant, event_id) do
-    for {:event_id, _type} <- variant.__fields__(:t), do: {:event_id, event_id}
+    about = [event_id: event_id, event_version: @event_version]
+
+    for {field, _type} <- variant.__fields__(:t),
+        Keyword.has_key?(about, field),
+        do: {field, about[field]}
   end
 
   defp type_of(variant) do

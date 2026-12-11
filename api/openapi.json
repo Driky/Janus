@@ -14,6 +14,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
           "id": {
             "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
             "format": "uuid",
@@ -36,6 +41,7 @@
           "type",
           "id",
           "event_id",
+          "event_version",
           "occurred_at",
           "data"
         ],
@@ -728,6 +734,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
           "id": {
             "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
             "format": "uuid",
@@ -750,6 +761,7 @@
           "type",
           "id",
           "event_id",
+          "event_version",
           "occurred_at",
           "data"
         ],
@@ -790,6 +802,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
           "id": {
             "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
             "format": "uuid",
@@ -812,6 +829,7 @@
           "type",
           "id",
           "event_id",
+          "event_version",
           "occurred_at",
           "data"
         ],
@@ -907,6 +925,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
           "id": {
             "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
             "format": "uuid",
@@ -929,6 +952,7 @@
           "type",
           "id",
           "event_id",
+          "event_version",
           "occurred_at",
           "data"
         ],
@@ -998,6 +1022,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
           "id": {
             "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
             "format": "uuid",
@@ -1020,6 +1049,7 @@
           "type",
           "id",
           "event_id",
+          "event_version",
           "occurred_at",
           "data"
         ],
@@ -1208,6 +1238,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
           "id": {
             "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
             "format": "uuid",
@@ -1230,6 +1265,7 @@
           "type",
           "id",
           "event_id",
+          "event_version",
           "occurred_at",
           "data"
         ],
@@ -1348,6 +1384,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
           "id": {
             "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
             "format": "uuid",
@@ -1370,6 +1411,7 @@
           "type",
           "id",
           "event_id",
+          "event_version",
           "occurred_at",
           "data"
         ],
@@ -1608,6 +1650,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "event_version": {
+            "description": "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart.",
+            "minimum": 1,
+            "type": "integer"
+          },
           "id": {
             "description": "Unique to this domain event, and the same on every delivery of it: the key a consumer deduplicates on, since delivery is at least once. Not the stream's position, the SSE `id` a client sends back as `Last-Event-ID`.",
             "format": "uuid",
@@ -1630,6 +1677,7 @@
           "type",
           "id",
           "event_id",
+          "event_version",
           "occurred_at",
           "data"
         ],

@@ -62,9 +62,10 @@ defmodule ServerWeb.Schemas.DomainEvent do
 
   `about` says whether the domain event is about an Event (`:event`), as
   every one is so far, or about none (`:no_event`). A variant about an
-  Event also requires `event_id`, the Event's ID at envelope level; one
-  about none has no such property at all, so the contract says exactly
-  what each variant carries.
+  Event also requires `event_id`, the Event's ID at envelope level, and
+  `event_version`, the Event version the domain event produced; one about
+  none has neither property at all, so the contract says exactly what
+  each variant carries.
   """
   @spec variant_schema(String.t(), String.t(), module(), :event | :no_event) :: map()
   def variant_schema(title, description, data_module, about) do
@@ -110,7 +111,14 @@ defmodule ServerWeb.Schemas.DomainEvent do
         "The Event this domain event is about (its EventId), the same as its data's event_id: at envelope level, so a consumer groups the stream messages of one Event, such as to hold back an Event's later domain events behind a failed one, without reading the payload."
     }
 
-    {%{event_id: event_id}, [:event_id]}
+    event_version = %Schema{
+      type: :integer,
+      minimum: 1,
+      description:
+        "The Event version this domain event produced: the domain events recorded about an Event are numbered 1, 2, 3... in the order the Event changed, whatever order the stream sends them in. A consumer that already handled a higher version of the Event receives this one late; one past the next version it expects follows versions it has not seen, which the server held back or parked, or which it handled before a restart."
+    }
+
+    {%{event_id: event_id, event_version: event_version}, [:event_id, :event_version]}
   end
 
   defp about_event(:no_event), do: {%{}, []}

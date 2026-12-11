@@ -22,6 +22,7 @@ defmodule Bot.Test.DomainEvents do
     %RosterChanged{
       id: id,
       event_id: @planned_event_id,
+      event_version: 1,
       type: "RosterChanged",
       occurred_at: occurred_at,
       data: %RosterChangedData{event_id: @planned_event_id}
@@ -35,6 +36,7 @@ defmodule Bot.Test.DomainEvents do
       "type" => "RosterChanged",
       "id" => id,
       "event_id" => @planned_event_id,
+      "event_version" => 1,
       "occurred_at" => @occurred_at,
       "data" => %{"event_id" => @planned_event_id}
     })

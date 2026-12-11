@@ -1543,6 +1543,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         "type" => "EventDrafted",
         "id" => envelope_id,
         "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+        "event_version" => 1,
         "occurred_at" => "2026-12-01T18:30:00Z",
         "data" => %{
           "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
@@ -1585,6 +1586,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         "type" => "EventTookPlace",
         "id" => envelope_id,
         "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+        "event_version" => 1,
         "occurred_at" => "2026-12-01T18:30:00Z",
         "data" => %{"event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef"}
       })
@@ -1624,6 +1626,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         "type" => "AttendanceConfirmed",
         "id" => envelope_id,
         "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+        "event_version" => 1,
         "occurred_at" => "2026-12-01T18:30:00Z",
         "data" => %{
           "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
@@ -1666,6 +1669,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         "type" => "ParticipationDeclined",
         "id" => envelope_id,
         "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+        "event_version" => 1,
         "occurred_at" => "2026-12-01T18:30:00Z",
         "data" => %{
           "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
@@ -1760,6 +1764,7 @@ defmodule Bot.Discord.Infrastructure.DomainEventStreamTest do
         "type" => "RosterChanged",
         "id" => "0193f1a2-0000-7000-8000-000000001601",
         "event_id" => "0193f1a2-7b3c-7def-8123-456789abcdef",
+        "event_version" => 1,
         "occurred_at" => "2026-12-01T18:30:00Z",
         "data" => payload_text
       })

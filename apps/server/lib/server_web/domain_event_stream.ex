@@ -609,9 +609,11 @@ defmodule ServerWeb.DomainEventStream do
       else: []
   end
 
-  # A domain event about an Event names it at envelope level too, so a
-  # consumer groups the stream messages of one Event without reading their
-  # payloads; one about no Event has no event_id at all, as its variant.
+  # A domain event about an Event names it at envelope level too, with its
+  # Event version, so a consumer groups the stream messages of one Event
+  # and tells their order without reading their payloads; one about no
+  # Event has neither, as its variant. The one place the envelope is
+  # built, for the stream and for a replay.
   defp envelope(%StoredEvent{} = event) do
     envelope = %{
       type: event.type,
@@ -622,7 +624,7 @@ defmodule ServerWeb.DomainEventStream do
 
     case StoredEvent.about_event(event.payload) do
       nil -> envelope
-      event_id -> Map.put(envelope, :event_id, event_id)
+      event_id -> Map.merge(envelope, %{event_id: event_id, event_version: event.event_version})
     end
   end
 

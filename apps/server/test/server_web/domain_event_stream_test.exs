@@ -406,6 +406,7 @@ defmodule ServerWeb.DomainEventStreamTest do
           "type" => later.type,
           "id" => held.event_id,
           "event_id" => gathering_id,
+          "event_version" => held.event_version,
           "occurred_at" => DateTime.to_iso8601(held.occurred_at),
           "data" => later.payload
         }
@@ -492,6 +493,7 @@ defmodule ServerWeb.DomainEventStreamTest do
             "type" => event.type,
             "id" => parked.event_id,
             "event_id" => event.payload["event_id"],
+            "event_version" => parked.event_version,
             "occurred_at" => DateTime.to_iso8601(parked.occurred_at),
             "data" => event.payload
           }
