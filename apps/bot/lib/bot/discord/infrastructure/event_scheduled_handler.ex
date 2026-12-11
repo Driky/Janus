@@ -70,14 +70,15 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandler do
 
   def handle_event(_domain_event), do: :ok
 
-  # The run cannot tell whom it asked: it asked nobody rather than mention
-  # people twice, and only the log says the request may be missing.
-  defp log_outcome(request, :lookup_cut) do
+  # A resumed request whose lookup was cut: the run asked everyone it did
+  # not find asked, and only the log can say that some may be mentioned
+  # twice.
+  defp log_outcome(request, {:asked_past_cut, count}) do
     Logger.warning(
-      "Asked nobody in event #{request.event_id} to confirm its date (Event version " <>
-        "#{request.event_version}): the first 500 messages posted in its post since the date " <>
-        "was set hold no end of them, so the bot cannot tell whom its request already asked, " <>
-        "and asks nobody rather than mention people twice."
+      "Asked #{count} Interested in event #{request.event_id} to confirm its date (Event " <>
+        "version #{request.event_version}) without telling whom a stopped run of its request " <>
+        "asked already: the first 500 messages posted in its post since the date was set hold " <>
+        "no end of them, so some may be mentioned twice, rather than the request be lost."
     )
   end
 

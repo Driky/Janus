@@ -96,12 +96,13 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     assert {result, log =~ expected_line} == {{:error, {:post_request, :missing_access}}, true}
   end
 
-  # Past the lookup's bound the run asks nobody rather than mention
-  # people twice: only the log can say that the request may be missing,
-  # so it warns, naming the event and the Event version.
-  test "succeeds, warning that it asked nobody, when the lookup for its request was cut" do
+  # Past the lookup's bound a resumed request asks everyone it did not
+  # find asked: only the log can say that some may be mentioned twice,
+  # so it warns, naming the event and the Event version, never a member.
+  test "succeeds, warning that some may be mentioned twice, when the lookup for its request was cut" do
     stub_draw()
     stub_claim(:resumed)
+    stub(Bot.ForumPostsMock, :post_message, fn @post_id, _message -> :ok end)
 
     stub(Bot.ForumPostsMock, :list_messages_after, fn @post_id, after_id ->
       next = String.to_integer(after_id)
@@ -118,8 +119,8 @@ defmodule Bot.Discord.Infrastructure.EventScheduledHandlerTest do
     end)
 
     expected_line =
-      "[warning] Asked nobody in event #{@event_id} to confirm its date (Event version 7): " <>
-        "the first 500 messages posted in its post since the date was set hold no end of them"
+      "[warning] Asked 1 Interested in event #{@event_id} to confirm its date (Event version 7) " <>
+        "without telling whom a stopped run of its request asked already"
 
     {result, log} = with_log(fn -> EventScheduledHandler.handle_event(event_scheduled()) end)
 

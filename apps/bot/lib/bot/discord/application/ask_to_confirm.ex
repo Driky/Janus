@@ -115,11 +115,10 @@ defmodule Bot.Discord.Application.AskToConfirm do
 
   @typedoc "How a run ended with nothing failed (see the steps above)."
   @type outcome ::
-          {:asked, pos_integer()}
+          {:asked | :asked_past_cut, pos_integer()}
           | :asked_already
           | :nobody_to_ask
           | :date_moved
-          | :lookup_cut
           | {:not_scheduled, status :: String.t()}
           | {:post_gone, post_id :: String.t()}
 
@@ -210,7 +209,7 @@ defmodule Bot.Discord.Application.AskToConfirm do
            ports.claim_lease
          ) do
       # No run claimed it before: none can have posted any of it.
-      {:ok, :first} -> post(ports, event, request, user_ids)
+      {:ok, :first} -> post(ports, event, request, user_ids, :asked)
       # Another run may be posting it right now.
       {:ok, :held} -> {:error, {:claim_request, :held}}
       {:ok, :completed} -> {:ok, :asked_already}
@@ -229,26 +228,29 @@ defmodule Bot.Discord.Application.AskToConfirm do
     after_id = ConfirmRequest.lookup_after(request.occurred_at)
 
     case posted_since(ports, post_id, after_id, @max_pages, []) do
-      {:ok, posted} ->
-        asked = ConfirmRequest.asked(posted, request.event_version)
+      {:ok, posted} -> ask_not_asked(ports, event, request, user_ids, posted, :asked)
+      # Past its bound the lookup cannot tell whom the request asked: it
+      # asks everyone not found asked, a mention twice being better than
+      # a request lost for good.
+      {:cut, read} -> ask_not_asked(ports, event, request, user_ids, read, :asked_past_cut)
+      {:error, _failure} = failed -> failed
+    end
+  end
 
-        case Enum.reject(user_ids, &MapSet.member?(asked, &1)) do
-          [] -> completed(ports, request, :asked_already)
-          to_ask -> post(ports, event, request, to_ask)
-        end
+  defp ask_not_asked(ports, event, request, user_ids, posted, asked_as) do
+    asked = ConfirmRequest.asked(posted, request.event_version)
 
-      :cut ->
-        {:ok, :lookup_cut}
-
-      {:error, _failure} = failed ->
-        failed
+    case Enum.reject(user_ids, &MapSet.member?(asked, &1)) do
+      [] -> completed(ports, request, :asked_already)
+      to_ask -> post(ports, event, request, to_ask, asked_as)
     end
   end
 
   # The post's messages after `after_id`, a page at a time: a full page
   # may have more after it, read from its greatest ID on. At most
-  # `pages_left` pages are read: past them, the lookup is cut.
-  defp posted_since(_ports, _post_id, _after_id, 0 = _pages_left, _read), do: :cut
+  # `pages_left` pages are read: past them, the lookup is cut, with the
+  # messages it read.
+  defp posted_since(_ports, _post_id, _after_id, 0 = _pages_left, read), do: {:cut, read}
 
   defp posted_since(ports, post_id, after_id, pages_left, read) do
     case ports.posts.list_messages_after(post_id, after_id) do
@@ -268,14 +270,14 @@ defmodule Bot.Discord.Application.AskToConfirm do
   defp greatest_id(page),
     do: page |> Enum.map(&String.to_integer(&1.id)) |> Enum.max() |> Integer.to_string()
 
-  defp post(ports, event, request, user_ids) do
+  defp post(ports, event, request, user_ids, asked_as) do
     messages =
       ConfirmRequest.messages(event.event_id, event.schedule, request.event_version, user_ids)
 
     posted =
       case post_each(ports, event.forum_post.post_id, messages) do
         :ok ->
-          completed(ports, request, {:asked, length(user_ids)})
+          completed(ports, request, {asked_as, length(user_ids)})
 
         # A moderator deleted the post: nobody can be asked in it, now or
         # on a retry.
