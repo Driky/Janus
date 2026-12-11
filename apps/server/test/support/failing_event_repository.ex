@@ -25,16 +25,17 @@ defmodule Server.EventPlanning.FailingEventRepository do
   @spec fail_marking(String.t(), (-> no_return()) | nil) :: :ok
   def fail_marking(event_id, failure \\ nil) do
     Process.put(:failing_event_id, event_id)
-    raise_failure = fn -> raise "marking #{event_id} as took place failed" end
-    Process.put(:marking_failure, failure || raise_failure)
+    Process.put(:marking_failure, failure)
     :ok
   end
 
   @impl true
   def mark_took_place(event, events) do
-    if event.id.value == Process.get(:failing_event_id),
-      do: Process.get(:marking_failure).(),
-      else: EctoEventRepository.mark_took_place(event, events)
+    case {event.id.value == Process.get(:failing_event_id), Process.get(:marking_failure)} do
+      {false, _failure} -> EctoEventRepository.mark_took_place(event, events)
+      {true, nil} -> raise "marking #{event.id.value} as took place failed"
+      {true, failure} -> failure.()
+    end
   end
 
   @doc """
