@@ -200,6 +200,7 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
           :no_time_to_notify
           | {:search_out_of_time, pages_read :: non_neg_integer()}
           | :out_of_time
+          | :no_time_to_close
           | :post_not_recorded
           | {:read_event
              | :read_person

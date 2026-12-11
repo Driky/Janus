@@ -299,6 +299,14 @@ defmodule Bot.Discord.Infrastructure.EventPosts do
       "too little time was left before the handler timeout to draw the post; the retry of " <>
         "the frozen event draws it and tells the organizers"
 
+  # The notice is posted: the retry finds it and tells nobody again, and
+  # only closes the post, as for any cancelled or done event found open.
+  def describe_notify(:no_time_to_close),
+    do:
+      "the notice is posted, but too little time was left before the handler timeout to " <>
+        "close the post of the event, cancelled or done since; the retry of the frozen " <>
+        "event finds the notice posted and closes the post"
+
   def describe_notify({:no_time_to_retry, failure}),
     do:
       "#{describe_notify(failure)}, and too little time was left before the handler timeout " <>
