@@ -116,4 +116,51 @@ defmodule Bot.Discord.Domain.DateFormTest do
       assert DateForm.read(unquote(Macro.escape(submitted))) == unquote(Macro.escape(expected))
     end
   end
+
+  # Each says why, privately, and what may fix it; Set date opens the form
+  # again, since a form cannot be reopened from its refusal.
+  for {reason, expected} <- [
+        {:not_found, "Could not set the date: this event is no longer available to you."},
+        {:not_an_organizer, "Could not set the date: only the event's organizers can set it."},
+        {:not_published,
+         "Could not set the date: the event is a draft. Publish it with its date, or draft " <>
+           "it again with one."},
+        {:already_scheduled,
+         "Could not set the date: the event is scheduled already, its date fixed."},
+        {:already_took_place, "Could not set the date: the event already took place."},
+        {:already_cancelled, "Could not set the date: the event is cancelled."},
+        {:invalid_start,
+         "Could not set the date: write the start as YYYY-MM-DD HH:MM on a 24-hour clock, " <>
+           "such as 2027-03-14 19:30, then click Set date again."},
+        {:invalid_duration,
+         "Could not set the date: write the duration in days, hours and minutes, such as " <>
+           "2h30, 90m or 1d, from 1 minute to 30 days, then click Set date again."},
+        {:missing_duration,
+         "Could not set the date: a start needs a duration, such as 2h30, 90m or 1d. " <>
+           "Click Set date again."},
+        {:missing_time_zone,
+         "Could not set the date: a start needs a time zone, an IANA name such as " <>
+           "Europe/Paris. Click Set date again."},
+        {:missing_duration_and_time_zone,
+         "Could not set the date: a start needs a duration, such as 2h30, and a time zone, " <>
+           "an IANA name such as Europe/Paris. Click Set date again."},
+        {:unknown_time_zone,
+         "Could not set the date: the server does not know that time zone. Use an IANA " <>
+           "name, such as Europe/Paris or America/New_York, then click Set date again."},
+        {{:refused_start, "the start is in the past"},
+         "Could not set the date: the start is in the past. Click Set date again."},
+        {:unavailable,
+         "Could not set the date: the server could not be reached or failed. " <>
+           "Try again in a moment."},
+        {:rejected,
+         "Could not set the date: the server refused. Ask whoever runs the bot, whose log " <>
+           "says why."},
+        {:crashed,
+         "Could not set the date: something went wrong in the bot. Try again, and if it " <>
+           "happens again, ask whoever runs the bot."}
+      ] do
+    test "says why the date was not set, for #{inspect(reason)}" do
+      assert DateForm.failure(unquote(Macro.escape(reason))) == unquote(expected)
+    end
+  end
 end
