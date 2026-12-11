@@ -10,42 +10,69 @@ defmodule Bot.Discord.Application.NotifyWithdrawal do
   alias Bot.Discord.Domain.PersonalEventView
   alias Bot.Discord.Domain.WithdrawalNotice
 
+  # The statuses past the point where the event takes a withdrawal: its
+  # roster is what it was, and its post was likely closed for quiet.
+  @no_longer_open ["took_place", "settling_up"]
+
+  # A page holds at most this many messages, the most Discord gives: a
+  # shorter page is the last.
+  @page_size 100
+
   @doc """
   Tells the organizers of the event `event_id` that the Person
   `person_id` withdrew, for the domain event `envelope_id`, with `ports`.
   """
   @spec run(map(), String.t(), String.t(), String.t()) :: {:ok, term()} | {:error, term()}
-  def run(%{server: server, forums: forums, messages: messages}, envelope_id, event_id, person_id) do
-    {:ok, %Event{forum_post: %EventForumPost{post_id: post_id}} = event} =
-      server.get_event(event_id, nil)
+  def run(%{server: server} = ports, envelope_id, event_id, person_id) do
+    case server.get_event(event_id, nil) do
+      {:ok, %Event{status: status}} when status in @no_longer_open -> {:ok, :no_longer_open}
+      {:ok, %Event{} = event} -> name_participant(ports, envelope_id, event, person_id)
+      {:error, :not_found} -> {:ok, :not_published}
+    end
+  end
 
-    {:ok, naming} = server.get_person_discord_account_and_name(person_id)
+  defp name_participant(%{server: server} = ports, envelope_id, event, person_id) do
+    case server.get_person_discord_account_and_name(person_id) do
+      {:ok, naming} -> still_withdrawn(ports, envelope_id, event, person_id, naming)
+      {:error, :not_found} -> {:ok, :no_person}
+    end
+  end
 
-    {:ok, %PersonalEventView{participation_status: "withdrawn"}} =
-      server.get_personal_event_view(event_id, person_id)
+  # A participant who came back since, by clicking Interested, is no news
+  # to the organizers.
+  defp still_withdrawn(%{server: server} = ports, envelope_id, event, person_id, naming) do
+    case server.get_personal_event_view(event.event_id, person_id) do
+      {:ok, %PersonalEventView{participation_status: "withdrawn"}} ->
+        notify(ports, envelope_id, event, person_id, naming)
 
+      {:ok, %PersonalEventView{}} ->
+        {:ok, :not_withdrawn}
+
+      {:error, :not_found} ->
+        {:ok, :not_published}
+    end
+  end
+
+  defp notify(
+         %{forums: forums, messages: messages},
+         envelope_id,
+         %Event{forum_post: %EventForumPost{post_id: post_id}} = event,
+         person_id,
+         naming
+       ) do
     {:ok, notice, unmentionable} =
       WithdrawalNotice.notice(event.organizers, person_id, naming, envelope_id)
 
     {:ok, bot_user_id} = forums.bot_user_id()
+    search_from = WithdrawalNotice.search_from(envelope_id)
 
-    if posted?(
-         messages,
-         post_id,
-         bot_user_id,
-         envelope_id,
-         WithdrawalNotice.search_from(envelope_id)
-       ) do
+    if posted?(messages, post_id, bot_user_id, envelope_id, search_from) do
       {:ok, {:already_posted, unmentionable}}
     else
       :ok = messages.create_message(post_id, notice)
       {:ok, {:posted, unmentionable}}
     end
   end
-
-  # A page holds at most this many messages, the most Discord gives: a
-  # shorter page is the last.
-  @page_size 100
 
   # Whether the post holds the bot's notice of the domain event among the
   # messages after `after_id`, paging forward from the newest of each full
