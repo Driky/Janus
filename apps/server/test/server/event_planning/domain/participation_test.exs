@@ -395,6 +395,19 @@ defmodule Server.EventPlanning.Domain.ParticipationTest do
     assert result == {:error, :not_published}
   end
 
+  # The scheduler marks a scheduled event Took place, and an organizer
+  # cancels one: a click on a tab drawn before lands after.
+  for status <- [:took_place, :settling_up, :done, :cancelled] do
+    test "refuses a withdrawal from an event that is #{status} as no longer open" do
+      event = event(unquote(status))
+      going = participation(:going)
+
+      result = Participation.withdraw_participation(event, @person, going)
+
+      assert result == {:error, :no_longer_open}
+    end
+  end
+
   defp answer(:interested, event, participation),
     do: Participation.declare_interest(event, @person, participation)
 
